@@ -10,11 +10,13 @@ import 'package:window_manager/window_manager.dart';
 import 'app/app.dart';
 import 'app/app_services.dart';
 import 'app/settings_catalog.dart';
+import 'core/debug_diagnostics.dart';
 import 'core/proxy.dart';
 import 'core/service_configuration.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  configureDebugDiagnostics();
   if (kReleaseMode) {
     // Every failure the user should know of is shown where it happens; one
     // that escapes is not printed to the console either.
