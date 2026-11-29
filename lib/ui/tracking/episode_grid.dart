@@ -196,187 +196,101 @@ class _EpisodeGridState extends State<EpisodeGrid> {
     }
   }
 
+  _GridLayout _layout(BoxConstraints constraints) {
+    final columns = math.max(
+      1,
+      ((constraints.maxWidth + _gap) / (_minWidth + _gap)).floor(),
+    );
+    final episodes = ordered;
+    final main = episodes.where((e) => e.main).length;
+    final specials = episodes.length - main;
+    final paged = main > _pagedFrom;
+    final pages = [
+      if (paged) ...[
+        for (var i = 0; i < main; i += _pageSize)
+          episodes.sublist(i, math.min(main, i + _pageSize)),
+        if (specials > 0) episodes.sublist(main),
+      ],
+    ];
+    final current = paged
+        ? (page ?? _autoPage(episodes, main, pages.length)).clamp(
+            0,
+            pages.length - 1,
+          )
+        : 0;
+    // Cells by position: the specials start a row after the main
+    // episodes, behind the SP label at [label]; other gaps are null.
+    // Paged, each page holds one kind.
+    final slots = <Episode?>[
+      if (paged)
+        ...pages[current]
+      else ...[
+        ...episodes.take(main),
+        if (specials > 0) ...[
+          ...List.filled((columns - main % columns) % columns, null),
+          null,
+          ...episodes.skip(main),
+        ],
+      ],
+    ];
+    final label = specials > 0 && !paged ? slots.length - specials - 1 : -1;
+    final rows = (slots.length / columns).ceil();
+    final collapsible = !paged && rows > _rows;
+    var first = 0;
+    var count = slots.length;
+    if (collapsible && !expanded) {
+      final next = slots.indexWhere((e) => e?.id == widget.nextId);
+      final row = ((next < 0 ? 0 : next) ~/ columns - 1).clamp(0, rows - _rows);
+      first = row * columns;
+      count = math.min(slots.length - first, _rows * columns);
+    }
+    return _GridLayout(
+      columns: columns,
+      width: (constraints.maxWidth - _gap * (columns - 1)) / columns - .01,
+      maxWidth: constraints.maxWidth,
+      main: main,
+      specials: specials,
+      paged: paged,
+      pages: pages,
+      current: current,
+      first: first,
+      label: label,
+      collapsible: collapsible,
+      visible: slots.sublist(first, first + count),
+    );
+  }
+
+  void _drag(_GridLayout layout, Offset position) {
+    if (dragStatus == null) return;
+    final away = layout.away(position);
+    final index = layout.indexAt(position);
+    final id = index == null || away ? currentId : layout.visible[index]!.id;
+    if (away == outside && id == currentId) return;
+    setState(() {
+      outside = away;
+      currentId = id;
+    });
+  }
+
+  void _hover(_GridLayout layout, Offset position) {
+    final index = layout.indexAt(position);
+    if (index != hovered.value) {
+      hovered.value = index;
+      widget.onHover(index == null ? null : layout.visible[index]!);
+    }
+  }
+
+  void _cancelOnSecondary(PointerEvent event) {
+    if (event.buttons & kSecondaryMouseButton != 0) _cancel();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = math.max(
-          1,
-          ((constraints.maxWidth + _gap) / (_minWidth + _gap)).floor(),
-        );
-        final width =
-            (constraints.maxWidth - _gap * (columns - 1)) / columns - .01;
-        final episodes = ordered;
-        final main = episodes.where((e) => e.main).length;
-        final specials = episodes.length - main;
-        final paged = main > _pagedFrom;
-        final pages = [
-          if (paged) ...[
-            for (var i = 0; i < main; i += _pageSize)
-              episodes.sublist(i, math.min(main, i + _pageSize)),
-            if (specials > 0) episodes.sublist(main),
-          ],
-        ];
-        final current = paged
-            ? (page ?? _autoPage(episodes, main, pages.length)).clamp(
-                0,
-                pages.length - 1,
-              )
-            : 0;
-        // Cells by position: the specials start a row after the main
-        // episodes, behind the SP label at [label]; other gaps are null.
-        // Paged, each page holds one kind.
-        final slots = <Episode?>[
-          if (paged)
-            ...pages[current]
-          else ...[
-            ...episodes.take(main),
-            if (specials > 0) ...[
-              ...List.filled((columns - main % columns) % columns, null),
-              null,
-              ...episodes.skip(main),
-            ],
-          ],
-        ];
-        final label = specials > 0 && !paged ? slots.length - specials - 1 : -1;
-        final rows = (slots.length / columns).ceil();
-        final collapsible = !paged && rows > _rows;
-        var first = 0;
-        var count = slots.length;
-        if (collapsible && !expanded) {
-          final next = slots.indexWhere((e) => e?.id == widget.nextId);
-          final row = ((next < 0 ? 0 : next) ~/ columns - 1).clamp(
-            0,
-            rows - _rows,
-          );
-          first = row * columns;
-          count = math.min(slots.length - first, _rows * columns);
-        }
-        final visible = slots.sublist(first, first + count);
-        final visibleRows = (visible.length / columns).ceil();
-        final gridHeight = visibleRows * (_height + _gap) - _gap;
-        int? indexAt(Offset position) {
-          if (position.dx < 0 || position.dy < 0) return null;
-          final column = (position.dx / (width + _gap)).floor();
-          final row = (position.dy / (_height + _gap)).floor();
-          if (column >= columns) return null;
-          final index = row * columns + column;
-          return index < visible.length && visible[index] != null
-              ? index
-              : null;
-        }
-
+        final layout = _layout(constraints);
         final selected = dragIds;
-        void drag(Offset position) {
-          if (dragStatus == null) return;
-          final away =
-              position.dx < -_cancelMargin ||
-              position.dy < -_cancelMargin ||
-              position.dx > constraints.maxWidth + _cancelMargin ||
-              position.dy > gridHeight + _cancelMargin;
-          final index = indexAt(position);
-          final id = index == null || away ? currentId : visible[index]!.id;
-          if (away == outside && id == currentId) return;
-          setState(() {
-            outside = away;
-            currentId = id;
-          });
-        }
-
-        Widget cell(int index) {
-          final episode = visible[index];
-          if (episode == null) {
-            return SizedBox(
-              width: width,
-              height: _height,
-              child: first + index != label
-                  ? null
-                  : Tooltip(
-                      message: specialsHelp,
-                      child: Center(
-                        child: Text(
-                          'SP',
-                          style: TextStyle(
-                            fontSize: FontSize.small,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-            );
-          }
-          final status = selected.contains(episode.id)
-              ? dragStatus!
-              : widget.statusOf(episode);
-          final watched = status == EpisodeStatus.watched;
-          final aired = widget.aired(episode);
-          final cached = widget.cached(episode);
-          final (background, foreground, outline) = watched
-              ? (
-                  scheme.primaryContainer,
-                  scheme.onPrimaryContainer,
-                  scheme.primaryContainer,
-                )
-              : aired
-              ? (
-                  Colors.transparent,
-                  scheme.onSurfaceVariant,
-                  scheme.outlineVariant,
-                )
-              : (
-                  scheme.surfaceContainerHigh,
-                  scheme.onSurfaceVariant.withValues(alpha: .45),
-                  scheme.surfaceContainerHigh,
-                );
-          final border = cached
-              ? scheme.primary.withValues(alpha: .45)
-              : outline;
-          return Semantics(
-            button: true,
-            label:
-                '${episode.placedLabel} ${watched ? '已看' : (aired ? '未看' : '未更新')}'
-                '${cached ? ' 已缓存' : ''}',
-            onTap: () => widget.onSelect(episode),
-            child: AnimatedContainer(
-              duration: motionDuration(context, 120),
-              width: width,
-              height: _height,
-              decoration: BoxDecoration(
-                color: background,
-                borderRadius: badgeBorderRadius,
-                border: Border.all(color: border, width: cached ? 1.5 : 1),
-              ),
-              child: Center(
-                child: AnimatedDefaultTextStyle(
-                  duration: motionDuration(context, 120),
-                  style: appFont.copyWith(
-                    fontSize: FontSize.small,
-                    color: foreground,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                  child: EpisodeNumber(episode),
-                ),
-              ),
-            ),
-          );
-        }
-
-        Widget swatch(Color fill, Color border, {double width = 1}) =>
-            Container(
-              width: 12,
-              height: 12,
-              margin: const EdgeInsets.only(right: Gap.xs),
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: badgeBorderRadius,
-                border: Border.all(color: border, width: width),
-              ),
-            );
-        final anyCached = widget.episodes.any(widget.cached);
-        Widget legend(Widget mark, String text) =>
-            Row(mainAxisSize: MainAxisSize.min, children: [mark, Text(text)]);
         final target = dragStatus == EpisodeStatus.watched ? '已看' : '未看';
         final hint = dragStatus == null
             ? null
@@ -386,111 +300,26 @@ class _EpisodeGridState extends State<EpisodeGrid> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (paged)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Gap.md),
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: '前 $_pageSize 话',
-                      onPressed: current > 0 ? () => _turn(current - 1) : null,
-                      icon: const Icon(Icons.chevron_left_rounded),
-                    ),
-                    MelonChoiceMenu<int>(
-                      tooltip: '选择话数范围',
-                      options: {
-                        for (final (i, range) in pages.indexed)
-                          i: range.first.main
-                              ? '第 ${range.first.number}–${range.last.number} 话'
-                              : '番外与特别篇  ${range.length}',
-                      },
-                      value: current,
-                      onSelected: _turn,
-                    ),
-                    IconButton(
-                      tooltip: '后 $_pageSize 话',
-                      onPressed: current < pages.length - 1
-                          ? () => _turn(current + 1)
-                          : null,
-                      icon: const Icon(Icons.chevron_right_rounded),
-                    ),
-                    const SizedBox(width: Gap.sm),
-                    Flexible(
-                      child: Text(
-                        specials > 0 ? '共 $main 话  番外 $specials' : '共 $main 话',
-                        style: small,
-                      ),
-                    ),
-                  ],
-                ),
+            if (layout.paged)
+              _PageBar(
+                pages: layout.pages,
+                current: layout.current,
+                main: layout.main,
+                specials: layout.specials,
+                onTurn: _turn,
               ),
             AnimatedSize(
               duration: motionDuration(context, 280),
               curve: Curves.easeOutCubic,
               alignment: Alignment.topLeft,
               child: Listener(
-                onPointerDown: (event) {
-                  if (event.buttons & kSecondaryMouseButton != 0) _cancel();
-                },
-                onPointerMove: (event) {
-                  if (event.buttons & kSecondaryMouseButton != 0) _cancel();
-                },
+                onPointerDown: _cancelOnSecondary,
+                onPointerMove: _cancelOnSecondary,
                 child: RawGestureDetector(
-                  gestures: {
-                    TapGestureRecognizer:
-                        GestureRecognizerFactoryWithHandlers<
-                          TapGestureRecognizer
-                        >(
-                          TapGestureRecognizer.new,
-                          (recognizer) => recognizer
-                            ..onTapUp = (details) {
-                              final index = indexAt(details.localPosition);
-                              if (index != null) {
-                                widget.onSelect(visible[index]!);
-                              }
-                            }
-                            ..onSecondaryTapUp = (details) {
-                              final index = indexAt(details.localPosition);
-                              if (index != null && dragStatus == null) {
-                                unawaited(
-                                  _menu(
-                                    details.globalPosition,
-                                    visible[index]!,
-                                  ),
-                                );
-                              }
-                            },
-                        ),
-                    LongPressGestureRecognizer:
-                        GestureRecognizerFactoryWithHandlers<
-                          LongPressGestureRecognizer
-                        >(
-                          () => LongPressGestureRecognizer(
-                            duration: const Duration(milliseconds: 600),
-                          ),
-                          (recognizer) => recognizer
-                            ..onLongPressStart = (details) {
-                              final index = indexAt(details.localPosition);
-                              if (index != null) _start(visible[index]!);
-                            }
-                            ..onLongPressMoveUpdate = (details) {
-                              drag(details.localPosition);
-                            }
-                            ..onLongPressEnd = (_) {
-                              _end();
-                            }
-                            ..onLongPressCancel = _cancel,
-                        ),
-                  },
+                  gestures: _gestures(layout),
                   child: MouseRegion(
                     cursor: SystemMouseCursors.click,
-                    onHover: (event) {
-                      final index = indexAt(event.localPosition);
-                      if (index != hovered.value) {
-                        hovered.value = index;
-                        widget.onHover(index == null ? null : visible[index]!);
-                      }
-                    },
+                    onHover: (event) => _hover(layout, event.localPosition),
                     onExit: (_) {
                       hovered.value = null;
                       widget.onHover(null);
@@ -501,38 +330,11 @@ class _EpisodeGridState extends State<EpisodeGrid> {
                           spacing: _gap,
                           runSpacing: _gap,
                           children: [
-                            for (var i = 0; i < visible.length; i++) cell(i),
+                            for (var i = 0; i < layout.visible.length; i++)
+                              _cell(layout, i, selected),
                           ],
                         ),
-                        ValueListenableBuilder<int?>(
-                          valueListenable: hovered,
-                          builder: (context, index, _) {
-                            if (index == null ||
-                                index >= visible.length ||
-                                dragStatus != null) {
-                              return const SizedBox.shrink();
-                            }
-                            return Positioned(
-                              left: index % columns * (width + _gap),
-                              top: index ~/ columns * (_height + _gap),
-                              width: width,
-                              height: _height,
-                              child: IgnorePointer(
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    borderRadius: badgeBorderRadius,
-                                    border: Border.all(
-                                      color: scheme.primary,
-                                      width: widget.cached(visible[index]!)
-                                          ? 1.5
-                                          : 1,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                        _hoverOutline(context, layout),
                       ],
                     ),
                   ),
@@ -542,55 +344,14 @@ class _EpisodeGridState extends State<EpisodeGrid> {
             const SizedBox(height: Gap.md),
             DefaultTextStyle.merge(
               style: small?.copyWith(fontSize: FontSize.caption),
-              child: Wrap(
-                spacing: Gap.lg,
-                runSpacing: Gap.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  legend(
-                    swatch(scheme.primaryContainer, scheme.primaryContainer),
-                    '已看',
-                  ),
-                  legend(
-                    swatch(Colors.transparent, scheme.outlineVariant),
-                    '未看',
-                  ),
-                  legend(
-                    swatch(
-                      scheme.surfaceContainerHigh,
-                      scheme.surfaceContainerHigh,
-                    ),
-                    '未更新',
-                  ),
-                  if (anyCached)
-                    legend(
-                      swatch(
-                        Colors.transparent,
-                        scheme.primary.withValues(alpha: .45),
-                        width: 1.5,
-                      ),
-                      '已缓存',
-                    ),
-                  if (hint == null)
-                    const HelpHint(
-                      message: '点击观看已缓存的一话，未缓存时选择资源\n长按标为已看，按住拖动可选多话\n右键查看更多操作',
-                    )
-                  else
-                    Text(
-                      hint,
-                      style: TextStyle(
-                        color: outside
-                            ? toneColor(context, NoticeTone.warning)
-                            : scheme.primary,
-                      ),
-                    ),
-                  if (collapsible)
-                    TextButton(
-                      style: compactTextButtonStyle,
-                      onPressed: () => setState(() => expanded = !expanded),
-                      child: Text(expanded ? '收起' : '展开全部 $main 话'),
-                    ),
-                ],
+              child: _Legend(
+                anyCached: widget.episodes.any(widget.cached),
+                hint: hint,
+                outside: outside,
+                expandLabel: layout.collapsible
+                    ? (expanded ? '收起' : '展开全部 ${layout.main} 话')
+                    : null,
+                onExpand: () => setState(() => expanded = !expanded),
               ),
             ),
           ],
@@ -598,6 +359,415 @@ class _EpisodeGridState extends State<EpisodeGrid> {
       },
     );
   }
+
+  Map<Type, GestureRecognizerFactory> _gestures(_GridLayout layout) => {
+    TapGestureRecognizer:
+        GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+          TapGestureRecognizer.new,
+          (recognizer) => recognizer
+            ..onTapUp = (details) {
+              final index = layout.indexAt(details.localPosition);
+              if (index != null) {
+                widget.onSelect(layout.visible[index]!);
+              }
+            }
+            ..onSecondaryTapUp = (details) {
+              final index = layout.indexAt(details.localPosition);
+              if (index != null && dragStatus == null) {
+                unawaited(
+                  _menu(details.globalPosition, layout.visible[index]!),
+                );
+              }
+            },
+        ),
+    LongPressGestureRecognizer:
+        GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+          () => LongPressGestureRecognizer(
+            duration: const Duration(milliseconds: 600),
+          ),
+          (recognizer) => recognizer
+            ..onLongPressStart = (details) {
+              final index = layout.indexAt(details.localPosition);
+              if (index != null) _start(layout.visible[index]!);
+            }
+            ..onLongPressMoveUpdate = (details) {
+              _drag(layout, details.localPosition);
+            }
+            ..onLongPressEnd = (_) {
+              _end();
+            }
+            ..onLongPressCancel = _cancel,
+        ),
+  };
+
+  Widget _cell(_GridLayout layout, int index, Set<int> selected) {
+    final episode = layout.visible[index];
+    if (episode == null) {
+      return _EmptySlot(
+        width: layout.width,
+        label: layout.first + index == layout.label,
+      );
+    }
+    final status = selected.contains(episode.id)
+        ? dragStatus!
+        : widget.statusOf(episode);
+    return _EpisodeCell(
+      episode: episode,
+      width: layout.width,
+      watched: status == EpisodeStatus.watched,
+      aired: widget.aired(episode),
+      cached: widget.cached(episode),
+      onSelect: () => widget.onSelect(episode),
+    );
+  }
+
+  /// The outline of the cell under the pointer, while not marking.
+  Widget _hoverOutline(BuildContext context, _GridLayout layout) {
+    final scheme = Theme.of(context).colorScheme;
+    final visible = layout.visible;
+    return ValueListenableBuilder<int?>(
+      valueListenable: hovered,
+      builder: (context, index, _) {
+        if (index == null || index >= visible.length || dragStatus != null) {
+          return const SizedBox.shrink();
+        }
+        return Positioned(
+          left: index % layout.columns * (layout.width + _gap),
+          top: index ~/ layout.columns * (_height + _gap),
+          width: layout.width,
+          height: _height,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: badgeBorderRadius,
+                border: Border.all(
+                  color: scheme.primary,
+                  width: widget.cached(visible[index]!) ? 1.5 : 1,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Where [EpisodeGrid]'s cells go for the width it has, and which it shows.
+class _GridLayout {
+  const _GridLayout({
+    required this.columns,
+    required this.width,
+    required this.maxWidth,
+    required this.main,
+    required this.specials,
+    required this.paged,
+    required this.pages,
+    required this.current,
+    required this.first,
+    required this.label,
+    required this.collapsible,
+    required this.visible,
+  });
+  final int columns;
+
+  /// A cell's width.
+  final double width;
+  final double maxWidth;
+  final int main;
+  final int specials;
+  final bool paged;
+
+  /// Paged, the main episodes [_EpisodeGridState._pageSize] at a time and
+  /// then the specials; else empty.
+  final List<List<Episode>> pages;
+  final int current;
+
+  /// Where [visible] starts among all the cells.
+  final int first;
+
+  /// Where the SP label goes among all the cells, else -1.
+  final int label;
+  final bool collapsible;
+  final List<Episode?> visible;
+
+  double get gridHeight =>
+      (visible.length / columns).ceil() *
+          (_EpisodeGridState._height + _EpisodeGridState._gap) -
+      _EpisodeGridState._gap;
+
+  int? indexAt(Offset position) {
+    if (position.dx < 0 || position.dy < 0) return null;
+    final column = (position.dx / (width + _EpisodeGridState._gap)).floor();
+    final row =
+        (position.dy / (_EpisodeGridState._height + _EpisodeGridState._gap))
+            .floor();
+    if (column >= columns) return null;
+    final index = row * columns + column;
+    return index < visible.length && visible[index] != null ? index : null;
+  }
+
+  /// Whether [position] is far enough outside the cells to cancel a mark.
+  bool away(Offset position) {
+    const margin = _EpisodeGridState._cancelMargin;
+    return position.dx < -margin ||
+        position.dy < -margin ||
+        position.dx > maxWidth + margin ||
+        position.dy > gridHeight + margin;
+  }
+}
+
+/// Turns [EpisodeGrid]'s pages: by one, or to a range picked from a menu.
+class _PageBar extends StatelessWidget {
+  const _PageBar({
+    required this.pages,
+    required this.current,
+    required this.main,
+    required this.specials,
+    required this.onTurn,
+  });
+  final List<List<Episode>> pages;
+  final int current;
+  final int main;
+  final int specials;
+  final ValueChanged<int> onTurn;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: Gap.md),
+    child: Row(
+      children: [
+        IconButton(
+          tooltip: '前 ${_EpisodeGridState._pageSize} 话',
+          onPressed: current > 0 ? () => onTurn(current - 1) : null,
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        MelonChoiceMenu<int>(
+          tooltip: '选择话数范围',
+          options: {
+            for (final (i, range) in pages.indexed)
+              i: range.first.main
+                  ? '第 ${range.first.number}–${range.last.number} 话'
+                  : '番外与特别篇  ${range.length}',
+          },
+          value: current,
+          onSelected: onTurn,
+        ),
+        IconButton(
+          tooltip: '后 ${_EpisodeGridState._pageSize} 话',
+          onPressed: current < pages.length - 1
+              ? () => onTurn(current + 1)
+              : null,
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+        const SizedBox(width: Gap.sm),
+        Flexible(
+          child: Text(
+            specials > 0 ? '共 $main 话  番外 $specials' : '共 $main 话',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// A gap among the cells, holding the SP label when [label].
+class _EmptySlot extends StatelessWidget {
+  const _EmptySlot({required this.width, required this.label});
+  final double width;
+  final bool label;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: _EpisodeGridState._height,
+    child: !label
+        ? null
+        : Tooltip(
+            message: specialsHelp,
+            child: Center(
+              child: Text(
+                'SP',
+                style: TextStyle(
+                  fontSize: FontSize.small,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+  );
+}
+
+class _EpisodeCell extends StatelessWidget {
+  const _EpisodeCell({
+    required this.episode,
+    required this.width,
+    required this.watched,
+    required this.aired,
+    required this.cached,
+    required this.onSelect,
+  });
+  final Episode episode;
+  final double width;
+  final bool watched;
+  final bool aired;
+
+  /// Has a playable cache, shown as a primary outline.
+  final bool cached;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (background, foreground, outline) = watched
+        ? (
+            scheme.primaryContainer,
+            scheme.onPrimaryContainer,
+            scheme.primaryContainer,
+          )
+        : aired
+        ? (Colors.transparent, scheme.onSurfaceVariant, scheme.outlineVariant)
+        : (
+            scheme.surfaceContainerHigh,
+            scheme.onSurfaceVariant.withValues(alpha: .45),
+            scheme.surfaceContainerHigh,
+          );
+    final border = cached ? scheme.primary.withValues(alpha: .45) : outline;
+    return Semantics(
+      button: true,
+      label:
+          '${episode.placedLabel} ${watched ? '已看' : (aired ? '未看' : '未更新')}'
+          '${cached ? ' 已缓存' : ''}',
+      onTap: onSelect,
+      child: AnimatedContainer(
+        duration: motionDuration(context, 120),
+        width: width,
+        height: _EpisodeGridState._height,
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: badgeBorderRadius,
+          border: Border.all(color: border, width: cached ? 1.5 : 1),
+        ),
+        child: Center(
+          child: AnimatedDefaultTextStyle(
+            duration: motionDuration(context, 120),
+            style: appFont.copyWith(
+              fontSize: FontSize.small,
+              color: foreground,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+            child: EpisodeNumber(episode),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the cells' colors mean, then how to use them or the pending mark,
+/// and a way to expand or collapse the grid when given [expandLabel].
+class _Legend extends StatelessWidget {
+  const _Legend({
+    required this.anyCached,
+    required this.hint,
+    required this.outside,
+    required this.expandLabel,
+    required this.onExpand,
+  });
+  final bool anyCached;
+
+  /// The pending mark, if any.
+  final String? hint;
+
+  /// The pointer is far enough out for releasing to cancel the mark.
+  final bool outside;
+  final String? expandLabel;
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: Gap.lg,
+      runSpacing: Gap.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _LegendEntry(
+          fill: scheme.primaryContainer,
+          border: scheme.primaryContainer,
+          text: '已看',
+        ),
+        _LegendEntry(
+          fill: Colors.transparent,
+          border: scheme.outlineVariant,
+          text: '未看',
+        ),
+        _LegendEntry(
+          fill: scheme.surfaceContainerHigh,
+          border: scheme.surfaceContainerHigh,
+          text: '未更新',
+        ),
+        if (anyCached)
+          _LegendEntry(
+            fill: Colors.transparent,
+            border: scheme.primary.withValues(alpha: .45),
+            borderWidth: 1.5,
+            text: '已缓存',
+          ),
+        if (hint case final hint?)
+          Text(
+            hint,
+            style: TextStyle(
+              color: outside
+                  ? toneColor(context, NoticeTone.warning)
+                  : scheme.primary,
+            ),
+          )
+        else
+          const HelpHint(
+            message: '点击观看已缓存的一话，未缓存时选择资源\n长按标为已看，按住拖动可选多话\n右键查看更多操作',
+          ),
+        if (expandLabel case final label?)
+          TextButton(
+            style: compactTextButtonStyle,
+            onPressed: onExpand,
+            child: Text(label),
+          ),
+      ],
+    );
+  }
+}
+
+class _LegendEntry extends StatelessWidget {
+  const _LegendEntry({
+    required this.fill,
+    required this.border,
+    required this.text,
+    this.borderWidth = 1,
+  });
+  final Color fill;
+  final Color border;
+  final double borderWidth;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 12,
+        height: 12,
+        margin: const EdgeInsets.only(right: Gap.xs),
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: badgeBorderRadius,
+          border: Border.all(color: border, width: borderWidth),
+        ),
+      ),
+      Text(text),
+    ],
+  );
 }
 
 /// Explains the specials under the main episodes.

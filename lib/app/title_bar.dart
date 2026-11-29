@@ -62,14 +62,9 @@ class AppTitleBar extends StatelessWidget {
               children: [
                 SizedBox(width: macOS ? 78 : Gap.sm),
                 if (!immersive) ...[
-                  IconButton(
-                    tooltip: sidebarVisible ? '收起侧栏' : '展开侧栏',
+                  _SidebarToggle(
+                    visible: sidebarVisible,
                     onPressed: onToggleSidebar,
-                    // Material's sidebar is on the right; mirror it for ours.
-                    icon: Transform.flip(
-                      flipX: true,
-                      child: const Icon(Icons.view_sidebar_outlined, size: 18),
-                    ),
                   ),
                   IconButton(
                     tooltip: backLabel,
@@ -78,29 +73,10 @@ class AppTitleBar extends StatelessWidget {
                   ),
                 ],
                 const Spacer(),
-                if (!immersive && update != null)
-                  ListenableBuilder(
-                    listenable: update!,
-                    builder: (context, _) => MotionReveal(
-                      visible: update!.phase == UpdatePhase.ready,
-                      axis: Axis.horizontal,
-                      alignment: Alignment.centerRight,
-                      milliseconds: 280,
-                      child: Tooltip(
-                        message: '新版本 ${update!.readyVersion} 已下载',
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: Gap.xs),
-                          child: FilledButton.tonalIcon(
-                            onPressed: onRestartToUpdate,
-                            style: FilledButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: const Icon(Icons.restart_alt, size: 16),
-                            label: const Text('重启以更新'),
-                          ),
-                        ),
-                      ),
-                    ),
+                if (update case final update? when !immersive)
+                  _RestartToUpdate(
+                    update: update,
+                    onRestart: onRestartToUpdate,
                   ),
                 if (!immersive)
                   IconButton(
@@ -144,6 +120,53 @@ class AppTitleBar extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SidebarToggle extends StatelessWidget {
+  const _SidebarToggle({required this.visible, required this.onPressed});
+  final bool visible;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: visible ? '收起侧栏' : '展开侧栏',
+    onPressed: onPressed,
+    // Material's sidebar is on the right; mirror it for ours.
+    icon: Transform.flip(
+      flipX: true,
+      child: const Icon(Icons.view_sidebar_outlined, size: 18),
+    ),
+  );
+}
+
+/// Slides in once a downloaded update waits to be installed.
+class _RestartToUpdate extends StatelessWidget {
+  const _RestartToUpdate({required this.update, required this.onRestart});
+  final AppUpdate update;
+  final VoidCallback? onRestart;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: update,
+    builder: (context, _) => MotionReveal(
+      visible: update.phase == UpdatePhase.ready,
+      axis: Axis.horizontal,
+      alignment: Alignment.centerRight,
+      milliseconds: 280,
+      child: Tooltip(
+        message: '新版本 ${update.readyVersion} 已下载',
+        child: Padding(
+          padding: const EdgeInsets.only(right: Gap.xs),
+          child: FilledButton.tonalIcon(
+            onPressed: onRestart,
+            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+            icon: const Icon(Icons.restart_alt, size: 16),
+            label: const Text('重启以更新'),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Maximises or restores the window; its tooltip names what a click does.
@@ -375,12 +398,21 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
     );
   }
 
+  List<Widget> _suggestionRows() => [
+    if (offersTag)
+      _suggestion(index: 0, icon: Icons.sell_outlined, label: '按标签搜索 #$typed'),
+    if (options.isNotEmpty) _RecentHeader(onClear: widget.onClearRecent),
+    for (final (index, option) in options.indexed)
+      _suggestion(
+        index: index + (offersTag ? 1 : 0),
+        icon: option.startsWith('#') ? Icons.sell_outlined : Icons.history,
+        label: option,
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final shortcut = Theme.of(context).platform == TargetPlatform.macOS
-        ? '⌘ F'
-        : 'Ctrl F';
     final focused = widget.focusNode.hasFocus;
     return LayoutBuilder(
       builder: (context, constraints) => CompositedTransformTarget(
@@ -397,66 +429,9 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
                 child: MotionAppear(
                   offset: -4,
                   milliseconds: 180,
-                  child: SizedBox(
+                  child: _SuggestionPanel(
                     width: constraints.maxWidth,
-                    child: Material(
-                      color: scheme.surface,
-                      elevation: 3,
-                      shadowColor: Theme.of(context).popupMenuTheme.shadowColor,
-                      // Drawn like the app's menus: a panel whose rows are
-                      // inset by Gap.xs with controlBorderRadius corners.
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: panelBorderRadius,
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 340),
-                        child: ListView(
-                          padding: const EdgeInsets.all(Gap.xs),
-                          shrinkWrap: true,
-                          children: [
-                            if (offersTag)
-                              _suggestion(
-                                index: 0,
-                                icon: Icons.sell_outlined,
-                                label: '按标签搜索 #$typed',
-                              ),
-                            if (options.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  Gap.lg,
-                                  0,
-                                  Gap.xs,
-                                  0,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Text(
-                                      '最近搜索',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                    const Spacer(),
-                                    TextButton(
-                                      onPressed: widget.onClearRecent,
-                                      child: const Text('清除'),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            for (final (index, option) in options.indexed)
-                              _suggestion(
-                                index: index + (offersTag ? 1 : 0),
-                                icon: option.startsWith('#')
-                                    ? Icons.sell_outlined
-                                    : Icons.history,
-                                label: option,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
+                    children: _suggestionRows(),
                   ),
                 ),
               ),
@@ -487,39 +462,10 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
                 prefixIcon: const Icon(Icons.search, size: 17),
                 suffixIcon: Padding(
                   padding: const EdgeInsets.only(right: Gap.sm),
-                  child: MotionSwap(
-                    value: focused,
-                    alignment: Alignment.centerRight,
-                    child: focused
-                        ? IconButton(
-                            tooltip: '搜索番剧',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () =>
-                                widget.onSearch(widget.controller.text.trim()),
-                            icon: const Icon(Icons.arrow_forward, size: 16),
-                          )
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: scheme.surfaceContainerHigh,
-                                  borderRadius: tightBorderRadius,
-                                ),
-                                child: Text(
-                                  shortcut,
-                                  style: TextStyle(
-                                    fontSize: FontSize.caption,
-                                    color: scheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                  child: _SearchSuffix(
+                    focused: focused,
+                    onSearch: () =>
+                        widget.onSearch(widget.controller.text.trim()),
                   ),
                 ),
               ),
@@ -527,6 +473,99 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The suggestions under the search field, drawn like the app's menus: a
+/// panel whose rows are inset by Gap.xs with controlBorderRadius corners.
+class _SuggestionPanel extends StatelessWidget {
+  const _SuggestionPanel({required this.width, required this.children});
+  final double width;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Material(
+      color: Theme.of(context).colorScheme.surface,
+      elevation: 3,
+      shadowColor: Theme.of(context).popupMenuTheme.shadowColor,
+      shape: const RoundedRectangleBorder(borderRadius: panelBorderRadius),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 340),
+        child: ListView(
+          padding: const EdgeInsets.all(Gap.xs),
+          shrinkWrap: true,
+          children: children,
+        ),
+      ),
+    ),
+  );
+}
+
+class _RecentHeader extends StatelessWidget {
+  const _RecentHeader({required this.onClear});
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.xs, 0),
+    child: Row(
+      children: [
+        Text('最近搜索', style: Theme.of(context).textTheme.bodySmall),
+        const Spacer(),
+        TextButton(onPressed: onClear, child: const Text('清除')),
+      ],
+    ),
+  );
+}
+
+/// The search button while the field has focus, its shortcut otherwise.
+class _SearchSuffix extends StatelessWidget {
+  const _SearchSuffix({required this.focused, required this.onSearch});
+  final bool focused;
+  final VoidCallback onSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final shortcut = Theme.of(context).platform == TargetPlatform.macOS
+        ? '⌘ F'
+        : 'Ctrl F';
+    return MotionSwap(
+      value: focused,
+      alignment: Alignment.centerRight,
+      child: focused
+          ? IconButton(
+              tooltip: '搜索番剧',
+              visualDensity: VisualDensity.compact,
+              onPressed: onSearch,
+              icon: const Icon(Icons.arrow_forward, size: 16),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHigh,
+                    borderRadius: tightBorderRadius,
+                  ),
+                  child: Text(
+                    shortcut,
+                    style: TextStyle(
+                      fontSize: FontSize.caption,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

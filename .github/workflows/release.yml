@@ -34,19 +34,9 @@ jobs:
           if ("v$version" -ne $env:GITHUB_REF_NAME) {
             throw "Tag $env:GITHUB_REF_NAME does not match pubspec version $version."
           }
-      - name: Verify Dart code
+      - name: Check Dart code
         shell: pwsh
-        run: |
-          flutter pub get
-          if ($LASTEXITCODE -ne 0) { throw 'Dependency resolution failed.' }
-          flutter analyze
-          if ($LASTEXITCODE -ne 0) { throw 'Analysis failed.' }
-          Push-Location installer
-          flutter pub get
-          if ($LASTEXITCODE -ne 0) { throw 'Installer dependency resolution failed.' }
-          flutter analyze
-          if ($LASTEXITCODE -ne 0) { throw 'Installer analysis failed.' }
-          Pop-Location
+        run: ./scripts/check.ps1
       - name: Install NSIS
         shell: pwsh
         run: choco install nsis --no-progress -y

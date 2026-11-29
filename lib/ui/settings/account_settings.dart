@@ -22,35 +22,43 @@ import '../core/tone.dart';
 import 'setting_rows.dart';
 import 'sync_conflicts.dart';
 
+/// The Bangumi account and what the buttons on its row do.
+class BangumiAccountControls {
+  const BangumiAccountControls({
+    required this.personal,
+    required this.onAccountAction,
+    required this.onCancelSignIn,
+    required this.onUnlock,
+    required this.onSaveCredentials,
+  });
+  final TrackingController personal;
+  final VoidCallback onAccountAction;
+  final VoidCallback onCancelSignIn;
+  final VoidCallback onUnlock;
+  final VoidCallback onSaveCredentials;
+
+  bool get signedIn =>
+      personal.profile != null &&
+      !personal.needsAuthorization &&
+      !personal.sessionExpired;
+}
+
 /// 账户与同步: the Bangumi account first, as everything personal follows
 /// it; other services get one compact row each whose sign-in opens in place.
 SettingsSection accountSection({
-  required TrackingController personal,
+  required BangumiAccountControls bangumi,
   required SettingsSync sync,
   required LibrarySync library,
   required Future<void> Function(SubscriptionSync value) onSubscriptionSync,
   required PikPakTransfer pikpak,
   required BilibiliAccount bilibili,
-  required VoidCallback onAccountAction,
-  required VoidCallback onCancelSignIn,
-  required VoidCallback onUnlock,
-  required VoidCallback onSaveCredentials,
 }) => SettingsSection(
   id: 'account',
   title: '账户与同步',
   icon: Icons.person_outline,
   groups: [
     SettingsGroup([
-      SettingsItem(
-        '账户 登录 退出 Bangumi 收藏 进度',
-        _BangumiRow(
-          personal: personal,
-          onAccountAction: onAccountAction,
-          onCancelSignIn: onCancelSignIn,
-          onUnlock: onUnlock,
-          onSaveCredentials: onSaveCredentials,
-        ),
-      ),
+      SettingsItem('账户 登录 退出 Bangumi 收藏 进度', _BangumiRow(controls: bangumi)),
       SettingsItem(
         '设置同步 云端 多设备 同步 冲突 上传 下载 订阅 来源 弹幕匹配 播放记录',
         _SyncRow(sync: sync),
@@ -96,31 +104,13 @@ SettingsSection accountSection({
 );
 
 class _BangumiRow extends StatelessWidget {
-  const _BangumiRow({
-    required this.personal,
-    required this.onAccountAction,
-    required this.onCancelSignIn,
-    required this.onUnlock,
-    required this.onSaveCredentials,
-  });
-  final TrackingController personal;
-  final VoidCallback onAccountAction;
-  final VoidCallback onCancelSignIn;
-  final VoidCallback onUnlock;
-  final VoidCallback onSaveCredentials;
-
-  bool get signedIn =>
-      personal.profile != null &&
-      !personal.needsAuthorization &&
-      !personal.sessionExpired;
+  const _BangumiRow({required this.controls});
+  final BangumiAccountControls controls;
 
   @override
-  Widget build(BuildContext context) => watch(personal, (context) {
-    final account = personal.profile;
-    final theme = Theme.of(context);
-    final problem =
-        account != null && (!signedIn || personal.credentialsUnsaved);
-    return Padding(
+  Widget build(BuildContext context) => watch(
+    controls.personal,
+    (context) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: Gap.md),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
@@ -128,105 +118,131 @@ class _BangumiRow extends StatelessWidget {
         runSpacing: Gap.md,
         spacing: Gap.xl,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AccountAvatar(
-                url: account?.avatarUrl,
-                name: account?.nickname ?? '',
-                size: 52,
-              ),
-              const SizedBox(width: Gap.lg),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      account?.nickname ?? '登录 Bangumi',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: Gap.xs),
-                    Text(
-                      account == null
-                          ? '登录后同步收藏、观看进度和设置'
-                          : personal.sessionExpired
-                          ? '登录已过期，重新登录后继续同步'
-                          : personal.needsAuthorization
-                          ? '没有获得钥匙串授权，暂时无法同步'
-                          : personal.credentialsUnsaved
-                          ? '登录信息未保存，下次启动需重新登录'
-                          : '@${account.username ?? ''}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: problem
-                            ? toneColor(context, NoticeTone.failed)
-                            : null,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: Gap.sm,
-            runSpacing: Gap.sm,
-            children: [
-              if (personal.accountBusy && !signedIn)
-                TextButton(
-                  onPressed: onCancelSignIn,
-                  child: const Text('取消登录'),
-                ),
-              if (signedIn && personal.credentialsUnsaved)
-                FilledButton(
-                  onPressed: onSaveCredentials,
-                  child: const Text('保存'),
-                ),
-              if (signedIn)
-                OutlinedButton.icon(
-                  onPressed: personal.accountBusy
-                      ? null
-                      : () => _confirmSignOut(
-                          context,
-                          title: '退出 Bangumi 登录？',
-                          message:
-                              '退出后不再同步收藏、观看进度和设置，需要时可以重新在浏览器中授权登录。'
-                              '已缓存的番剧、订阅和本机的设置不受影响。',
-                          onSignOut: onAccountAction,
-                        ),
-                  icon: const Icon(Icons.logout, size: 18),
-                  label: Text(
-                    !personal.accountBusy
-                        ? '退出登录'
-                        : personal.signingIn
-                        ? '登录中…'
-                        : '退出中…',
-                  ),
-                )
-              else
-                FilledButton.icon(
-                  onPressed: personal.accountBusy
-                      ? null
-                      : personal.needsAuthorization && !personal.sessionExpired
-                      ? onUnlock
-                      : onAccountAction,
-                  icon: const Icon(Icons.account_circle_outlined, size: 18),
-                  label: Text(
-                    personal.accountBusy
-                        ? '等待浏览器授权…'
-                        : personal.sessionExpired
-                        ? '重新登录'
-                        : personal.needsAuthorization
-                        ? '授权钥匙串'
-                        : '登录 Bangumi',
-                  ),
-                ),
-            ],
-          ),
+          _BangumiIdentity(controls: controls),
+          _BangumiActions(controls: controls),
         ],
       ),
+    ),
+  );
+}
+
+class _BangumiIdentity extends StatelessWidget {
+  const _BangumiIdentity({required this.controls});
+  final BangumiAccountControls controls;
+
+  @override
+  Widget build(BuildContext context) {
+    final personal = controls.personal;
+    final account = personal.profile;
+    final theme = Theme.of(context);
+    final problem =
+        account != null && (!controls.signedIn || personal.credentialsUnsaved);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AccountAvatar(
+          url: account?.avatarUrl,
+          name: account?.nickname ?? '',
+          size: 52,
+        ),
+        const SizedBox(width: Gap.lg),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                account?.nickname ?? '登录 Bangumi',
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: Gap.xs),
+              Text(
+                _bangumiStatus(personal),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: problem ? toneColor(context, NoticeTone.failed) : null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
-  });
+  }
+}
+
+String _bangumiStatus(TrackingController personal) {
+  final account = personal.profile;
+  if (account == null) return '登录后同步收藏、观看进度和设置';
+  if (personal.sessionExpired) return '登录已过期，重新登录后继续同步';
+  if (personal.needsAuthorization) return '没有获得钥匙串授权，暂时无法同步';
+  if (personal.credentialsUnsaved) return '登录信息未保存，下次启动需重新登录';
+  return '@${account.username ?? ''}';
+}
+
+class _BangumiActions extends StatelessWidget {
+  const _BangumiActions({required this.controls});
+  final BangumiAccountControls controls;
+
+  @override
+  Widget build(BuildContext context) {
+    final personal = controls.personal;
+    final signedIn = controls.signedIn;
+    return Wrap(
+      spacing: Gap.sm,
+      runSpacing: Gap.sm,
+      children: [
+        if (personal.accountBusy && !signedIn)
+          TextButton(
+            onPressed: controls.onCancelSignIn,
+            child: const Text('取消登录'),
+          ),
+        if (signedIn && personal.credentialsUnsaved)
+          FilledButton(
+            onPressed: controls.onSaveCredentials,
+            child: const Text('保存'),
+          ),
+        if (signedIn)
+          OutlinedButton.icon(
+            onPressed: personal.accountBusy
+                ? null
+                : () => _confirmSignOut(
+                    context,
+                    title: '退出 Bangumi 登录？',
+                    message:
+                        '退出后不再同步收藏、观看进度和设置，需要时可以重新在浏览器中授权登录。'
+                        '已缓存的番剧、订阅和本机的设置不受影响。',
+                    onSignOut: controls.onAccountAction,
+                  ),
+            icon: const Icon(Icons.logout, size: 18),
+            label: Text(
+              !personal.accountBusy
+                  ? '退出登录'
+                  : personal.signingIn
+                  ? '登录中…'
+                  : '退出中…',
+            ),
+          )
+        else
+          FilledButton.icon(
+            onPressed: personal.accountBusy
+                ? null
+                : personal.needsAuthorization && !personal.sessionExpired
+                ? controls.onUnlock
+                : controls.onAccountAction,
+            icon: const Icon(Icons.account_circle_outlined, size: 18),
+            label: Text(
+              personal.accountBusy
+                  ? '等待浏览器授权…'
+                  : personal.sessionExpired
+                  ? '重新登录'
+                  : personal.needsAuthorization
+                  ? '授权钥匙串'
+                  : '登录 Bangumi',
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 Future<void> _confirmSignOut(
@@ -235,13 +251,12 @@ Future<void> _confirmSignOut(
   required String message,
   required VoidCallback onSignOut,
 }) async {
-  final confirmed = await showConfirmDialog(
-    context,
+  final confirmed = await ConfirmDialog(
     title: title,
     message: message,
     confirmLabel: '退出登录',
     destructive: true,
-  );
+  ).show(context);
   if (confirmed) onSignOut();
 }
 
@@ -472,103 +487,113 @@ class _PikPakRowState extends State<_PikPakRow> {
       logo: 'assets/images/services/pikpak.png',
       name: 'PikPak',
       status: locked ? '登录凭据待解锁' : account ?? '登录后可用云端离线下载',
-      action: locked
-          ? FilledButton(
-              onPressed: busy ? null : () => run(pikpak.unlock),
-              child: const Text('解锁'),
-            )
-          : account != null
-          ? TextButton(
-              onPressed: busy
-                  ? null
-                  : () => _confirmSignOut(
-                      context,
-                      title: '退出 PikPak 登录？',
-                      message: '退出后订阅和缓存不能再使用 PikPak 云端离线下载，需要时可以重新登录。',
-                      onSignOut: () => run(pikpak.signOut),
-                    ),
-              child: Text(busy ? '退出中…' : '退出登录'),
-            )
-          : open
-          ? TextButton(
-              onPressed: busy ? null : () => setState(() => open = false),
-              child: const Text('取消'),
-            )
-          : OutlinedButton(
-              onPressed: () => setState(() => open = true),
-              child: const Text('登录'),
-            ),
+      action: _action(signedIn: account != null, locked: locked),
       expanded: !open && error == null && verification == null
           ? null
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (open && account == null && !locked) ...[
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 380),
-                    child: AutofillGroup(
-                      child: Column(
-                        children: [
-                          TextField(
-                            key: const ValueKey('pikpak-username'),
-                            controller: username,
-                            enabled: !busy,
-                            autofocus: true,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            autofillHints: const [AutofillHints.username],
-                            onSubmitted: (_) => passwordFocus.requestFocus(),
-                            decoration: const InputDecoration(
-                              labelText: 'PikPak 账号',
-                              hintText: '邮箱或手机号',
-                            ),
-                          ),
-                          const SizedBox(height: Gap.md),
-                          TextField(
-                            key: const ValueKey('pikpak-password'),
-                            controller: password,
-                            focusNode: passwordFocus,
-                            enabled: !busy,
-                            obscureText: true,
-                            autofillHints: const [AutofillHints.password],
-                            onSubmitted: (_) => login(),
-                            decoration: const InputDecoration(labelText: '密码'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: Gap.lg),
-                  FilledButton(
-                    onPressed: busy ? null : () => unawaited(login()),
-                    child: Text(busy ? '连接中…' : '登录 PikPak'),
-                  ),
-                ],
+                if (open && account == null && !locked) ..._signInForm(),
                 if (error case final message?)
                   Padding(
                     padding: const EdgeInsets.only(top: Gap.md),
                     child: InlineIssue(message),
                   ),
-                if (verification != null) ...[
-                  const SizedBox(height: Gap.sm),
-                  InlineIssue(
-                    account == null
-                        ? '在 PikPak 官方页面完成验证后，再点「登录 PikPak」重试'
-                        : '在 PikPak 官方页面完成验证后，回到缓存页继续下载任务',
-                    tone: NoticeTone.warning,
-                  ),
-                  TextButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => openExternal(context, verification),
-                    icon: const Icon(Icons.open_in_new, size: 16),
-                    label: const Text('打开 PikPak 验证'),
-                  ),
-                ],
+                if (verification != null)
+                  ..._verification(verification, signedIn: account != null),
               ],
             ),
     );
   }
+
+  Widget _action({required bool signedIn, required bool locked}) {
+    if (locked) {
+      return FilledButton(
+        onPressed: busy ? null : () => run(pikpak.unlock),
+        child: const Text('解锁'),
+      );
+    }
+    if (signedIn) {
+      return TextButton(
+        onPressed: busy
+            ? null
+            : () => _confirmSignOut(
+                context,
+                title: '退出 PikPak 登录？',
+                message: '退出后订阅和缓存不能再使用 PikPak 云端离线下载，需要时可以重新登录。',
+                onSignOut: () => run(pikpak.signOut),
+              ),
+        child: Text(busy ? '退出中…' : '退出登录'),
+      );
+    }
+    if (open) {
+      return TextButton(
+        onPressed: busy ? null : () => setState(() => open = false),
+        child: const Text('取消'),
+      );
+    }
+    return OutlinedButton(
+      onPressed: () => setState(() => open = true),
+      child: const Text('登录'),
+    );
+  }
+
+  List<Widget> _signInForm() => [
+    ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: AutofillGroup(
+        child: Column(
+          children: [
+            TextField(
+              key: const ValueKey('pikpak-username'),
+              controller: username,
+              enabled: !busy,
+              autofocus: true,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.username],
+              onSubmitted: (_) => passwordFocus.requestFocus(),
+              decoration: const InputDecoration(
+                labelText: 'PikPak 账号',
+                hintText: '邮箱或手机号',
+              ),
+            ),
+            const SizedBox(height: Gap.md),
+            TextField(
+              key: const ValueKey('pikpak-password'),
+              controller: password,
+              focusNode: passwordFocus,
+              enabled: !busy,
+              obscureText: true,
+              autofillHints: const [AutofillHints.password],
+              onSubmitted: (_) => login(),
+              decoration: const InputDecoration(labelText: '密码'),
+            ),
+          ],
+        ),
+      ),
+    ),
+    const SizedBox(height: Gap.lg),
+    FilledButton(
+      onPressed: busy ? null : () => unawaited(login()),
+      child: Text(busy ? '连接中…' : '登录 PikPak'),
+    ),
+  ];
+
+  List<Widget> _verification(String url, {required bool signedIn}) => [
+    const SizedBox(height: Gap.sm),
+    InlineIssue(
+      signedIn
+          ? '在 PikPak 官方页面完成验证后，回到缓存页继续下载任务'
+          : '在 PikPak 官方页面完成验证后，再点「登录 PikPak」重试',
+      tone: NoticeTone.warning,
+    ),
+    TextButton.icon(
+      onPressed: busy ? null : () => openExternal(context, url),
+      icon: const Icon(Icons.open_in_new, size: 16),
+      label: const Text('打开 PikPak 验证'),
+    ),
+  ];
 }
 
 class _BilibiliRow extends StatefulWidget {

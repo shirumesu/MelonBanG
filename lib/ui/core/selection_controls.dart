@@ -90,6 +90,56 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
     }
   }
 
+  /// Arrow keys, Home and End move the focus between segments.
+  KeyEventResult _moveFocus(
+    List<MapEntry<T, String>> entries,
+    int index,
+    KeyEvent event,
+    bool rtl,
+  ) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    var next = index;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      next += rtl ? 1 : -1;
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      next += rtl ? -1 : 1;
+    } else if (key == LogicalKeyboardKey.home) {
+      next = 0;
+    } else if (key == LogicalKeyboardKey.end) {
+      next = entries.length - 1;
+    } else {
+      return KeyEventResult.ignored;
+    }
+    _focus[entries[next.clamp(0, entries.length - 1)].key]?.requestFocus();
+    return KeyEventResult.handled;
+  }
+
+  Widget _segments(List<MapEntry<T, String>> entries, int selected, bool rtl) =>
+      Padding(
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          children: [
+            for (var i = 0; i < entries.length; i++)
+              Expanded(
+                child: _Segment(
+                  label: entries[i].value,
+                  selected: selected == i,
+                  focusNode: _focus.putIfAbsent(entries[i].key, FocusNode.new),
+                  onKeyEvent: (_, event) => _moveFocus(entries, i, event, rtl),
+                  onTap: widget.onChanged == null
+                      ? null
+                      : () {
+                          if (widget.value != entries[i].key) {
+                            widget.onChanged!(entries[i].key);
+                          }
+                        },
+                ),
+              ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     if (widget.options.isEmpty) return const SizedBox.shrink();
@@ -133,131 +183,115 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
                 child: Stack(
                   children: [
                     if (selected >= 0 || _dragPosition != null)
-                      AnimatedPositioned(
+                      _SegmentIndicator(
                         key: const ValueKey('selection-indicator'),
-                        duration: _dragPosition == null
-                            ? motionDuration(context, 220)
-                            : Duration.zero,
-                        curve: Curves.easeOutCubic,
+                        dragging: _dragPosition != null,
                         left:
                             3 +
                             (_dragPosition ?? physical.toDouble()) *
                                 segmentWidth,
-                        top: 3,
-                        bottom: 3,
                         width: segmentWidth,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: scheme.surface,
-                            borderRadius: insetRadius(controlBorderRadius, 3),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Theme.of(context).shadowColor,
-                                blurRadius: 4,
-                                offset: const Offset(0, 1),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
-                    Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < entries.length; i++)
-                            Expanded(
-                              child: Focus(
-                                canRequestFocus: false,
-                                onKeyEvent: (_, event) {
-                                  if (event is! KeyDownEvent) {
-                                    return KeyEventResult.ignored;
-                                  }
-                                  final key = event.logicalKey;
-                                  var next = i;
-                                  if (key == LogicalKeyboardKey.arrowLeft) {
-                                    next += rtl ? 1 : -1;
-                                  } else if (key ==
-                                      LogicalKeyboardKey.arrowRight) {
-                                    next += rtl ? -1 : 1;
-                                  } else if (key == LogicalKeyboardKey.home) {
-                                    next = 0;
-                                  } else if (key == LogicalKeyboardKey.end) {
-                                    next = entries.length - 1;
-                                  } else {
-                                    return KeyEventResult.ignored;
-                                  }
-                                  _focus[entries[next.clamp(
-                                            0,
-                                            entries.length - 1,
-                                          )]
-                                          .key]
-                                      ?.requestFocus();
-                                  return KeyEventResult.handled;
-                                },
-                                child: Semantics(
-                                  selected: selected == i,
-                                  inMutuallyExclusiveGroup: true,
-                                  button: true,
-                                  child: InkWell(
-                                    focusNode: _focus.putIfAbsent(
-                                      entries[i].key,
-                                      FocusNode.new,
-                                    ),
-                                    onTap: widget.onChanged == null
-                                        ? null
-                                        : () {
-                                            if (widget.value !=
-                                                entries[i].key) {
-                                              widget.onChanged!(entries[i].key);
-                                            }
-                                          },
-                                    borderRadius: insetRadius(
-                                      controlBorderRadius,
-                                      3,
-                                    ),
-                                    child: Center(
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                        ),
-                                        child: AnimatedDefaultTextStyle(
-                                          duration: motionDuration(
-                                            context,
-                                            140,
-                                          ),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelMedium!
-                                              .copyWith(
-                                                color: widget.onChanged == null
-                                                    ? scheme.onSurfaceVariant
-                                                          .withValues(alpha: .5)
-                                                    : selected == i
-                                                    ? scheme.primary
-                                                    : scheme.onSurfaceVariant,
-                                                fontWeight: FontWeight.w400,
-                                              ),
-                                          child: Text(
-                                            entries[i].value,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                    _segments(entries, selected, rtl),
                   ],
                 ),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// The raised block under the selected segment, following a drag at once.
+class _SegmentIndicator extends StatelessWidget {
+  const _SegmentIndicator({
+    super.key,
+    required this.dragging,
+    required this.left,
+    required this.width,
+  });
+  final bool dragging;
+  final double left;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => AnimatedPositioned(
+    duration: dragging ? Duration.zero : motionDuration(context, 220),
+    curve: Curves.easeOutCubic,
+    left: left,
+    top: 3,
+    bottom: 3,
+    width: width,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: insetRadius(controlBorderRadius, 3),
+        boxShadow: [
+          BoxShadow(
+            color: Theme.of(context).shadowColor,
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Segment extends StatelessWidget {
+  const _Segment({
+    required this.label,
+    required this.selected,
+    required this.focusNode,
+    required this.onKeyEvent,
+    required this.onTap,
+  });
+  final String label;
+  final bool selected;
+  final FocusNode focusNode;
+  final FocusOnKeyEventCallback onKeyEvent;
+
+  /// Null when the control is disabled.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: onKeyEvent,
+      child: Semantics(
+        selected: selected,
+        inMutuallyExclusiveGroup: true,
+        button: true,
+        child: InkWell(
+          focusNode: focusNode,
+          onTap: onTap,
+          borderRadius: insetRadius(controlBorderRadius, 3),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: AnimatedDefaultTextStyle(
+                duration: motionDuration(context, 140),
+                style: Theme.of(context).textTheme.labelMedium!.copyWith(
+                  color: onTap == null
+                      ? scheme.onSurfaceVariant.withValues(alpha: .5)
+                      : selected
+                      ? scheme.primary
+                      : scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w400,
+                ),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -508,18 +542,8 @@ class MelonFilterMenu<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
     final on = active ?? selected.isNotEmpty;
     final menu = MenuController();
-    Widget mark(bool value, {bool mixed = false}) => multiple
-        ? FilterCheck(value, mixed: mixed)
-        : SizedBox.square(
-            dimension: 16,
-            child: value
-                ? Icon(Icons.check_rounded, size: 16, color: scheme.primary)
-                : null,
-          );
     // Options with finer choices sit in a grid of centred cells; the finer
     // choices open below the hovered one.
     final cells = sections.any(
@@ -534,162 +558,13 @@ class MelonFilterMenu<T> extends StatelessWidget {
       if (!multiple) menu.close();
     }
 
-    // Grid cells sit Gap.xs + 2 inside the panel, the finer choices Gap.xs
-    // inside theirs; each corner follows the panel's.
-    final cellRadius = insetRadius(panelBorderRadius, Gap.xs + 2);
-    final finerRadius = insetRadius(panelBorderRadius, Gap.xs);
-    ButtonStyle pill(
-      bool on,
-      BorderRadius radius, {
-      bool picked = false,
-      double left = 0,
-    }) => ButtonStyle(
-      padding: WidgetStatePropertyAll(EdgeInsets.only(left: left)),
-      minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
-      backgroundColor: on
-          ? WidgetStatePropertyAll(scheme.primaryContainer)
-          : null,
-      foregroundColor: on || picked
-          ? WidgetStatePropertyAll(
-              on ? scheme.onPrimaryContainer : scheme.primary,
-            )
-          : null,
-      shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: radius),
-      ),
-    );
-    Widget centred(String label, double width, bool bold) => SizedBox(
-      width: width,
-      child: Center(
-        child: Text(
-          label,
-          style: TextStyle(fontWeight: bold ? FontWeight.w700 : null),
-        ),
-      ),
-    );
-    Widget cell(MelonFilterOption<T> option) {
-      final on = selected.contains(option.value);
-      final picked = option.more.any((finer) => selected.contains(finer.value));
-      if (option.more.isEmpty) {
-        return MenuItemButton(
-          style: pill(on, cellRadius),
-          onPressed: () => pick(option.value),
-          child: centred(option.label, width - 4, on),
-        );
-      }
-      // The submenu keeps a gap for its arrow; the same gap on the left
-      // keeps the label centred.
-      final gap = math.max(
-        4.0,
-        12 + Theme.of(context).visualDensity.horizontal * 2,
-      );
-      return SubmenuButton(
-        style: pill(on, cellRadius, picked: picked, left: gap),
-        submenuIcon: const WidgetStatePropertyAll(SizedBox.shrink()),
-        alignmentOffset: const Offset(0, 3),
-        menuStyle: const MenuStyle(
-          alignment: AlignmentDirectional.bottomStart,
-          padding: WidgetStatePropertyAll(EdgeInsets.all(Gap.xs)),
-        ),
-        menuChildren: [
-          Row(
-            children: [
-              for (final finer in option.more)
-                SizedBox(
-                  width: 34,
-                  child: MenuItemButton(
-                    style: pill(selected.contains(finer.value), finerRadius),
-                    onPressed: () => pick(finer.value),
-                    child: centred(
-                      finer.label,
-                      34,
-                      selected.contains(finer.value),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-        // Hovering opens the finer choices; a click picks the option itself.
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => pick(option.value),
-          child: SizedBox(
-            height: 36,
-            child: centred(option.label, width - 4 - gap * 2, on || picked),
-          ),
-        ),
-      );
-    }
-
-    Widget item(MelonFilterOption<T> option) => MenuItemButton(
-      closeOnActivate: !multiple,
-      style: ButtonStyle(
-        minimumSize: WidgetStatePropertyAll(Size(columns == 1 ? 200 : 0, 38)),
-      ),
-      onPressed: option.enabled || selected.contains(option.value)
-          ? () => onToggle(option.value, !selected.contains(option.value))
-          : null,
-      leadingIcon: mark(selected.contains(option.value), mixed: option.mixed),
-      trailingIcon: option.detail == null
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(left: Gap.lg),
-              child: Text(
-                option.detail!,
-                style: small?.copyWith(
-                  color: option.detailColor,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: described ? 320 : 220),
-        child: option.subtitle == null && option.help != null
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      option.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: Gap.xs),
-                  Tooltip(
-                    message: option.help,
-                    child: Icon(
-                      Icons.help_outline_rounded,
-                      size: 15,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              )
-            : option.subtitle == null
-            ? Text(option.label, maxLines: 1, overflow: TextOverflow.ellipsis)
-            : Padding(
-                padding: const EdgeInsets.symmetric(vertical: Gap.sm),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      option.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      option.subtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: small?.copyWith(fontSize: FontSize.caption),
-                    ),
-                  ],
-                ),
-              ),
-      ),
+    Widget item(MelonFilterOption<T> option) => _FilterMenuItem<T>(
+      option: option,
+      selected: selected,
+      multiple: multiple,
+      wide: columns == 1,
+      described: described,
+      onToggle: onToggle,
     );
     return MelonMenuAnchor(
       controller: menu,
@@ -705,14 +580,7 @@ class MelonFilterMenu<T> extends StatelessWidget {
           for (final (index, section) in sections.indexed) ...[
             if (index > 0)
               const Divider(height: 9, indent: Gap.sm, endIndent: Gap.sm),
-            if (section.title case final title?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.md, 2),
-                child: Text(
-                  title,
-                  style: small?.copyWith(fontSize: FontSize.caption),
-                ),
-              ),
+            if (section.title case final title?) _FilterSectionTitle(title),
             if (columns == 1)
               for (final option in section.options) item(option)
             else
@@ -725,7 +593,12 @@ class MelonFilterMenu<T> extends StatelessWidget {
                         child: cells
                             ? Padding(
                                 padding: const EdgeInsets.all(2),
-                                child: cell(option),
+                                child: _FilterMenuCell<T>(
+                                  option: option,
+                                  selected: selected,
+                                  width: width,
+                                  onPick: pick,
+                                ),
                               )
                             : item(option),
                       ),
@@ -734,80 +607,365 @@ class MelonFilterMenu<T> extends StatelessWidget {
           ],
         if (actions.isNotEmpty) ...[
           const Divider(height: 9, indent: Gap.sm, endIndent: Gap.sm),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              for (final (text, action) in actions)
-                TextButton(onPressed: action, child: Text(text)),
-            ],
-          ),
+          _FilterMenuActions(actions),
         ],
       ],
-      builder: (context, controller, _) {
-        void toggle() =>
-            controller.isOpen ? controller.close() : controller.open();
-        final text = on && summary != null ? '$label $summary' : label;
-        final content = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 16),
-              const SizedBox(width: Gap.sm),
-            ],
-            Flexible(
-              child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            if (warning) ...[
-              const SizedBox(width: Gap.xs),
-              Icon(
-                toneIcon(NoticeTone.warning),
-                size: 15,
-                color: toneColor(context, NoticeTone.warning),
-              ),
-            ],
-            const SizedBox(width: Gap.xs),
-            ExpandChevron(open: controller.isOpen, size: 17),
-          ],
-        );
-        return Tooltip(
-          message: tooltip ?? '',
-          child: compact
-              ? TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: on
-                        ? scheme.primary
-                        : scheme.onSurfaceVariant,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: Gap.md),
-                  ),
-                  onPressed: toggle,
-                  child: content,
-                )
-              : TextButton(
-                  style: TextButton.styleFrom(
-                    backgroundColor: on
-                        ? scheme.primaryContainer
-                        : scheme.surfaceContainerHigh,
-                    foregroundColor: on
-                        ? scheme.onPrimaryContainer
-                        : scheme.onSurface,
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: Gap.md),
-                    textStyle: appFont.copyWith(
-                      fontSize: FontSize.body,
-                      fontWeight: FontWeight.w400,
-                    ),
-                  ),
-                  onPressed: toggle,
-                  child: content,
-                ),
-        );
-      },
+      builder: (context, controller, _) => _FilterMenuButton(
+        controller: controller,
+        text: on && summary != null ? '$label $summary' : label,
+        icon: icon,
+        warning: warning,
+        on: on,
+        compact: compact,
+        tooltip: tooltip,
+      ),
     );
   }
 }
 
-/// The check box of a multi-select filter option; [mixed] marks one whose
+class _FilterSectionTitle extends StatelessWidget {
+  const _FilterSectionTitle(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.md, 2),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(fontSize: FontSize.caption),
+    ),
+  );
+}
+
+/// Footer actions of a [MelonFilterMenu], such as "清除".
+class _FilterMenuActions extends StatelessWidget {
+  const _FilterMenuActions(this.actions);
+  final List<(String, VoidCallback)> actions;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.end,
+    children: [
+      for (final (text, action) in actions)
+        TextButton(onPressed: action, child: Text(text)),
+    ],
+  );
+}
+
+/// One row of a [MelonFilterMenu]'s list: its mark, label and detail.
+class _FilterMenuItem<T> extends StatelessWidget {
+  const _FilterMenuItem({
+    required this.option,
+    required this.selected,
+    required this.multiple,
+    required this.wide,
+    required this.described,
+    required this.onToggle,
+  });
+  final MelonFilterOption<T> option;
+  final Set<T> selected;
+  final bool multiple;
+
+  /// One option per row, which keeps the row at least 200 wide.
+  final bool wide;
+  final bool described;
+  final void Function(T value, bool selected) onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final value = selected.contains(option.value);
+    return MenuItemButton(
+      closeOnActivate: !multiple,
+      style: ButtonStyle(
+        minimumSize: WidgetStatePropertyAll(Size(wide ? 200 : 0, 38)),
+      ),
+      onPressed: option.enabled || selected.contains(option.value)
+          ? () => onToggle(option.value, !selected.contains(option.value))
+          : null,
+      leadingIcon: multiple
+          ? FilterCheck(value, mixed: option.mixed)
+          : SizedBox.square(
+              dimension: 16,
+              child: value
+                  ? Icon(Icons.check_rounded, size: 16, color: scheme.primary)
+                  : null,
+            ),
+      trailingIcon: option.detail == null
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(left: Gap.lg),
+              child: Text(
+                option.detail!,
+                style: small?.copyWith(
+                  color: option.detailColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: described ? 320 : 220),
+        child: _FilterOptionLabel(option),
+      ),
+    );
+  }
+}
+
+/// An option's label, with its help behind a question mark or its subtitle
+/// on a second line.
+class _FilterOptionLabel extends StatelessWidget {
+  const _FilterOptionLabel(this.option);
+  final MelonFilterOption<Object?> option;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = option.subtitle;
+    if (subtitle == null && option.help != null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              option.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: Gap.xs),
+          Tooltip(
+            message: option.help,
+            child: Icon(
+              Icons.help_outline_rounded,
+              size: 15,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      );
+    }
+    if (subtitle == null) {
+      return Text(option.label, maxLines: 1, overflow: TextOverflow.ellipsis);
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Gap.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(option.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(fontSize: FontSize.caption),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A centred cell of a [MelonFilterMenu]'s grid; one with finer choices
+/// opens them below it on hover.
+class _FilterMenuCell<T> extends StatelessWidget {
+  const _FilterMenuCell({
+    required this.option,
+    required this.selected,
+    required this.width,
+    required this.onPick,
+  });
+  final MelonFilterOption<T> option;
+  final Set<T> selected;
+  final double width;
+  final ValueChanged<T> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // Grid cells sit Gap.xs + 2 inside the panel, the finer choices Gap.xs
+    // inside theirs; each corner follows the panel's.
+    final cellRadius = insetRadius(panelBorderRadius, Gap.xs + 2);
+    final finerRadius = insetRadius(panelBorderRadius, Gap.xs);
+    final on = selected.contains(option.value);
+    final picked = option.more.any((finer) => selected.contains(finer.value));
+    if (option.more.isEmpty) {
+      return MenuItemButton(
+        style: _pillStyle(scheme, on, cellRadius),
+        onPressed: () => onPick(option.value),
+        child: _CentredLabel(option.label, width: width - 4, bold: on),
+      );
+    }
+    // The submenu keeps a gap for its arrow; the same gap on the left
+    // keeps the label centred.
+    final gap = math.max(
+      4.0,
+      12 + Theme.of(context).visualDensity.horizontal * 2,
+    );
+    return SubmenuButton(
+      style: _pillStyle(scheme, on, cellRadius, picked: picked, left: gap),
+      submenuIcon: const WidgetStatePropertyAll(SizedBox.shrink()),
+      alignmentOffset: const Offset(0, 3),
+      menuStyle: const MenuStyle(
+        alignment: AlignmentDirectional.bottomStart,
+        padding: WidgetStatePropertyAll(EdgeInsets.all(Gap.xs)),
+      ),
+      menuChildren: [
+        Row(
+          children: [
+            for (final finer in option.more)
+              SizedBox(
+                width: 34,
+                child: MenuItemButton(
+                  style: _pillStyle(
+                    scheme,
+                    selected.contains(finer.value),
+                    finerRadius,
+                  ),
+                  onPressed: () => onPick(finer.value),
+                  child: _CentredLabel(
+                    finer.label,
+                    width: 34,
+                    bold: selected.contains(finer.value),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+      // Hovering opens the finer choices; a click picks the option itself.
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onPick(option.value),
+        child: SizedBox(
+          height: 36,
+          child: _CentredLabel(
+            option.label,
+            width: width - 4 - gap * 2,
+            bold: on || picked,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+ButtonStyle _pillStyle(
+  ColorScheme scheme,
+  bool on,
+  BorderRadius radius, {
+  bool picked = false,
+  double left = 0,
+}) => ButtonStyle(
+  padding: WidgetStatePropertyAll(EdgeInsets.only(left: left)),
+  minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
+  backgroundColor: on ? WidgetStatePropertyAll(scheme.primaryContainer) : null,
+  foregroundColor: on || picked
+      ? WidgetStatePropertyAll(on ? scheme.onPrimaryContainer : scheme.primary)
+      : null,
+  shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
+);
+
+class _CentredLabel extends StatelessWidget {
+  const _CentredLabel(this.label, {required this.width, required this.bold});
+  final String label;
+  final double width;
+  final bool bold;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Center(
+      child: Text(
+        label,
+        style: TextStyle(fontWeight: bold ? FontWeight.w700 : null),
+      ),
+    ),
+  );
+}
+
+/// The button opening a [MelonFilterMenu], filled when [on].
+class _FilterMenuButton extends StatelessWidget {
+  const _FilterMenuButton({
+    required this.controller,
+    required this.text,
+    required this.icon,
+    required this.warning,
+    required this.on,
+    required this.compact,
+    required this.tooltip,
+  });
+  final MenuController controller;
+  final String text;
+  final IconData? icon;
+  final bool warning;
+  final bool on;
+  final bool compact;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    void toggle() => controller.isOpen ? controller.close() : controller.open();
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 16),
+          const SizedBox(width: Gap.sm),
+        ],
+        Flexible(
+          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        if (warning) ...[
+          const SizedBox(width: Gap.xs),
+          Icon(
+            toneIcon(NoticeTone.warning),
+            size: 15,
+            color: toneColor(context, NoticeTone.warning),
+          ),
+        ],
+        const SizedBox(width: Gap.xs),
+        ExpandChevron(open: controller.isOpen, size: 17),
+      ],
+    );
+    return Tooltip(
+      message: tooltip ?? '',
+      child: compact
+          ? TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: on ? scheme.primary : scheme.onSurfaceVariant,
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: Gap.md),
+              ),
+              onPressed: toggle,
+              child: content,
+            )
+          : TextButton(
+              style: TextButton.styleFrom(
+                backgroundColor: on
+                    ? scheme.primaryContainer
+                    : scheme.surfaceContainerHigh,
+                foregroundColor: on
+                    ? scheme.onPrimaryContainer
+                    : scheme.onSurface,
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: Gap.md),
+                textStyle: appFont.copyWith(
+                  fontSize: FontSize.body,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+              onPressed: toggle,
+              child: content,
+            ),
+    );
+  }
+}
+
+// The check box of a multi-select filter option; [mixed] marks one whose
 /// choices are partly selected.
 class FilterCheck extends StatelessWidget {
   const FilterCheck(this.value, {super.key, this.mixed = false});

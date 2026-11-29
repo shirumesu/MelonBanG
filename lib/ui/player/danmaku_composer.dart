@@ -158,91 +158,125 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
                   const SizedBox(width: Gap.sm),
                 ],
                 Expanded(
-                  child: TextField(
-                    controller: widget.draft,
+                  child: _DraftField(
+                    draft: widget.draft,
                     focusNode: widget.focusNode,
-                    enabled: blocked == null,
-                    textInputAction: TextInputAction.send,
-                    inputFormatters: [LengthLimitingTextInputFormatter(100)],
-                    onSubmitted: (_) => unawaited(_send()),
-                    cursorColor: Colors.white,
-                    cursorHeight: 15,
-                    style: const TextStyle(
-                      fontSize: FontSize.body,
-                      color: Colors.white,
-                    ),
-                    // The theme's outlines would draw a box inside the pill.
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(
-                        vertical: Gap.sm,
-                      ),
-                      hintText: blocked ?? widget.hint,
-                      hintMaxLines: 1,
-                      hintStyle: const TextStyle(
-                        fontSize: FontSize.body,
-                        color: Colors.white38,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    blocked: blocked,
+                    hint: widget.hint,
+                    onSubmitted: () => unawaited(_send()),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.all(3),
-                  child: Tooltip(
-                    message:
-                        blocked ?? (wait > 0 ? '$wait 秒后才能再发送' : '发送 (Enter)'),
-                    child: Material(
-                      color: sendable ? Colors.white : Colors.transparent,
-                      shape: const StadiumBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: sendable ? () => unawaited(_send()) : null,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: 34,
-                            minHeight: 26,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: Gap.sm,
-                            ),
-                            child: Center(
-                              widthFactor: 1,
-                              child: wait > 0
-                                  ? Text(
-                                      '$wait 秒',
-                                      style: const TextStyle(
-                                        fontSize: FontSize.small,
-                                        color: overlayMuted,
-                                        fontFeatures: [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                    )
-                                  : Icon(
-                                      Icons.send_rounded,
-                                      size: 16,
-                                      color: sendable
-                                          ? overlayInk
-                                          : Colors.white38,
-                                    ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                _SendButton(
+                  message:
+                      blocked ?? (wait > 0 ? '$wait 秒后才能再发送' : '发送 (Enter)'),
+                  wait: wait,
+                  onSend: sendable ? () => unawaited(_send()) : null,
                 ),
               ],
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _DraftField extends StatelessWidget {
+  const _DraftField({
+    required this.draft,
+    required this.focusNode,
+    required this.blocked,
+    required this.hint,
+    required this.onSubmitted,
+  });
+  final TextEditingController draft;
+  final FocusNode focusNode;
+
+  /// Why it cannot send, shown in place of [hint].
+  final String? blocked;
+  final String hint;
+  final VoidCallback onSubmitted;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: draft,
+    focusNode: focusNode,
+    enabled: blocked == null,
+    textInputAction: TextInputAction.send,
+    inputFormatters: [LengthLimitingTextInputFormatter(100)],
+    onSubmitted: (_) => onSubmitted(),
+    cursorColor: Colors.white,
+    cursorHeight: 15,
+    style: const TextStyle(fontSize: FontSize.body, color: Colors.white),
+    // The theme's outlines would draw a box inside the pill.
+    decoration: InputDecoration(
+      isCollapsed: true,
+      filled: false,
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+      contentPadding: const EdgeInsets.symmetric(vertical: Gap.sm),
+      hintText: blocked ?? hint,
+      hintMaxLines: 1,
+      hintStyle: const TextStyle(
+        fontSize: FontSize.body,
+        color: Colors.white38,
+        overflow: TextOverflow.ellipsis,
+      ),
+    ),
+  );
+}
+
+/// Sends while [onSend] is set; during a [wait] it counts the seconds left.
+class _SendButton extends StatelessWidget {
+  const _SendButton({
+    required this.message,
+    required this.wait,
+    required this.onSend,
+  });
+  final String message;
+  final int wait;
+  final VoidCallback? onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final sendable = onSend != null;
+    return Padding(
+      padding: const EdgeInsets.all(3),
+      child: Tooltip(
+        message: message,
+        child: Material(
+          color: sendable ? Colors.white : Colors.transparent,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onSend,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 26),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+                child: Center(
+                  widthFactor: 1,
+                  child: wait > 0
+                      ? Text(
+                          '$wait 秒',
+                          style: const TextStyle(
+                            fontSize: FontSize.small,
+                            color: overlayMuted,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        )
+                      : Icon(
+                          Icons.send_rounded,
+                          size: 16,
+                          color: sendable ? overlayInk : Colors.white38,
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -297,56 +331,85 @@ class _SendStyleMenu extends StatelessWidget {
           ),
         ),
       ),
-      popover: (popover) => Padding(
-        padding: const EdgeInsets.all(Gap.md),
-        child: SizedBox(
-          width: 7 * 26 + 6 * Gap.sm,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              OverlayChoice(
-                value: modes.keys.toList().indexOf(style.mode),
-                options: modes.values.toList(),
-                onChanged: (index) => preferences.sendStyle.value = (
-                  mode: modes.keys.elementAt(index),
-                  color: style.color,
-                ),
+      popover: (popover) =>
+          _SendStylePicker(preferences: preferences, style: style),
+    ),
+  );
+}
+
+class _SendStylePicker extends StatelessWidget {
+  const _SendStylePicker({required this.preferences, required this.style});
+  final DanmakuPreferences preferences;
+  final ({DanmakuMode mode, int color}) style;
+
+  @override
+  Widget build(BuildContext context) {
+    const modes = _SendStyleMenu.modes;
+    return Padding(
+      padding: const EdgeInsets.all(Gap.md),
+      child: SizedBox(
+        width: 7 * 26 + 6 * Gap.sm,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            OverlayChoice(
+              value: modes.keys.toList().indexOf(style.mode),
+              options: modes.values.toList(),
+              onChanged: (index) => preferences.sendStyle.value = (
+                mode: modes.keys.elementAt(index),
+                color: style.color,
               ),
-              const SizedBox(height: Gap.md),
-              Wrap(
-                spacing: Gap.sm,
-                runSpacing: Gap.sm,
-                children: [
-                  for (final color in colors)
-                    Semantics(
-                      selected: color == style.color,
-                      label: '#${color.toRadixString(16).padLeft(6, '0')}',
-                      child: InkWell(
-                        borderRadius: badgeBorderRadius,
-                        onTap: () => preferences.sendStyle.value = (
-                          mode: style.mode,
-                          color: color,
-                        ),
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: Color(0xff000000 | color),
-                            borderRadius: badgeBorderRadius,
-                            border: Border.all(
-                              color: color == style.color
-                                  ? Colors.white
-                                  : Colors.white24,
-                              width: color == style.color ? 2 : 1,
-                            ),
-                          ),
-                        ),
-                      ),
+            ),
+            const SizedBox(height: Gap.md),
+            Wrap(
+              spacing: Gap.sm,
+              runSpacing: Gap.sm,
+              children: [
+                for (final color in _SendStyleMenu.colors)
+                  _ColorSwatch(
+                    color: color,
+                    selected: color == style.color,
+                    onTap: () => preferences.sendStyle.value = (
+                      mode: style.mode,
+                      color: color,
                     ),
-                ],
-              ),
-            ],
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorSwatch extends StatelessWidget {
+  const _ColorSwatch({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+  final int color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    label: '#${color.toRadixString(16).padLeft(6, '0')}',
+    child: InkWell(
+      borderRadius: badgeBorderRadius,
+      onTap: onTap,
+      child: Container(
+        width: 26,
+        height: 26,
+        decoration: BoxDecoration(
+          color: Color(0xff000000 | color),
+          borderRadius: badgeBorderRadius,
+          border: Border.all(
+            color: selected ? Colors.white : Colors.white24,
+            width: selected ? 2 : 1,
           ),
         ),
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/notices.dart';
+import '../../domain/play_candidate.dart';
 import '../../domain/transfer.dart';
 import '../../features/appearance/appearance.dart';
 import '../../features/playback/playback_coordinator.dart';
@@ -119,14 +120,45 @@ class PreparingView extends StatelessWidget {
   /// What leaving the immersive mode is called.
   final String exitLabel;
 
+  /// The cover over the title and what is being opened.
+  List<Widget> _heading() => [
+    SizedBox(
+      width: 96,
+      height: 128,
+      child: CoverFrame(
+        child: SubjectCover(
+          url: preparing.coverUrl,
+          title: preparing.title,
+          id: preparing.subject?.id ?? 0,
+        ),
+      ),
+    ),
+    const SizedBox(height: Gap.lg),
+    Text(
+      preparing.title,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: FontSize.title,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    if (preparing.detail case final detail?) ...[
+      const SizedBox(height: Gap.xs),
+      Text(
+        detail,
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: overlayMuted, fontSize: FontSize.small),
+      ),
+    ],
+  ];
+
   @override
   Widget build(BuildContext context) {
     final failed = preparing.failed;
     final live = _transferLine(task, ByteUnitsScope.of(context));
     final hint = _swarmHint(task);
     final canChoose = preparing.subject != null && preparing.episode != null;
-    const white = Colors.white;
-    const muted = overlayMuted;
     return ColoredBox(
       color: Colors.black,
       child: Center(
@@ -138,109 +170,20 @@ class PreparingView extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(
-                  width: 96,
-                  height: 128,
-                  child: CoverFrame(
-                    child: SubjectCover(
-                      url: preparing.coverUrl,
-                      title: preparing.title,
-                      id: preparing.subject?.id ?? 0,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: Gap.lg),
-                Text(
-                  preparing.title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: white,
-                    fontSize: FontSize.title,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (preparing.detail case final detail?) ...[
-                  const SizedBox(height: Gap.xs),
-                  Text(
-                    detail,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: muted,
-                      fontSize: FontSize.small,
-                    ),
-                  ),
-                ],
+                ..._heading(),
                 const SizedBox(height: Gap.xl),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    MotionSwap(
-                      value: failed == null,
-                      child: failed == null
-                          ? const BusyIndicator(color: white)
-                          : Icon(
-                              toneIcon(NoticeTone.failed),
-                              size: 18,
-                              color: toneColor(
-                                context,
-                                NoticeTone.failed,
-                                glass: true,
-                              ),
-                            ),
-                    ),
-                    const SizedBox(width: Gap.sm),
-                    Flexible(
-                      child: AnimatedSize(
-                        duration: motionDuration(context, 220),
-                        curve: Curves.easeOutCubic,
-                        child: MotionSwap(
-                          value: failed ?? preparing.status,
-                          scale: 1,
-                          milliseconds: 220,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            failed ?? preparing.status ?? '正在查找资源…',
-                            style: const TextStyle(
-                              color: muted,
-                              fontSize: FontSize.body,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                _PreparingStatus(failed: failed, status: preparing.status),
                 if (preparing.source case final source?
                     when failed == null) ...[
                   const SizedBox(height: Gap.xs),
-                  // The source's name stands out from the site listing it.
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        const TextSpan(text: '已选择 '),
-                        if (source.sourceName.isNotEmpty)
-                          TextSpan(
-                            text: '${source.sourceName}  ',
-                            style: const TextStyle(color: white),
-                          ),
-                        TextSpan(text: source.site),
-                      ],
-                    ),
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: muted,
-                      fontSize: FontSize.small,
-                    ),
-                  ),
+                  _ChosenSource(source),
                 ],
                 if (failed == null && live != null) ...[
                   const SizedBox(height: Gap.xs),
                   Text(
                     live,
                     style: const TextStyle(
-                      color: muted,
+                      color: overlayMuted,
                       fontSize: FontSize.small,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -252,7 +195,7 @@ class PreparingView extends StatelessWidget {
                     hint,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
-                      color: muted,
+                      color: overlayMuted,
                       fontSize: FontSize.small,
                     ),
                   ),
@@ -272,6 +215,78 @@ class PreparingView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Busy with the step [status] names, or [failed] with why.
+class _PreparingStatus extends StatelessWidget {
+  const _PreparingStatus({required this.failed, required this.status});
+  final String? failed;
+  final String? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final failed = this.failed;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MotionSwap(
+          value: failed == null,
+          child: failed == null
+              ? const BusyIndicator(color: Colors.white)
+              : Icon(
+                  toneIcon(NoticeTone.failed),
+                  size: 18,
+                  color: toneColor(context, NoticeTone.failed, glass: true),
+                ),
+        ),
+        const SizedBox(width: Gap.sm),
+        Flexible(
+          child: AnimatedSize(
+            duration: motionDuration(context, 220),
+            curve: Curves.easeOutCubic,
+            child: MotionSwap(
+              value: failed ?? status,
+              scale: 1,
+              milliseconds: 220,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                failed ?? status ?? '正在查找资源…',
+                style: const TextStyle(
+                  color: overlayMuted,
+                  fontSize: FontSize.body,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ChosenSource extends StatelessWidget {
+  const _ChosenSource(this.source);
+  final PlayCandidate source;
+
+  // The source's name stands out from the site listing it.
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      children: [
+        const TextSpan(text: '已选择 '),
+        if (source.sourceName.isNotEmpty)
+          TextSpan(
+            text: '${source.sourceName}  ',
+            style: const TextStyle(color: Colors.white),
+          ),
+        TextSpan(text: source.site),
+      ],
+    ),
+    textAlign: TextAlign.center,
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+    style: const TextStyle(color: overlayMuted, fontSize: FontSize.small),
+  );
 }
 
 /// Why playback stopped, with retrying the source or choosing another; with

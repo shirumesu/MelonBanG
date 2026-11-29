@@ -222,54 +222,63 @@ List<TorrentRelease> parseRss(String xml, {required Uri base}) {
   if (document.rootElement.name.local != 'rss') {
     throw const FormatException('资源站未返回有效 RSS');
   }
-  final results = <TorrentRelease>[];
-  for (final item in document.findAllElements('item')) {
-    final attachment = item.getElement('enclosure');
-    final enclosure = attachment?.getAttribute('url')?.trim();
-    final link = item.getElement('link')?.innerText.trim();
-    final magnet = RegExp(r'magnet:\?[^\s<>"\x27]+')
-        .firstMatch(item.innerText)
-        ?.group(0);
-    String? field(String name) => item.childElements
-        .where((e) => e.name.local == name)
-        .firstOrNull
-        ?.innerText
-        .trim();
-    // Nyaa names its .torrent files by number and states the info hash
-    // apart; as a magnet the release merges with other sites' copies.
-    final hash = field('infoHash');
-    final raw =
-        (_isTorrentLocator(enclosure) ||
-                attachment?.getAttribute('type') == 'application/x-bittorrent'
-            ? enclosure
-            : null) ??
-        magnet ??
-        (_isTorrentLocator(link) ? link : null);
-    if (raw == null) continue;
-    final locator = raw.startsWith('magnet:')
-        ? raw
-        : hash != null && RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(hash)
-        ? 'magnet:?xt=urn:btih:${hash.toLowerCase()}'
-        : switch (Uri.tryParse(raw)) {
-            final uri? => base.resolveUri(uri).toString(),
-            null => null,
-          };
-    if (locator == null) continue;
-    results.add(
-      TorrentRelease(
-        title: item.getElement('title')?.innerText.trim() ?? '未命名资源',
-        locator: locator,
-        publishedAt:
-            item.getElement('pubDate')?.innerText ??
-            item.getElement('torrent')?.getElement('pubDate')?.innerText,
-        sizeBytes: int.tryParse(attachment?.getAttribute('length') ?? ''),
-        sizeLabel: field('size'),
-        detailUrl: _webPage(base, link),
-      ),
-    );
-  }
-  return results;
+  return [
+    for (final item in document.findAllElements('item'))
+      ?_rssRelease(item, base),
+  ];
 }
+
+TorrentRelease? _rssRelease(XmlElement item, Uri base) {
+  final locator = _rssLocator(item, base);
+  if (locator == null) return null;
+  return TorrentRelease(
+    title: item.getElement('title')?.innerText.trim() ?? '未命名资源',
+    locator: locator,
+    publishedAt:
+        item.getElement('pubDate')?.innerText ??
+        item.getElement('torrent')?.getElement('pubDate')?.innerText,
+    sizeBytes: int.tryParse(
+      item.getElement('enclosure')?.getAttribute('length') ?? '',
+    ),
+    sizeLabel: _childText(item, 'size'),
+    detailUrl: _webPage(base, item.getElement('link')?.innerText.trim()),
+  );
+}
+
+/// The magnet or .torrent address of feed [item], resolved against [base].
+String? _rssLocator(XmlElement item, Uri base) {
+  final attachment = item.getElement('enclosure');
+  final enclosure = attachment?.getAttribute('url')?.trim();
+  final link = item.getElement('link')?.innerText.trim();
+  final magnet = RegExp(r'magnet:\?[^\s<>"\x27]+')
+      .firstMatch(item.innerText)
+      ?.group(0);
+  // Nyaa names its .torrent files by number and states the info hash
+  // apart; as a magnet the release merges with other sites' copies.
+  final hash = _childText(item, 'infoHash');
+  final raw =
+      (_isTorrentLocator(enclosure) ||
+              attachment?.getAttribute('type') == 'application/x-bittorrent'
+          ? enclosure
+          : null) ??
+      magnet ??
+      (_isTorrentLocator(link) ? link : null);
+  if (raw == null) return null;
+  return raw.startsWith('magnet:')
+      ? raw
+      : hash != null && RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(hash)
+      ? 'magnet:?xt=urn:btih:${hash.toLowerCase()}'
+      : switch (Uri.tryParse(raw)) {
+          final uri? => base.resolveUri(uri).toString(),
+          null => null,
+        };
+}
+
+String? _childText(XmlElement item, String name) => item.childElements
+    .where((e) => e.name.local == name)
+    .firstOrNull
+    ?.innerText
+    .trim();
 
 /// [link] resolved against [base] when it is a web page: release pages
 /// open in the browser, and a feed's link may be anything.

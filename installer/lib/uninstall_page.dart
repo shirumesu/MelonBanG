@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -44,18 +45,24 @@ class _UninstallPageState extends State<UninstallPage> {
   }
 
   Future<void> start() async {
-    if (await isRunning(uninstaller.location)) {
+    final running = await isRunning(uninstaller.location);
+    if (!mounted) return;
+    if (running) {
       setState(() => step = _Step.waiting);
       // Continues by itself once the program has exited.
-      waiting = Timer.periodic(const Duration(seconds: 1), (timer) async {
-        if (!await isRunning(uninstaller.location)) {
-          timer.cancel();
-          if (step == _Step.waiting) unawaited(remove());
-        }
-      });
+      waiting = Timer.periodic(
+        const Duration(seconds: 1),
+        (timer) => unawaited(_removeOnceExited(timer)),
+      );
       return;
     }
     await remove();
+  }
+
+  Future<void> _removeOnceExited(Timer timer) async {
+    if (await isRunning(uninstaller.location)) return;
+    timer.cancel();
+    if (mounted && step == _Step.waiting) unawaited(remove());
   }
 
   void cancelWaiting() {
@@ -70,20 +77,23 @@ class _UninstallPageState extends State<UninstallPage> {
     });
     List<String> left;
     try {
-      left = await uninstaller.uninstall(
-        wipe: wipe,
-        onProgress: (value, name) => setState(() {
-          progress = value;
-          task = name;
-        }),
-      );
+      left = await uninstaller.uninstall(wipe: wipe, onProgress: _showProgress);
     } on Object {
       // The page must not stay on the progress it cannot close.
       left = [uninstaller.location];
     }
+    if (!mounted) return;
     setState(() {
       this.left = left;
       step = left.isEmpty ? _Step.done : _Step.failed;
+    });
+  }
+
+  void _showProgress(double value, String name) {
+    if (!mounted) return;
+    setState(() {
+      progress = value;
+      task = name;
     });
   }
 
@@ -152,15 +162,15 @@ class _UninstallPageState extends State<UninstallPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            const SetupButton(
+            SetupButton(
               '取消',
-              onPressed: closeWindow,
+              onPressed: () => unawaited(closeWindow()),
               style: ActionStyle.ghost,
             ),
             const SizedBox(width: 10),
             SetupButton(
               wipe ? '卸载并删除数据' : '卸载',
-              onPressed: start,
+              onPressed: () => unawaited(start()),
               style: wipe ? ActionStyle.danger : ActionStyle.ink,
             ),
           ],
@@ -242,11 +252,11 @@ class _UninstallPageState extends State<UninstallPage> {
         ),
       ),
       const Spacer(),
-      const Rise(
+      Rise(
         2,
         Align(
           alignment: Alignment.centerRight,
-          child: SetupButton('完成', onPressed: closeWindow),
+          child: SetupButton('完成', onPressed: () => unawaited(closeWindow())),
         ),
       ),
     ],
@@ -257,7 +267,7 @@ class _UninstallPageState extends State<UninstallPage> {
     children: [
       const Rise(0, Text('还有文件没删掉', style: heading)),
       const SizedBox(height: 10),
-      const Rise(1, Text('有些文件正被其他程序占用，可以稍后手动删除这些文件夹：', style: intro)),
+      const Rise(1, Text('有些文件正被其他程序占用，可以稍后手动删除这些文件或文件夹：', style: intro)),
       const SizedBox(height: 16),
       Rise(
         2,
@@ -276,11 +286,15 @@ class _UninstallPageState extends State<UninstallPage> {
           children: [
             SetupButton(
               '打开文件夹',
-              onPressed: () => openLink(left.first),
+              onPressed: () => openLink(
+                FileSystemEntity.isFileSync(left.first)
+                    ? File(left.first).parent.path
+                    : left.first,
+              ),
               style: ActionStyle.ghost,
             ),
             const SizedBox(width: 10),
-            const SetupButton('完成', onPressed: closeWindow),
+            SetupButton('完成', onPressed: () => unawaited(closeWindow())),
           ],
         ),
       ),

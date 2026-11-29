@@ -280,81 +280,151 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
       .where((value) => value.isNotEmpty)
       .toSet()
       .toList();
-  final labels = <String>[];
-  final warnings = <String>[];
   final outputText = normalized.replaceAll(_sourceQuality, '');
-  final qualities = <String>{
-    if (_token(r'720p|1280\s*[x×*]\s*720').hasMatch(outputText)) '720p',
-    if (_token(r'1080p|1920\s*[x×*]\s*1080').hasMatch(outputText)) '1080p',
-    if (_token(r'(?:AI)?(?:2160p|4k)|(?:3840|4096)\s*[x×*]\s*2160')
-        .hasMatch(outputText))
-      '4K',
-  };
+  final qualities = _qualities(outputText);
   final quality = qualities.length == 1 ? qualities.single : null;
   final noChinese = _noChinese.hasMatch(normalized);
-  final languages = {
-    for (final entry in _languagePatterns.entries)
-      if (entry.value.any((pattern) => pattern.hasMatch(normalized)))
-        if (!(noChinese && resourceLanguages.contains(entry.key))) entry.key,
-  };
+  final languages = _languages(normalized, noChinese: noChinese);
+  // The forms describe Chinese subtitles, which it has none of.
   final subtitleForms = {
-    for (final form in const ['内封', '内嵌', '外挂'])
-      if (normalized.contains(form)) form,
+    if (!noChinese)
+      for (final form in const ['内封', '内嵌', '外挂'])
+        if (normalized.contains(form)) form,
   };
-  labels.addAll(qualities);
-  // Upscaled rips: `[CR WebRip AI2160p]` beside the group's own 1080p.
-  if (_token('AI(?:2160p|4k)').hasMatch(outputText)) labels.add('AI 超分');
-  if (_sourceQuality.hasMatch(normalized)) {
-    labels.add('${_sourceQuality.firstMatch(normalized)!.group(0)}（片源）');
+  final subtitleLabels = noChinese ? ['无中文字幕'] : _subtitleLabels(normalized);
+  // Bahamut streams carry burned-in traditional subtitles, which rips of
+  // them seldom state in full.
+  if (!noChinese && _token('Baha').hasMatch(normalized)) {
+    _assumeBahaSubtitles(languages, subtitleForms, subtitleLabels);
   }
-  if (qualities.length > 1) warnings.add('画质不确定');
-  final format = _format.firstMatch(normalized)?.group(0)?.toUpperCase();
-  if (format != null) {
-    labels.add(switch (format) {
+  final labels = [
+    ..._qualityLabels(normalized, outputText, qualities),
+    ?_formatLabel(normalized),
+    ..._codecLabels(normalized),
+    ...subtitleLabels,
+  ];
+  final first = _leadBlock(title);
+  final prefix = _creditPrefix(title, first);
+  final titleCredits = _titleCredits(prefix);
+  final episode = _episodeOf(normalized, first?.start);
+  final display = _displayTitle(
+    title,
+    first?.start,
+    titleCredits: titleCredits,
+    sourceGroups: sourceGroups,
+  );
+  final season = resourceSeason(normalized);
+  final credit =
+      prefix == null || _technical.hasMatch(simplifiedChinese(prefix))
+      ? null
+      : prefix.trim();
+  return ResourceTitleInfo(
+    title: title,
+    displayTitle: display,
+    quality: quality,
+    qualities: qualities,
+    languages: languages,
+    subtitleForms: subtitleForms,
+    bilingual:
+        !noChinese &&
+        languages.contains('日文') &&
+        (languages.any(resourceLanguages.contains) ||
+            RegExp('中日|日中').hasMatch(normalized)),
+    noChinese: noChinese,
+    labels: labels.toSet().toList(),
+    warnings: [
+      if (qualities.length > 1) '画质不确定',
+      if (episode.conflict) '集数范围有误',
+    ],
+    sourceGroups: sourceGroups,
+    titleCredits: titleCredits,
+    episodeLabel: episode.label,
+    episodeConflict: episode.conflict,
+    episode: episode.number,
+    absoluteEpisode: episode.absolute,
+    season: season,
+    credit: credit,
+    series: _series(credit ?? sourceGroups.firstOrNull, season, episode),
+    platforms: _platformsOf(normalized),
+    subtitles: ([
+      ...languages,
+      ...subtitleForms,
+      ...subtitleLabels.toSet(),
+    ]..sort()).join('|'),
+  );
+}
+
+Set<String> _qualities(String outputText) => {
+  if (_token(r'720p|1280\s*[x×*]\s*720').hasMatch(outputText)) '720p',
+  if (_token(r'1080p|1920\s*[x×*]\s*1080').hasMatch(outputText)) '1080p',
+  if (_token(r'(?:AI)?(?:2160p|4k)|(?:3840|4096)\s*[x×*]\s*2160')
+      .hasMatch(outputText))
+    '4K',
+};
+
+Set<String> _languages(String normalized, {required bool noChinese}) => {
+  for (final entry in _languagePatterns.entries)
+    if (entry.value.any((pattern) => pattern.hasMatch(normalized)))
+      if (!(noChinese && resourceLanguages.contains(entry.key))) entry.key,
+};
+
+List<String> _qualityLabels(
+  String normalized,
+  String outputText,
+  Set<String> qualities,
+) => [
+  ...qualities,
+  // Upscaled rips: `[CR WebRip AI2160p]` beside the group's own 1080p.
+  if (_token('AI(?:2160p|4k)').hasMatch(outputText)) 'AI 超分',
+  if (_sourceQuality.firstMatch(normalized) case final source?)
+    '${source.group(0)}（片源）',
+];
+
+String? _formatLabel(String normalized) =>
+    switch (_format.firstMatch(normalized)?.group(0)?.toUpperCase()) {
+      null => null,
       'BDRIP' => 'BDRip',
       'BDREMUX' => 'BDRemux',
       'WEBRIP' => 'WebRip',
       'WEB DL' => 'WEB-DL',
-      _ => format,
-    });
-  }
+      final format => format,
+    };
+
+List<String> _codecLabels(String normalized) => [
   for (final codec in [
     ('HEVC', 'HEVC|x265|H[ ._-]?265'),
     ('AVC', 'AVC|x264|H[ ._-]?264'),
     ('AV1', 'AV1'),
     ('10bit', '10[- ]?bit|yuv420p10'),
     ('8bit', '8[- ]?bit|yuv420p8'),
-  ]) {
-    if (_token(codec.$2).hasMatch(normalized)) labels.add(codec.$1);
-  }
-  final subtitle = RegExp(
-    '(?:内封)?(?:简繁日|简繁|简日|繁日|简体中文|繁体中文|简体|繁体|简中|繁中|粤日)(?:中文)?(?:双语|多语)?(?:内封|内嵌|外挂)?(?:字幕)?',
-  );
-  final subtitleLabels = [
-    ...subtitle.allMatches(normalized).map((m) => m.group(0)!),
-    if (!subtitle.hasMatch(normalized))
-      for (final language in ['CHS', 'CHT', 'GB', 'BIG5', 'VOSTFR'])
-        if (_token(language).hasMatch(normalized)) language,
-  ];
-  // The forms describe Chinese subtitles, which it has none of.
-  if (noChinese) {
-    subtitleForms.clear();
-    subtitleLabels
-      ..clear()
-      ..add('无中文字幕');
-  }
-  // Bahamut streams carry burned-in traditional subtitles, which rips of
-  // them seldom state in full.
-  if (!noChinese && _token('Baha').hasMatch(normalized)) {
-    final stated = [
-      if (languages.isEmpty) '繁体',
-      if (subtitleForms.isEmpty) '内嵌',
-    ];
-    if (languages.isEmpty) languages.add('繁体');
-    if (subtitleForms.isEmpty) subtitleForms.add('内嵌');
-    if (stated.isNotEmpty) subtitleLabels.add(stated.join());
-  }
-  labels.addAll(subtitleLabels);
+  ])
+    if (_token(codec.$2).hasMatch(normalized)) codec.$1,
+];
+
+final _subtitleWording = RegExp(
+  '(?:内封)?(?:简繁日|简繁|简日|繁日|简体中文|繁体中文|简体|繁体|简中|繁中|粤日)(?:中文)?(?:双语|多语)?(?:内封|内嵌|外挂)?(?:字幕)?',
+);
+
+List<String> _subtitleLabels(String normalized) => [
+  ..._subtitleWording.allMatches(normalized).map((m) => m.group(0)!),
+  if (!_subtitleWording.hasMatch(normalized))
+    for (final language in ['CHS', 'CHT', 'GB', 'BIG5', 'VOSTFR'])
+      if (_token(language).hasMatch(normalized)) language,
+];
+
+void _assumeBahaSubtitles(
+  Set<String> languages,
+  Set<String> subtitleForms,
+  List<String> subtitleLabels,
+) {
+  final stated = [if (languages.isEmpty) '繁体', if (subtitleForms.isEmpty) '内嵌'];
+  if (languages.isEmpty) languages.add('繁体');
+  if (subtitleForms.isEmpty) subtitleForms.add('内嵌');
+  if (stated.isNotEmpty) subtitleLabels.add(stated.join());
+}
+
+/// The first bracket of [title] past repost markers.
+RegExpMatch? _leadBlock(String title) {
   final blocks = _brackets.allMatches(title).toList();
   // Reposts lead with a marker before the group's own title: [搬運][ANi].
   var lead = 0;
@@ -366,91 +436,126 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
           .isEmpty) {
     lead++;
   }
-  final first = blocks.elementAtOrNull(lead);
-  final prefix =
-      first != null &&
-          title
-              .substring(0, first.start)
-              .replaceAll(_brackets, '')
-              .trim()
-              .isEmpty
-      ? (first.group(1) ?? first.group(2) ?? first.group(3))!
-      : null;
-  final titleCredits =
-      prefix != null &&
-          !_technical.hasMatch(simplifiedChinese(prefix)) &&
-          RegExp('[&＆]').hasMatch(prefix)
-      ? prefix.split(RegExp(r'\s*[&＆]\s*')).where((e) => e.isNotEmpty).toList()
-      : <String>[];
+  return blocks.elementAtOrNull(lead);
+}
 
-  String? episodeLabel;
-  double? episode;
-  double? absoluteEpisode;
-  var episodeConflict = false;
-  // Long-running shows reach four digits, which only count written as
-  // 第1218集 so a year such as [2026] is not taken for an episode.
+String? _creditPrefix(String title, RegExpMatch? first) =>
+    first != null &&
+        title.substring(0, first.start).replaceAll(_brackets, '').trim().isEmpty
+    ? (first.group(1) ?? first.group(2) ?? first.group(3))!
+    : null;
+
+List<String> _titleCredits(String? prefix) =>
+    prefix != null &&
+        !_technical.hasMatch(simplifiedChinese(prefix)) &&
+        RegExp('[&＆]').hasMatch(prefix)
+    ? prefix.split(RegExp(r'\s*[&＆]\s*')).where((e) => e.isNotEmpty).toList()
+    : <String>[];
+
+class _Episode {
+  const _Episode({
+    this.label,
+    this.number,
+    this.absolute,
+    this.conflict = false,
+    this.ranged = false,
+  });
+
+  final String? label;
+  final double? number;
+  final double? absolute;
+  final bool conflict;
+  final bool ranged;
+}
+
+// Long-running shows reach four digits, which only count written as
+// 第1218集 so a year such as [2026] is not taken for an episode.
+final _episodeRange = RegExp(
+  r'(?:[\[【〖|]\s*第?)(\d{1,3})\s*[-–~～]\s*(\d{1,3})(?:话|集)?(?:\s*\+\s*SP[x×]?(\d+))?',
+  caseSensitive: false,
+);
+final _longEpisodeRange = RegExp(
+  r'[\[【〖|]\s*第(\d{4})\s*[-–~～]\s*(\d{4})\s*[话集](?:\s*\+\s*SP[x×]?(\d+))?',
+  caseSensitive: false,
+);
+
+_Episode _episodeOf(String normalized, int? firstStart) {
   final range =
-      RegExp(
-        r'(?:[\[【〖|]\s*第?)(\d{1,3})\s*[-–~～]\s*(\d{1,3})(?:话|集)?(?:\s*\+\s*SP[x×]?(\d+))?',
-        caseSensitive: false,
-      ).firstMatch(normalized) ??
-      RegExp(
-        r'[\[【〖|]\s*第(\d{4})\s*[-–~～]\s*(\d{4})\s*[话集](?:\s*\+\s*SP[x×]?(\d+))?',
-        caseSensitive: false,
-      ).firstMatch(normalized);
-  final special = _token(r'SP(?:v\d+)?').firstMatch(normalized);
+      _episodeRange.firstMatch(normalized) ??
+      _longEpisodeRange.firstMatch(normalized);
   if (range != null) {
-    final start = int.parse(range.group(1)!);
-    final end = int.parse(range.group(2)!);
-    episodeConflict = start > end;
-    episodeLabel =
-        '${range.group(1)}–${range.group(2)}'
-        '${range.group(3) == null ? '' : ' + SP×${range.group(3)}'}';
-    if (episodeConflict) warnings.add('集数范围有误');
-  } else if (special != null) {
-    episodeLabel = '特别篇 ${special.group(0)}';
-  } else {
-    final seasonEpisode = RegExp(
-      r'\bS(\d{1,2})E(\d{1,3})\b',
-      caseSensitive: false,
-    ).firstMatch(normalized);
-    // [12] [第12话] [03(51)] [12 END], [07+ES07] with an extra short after
-    // the episode, " - 12", " - 03(51) " and EP12.
-    final single =
-        RegExp(
-              r'[\[【〖]\s*第?(\d{1,3}(?:\.5)?)(?:\((\d{1,4})\))?(?:话|集|(?:\s*(?:v\d|END|完))?(?:\s*\+\s*[a-z]{1,3}\d{0,3})?(?:\s*[\]】〗]|\s*[-–]\s*[^\d]))|\s-\s?(\d{1,3}(?:\.5)?)(?:\((\d{1,4})\))?(?:\s*(?:v\d|END|完))?(?=[\s\[(【]|$)|(?<![a-z])EP\s?(\d{1,3})(?!\d)',
-              caseSensitive: false,
-            )
-            .allMatches(normalized)
-            .where((match) => match.start != first?.start)
-            .firstOrNull;
-    final long = RegExp(r'[\[【〖]\s*第(\d{4})[话集]')
-        .allMatches(normalized)
-        .where((match) => match.start != first?.start)
-        .firstOrNull;
-    if (seasonEpisode != null) {
-      episodeLabel = 'S${seasonEpisode.group(1)} 第 ${seasonEpisode.group(2)} 话';
-      episode = double.parse(seasonEpisode.group(2)!);
-    } else if (single != null) {
-      final number = single.group(1) ?? single.group(3) ?? single.group(5)!;
-      final across = single.group(2) ?? single.group(4);
-      episode = double.parse(number);
-      absoluteEpisode = across == null ? null : double.parse(across);
-      episodeLabel = across == null ? '第 $number 话' : '$number($across)';
-    } else if (long != null) {
-      episode = double.parse(long.group(1)!);
-      episodeLabel = '第 ${long.group(1)} 话';
-    } else if (_token('MOVIE').hasMatch(normalized) ||
-        normalized.contains('剧场版')) {
-      episodeLabel = '剧场版';
-    }
+    return _Episode(
+      label:
+          '${range.group(1)}–${range.group(2)}'
+          '${range.group(3) == null ? '' : ' + SP×${range.group(3)}'}',
+      conflict: int.parse(range.group(1)!) > int.parse(range.group(2)!),
+      ranged: true,
+    );
   }
+  if (_token(r'SP(?:v\d+)?').firstMatch(normalized) case final special?) {
+    return _Episode(label: '特别篇 ${special.group(0)}');
+  }
+  return _singleEpisode(normalized, firstStart);
+}
 
+// [12] [第12话] [03(51)] [12 END], [07+ES07] with an extra short after
+// the episode, " - 12", " - 03(51) " and EP12.
+final _singleEpisodePattern = RegExp(
+  r'[\[【〖]\s*第?(\d{1,3}(?:\.5)?)(?:\((\d{1,4})\))?(?:话|集|(?:\s*(?:v\d|END|完))?(?:\s*\+\s*[a-z]{1,3}\d{0,3})?(?:\s*[\]】〗]|\s*[-–]\s*[^\d]))|\s-\s?(\d{1,3}(?:\.5)?)(?:\((\d{1,4})\))?(?:\s*(?:v\d|END|完))?(?=[\s\[(【]|$)|(?<![a-z])EP\s?(\d{1,3})(?!\d)',
+  caseSensitive: false,
+);
+
+_Episode _singleEpisode(String normalized, int? firstStart) {
+  final seasonEpisode = RegExp(
+    r'\bS(\d{1,2})E(\d{1,3})\b',
+    caseSensitive: false,
+  ).firstMatch(normalized);
+  if (seasonEpisode != null) {
+    return _Episode(
+      label: 'S${seasonEpisode.group(1)} 第 ${seasonEpisode.group(2)} 话',
+      number: double.parse(seasonEpisode.group(2)!),
+    );
+  }
+  final single = _singleEpisodePattern
+      .allMatches(normalized)
+      .where((match) => match.start != firstStart)
+      .firstOrNull;
+  if (single != null) {
+    final number = single.group(1) ?? single.group(3) ?? single.group(5)!;
+    final across = single.group(2) ?? single.group(4);
+    return _Episode(
+      label: across == null ? '第 $number 话' : '$number($across)',
+      number: double.parse(number),
+      absolute: across == null ? null : double.parse(across),
+    );
+  }
+  final long = RegExp(r'[\[【〖]\s*第(\d{4})[话集]')
+      .allMatches(normalized)
+      .where((match) => match.start != firstStart)
+      .firstOrNull;
+  if (long != null) {
+    return _Episode(
+      label: '第 ${long.group(1)} 话',
+      number: double.parse(long.group(1)!),
+    );
+  }
+  if (_token('MOVIE').hasMatch(normalized) || normalized.contains('剧场版')) {
+    return const _Episode(label: '剧场版');
+  }
+  return const _Episode();
+}
+
+String _displayTitle(
+  String title,
+  int? firstStart, {
+  required List<String> titleCredits,
+  required List<String> sourceGroups,
+}) {
   var display = title.replaceAllMapped(_brackets, (match) {
     final text = (match.group(1) ?? match.group(2) ?? match.group(3))!.trim();
     final normalizedBlock = simplifiedChinese(text);
     final credit =
-        match.start == first?.start &&
+        match.start == firstStart &&
         (titleCredits.isNotEmpty ||
             sourceGroups.contains(text) ||
             RegExp(
@@ -458,7 +563,7 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
               caseSensitive: false,
             ).hasMatch(text));
     final episodeBlock =
-        match.start != first?.start &&
+        match.start != firstStart &&
         RegExp(
           r'^(?:第?\d{1,3}(?:\s*[-–~～]\s*\d{1,3})?(?:话|集)?(?:\s*\+\s*SP[x×]?\d+)?|20\d{2})$',
           caseSensitive: false,
@@ -479,55 +584,22 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
     '',
   );
   display = display.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (display.isEmpty) display = title;
-  final season = resourceSeason(normalized);
-  final credit =
-      prefix == null || _technical.hasMatch(simplifiedChinese(prefix))
-      ? null
-      : prefix.trim();
-  final platforms = {
-    for (final match in _platform.allMatches(normalized))
-      _platforms.firstWhere(
-        (name) => name.toLowerCase() == match.group(0)!.toLowerCase(),
-      ),
-  }.toList()..sort();
-  final releaser = credit ?? sourceGroups.firstOrNull;
-  final series =
-      (episode == null && range == null) || releaser == null || releaser.isEmpty
-      ? null
-      : [simplifiedChinese(releaser).toLowerCase(), season ?? ''].join('|');
-  return ResourceTitleInfo(
-    title: title,
-    displayTitle: display,
-    quality: quality,
-    qualities: qualities,
-    languages: languages,
-    subtitleForms: subtitleForms,
-    bilingual:
-        !noChinese &&
-        languages.contains('日文') &&
-        (languages.any(resourceLanguages.contains) ||
-            RegExp('中日|日中').hasMatch(normalized)),
-    noChinese: noChinese,
-    labels: labels.toSet().toList(),
-    warnings: warnings,
-    sourceGroups: sourceGroups,
-    titleCredits: titleCredits,
-    episodeLabel: episodeLabel,
-    episodeConflict: episodeConflict,
-    episode: episode,
-    absoluteEpisode: absoluteEpisode,
-    season: season,
-    credit: credit,
-    series: series,
-    platforms: platforms,
-    subtitles: ([
-      ...languages,
-      ...subtitleForms,
-      ...subtitleLabels.toSet(),
-    ]..sort()).join('|'),
-  );
+  return display.isEmpty ? title : display;
 }
+
+String? _series(String? releaser, int? season, _Episode episode) =>
+    (episode.number == null && !episode.ranged) ||
+        releaser == null ||
+        releaser.isEmpty
+    ? null
+    : [simplifiedChinese(releaser).toLowerCase(), season ?? ''].join('|');
+
+List<String> _platformsOf(String normalized) => {
+  for (final match in _platform.allMatches(normalized))
+    _platforms.firstWhere(
+      (name) => name.toLowerCase() == match.group(0)!.toLowerCase(),
+    ),
+}.toList()..sort();
 
 /// What a title leaves unstated of the selections: each non-empty selection
 /// must overlap its annotations or find none stated; [resourceBilingual]

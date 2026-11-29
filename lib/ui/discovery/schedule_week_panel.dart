@@ -312,7 +312,6 @@ class _DayCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final background = selected
         ? Color.alphaBlend(
@@ -324,15 +323,6 @@ class _DayCell extends StatelessWidget {
     final quiet = selected
         ? scheme.onPrimaryContainer.withValues(alpha: .8)
         : scheme.onSurfaceVariant;
-    final empty = day.listed.isEmpty && day.folded == 0;
-    // The three covers most watched on Bangumi stand for the day.
-    final covers = [...day.listed]
-      ..sort(
-        (a, b) => (b.subject.collectionStats[CollectionStatus.watching] ?? 0)
-            .compareTo(
-              a.subject.collectionStats[CollectionStatus.watching] ?? 0,
-            ),
-      );
     return Semantics(
       selected: selected,
       button: true,
@@ -353,136 +343,12 @@ class _DayCell extends StatelessWidget {
                     Gap.md,
                     Gap.md,
                   ),
-                  child: Opacity(
-                    opacity: empty ? .7 : 1,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Text(
-                              day.label,
-                              style: TextStyle(
-                                fontSize: FontSize.emphasis,
-                                fontWeight: FontWeight.w700,
-                                color: ink,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            if (constraints.maxWidth >= 120)
-                              Flexible(
-                                child: Text(
-                                  '${day.date.month}/${day.date.day}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.clip,
-                                  style: small?.copyWith(
-                                    color: quiet,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            const Spacer(),
-                            if (day.today)
-                              Text(
-                                '今天',
-                                style: TextStyle(
-                                  fontSize: FontSize.caption,
-                                  color: coralInk(dark),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: Gap.sm),
-                        SizedBox(
-                          height: 38,
-                          child: empty
-                              ? Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    '本日无放送',
-                                    style: small?.copyWith(color: quiet),
-                                  ),
-                                )
-                              : Row(
-                                  children: [
-                                    ScheduleCoverStack(
-                                      slots: covers.take(
-                                        switch (constraints.maxWidth) {
-                                          >= 160 => 3,
-                                          >= 140 => 2,
-                                          >= 122 => 1,
-                                          _ => 0,
-                                        },
-                                      ).toList(),
-                                      ring: background,
-                                    ),
-                                    if (constraints.maxWidth >= 122)
-                                      const SizedBox(width: Gap.sm),
-                                    Flexible(
-                                      child: Text.rich(
-                                        TextSpan(
-                                          children: [
-                                            TextSpan(
-                                              text: '${day.listed.length} 部',
-                                              style: TextStyle(color: ink),
-                                            ),
-                                            if (day.folded > 0)
-                                              TextSpan(
-                                                text: ' +${day.folded}',
-                                                style: small?.copyWith(
-                                                  color: quiet,
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.clip,
-                                        style: const TextStyle(
-                                          fontSize: FontSize.body,
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 16,
-                          child: day.watching == 0
-                              ? null
-                              : Row(
-                                  children: [
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        color: accentOf(context).accent,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        '在追 ${day.watching}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.clip,
-                                        style: small?.copyWith(
-                                          color: scheme.primary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ],
-                    ),
+                  child: _DayContent(
+                    day: day,
+                    width: constraints.maxWidth,
+                    ink: ink,
+                    quiet: quiet,
+                    ring: background,
                   ),
                 ),
                 Positioned(
@@ -510,4 +376,207 @@ class _DayCell extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A day cell's lines, faded when the day has no shows.
+class _DayContent extends StatelessWidget {
+  const _DayContent({
+    required this.day,
+    required this.width,
+    required this.ink,
+    required this.quiet,
+    required this.ring,
+  });
+  final ScheduleDaySummary day;
+  final double width;
+  final Color ink;
+  final Color quiet;
+  final Color ring;
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = day.listed.isEmpty && day.folded == 0;
+    return Opacity(
+      opacity: empty ? .7 : 1,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _DayHead(day: day, width: width, ink: ink, quiet: quiet),
+          const SizedBox(height: Gap.sm),
+          SizedBox(
+            height: 38,
+            child: empty
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '本日无放送',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: quiet),
+                    ),
+                  )
+                : _DayShows(
+                    day: day,
+                    width: width,
+                    ink: ink,
+                    quiet: quiet,
+                    ring: ring,
+                  ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 16,
+            child: day.watching == 0 ? null : _DayWatching(day.watching),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The weekday and date of a day cell, and 今天.
+class _DayHead extends StatelessWidget {
+  const _DayHead({
+    required this.day,
+    required this.width,
+    required this.ink,
+    required this.quiet,
+  });
+  final ScheduleDaySummary day;
+  final double width;
+  final Color ink;
+  final Color quiet;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
+    children: [
+      Text(
+        day.label,
+        style: TextStyle(
+          fontSize: FontSize.emphasis,
+          fontWeight: FontWeight.w700,
+          color: ink,
+        ),
+      ),
+      const SizedBox(width: 6),
+      if (width >= 120)
+        Flexible(
+          child: Text(
+            '${day.date.month}/${day.date.day}',
+            maxLines: 1,
+            overflow: TextOverflow.clip,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: quiet,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      const Spacer(),
+      if (day.today)
+        Text(
+          '今天',
+          style: TextStyle(
+            fontSize: FontSize.caption,
+            color: coralInk(Theme.of(context).brightness == Brightness.dark),
+          ),
+        ),
+    ],
+  );
+}
+
+/// A day cell's covers and how many shows it lists and folds.
+class _DayShows extends StatelessWidget {
+  const _DayShows({
+    required this.day,
+    required this.width,
+    required this.ink,
+    required this.quiet,
+    required this.ring,
+  });
+  final ScheduleDaySummary day;
+  final double width;
+  final Color ink;
+  final Color quiet;
+  final Color ring;
+
+  @override
+  Widget build(BuildContext context) {
+    // The three covers most watched on Bangumi stand for the day.
+    final covers = [...day.listed]
+      ..sort(
+        (a, b) => (b.subject.collectionStats[CollectionStatus.watching] ?? 0)
+            .compareTo(
+              a.subject.collectionStats[CollectionStatus.watching] ?? 0,
+            ),
+      );
+    return Row(
+      children: [
+        ScheduleCoverStack(
+          slots: covers.take(switch (width) {
+            >= 160 => 3,
+            >= 140 => 2,
+            >= 122 => 1,
+            _ => 0,
+          }).toList(),
+          ring: ring,
+        ),
+        if (width >= 122) const SizedBox(width: Gap.sm),
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '${day.listed.length} 部',
+                  style: TextStyle(color: ink),
+                ),
+                if (day.folded > 0)
+                  TextSpan(
+                    text: ' +${day.folded}',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: quiet),
+                  ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.clip,
+            style: const TextStyle(
+              fontSize: FontSize.body,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// How many of a day's shows the user is watching.
+class _DayWatching extends StatelessWidget {
+  const _DayWatching(this.count);
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        width: 6,
+        height: 6,
+        decoration: BoxDecoration(
+          color: accentOf(context).accent,
+          shape: BoxShape.circle,
+        ),
+      ),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text(
+          '在追 $count',
+          maxLines: 1,
+          overflow: TextOverflow.clip,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.primary),
+        ),
+      ),
+    ],
+  );
 }

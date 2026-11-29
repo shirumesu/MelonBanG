@@ -344,84 +344,12 @@ ThemeData appTheme(bool dark, {Color accent = mint}) {
 }
 
 ThemeData _appTheme(bool dark, Color accent) {
-  final brightness = dark ? Brightness.dark : Brightness.light;
-  final brand = accent == mint;
-  final seeded = ColorScheme.fromSeed(
-    seedColor: accent,
-    brightness: brightness,
+  final scheme = _colorScheme(dark, accent);
+  final menu = (
+    // Menus sit on panels; in dark mode a lighter fill keeps their edge visible.
+    color: dark ? scheme.surfaceContainerHigh : scheme.surface,
+    shadow: Colors.black.withValues(alpha: dark ? .3 : .16),
   );
-  final scheme = ColorScheme.fromSeed(seedColor: mint, brightness: brightness)
-      .copyWith(
-        primary: !brand
-            ? seeded.primary
-            : dark
-            ? mintOnDark
-            // Small text such as links, counts and ratings needs 4.5:1
-            // on the page as well as on a panel; colours are adjusted in
-            // OKLCH lightness only, keeping hue and chroma.
-            : const Color(0xff007a5c),
-        onPrimary: !brand
-            ? seeded.onPrimary
-            : dark
-            ? const Color(0xff123a2a)
-            : Colors.white,
-        primaryContainer: !brand
-            ? seeded.primaryContainer
-            : dark
-            ? const Color(0xff304f42)
-            : const Color(0xffb8edd5),
-        onPrimaryContainer: !brand
-            ? seeded.onPrimaryContainer
-            : dark
-            ? const Color(0xffcbefdc)
-            : const Color(0xff164d39),
-        secondary: coral,
-        secondaryContainer: dark
-            ? const Color(0xff483139)
-            : const Color(0xfff8e5eb),
-        onSecondaryContainer: dark
-            ? const Color(0xffff8fa5)
-            : const Color(0xffb54763),
-        tertiary: dark ? const Color(0xffe0bd70) : const Color(0xff8f6103),
-        // Gold, not the seed's blue, so attention containers read as one
-        // colour; their text is about 7:1 on them.
-        tertiaryContainer: dark
-            ? const Color(0xff45391f)
-            : const Color(0xfffceed5),
-        onTertiaryContainer: dark
-            ? const Color(0xffffd27a)
-            : const Color(0xff6b4900),
-        surface: dark ? const Color(0xff1e2430) : const Color(0xfffbfcfb),
-        surfaceContainerLowest: dark
-            ? const Color(0xff151922)
-            : const Color(0xfffbfcfb),
-        surfaceContainerLow: dark
-            ? const Color(0xff262d3a)
-            : const Color(0xfff6f8f6),
-        surfaceContainer: dark
-            ? const Color(0xff262d3a)
-            : const Color(0xfff3f5f4),
-        surfaceContainerHigh: dark
-            ? const Color(0xff2b3442)
-            : const Color(0xffeaf0ec),
-        surfaceContainerHighest: dark
-            ? const Color(0xff354052)
-            : const Color(0xffdce3df),
-        onSurface: dark ? const Color(0xffe7eef1) : const Color(0xff263833),
-        onSurfaceVariant: dark
-            ? const Color(0xffa0afb9)
-            : const Color(0xff66736e),
-        outlineVariant: dark
-            ? const Color(0xff354052)
-            : const Color(0xffe1e8e3),
-      );
-  const inputBorder = OutlineInputBorder(
-    borderRadius: controlBorderRadius,
-    borderSide: BorderSide.none,
-  );
-  // Menus sit on panels; in dark mode a lighter fill keeps their edge visible.
-  final menuColor = dark ? scheme.surfaceContainerHigh : scheme.surface;
-  final menuShadow = Colors.black.withValues(alpha: dark ? .3 : .16);
   final theme = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
@@ -455,34 +383,9 @@ ThemeData _appTheme(bool dark, Color accent) {
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(borderRadius: panelBorderRadius),
     ),
-    popupMenuTheme: PopupMenuThemeData(
-      color: menuColor,
-      surfaceTintColor: Colors.transparent,
-      elevation: 3,
-      shadowColor: menuShadow,
-      shape: const RoundedRectangleBorder(borderRadius: panelBorderRadius),
-    ),
-    // Menus are panels: items inset by Gap.xs keep controlBorderRadius,
-    // which is panelBorderRadius minus that inset.
-    menuTheme: MenuThemeData(
-      style: MenuStyle(
-        backgroundColor: WidgetStatePropertyAll(menuColor),
-        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-        elevation: const WidgetStatePropertyAll(3),
-        shadowColor: WidgetStatePropertyAll(menuShadow),
-        padding: const WidgetStatePropertyAll(EdgeInsets.all(Gap.xs)),
-        shape: const WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: panelBorderRadius),
-        ),
-      ),
-    ),
-    menuButtonTheme: const MenuButtonThemeData(
-      style: ButtonStyle(
-        shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: controlBorderRadius),
-        ),
-      ),
-    ),
+    popupMenuTheme: _popupMenuTheme(menu),
+    menuTheme: _menuTheme(menu),
+    menuButtonTheme: _menuButtonTheme,
     listTileTheme: ListTileThemeData(
       shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
       selectedColor: scheme.primary,
@@ -492,29 +395,171 @@ ThemeData _appTheme(bool dark, Color accent) {
     switchTheme: const SwitchThemeData(
       trackOutlineColor: WidgetStatePropertyAll(Colors.transparent),
     ),
-    inputDecorationTheme: InputDecorationTheme(
-      isDense: true,
-      filled: true,
-      fillColor: scheme.surfaceContainerHigh,
-      // Ten, not twelve, keeps a field 36 high, level with the buttons.
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: Gap.md,
-        vertical: 10,
-      ),
-      hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
-      border: inputBorder,
-      enabledBorder: inputBorder,
-      errorBorder: inputBorder.copyWith(
-        borderSide: BorderSide(color: scheme.error),
-      ),
-      focusedErrorBorder: inputBorder.copyWith(
-        borderSide: BorderSide(color: scheme.error, width: 2),
-      ),
-      focusedBorder: inputBorder.copyWith(
-        borderSide: BorderSide(color: scheme.primary),
-      ),
+    inputDecorationTheme: _inputDecorationTheme(scheme),
+    filledButtonTheme: _filledButtonTheme(scheme),
+    outlinedButtonTheme: _outlinedButtonTheme(scheme),
+    textButtonTheme: _textButtonTheme(scheme),
+    iconButtonTheme: _iconButtonTheme(scheme),
+    scrollbarTheme: _scrollbarTheme(scheme),
+    chipTheme: _chipTheme(scheme),
+    tabBarTheme: TabBarThemeData(
+      labelColor: scheme.primary,
+      unselectedLabelColor: scheme.onSurface,
+      dividerColor: Colors.transparent,
     ),
-    filledButtonTheme: FilledButtonThemeData(
+    tooltipTheme: _tooltipTheme(scheme, menu.shadow),
+  );
+  return _withTypeScale(theme, scheme, accent);
+}
+
+ColorScheme _colorScheme(bool dark, Color accent) {
+  final primaries = _primaryRoles(dark, accent);
+  return ColorScheme.fromSeed(
+    seedColor: mint,
+    brightness: _brightness(dark),
+  ).copyWith(
+    primary: primaries.primary,
+    onPrimary: primaries.onPrimary,
+    primaryContainer: primaries.primaryContainer,
+    onPrimaryContainer: primaries.onPrimaryContainer,
+    secondary: coral,
+    secondaryContainer: dark
+        ? const Color(0xff483139)
+        : const Color(0xfff8e5eb),
+    onSecondaryContainer: dark
+        ? const Color(0xffff8fa5)
+        : const Color(0xffb54763),
+    tertiary: dark ? const Color(0xffe0bd70) : const Color(0xff8f6103),
+    // Gold, not the seed's blue, so attention containers read as one
+    // colour; their text is about 7:1 on them.
+    tertiaryContainer: dark ? const Color(0xff45391f) : const Color(0xfffceed5),
+    onTertiaryContainer: dark
+        ? const Color(0xffffd27a)
+        : const Color(0xff6b4900),
+    surface: dark ? const Color(0xff1e2430) : const Color(0xfffbfcfb),
+    surfaceContainerLowest: dark
+        ? const Color(0xff151922)
+        : const Color(0xfffbfcfb),
+    surfaceContainerLow: dark
+        ? const Color(0xff262d3a)
+        : const Color(0xfff6f8f6),
+    surfaceContainer: dark ? const Color(0xff262d3a) : const Color(0xfff3f5f4),
+    surfaceContainerHigh: dark
+        ? const Color(0xff2b3442)
+        : const Color(0xffeaf0ec),
+    surfaceContainerHighest: dark
+        ? const Color(0xff354052)
+        : const Color(0xffdce3df),
+    onSurface: dark ? const Color(0xffe7eef1) : const Color(0xff263833),
+    onSurfaceVariant: dark ? const Color(0xffa0afb9) : const Color(0xff66736e),
+    outlineVariant: dark ? const Color(0xff354052) : const Color(0xffe1e8e3),
+  );
+}
+
+Brightness _brightness(bool dark) => dark ? Brightness.dark : Brightness.light;
+
+typedef _PrimaryRoles = ({
+  Color primary,
+  Color onPrimary,
+  Color primaryContainer,
+  Color onPrimaryContainer,
+});
+
+_PrimaryRoles _primaryRoles(bool dark, Color accent) {
+  if (accent != mint) {
+    final seeded = ColorScheme.fromSeed(
+      seedColor: accent,
+      brightness: _brightness(dark),
+    );
+    return (
+      primary: seeded.primary,
+      onPrimary: seeded.onPrimary,
+      primaryContainer: seeded.primaryContainer,
+      onPrimaryContainer: seeded.onPrimaryContainer,
+    );
+  }
+  return dark
+      ? (
+          primary: mintOnDark,
+          onPrimary: const Color(0xff123a2a),
+          primaryContainer: const Color(0xff304f42),
+          onPrimaryContainer: const Color(0xffcbefdc),
+        )
+      : (
+          // Small text such as links, counts and ratings needs 4.5:1
+          // on the page as well as on a panel; colours are adjusted in
+          // OKLCH lightness only, keeping hue and chroma.
+          primary: const Color(0xff007a5c),
+          onPrimary: Colors.white,
+          primaryContainer: const Color(0xffb8edd5),
+          onPrimaryContainer: const Color(0xff164d39),
+        );
+}
+
+typedef _MenuSurface = ({Color color, Color shadow});
+
+PopupMenuThemeData _popupMenuTheme(_MenuSurface menu) => PopupMenuThemeData(
+  color: menu.color,
+  surfaceTintColor: Colors.transparent,
+  elevation: 3,
+  shadowColor: menu.shadow,
+  shape: const RoundedRectangleBorder(borderRadius: panelBorderRadius),
+);
+
+// Menus are panels: items inset by Gap.xs keep controlBorderRadius,
+// which is panelBorderRadius minus that inset.
+MenuThemeData _menuTheme(_MenuSurface menu) => MenuThemeData(
+  style: MenuStyle(
+    backgroundColor: WidgetStatePropertyAll(menu.color),
+    surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+    elevation: const WidgetStatePropertyAll(3),
+    shadowColor: WidgetStatePropertyAll(menu.shadow),
+    padding: const WidgetStatePropertyAll(EdgeInsets.all(Gap.xs)),
+    shape: const WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: panelBorderRadius),
+    ),
+  ),
+);
+
+const _menuButtonTheme = MenuButtonThemeData(
+  style: ButtonStyle(
+    shape: WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: controlBorderRadius),
+    ),
+  ),
+);
+
+InputDecorationTheme _inputDecorationTheme(ColorScheme scheme) {
+  const inputBorder = OutlineInputBorder(
+    borderRadius: controlBorderRadius,
+    borderSide: BorderSide.none,
+  );
+  return InputDecorationTheme(
+    isDense: true,
+    filled: true,
+    fillColor: scheme.surfaceContainerHigh,
+    // Ten, not twelve, keeps a field 36 high, level with the buttons.
+    contentPadding: const EdgeInsets.symmetric(
+      horizontal: Gap.md,
+      vertical: 10,
+    ),
+    hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+    border: inputBorder,
+    enabledBorder: inputBorder,
+    errorBorder: inputBorder.copyWith(
+      borderSide: BorderSide(color: scheme.error),
+    ),
+    focusedErrorBorder: inputBorder.copyWith(
+      borderSide: BorderSide(color: scheme.error, width: 2),
+    ),
+    focusedBorder: inputBorder.copyWith(
+      borderSide: BorderSide(color: scheme.primary),
+    ),
+  );
+}
+
+FilledButtonThemeData _filledButtonTheme(ColorScheme scheme) =>
+    FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: scheme.primaryContainer,
         foregroundColor: scheme.onPrimaryContainer,
@@ -526,90 +571,79 @@ ThemeData _appTheme(bool dark, Color accent) {
         textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
         shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
       ).copyWith(side: focusRing(scheme)),
+    );
+
+OutlinedButtonThemeData _outlinedButtonTheme(
+  ColorScheme scheme,
+) => OutlinedButtonThemeData(
+  style: OutlinedButton.styleFrom(
+    foregroundColor: scheme.onSurface,
+    backgroundColor: scheme.surface,
+    shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
+    minimumSize: const Size(64, 36),
+    padding: const EdgeInsets.symmetric(horizontal: Gap.lg, vertical: Gap.sm),
+    textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
+  ).copyWith(side: focusRing(scheme, BorderSide(color: scheme.outlineVariant))),
+);
+
+TextButtonThemeData _textButtonTheme(ColorScheme scheme) => TextButtonThemeData(
+  style: TextButton.styleFrom(
+    shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
+    // Bold CJK at 12 px fills in dense strokes; links stay Regular.
+    textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w400),
+  ).copyWith(side: focusRing(scheme)),
+);
+
+// Icon buttons take the rounded square of the other controls, so their
+// hover and keyboard focus fit the title bar and toolbars.
+IconButtonThemeData _iconButtonTheme(ColorScheme scheme) => IconButtonThemeData(
+  style: ButtonStyle(
+    side: focusRing(scheme),
+    shape: const WidgetStatePropertyAll(
+      RoundedRectangleBorder(borderRadius: controlBorderRadius),
     ),
-    outlinedButtonTheme: OutlinedButtonThemeData(
-      style:
-          OutlinedButton.styleFrom(
-            foregroundColor: scheme.onSurface,
-            backgroundColor: scheme.surface,
-            shape: const RoundedRectangleBorder(
-              borderRadius: controlBorderRadius,
-            ),
-            minimumSize: const Size(64, 36),
-            padding: const EdgeInsets.symmetric(
-              horizontal: Gap.lg,
-              vertical: Gap.sm,
-            ),
-            textStyle: appFont.copyWith(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
-          ).copyWith(
-            side: focusRing(scheme, BorderSide(color: scheme.outlineVariant)),
-          ),
+  ),
+);
+
+ScrollbarThemeData _scrollbarTheme(ColorScheme scheme) => ScrollbarThemeData(
+  thickness: const WidgetStatePropertyAll(6),
+  radius: const Radius.circular(3),
+  thumbColor: WidgetStateProperty.resolveWith(
+    (states) => scheme.onSurface.withValues(
+      alpha: states.contains(WidgetState.dragged)
+          ? .4
+          : states.contains(WidgetState.hovered)
+          ? .3
+          : .18,
     ),
-    textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-        // Bold CJK at 12 px fills in dense strokes; links stay Regular.
-        textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w400),
-      ).copyWith(side: focusRing(scheme)),
-    ),
-    // Icon buttons take the rounded square of the other controls, so their
-    // hover and keyboard focus fit the title bar and toolbars.
-    iconButtonTheme: IconButtonThemeData(
-      style: ButtonStyle(
-        side: focusRing(scheme),
-        shape: const WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: controlBorderRadius),
-        ),
-      ),
-    ),
-    scrollbarTheme: ScrollbarThemeData(
-      thickness: const WidgetStatePropertyAll(6),
-      radius: const Radius.circular(3),
-      thumbColor: WidgetStateProperty.resolveWith(
-        (states) => scheme.onSurface.withValues(
-          alpha: states.contains(WidgetState.dragged)
-              ? .4
-              : states.contains(WidgetState.hovered)
-              ? .3
-              : .18,
-        ),
-      ),
-    ),
-    chipTheme: ChipThemeData(
-      backgroundColor: scheme.surface,
-      selectedColor: scheme.primaryContainer,
-      side: BorderSide.none,
-      shape: const RoundedRectangleBorder(borderRadius: badgeBorderRadius),
-      labelStyle: appFont.copyWith(
-        fontSize: 12,
-        color: scheme.onSurface,
-        fontWeight: FontWeight.w400,
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: Gap.sm, vertical: Gap.xs),
-      showCheckmark: false,
-    ),
-    tabBarTheme: TabBarThemeData(
-      labelColor: scheme.primary,
-      unselectedLabelColor: scheme.onSurface,
-      dividerColor: Colors.transparent,
-    ),
-    // Hints wait for the pointer to rest instead of flashing up while it
-    // passes over toolbars; once one shows, its neighbours show at once.
-    tooltipTheme: TooltipThemeData(
+  ),
+);
+
+ChipThemeData _chipTheme(ColorScheme scheme) => ChipThemeData(
+  backgroundColor: scheme.surface,
+  selectedColor: scheme.primaryContainer,
+  side: BorderSide.none,
+  shape: const RoundedRectangleBorder(borderRadius: badgeBorderRadius),
+  labelStyle: appFont.copyWith(
+    fontSize: 12,
+    color: scheme.onSurface,
+    fontWeight: FontWeight.w400,
+  ),
+  padding: const EdgeInsets.symmetric(horizontal: Gap.sm, vertical: Gap.xs),
+  showCheckmark: false,
+);
+
+// Hints wait for the pointer to rest instead of flashing up while it
+// passes over toolbars; once one shows, its neighbours show at once.
+TooltipThemeData _tooltipTheme(ColorScheme scheme, Color shadow) =>
+    TooltipThemeData(
       waitDuration: const Duration(milliseconds: 500),
       padding: const EdgeInsets.symmetric(horizontal: Gap.sm, vertical: Gap.xs),
       decoration: BoxDecoration(
         color: scheme.inverseSurface,
         borderRadius: badgeBorderRadius,
         boxShadow: [
-          BoxShadow(
-            color: menuShadow,
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
+          BoxShadow(color: shadow, blurRadius: 8, offset: const Offset(0, 2)),
         ],
       ),
       textStyle: appFont.copyWith(
@@ -617,8 +651,9 @@ ThemeData _appTheme(bool dark, Color accent) {
         height: 1.4,
         color: scheme.onInverseSurface,
       ),
-    ),
-  );
+    );
+
+ThemeData _withTypeScale(ThemeData theme, ColorScheme scheme, Color accent) {
   final textTheme = theme.textTheme.apply(
     bodyColor: scheme.onSurface,
     displayColor: scheme.onSurface,

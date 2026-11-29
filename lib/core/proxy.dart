@@ -50,20 +50,14 @@ class ProxyServer {
     if (value.isEmpty) throw const FormatException('请填写代理地址');
     final match = RegExp('^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(value);
     final rawScheme = match?[1]?.toLowerCase();
-    final ProxyScheme scheme;
-    if (rawScheme == null || rawScheme == 'http') {
-      scheme = ProxyScheme.http;
-    } else if (rawScheme == 'https') {
-      scheme = ProxyScheme.https;
-    } else if (rawScheme == 'socks5' ||
-        rawScheme == 'socks5h' ||
-        rawScheme == 'socks') {
-      scheme = ProxyScheme.socks5;
-    } else {
-      throw const FormatException(
+    final scheme = switch (rawScheme) {
+      null || 'http' => ProxyScheme.http,
+      'https' => ProxyScheme.https,
+      'socks5' || 'socks5h' || 'socks' => ProxyScheme.socks5,
+      _ => throw const FormatException(
         '只支持 HTTP、HTTPS 或 SOCKS5 代理，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080',
-      );
-    }
+      ),
+    };
     if (match == null) {
       value = 'http://$value';
     } else {
@@ -93,21 +87,23 @@ class ProxyServer {
       scheme: scheme,
       userInfo: uri.userInfo,
     );
-    if (server.userInfo.isNotEmpty) {
-      final (user, password) = server.decodedCredentials;
-      if (user.isEmpty || password.isEmpty) {
-        throw const FormatException(
-          '账号需要同时填写用户名和密码，例如 http://用户名:密码@127.0.0.1:7890',
-        );
-      }
-      if (user.contains(':')) {
-        throw const FormatException('用户名不能包含冒号');
-      }
-      if (!server.needsBridge && '$user$password'.contains(';')) {
-        throw const FormatException('HTTP 代理用户名和密码不能包含分号');
-      }
-    }
+    if (server.userInfo.isNotEmpty) server._checkCredentials();
     return server;
+  }
+
+  void _checkCredentials() {
+    final (user, password) = decodedCredentials;
+    if (user.isEmpty || password.isEmpty) {
+      throw const FormatException(
+        '账号需要同时填写用户名和密码，例如 http://用户名:密码@127.0.0.1:7890',
+      );
+    }
+    if (user.contains(':')) {
+      throw const FormatException('用户名不能包含冒号');
+    }
+    if (!needsBridge && '$user$password'.contains(';')) {
+      throw const FormatException('HTTP 代理用户名和密码不能包含分号');
+    }
   }
 
   /// The user name and password, decoded.

@@ -66,193 +66,240 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
           preferred.isNotEmpty &&
           chosen.length == wanted.length &&
           chosen.containsAll(wanted);
-      final scheme = Theme.of(context).colorScheme;
-      final small = Theme.of(context).textTheme.bodySmall;
-      Widget caption(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.md, Gap.xs),
-        child: Text(text, style: small?.copyWith(fontSize: FontSize.caption)),
-      );
-      Widget row(int index, String name) {
-        final isPreferred = index < preferred.length;
-        final count = widget.counts[name] ?? 0;
-        final on = widget.selected.contains(name);
-        return MouseRegion(
-          key: ValueKey(name),
-          onEnter: (_) => setState(() => hovered = name),
-          onExit: (_) => setState(() {
-            if (hovered == name) hovered = null;
-          }),
-          // The drag starts only once the pointer moves, so taps reach the
-          // row and its button.
-          child: ReorderableDragStartListener(
-            index: index,
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                borderRadius: controlBorderRadius,
-                onTap: count > 0 || on
-                    ? () => widget.onToggle(name, !on)
-                    : null,
-                child: SizedBox(
-                  height: _rowHeight,
-                  child: Row(
-                    children: [
-                      const SizedBox(width: Gap.md),
-                      // A group without results offers nothing to show.
-                      Opacity(
-                        opacity: count > 0 || on ? 1 : .38,
-                        child: FilterCheck(on),
-                      ),
-                      const SizedBox(width: Gap.sm),
-                      if (isPreferred) ...[
-                        Container(
-                          width: 18,
-                          height: 18,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: accentOf(context).accent
-                                .withValues(alpha: .16),
-                            borderRadius: badgeBorderRadius,
-                          ),
-                          child: Text(
-                            '${index + 1}',
-                            style: TextStyle(
-                              fontSize: FontSize.caption,
-                              color: scheme.primary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: Gap.sm),
-                      ],
-                      Expanded(
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: FontSize.body,
-                            color: count > 0 || on
-                                ? null
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: Gap.sm),
-                      if (hovered == name)
-                        TextButton(
-                          style: compactTextButtonStyle.copyWith(
-                            textStyle: WidgetStatePropertyAll(
-                              appFont.copyWith(fontSize: FontSize.small),
-                            ),
-                          ),
-                          onPressed: () => prefer(
-                            isPreferred
-                                ? (List.of(preferred)..remove(name))
-                                : [...preferred, name],
-                          ),
-                          child: Text(isPreferred ? '取消偏好' : '设为偏好'),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(right: Gap.sm),
-                          child: Text(
-                            '$count',
-                            style: small?.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ),
-                      const SizedBox(width: Gap.xs),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-
       return SizedBox(
         width: 320,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            caption(
+            _Caption(
               preferred.isEmpty ? '偏好：拖到这条线上方的字幕组优先推荐' : '偏好：优先推荐，拖动调整顺序',
             ),
             SizedBox(
               height: math.min(rows.length * _rowHeight + 8, _listHeight),
               child: ScrollEdgeFade(
                 color: menuSurface(context),
-                child: ReorderableListView.builder(
-                  buildDefaultDragHandles: false,
-                  proxyDecorator: (child, index, animation) => Material(
-                    color: menuSurface(context),
-                    elevation: 3,
-                    shadowColor: Theme.of(context).popupMenuTheme.shadowColor,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: controlBorderRadius,
-                    ),
-                    child: child,
-                  ),
-                  itemCount: rows.length,
-                  onReorderItem: (from, to) {
-                    final order = [...rows];
-                    order.insert(to, order.removeAt(from));
-                    prefer(order.takeWhile((name) => name != _line).toList());
-                  },
-                  itemBuilder: (context, index) => rows[index] == _line
-                      ? Column(
-                          key: const ValueKey(_line),
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Divider(
-                              height: Gap.sm,
-                              indent: Gap.sm,
-                              endIndent: Gap.sm,
-                            ),
-                            caption(others.isEmpty ? '没有其他字幕组' : '其他字幕组'),
-                          ],
-                        )
-                      : row(index, rows[index]),
-                ),
+                child: _list(context, rows, preferred, others),
               ),
             ),
             const Divider(height: Gap.sm, indent: Gap.sm, endIndent: Gap.sm),
-            Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                borderRadius: controlBorderRadius,
-                onTap: preferred.isEmpty
-                    ? null
-                    : () => widget.onSelect(
-                        onlyPreferred ? const {} : preferred.toSet(),
-                      ),
-                child: SizedBox(
-                  height: _rowHeight,
-                  child: Opacity(
-                    opacity: preferred.isEmpty ? .38 : 1,
-                    child: Row(
-                      children: [
-                        const SizedBox(width: Gap.md),
-                        FilterCheck(onlyPreferred),
-                        const SizedBox(width: Gap.sm),
-                        const Text(
-                          '只显示偏好字幕组',
-                          style: TextStyle(fontSize: FontSize.body),
-                        ),
-                      ],
+            _OnlyPreferredRow(
+              on: onlyPreferred,
+              onTap: preferred.isEmpty
+                  ? null
+                  : () => widget.onSelect(
+                      onlyPreferred ? const {} : preferred.toSet(),
                     ),
-                  ),
-                ),
-              ),
             ),
           ],
         ),
       );
     },
+  );
+
+  Widget _list(
+    BuildContext context,
+    List<String> rows,
+    List<String> preferred,
+    List<String> others,
+  ) => ReorderableListView.builder(
+    buildDefaultDragHandles: false,
+    proxyDecorator: (child, index, animation) => Material(
+      color: menuSurface(context),
+      elevation: 3,
+      shadowColor: Theme.of(context).popupMenuTheme.shadowColor,
+      shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
+      child: child,
+    ),
+    itemCount: rows.length,
+    onReorderItem: (from, to) {
+      final order = [...rows];
+      order.insert(to, order.removeAt(from));
+      prefer(order.takeWhile((name) => name != _line).toList());
+    },
+    itemBuilder: (context, index) => rows[index] == _line
+        ? Column(
+            key: const ValueKey(_line),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Divider(height: Gap.sm, indent: Gap.sm, endIndent: Gap.sm),
+              _Caption(others.isEmpty ? '没有其他字幕组' : '其他字幕组'),
+            ],
+          )
+        : _row(index, rows[index], preferred),
+  );
+
+  Widget _row(int index, String name, List<String> preferred) {
+    final isPreferred = index < preferred.length;
+    final count = widget.counts[name] ?? 0;
+    final on = widget.selected.contains(name);
+    return MouseRegion(
+      key: ValueKey(name),
+      onEnter: (_) => setState(() => hovered = name),
+      onExit: (_) => setState(() {
+        if (hovered == name) hovered = null;
+      }),
+      // The drag starts only once the pointer moves, so taps reach the
+      // row and its button.
+      child: ReorderableDragStartListener(
+        index: index,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: controlBorderRadius,
+            onTap: count > 0 || on ? () => widget.onToggle(name, !on) : null,
+            child: _GroupRowContent(
+              name: name,
+              count: count,
+              on: on,
+              rank: isPreferred ? index + 1 : null,
+              hovered: hovered == name,
+              onPrefer: () => prefer(
+                isPreferred
+                    ? (List.of(preferred)..remove(name))
+                    : [...preferred, name],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Caption extends StatelessWidget {
+  const _Caption(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.md, Gap.xs),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(fontSize: FontSize.caption),
+    ),
+  );
+}
+
+/// A group's check, its place among the preferred ones, its name, and its
+/// result count, which hovering turns into the button that sets or clears
+/// the preference.
+class _GroupRowContent extends StatelessWidget {
+  const _GroupRowContent({
+    required this.name,
+    required this.count,
+    required this.on,
+    required this.rank,
+    required this.hovered,
+    required this.onPrefer,
+  });
+  final String name;
+  final int count;
+  final bool on;
+
+  /// The group's place among the preferred ones; null when not preferred.
+  final int? rank;
+  final bool hovered;
+  final VoidCallback onPrefer;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final rank = this.rank;
+    return SizedBox(
+      height: _GroupFilterPanelState._rowHeight,
+      child: Row(
+        children: [
+          const SizedBox(width: Gap.md),
+          // A group without results offers nothing to show.
+          Opacity(opacity: count > 0 || on ? 1 : .38, child: FilterCheck(on)),
+          const SizedBox(width: Gap.sm),
+          if (rank != null) ...[
+            Container(
+              width: 18,
+              height: 18,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: accentOf(context).accent.withValues(alpha: .16),
+                borderRadius: badgeBorderRadius,
+              ),
+              child: Text(
+                '$rank',
+                style: TextStyle(
+                  fontSize: FontSize.caption,
+                  color: scheme.primary,
+                ),
+              ),
+            ),
+            const SizedBox(width: Gap.sm),
+          ],
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: FontSize.body,
+                color: count > 0 || on ? null : scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          const SizedBox(width: Gap.sm),
+          if (hovered)
+            TextButton(
+              style: compactTextButtonStyle.copyWith(
+                textStyle: WidgetStatePropertyAll(
+                  appFont.copyWith(fontSize: FontSize.small),
+                ),
+              ),
+              onPressed: onPrefer,
+              child: Text(rank != null ? '取消偏好' : '设为偏好'),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(right: Gap.sm),
+              child: Text(
+                '$count',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          const SizedBox(width: Gap.xs),
+        ],
+      ),
+    );
+  }
+}
+
+/// The last row: selects just the preferred groups, or clears the
+/// selection; without preferred groups it is dimmed and does nothing.
+class _OnlyPreferredRow extends StatelessWidget {
+  const _OnlyPreferredRow({required this.on, required this.onTap});
+  final bool on;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: InkWell(
+      borderRadius: controlBorderRadius,
+      onTap: onTap,
+      child: SizedBox(
+        height: _GroupFilterPanelState._rowHeight,
+        child: Opacity(
+          opacity: onTap == null ? .38 : 1,
+          child: Row(
+            children: [
+              const SizedBox(width: Gap.md),
+              FilterCheck(on),
+              const SizedBox(width: Gap.sm),
+              const Text('只显示偏好字幕组', style: TextStyle(fontSize: FontSize.body)),
+            ],
+          ),
+        ),
+      ),
+    ),
   );
 }

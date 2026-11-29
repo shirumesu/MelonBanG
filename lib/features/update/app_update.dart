@@ -303,40 +303,7 @@ class AppUpdate extends ChangeNotifier {
     (Object, StackTrace)? failure;
     for (final url in file.urls) {
       try {
-        // A stalled connection fails, so the next address gets its turn.
-        final response = await api.client.sendAbortable(
-          'GET',
-          url,
-          abort: Completer<void>(),
-          timeout: _idle,
-          message: '下载更新超时',
-        );
-        if (response.statusCode != 200) {
-          await response.stream.listen(null).cancel();
-          throw ApiException(response.statusCode, url.host);
-        }
-        final digest = _DigestSink();
-        final hashing = sha256.startChunkedConversion(digest);
-        final output = await target.open(mode: FileMode.write);
-        var received = 0;
-        try {
-          await for (final chunk in response.stream.timeout(_idle)) {
-            await output.writeFrom(chunk);
-            hashing.add(chunk);
-            received += chunk.length;
-            final percent = file.size == 0 ? 0 : received * 100 ~/ file.size;
-            if (percent != (progress * 100).floor()) {
-              progress = percent / 100;
-              notifyListeners();
-            }
-          }
-        } finally {
-          await output.close();
-        }
-        hashing.close();
-        if (received != file.size || '${digest.value}' != file.sha256) {
-          throw StateError('更新包校验失败');
-        }
+        await _download(file, url, target);
         return;
       } on Object catch (e, stackTrace) {
         failure = (e, stackTrace);
@@ -344,6 +311,44 @@ class AppUpdate extends ChangeNotifier {
     }
     final (error, stackTrace) = failure!;
     Error.throwWithStackTrace(error, stackTrace);
+  }
+
+  /// Downloads [file] from [url] into [target], checking its size and hash.
+  Future<void> _download(ReleaseFile file, Uri url, File target) async {
+    // A stalled connection fails, so the next address gets its turn.
+    final response = await api.client.sendAbortable(
+      'GET',
+      url,
+      abort: Completer<void>(),
+      timeout: _idle,
+      message: '下载更新超时',
+    );
+    if (response.statusCode != 200) {
+      await response.stream.listen(null).cancel();
+      throw ApiException(response.statusCode, url.host);
+    }
+    final digest = _DigestSink();
+    final hashing = sha256.startChunkedConversion(digest);
+    final output = await target.open(mode: FileMode.write);
+    var received = 0;
+    try {
+      await for (final chunk in response.stream.timeout(_idle)) {
+        await output.writeFrom(chunk);
+        hashing.add(chunk);
+        received += chunk.length;
+        final percent = file.size == 0 ? 0 : received * 100 ~/ file.size;
+        if (percent != (progress * 100).floor()) {
+          progress = percent / 100;
+          notifyListeners();
+        }
+      }
+    } finally {
+      await output.close();
+    }
+    hashing.close();
+    if (received != file.size || '${digest.value}' != file.sha256) {
+      throw StateError('更新包校验失败');
+    }
   }
 
   /// Starts the updater for an unpacked update; the caller exits right after.

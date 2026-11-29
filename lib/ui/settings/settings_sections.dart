@@ -19,6 +19,20 @@ import 'setting_rows.dart';
 Widget _menu<T>(Map<T, String> options, T value, ValueChanged<T> onSelected) =>
     MelonChoiceMenu<T>(options: options, value: value, onSelected: onSelected);
 
+Widget _segmented<T>(
+  double width,
+  Map<T, String> options,
+  T? value,
+  ValueChanged<T> onChanged,
+) => SizedBox(
+  width: width,
+  child: MelonSegmentedControl<T>(
+    options: options,
+    value: value,
+    onChanged: onChanged,
+  ),
+);
+
 SettingsSection appearanceSection(
   Appearance appearance,
   ContinuePreference range,
@@ -26,54 +40,54 @@ SettingsSection appearanceSection(
   id: 'appearance',
   title: '外观',
   icon: Icons.palette_outlined,
-  groups: [
-    SettingsGroup([
-      SettingsItem(
-        '主题模式 深色 浅色 跟随系统 暗色 夜间',
-        watch(
-          appearance,
-          (context) => SettingRow(
-            title: '主题模式',
-            trailing: SizedBox(
-              width: 252,
-              child: MelonSegmentedControl<ThemeChoice>(
-                options: {
-                  for (final choice in ThemeChoice.values) choice: choice.label,
-                },
-                value: appearance.mode,
-                onChanged: (mode) => unawaited(appearance.setMode(mode)),
-              ),
-            ),
-          ),
+  groups: [_themeGroup(appearance), _displayGroup(appearance, range)],
+);
+
+SettingsGroup _themeGroup(Appearance appearance) => SettingsGroup([
+  SettingsItem(
+    '主题模式 深色 浅色 跟随系统 暗色 夜间',
+    watch(
+      appearance,
+      (context) => SettingRow(
+        title: '主题模式',
+        trailing: _segmented<ThemeChoice>(
+          252,
+          {for (final choice in ThemeChoice.values) choice: choice.label},
+          appearance.mode,
+          (mode) => unawaited(appearance.setMode(mode)),
         ),
       ),
-      SettingsItem(
-        '主题色 颜色 强调色 系统强调色 配色',
-        watch(
-          appearance,
-          (context) => SettingRow(
-            title: '主题色',
-            subtitle:
-                appearance.accent == 'system' && appearance.systemAccent == null
-                ? '系统没有提供强调色，暂用薄荷'
-                : null,
-            trailing: _AccentPicker(appearance: appearance),
-          ),
-        ),
+    ),
+  ),
+  SettingsItem(
+    '主题色 颜色 强调色 系统强调色 配色',
+    watch(
+      appearance,
+      (context) => SettingRow(
+        title: '主题色',
+        subtitle:
+            appearance.accent == 'system' && appearance.systemAccent == null
+            ? '系统没有提供强调色，暂用薄荷'
+            : null,
+        trailing: _AccentPicker(appearance: appearance),
       ),
-      SettingsItem(
-        '封面取色 动态 动态配色 番剧封面',
-        watch(
-          appearance,
-          (context) => SettingSwitch(
-            title: '封面取色',
-            subtitle: '番剧详情和播放器使用这部番封面的颜色',
-            value: appearance.coverColor,
-            onChanged: (value) => unawaited(appearance.setCoverColor(value)),
-          ),
-        ),
+    ),
+  ),
+  SettingsItem(
+    '封面取色 动态 动态配色 番剧封面',
+    watch(
+      appearance,
+      (context) => SettingSwitch(
+        title: '封面取色',
+        subtitle: '番剧详情和播放器使用这部番封面的颜色',
+        value: appearance.coverColor,
+        onChanged: (value) => unawaited(appearance.setCoverColor(value)),
       ),
-    ], title: '主题'),
+    ),
+  ),
+], title: '主题');
+
+SettingsGroup _displayGroup(Appearance appearance, ContinuePreference range) =>
     SettingsGroup([
       SettingsItem(
         '继续观看 首页 显示范围 当季 近两季 全部 在看',
@@ -82,15 +96,11 @@ SettingsSection appearanceSection(
           (context) => SettingRow(
             title: '首页继续观看',
             subtitle: '按播出时间筛选首页的在追番剧',
-            trailing: SizedBox(
-              width: 252,
-              child: MelonSegmentedControl<ContinueRange>(
-                options: {
-                  for (final value in ContinueRange.values) value: value.label,
-                },
-                value: range.value,
-                onChanged: (value) => unawaited(range.set(value)),
-              ),
+            trailing: _segmented<ContinueRange>(
+              252,
+              {for (final value in ContinueRange.values) value: value.label},
+              range.value,
+              (value) => unawaited(range.set(value)),
             ),
           ),
         ),
@@ -103,22 +113,16 @@ SettingsSection appearanceSection(
             title: '容量单位',
             subtitle: '文件大小和下载速度的单位',
             help: 'KiB 按 1024 进位，KB 按 1000 进位',
-            trailing: SizedBox(
-              width: 200,
-              child: MelonSegmentedControl<ByteUnits>(
-                options: {
-                  for (final units in ByteUnits.values) units: units.label,
-                },
-                value: appearance.byteUnits,
-                onChanged: (units) => unawaited(appearance.setByteUnits(units)),
-              ),
+            trailing: _segmented<ByteUnits>(
+              200,
+              {for (final units in ByteUnits.values) units: units.label},
+              appearance.byteUnits,
+              (units) => unawaited(appearance.setByteUnits(units)),
             ),
           ),
         ),
       ),
-    ], title: '显示'),
-  ],
-);
+    ], title: '显示');
 
 class _AccentPicker extends StatelessWidget {
   const _AccentPicker({required this.appearance});
@@ -194,6 +198,87 @@ class _AccentPicker extends StatelessWidget {
 }
 
 SettingsSection playbackSection(PlaybackPreferences prefs) {
+  final rows = _PlaybackRows(prefs);
+  return SettingsSection(
+    id: 'playback',
+    title: '播放',
+    icon: Icons.play_circle_outline,
+    groups: [
+      SettingsGroup([
+        rows.toggle(
+          '连续播放 下一集 特别篇 sp ova 番外',
+          '自动连播',
+          () => prefs.autoplay,
+          prefs.setAutoplay,
+          subtitle: '播完 5 秒后播放下一话，SP、OVA、番外按放送顺序一起连播',
+        ),
+        rows.toggle(
+          '总集篇 特番 访谈 跳过 特别篇 下一集',
+          '跳过总集篇和特番',
+          () => prefs.skipExtras,
+          prefs.setSkipExtras,
+          subtitle: '连播和缓存下一话时跳过总集篇、特番和访谈',
+          help: '正片只在标题写明总集篇时跳过',
+        ),
+        rows.toggle(
+          '看过 进度 标记',
+          '自动标记为看过',
+          () => prefs.autoMarkWatched,
+          prefs.setAutoMarkWatched,
+          subtitle: '播放进度达到 80% 时将本话标为已看',
+        ),
+        rows.toggle(
+          'op 片头 跳过',
+          '自动跳过 OP',
+          () => prefs.skipOpening,
+          prefs.setSkipOpening,
+          subtitle: '视频标有 OP 章节时自动跳过，跳过前提示',
+        ),
+        rows.toggle(
+          'ed 片尾 跳过',
+          '自动跳过 ED',
+          () => prefs.skipEnding,
+          prefs.setSkipEnding,
+          subtitle: '视频标有 ED 章节时自动跳过，跳过前提示',
+        ),
+      ], title: '播放'),
+      SettingsGroup([
+        rows.choice(
+          '硬解 硬件加速 解码器 hwdec gpu',
+          '硬件解码',
+          const {'auto': '自动', 'auto-copy': '兼容模式', 'no': '关闭'},
+          () => prefs.hardwareDecoding,
+          prefs.setHardwareDecoding,
+          help:
+              '自动：显卡解码，最省电\n'
+              '兼容模式：可避开个别驱动的花屏、黑屏\n'
+              '关闭：只用 CPU 解码',
+        ),
+      ], title: '画面'),
+      SettingsGroup([
+        rows.choice(
+          '字幕 语言 简体 繁体',
+          '字幕语言',
+          const {'chs': '简体中文', 'cht': '繁体中文', 'ja': '日语', 'auto': '自动'},
+          () => prefs.subtitleLanguage,
+          prefs.setSubtitleLanguage,
+        ),
+        rows.choice(
+          '音轨 语言 配音',
+          '音轨语言',
+          const {'ja': '日语', 'zh': '中文', 'auto': '自动'},
+          () => prefs.audioLanguage,
+          prefs.setAudioLanguage,
+        ),
+      ], title: '字幕与音轨'),
+    ],
+  );
+}
+
+class _PlaybackRows {
+  const _PlaybackRows(this.prefs);
+  final PlaybackPreferences prefs;
+
   SettingsItem toggle(
     String keywords,
     String title,
@@ -214,99 +299,24 @@ SettingsSection playbackSection(PlaybackPreferences prefs) {
       ),
     ),
   );
+
   SettingsItem choice(
     String keywords,
     String title,
     Map<String, String> options,
     String Function() value,
     Future<void> Function(String) change, {
-    String? subtitle,
     String? help,
   }) => SettingsItem(
-    '$title $keywords ${options.values.join(' ')} ${subtitle ?? ''}',
+    '$title $keywords ${options.values.join(' ')}',
     watch(
       prefs,
       (context) => SettingRow(
         title: title,
-        subtitle: subtitle,
         help: help,
         trailing: _menu(options, value(), (v) => unawaited(change(v))),
       ),
     ),
-  );
-  return SettingsSection(
-    id: 'playback',
-    title: '播放',
-    icon: Icons.play_circle_outline,
-    groups: [
-      SettingsGroup([
-        toggle(
-          '连续播放 下一集 特别篇 sp ova 番外',
-          '自动连播',
-          () => prefs.autoplay,
-          prefs.setAutoplay,
-          subtitle: '播完 5 秒后播放下一话，SP、OVA、番外按放送顺序一起连播',
-        ),
-        toggle(
-          '总集篇 特番 访谈 跳过 特别篇 下一集',
-          '跳过总集篇和特番',
-          () => prefs.skipExtras,
-          prefs.setSkipExtras,
-          subtitle: '连播和缓存下一话时跳过总集篇、特番和访谈',
-          help: '正片只在标题写明总集篇时跳过',
-        ),
-        toggle(
-          '看过 进度 标记',
-          '自动标记为看过',
-          () => prefs.autoMarkWatched,
-          prefs.setAutoMarkWatched,
-          subtitle: '播放进度达到 80% 时将本话标为已看',
-        ),
-        toggle(
-          'op 片头 跳过',
-          '自动跳过 OP',
-          () => prefs.skipOpening,
-          prefs.setSkipOpening,
-          subtitle: '视频标有 OP 章节时自动跳过，跳过前提示',
-        ),
-        toggle(
-          'ed 片尾 跳过',
-          '自动跳过 ED',
-          () => prefs.skipEnding,
-          prefs.setSkipEnding,
-          subtitle: '视频标有 ED 章节时自动跳过，跳过前提示',
-        ),
-      ], title: '播放'),
-      SettingsGroup([
-        choice(
-          '硬解 硬件加速 解码器 hwdec gpu',
-          '硬件解码',
-          const {'auto': '自动', 'auto-copy': '兼容模式', 'no': '关闭'},
-          () => prefs.hardwareDecoding,
-          prefs.setHardwareDecoding,
-          help:
-              '自动：显卡解码，最省电\n'
-              '兼容模式：可避开个别驱动的花屏、黑屏\n'
-              '关闭：只用 CPU 解码',
-        ),
-      ], title: '画面'),
-      SettingsGroup([
-        choice(
-          '字幕 语言 简体 繁体',
-          '字幕语言',
-          const {'chs': '简体中文', 'cht': '繁体中文', 'ja': '日语', 'auto': '自动'},
-          () => prefs.subtitleLanguage,
-          prefs.setSubtitleLanguage,
-        ),
-        choice(
-          '音轨 语言 配音',
-          '音轨语言',
-          const {'ja': '日语', 'zh': '中文', 'auto': '自动'},
-          () => prefs.audioLanguage,
-          prefs.setAudioLanguage,
-        ),
-      ], title: '字幕与音轨'),
-    ],
   );
 }
 
@@ -327,18 +337,14 @@ SettingsSection sourcesSection(
               prefs,
               (context) => SettingRow(
                 title: title,
-                trailing: SizedBox(
-                  width: 200,
-                  child: MelonSegmentedControl<String>(
-                    options: const {'bt': 'BT 优先', 'online': '在线优先'},
-                    value: airing
-                        ? prefs.airingPriority
-                        : prefs.completedPriority,
-                    onChanged: (value) => unawaited(
-                      airing
-                          ? prefs.setAiringPriority(value)
-                          : prefs.setCompletedPriority(value),
-                    ),
+                trailing: _segmented<String>(
+                  200,
+                  const {'bt': 'BT 优先', 'online': '在线优先'},
+                  airing ? prefs.airingPriority : prefs.completedPriority,
+                  (value) => unawaited(
+                    airing
+                        ? prefs.setAiringPriority(value)
+                        : prefs.setCompletedPriority(value),
                   ),
                 ),
               ),
@@ -389,98 +395,10 @@ SettingsSection subscriptionSection(
   icon: Icons.notifications_none_rounded,
   groups: [
     SettingsGroup([
-      SettingsItem(
-        '缓存到 订阅 BT PikPak 自动缓存',
-        watch(
-          prefs,
-          (context) => SettingRow(
-            title: '缓存到',
-            subtitle: '订阅的番剧新一话播出后缓存到哪里',
-            trailing: SizedBox(
-              width: 180,
-              child: MelonSegmentedControl<CacheMethod>(
-                options: {
-                  for (final method in const [
-                    CacheMethod.bt,
-                    CacheMethod.pikpak,
-                  ])
-                    method: method.label,
-                },
-                value: prefs.method,
-                onChanged: (method) => unawaited(prefs.setMethod(method)),
-              ),
-            ),
-          ),
-        ),
-      ),
-      SettingsItem(
-        '修正版 v2 订阅 替换',
-        watch(
-          prefs,
-          (context) => SettingRow(
-            title: '修正版',
-            subtitle: '已缓存的集又出了 v2 时',
-            trailing: SizedBox(
-              width: 200,
-              child: MelonSegmentedControl<RevisionPolicy>(
-                options: {
-                  for (final policy in RevisionPolicy.values)
-                    policy: policy.label,
-                },
-                value: prefs.revisions,
-                onChanged: (policy) => unawaited(prefs.setRevisions(policy)),
-              ),
-            ),
-          ),
-        ),
-      ),
-      SettingsItem(
-        '自动取消订阅 订阅自动删除 完结 没看',
-        watch(
-          prefs,
-          (context) => SettingRow(
-            title: '自动取消订阅',
-            subtitle: '取消订阅不会删除已缓存的文件',
-            trailing: SizedBox(
-              width: 300,
-              child: MelonSegmentedControl<AutoUnsubscribe>(
-                options: {
-                  for (final value in AutoUnsubscribe.values)
-                    value: value.label,
-                },
-                value: prefs.autoUnsubscribe,
-                onChanged: (value) =>
-                    unawaited(prefs.setAutoUnsubscribe(value)),
-              ),
-            ),
-          ),
-        ),
-      ),
-      SettingsItem(
-        '关闭窗口时 后台运行 留在后台 退出 托盘 菜单栏 订阅 自动缓存',
-        watch(
-          prefs,
-          (context) => SettingRow(
-            title: '关闭窗口时',
-            subtitle: prefs.closeAction == null
-                ? '有订阅时，第一次关闭窗口会问一次'
-                : '留在后台时继续检查并缓存订阅的新一话',
-            help:
-                '从托盘（Mac 的菜单栏或程序坞）回到窗口或退出\n'
-                '没有订阅时关闭窗口就退出',
-            trailing: SizedBox(
-              width: 200,
-              child: MelonSegmentedControl<CloseAction>(
-                options: {
-                  for (final action in CloseAction.values) action: action.label,
-                },
-                value: prefs.closeAction,
-                onChanged: (action) => unawaited(prefs.setCloseAction(action)),
-              ),
-            ),
-          ),
-        ),
-      ),
+      _cacheMethodItem(prefs),
+      _revisionsItem(prefs),
+      _autoUnsubscribeItem(prefs),
+      _closeActionItem(prefs),
     ], title: '订阅'),
     SettingsGroup([
       SettingsItem(
@@ -513,7 +431,139 @@ SettingsSection subscriptionSection(
   ],
 );
 
+SettingsItem _cacheMethodItem(SubscriptionPreferences prefs) => SettingsItem(
+  '缓存到 订阅 BT PikPak 自动缓存',
+  watch(
+    prefs,
+    (context) => SettingRow(
+      title: '缓存到',
+      subtitle: '订阅的番剧新一话播出后缓存到哪里',
+      trailing: _segmented<CacheMethod>(
+        180,
+        {
+          for (final method in const [CacheMethod.bt, CacheMethod.pikpak])
+            method: method.label,
+        },
+        prefs.method,
+        (method) => unawaited(prefs.setMethod(method)),
+      ),
+    ),
+  ),
+);
+
+SettingsItem _revisionsItem(SubscriptionPreferences prefs) => SettingsItem(
+  '修正版 v2 订阅 替换',
+  watch(
+    prefs,
+    (context) => SettingRow(
+      title: '修正版',
+      subtitle: '已缓存的集又出了 v2 时',
+      trailing: _segmented<RevisionPolicy>(
+        200,
+        {for (final policy in RevisionPolicy.values) policy: policy.label},
+        prefs.revisions,
+        (policy) => unawaited(prefs.setRevisions(policy)),
+      ),
+    ),
+  ),
+);
+
+SettingsItem _autoUnsubscribeItem(SubscriptionPreferences prefs) =>
+    SettingsItem(
+      '自动取消订阅 订阅自动删除 完结 没看',
+      watch(
+        prefs,
+        (context) => SettingRow(
+          title: '自动取消订阅',
+          subtitle: '取消订阅不会删除已缓存的文件',
+          trailing: _segmented<AutoUnsubscribe>(
+            300,
+            {for (final value in AutoUnsubscribe.values) value: value.label},
+            prefs.autoUnsubscribe,
+            (value) => unawaited(prefs.setAutoUnsubscribe(value)),
+          ),
+        ),
+      ),
+    );
+
+SettingsItem _closeActionItem(SubscriptionPreferences prefs) => SettingsItem(
+  '关闭窗口时 后台运行 留在后台 退出 托盘 菜单栏 订阅 自动缓存',
+  watch(
+    prefs,
+    (context) => SettingRow(
+      title: '关闭窗口时',
+      subtitle: prefs.closeAction == null
+          ? '有订阅时，第一次关闭窗口会问一次'
+          : '留在后台时继续检查并缓存订阅的新一话',
+      help:
+          '从托盘（Mac 的菜单栏或程序坞）回到窗口或退出\n'
+          '没有订阅时关闭窗口就退出',
+      trailing: _segmented<CloseAction>(
+        200,
+        {for (final action in CloseAction.values) action: action.label},
+        prefs.closeAction,
+        (action) => unawaited(prefs.setCloseAction(action)),
+      ),
+    ),
+  ),
+);
+
 SettingsSection danmakuSection(DanmakuPreferences prefs) {
+  final rows = _DanmakuRows(prefs);
+  return SettingsSection(
+    id: 'danmaku',
+    title: '弹幕',
+    icon: Icons.subtitles_outlined,
+    groups: [
+      SettingsGroup([
+        rows.enabled,
+        rows.slider(
+          '字号',
+          () => prefs.size,
+          14,
+          36,
+          () => '${prefs.size.round()}',
+          (value) => prefs.size = value,
+        ),
+        rows.slider(
+          '不透明度',
+          () => prefs.opacity,
+          .1,
+          1,
+          () => '${(prefs.opacity * 100).round()}%',
+          (value) => prefs.opacity = value,
+        ),
+        rows.slider(
+          '显示区域',
+          () => prefs.area,
+          .2,
+          1,
+          () => '${(prefs.area * 100).round()}%',
+          (value) => prefs.area = value,
+        ),
+        rows.speed,
+        rows.density,
+        rows.limit,
+        rows.merge,
+        rows.styles,
+      ], title: '显示'),
+      SettingsGroup([
+        SettingsItem(
+          '弹幕 屏蔽 关键词 正则 过滤',
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+            child: DanmakuFilterEditor(preferences: prefs, heading: false),
+          ),
+        ),
+      ], title: '屏蔽'),
+    ],
+  );
+}
+
+class _DanmakuRows {
+  const _DanmakuRows(this.prefs);
+  final DanmakuPreferences prefs;
+
   SettingsItem slider(
     String title,
     double Function() value,
@@ -536,150 +586,110 @@ SettingsSection danmakuSection(DanmakuPreferences prefs) {
       ),
     ),
   );
+
   Widget chip(String label, bool value, void Function(bool) change) =>
       FilterChip(
         label: Text(label),
         selected: value,
         onSelected: (value) => prefs.update(() => change(value)),
       );
-  return SettingsSection(
-    id: 'danmaku',
-    title: '弹幕',
-    icon: Icons.subtitles_outlined,
-    groups: [
-      SettingsGroup([
-        SettingsItem(
-          '显示弹幕 开关',
-          watch(
-            prefs,
-            (context) => SettingSwitch(
-              title: '显示弹幕',
-              value: prefs.enabled,
-              onChanged: (value) => prefs.update(() => prefs.enabled = value),
-            ),
-          ),
+
+  SettingsItem get enabled => SettingsItem(
+    '显示弹幕 开关',
+    watch(
+      prefs,
+      (context) => SettingSwitch(
+        title: '显示弹幕',
+        value: prefs.enabled,
+        onChanged: (value) => prefs.update(() => prefs.enabled = value),
+      ),
+    ),
+  );
+
+  SettingsItem get speed => SettingsItem(
+    '弹幕 速度 极慢 较慢 适中 较快 极快',
+    watch(
+      prefs,
+      (context) => SettingRow(
+        title: '速度',
+        trailing: _segmented<int>(
+          300,
+          const {0: '极慢', 1: '较慢', 2: '适中', 3: '较快', 4: '极快'},
+          prefs.speed,
+          (value) => prefs.update(() => prefs.speed = value),
         ),
-        slider(
-          '字号',
-          () => prefs.size,
-          14,
-          36,
-          () => '${prefs.size.round()}',
-          (value) => prefs.size = value,
+      ),
+    ),
+  );
+
+  SettingsItem get density => SettingsItem(
+    '弹幕 密度 稀疏 正常 密集 全部',
+    watch(
+      prefs,
+      (context) => SettingRow(
+        title: '密度',
+        trailing: _segmented<int>(
+          252,
+          const {0: '稀疏', 1: '正常', 2: '密集', 3: '全部'},
+          prefs.density,
+          (value) => prefs.update(() => prefs.density = value),
         ),
-        slider(
-          '不透明度',
-          () => prefs.opacity,
-          .1,
-          1,
-          () => '${(prefs.opacity * 100).round()}%',
-          (value) => prefs.opacity = value,
+      ),
+    ),
+  );
+
+  SettingsItem get limit => SettingsItem(
+    '弹幕 数量 上限 每集 性能 太多',
+    watch(prefs, (context) {
+      const limits = DanmakuPreferences.limits;
+      return SettingSlider(
+        title: '每集最多显示',
+        value: limits.indexOf(prefs.limit).toDouble(),
+        min: 0,
+        max: limits.length - 1,
+        divisions: limits.length - 1,
+        label: danmakuLimitLabel(prefs.limit),
+        onChanged: (value) =>
+            prefs.preview(() => prefs.limit = limits[value.round()]),
+        onChangeEnd: (_) => prefs.flush(),
+      );
+    }),
+  );
+
+  SettingsItem get merge => SettingsItem(
+    '弹幕 去重 合并 重复',
+    watch(
+      prefs,
+      (context) => SettingSwitch(
+        title: '合并重复弹幕',
+        subtitle: '10 秒内内容相同的弹幕只显示一条，并标出次数',
+        value: prefs.merge,
+        onChanged: (value) => prefs.update(() => prefs.merge = value),
+      ),
+    ),
+  );
+
+  SettingsItem get styles => SettingsItem(
+    '弹幕 类型 样式 滚动 顶部 底部 彩色 描边 重叠 防挡字幕',
+    watch(
+      prefs,
+      (context) => SettingRow(
+        title: '类型与样式',
+        trailing: Wrap(
+          spacing: Gap.xs,
+          runSpacing: Gap.xs,
+          children: [
+            chip('滚动', prefs.scroll, (v) => prefs.scroll = v),
+            chip('顶部', prefs.top, (v) => prefs.top = v),
+            chip('底部', prefs.bottom, (v) => prefs.bottom = v),
+            chip('彩色', prefs.colorful, (v) => prefs.colorful = v),
+            chip('描边', prefs.stroke, (v) => prefs.stroke = v),
+            chip('允许重叠', prefs.overlap, (v) => prefs.overlap = v),
+            chip('防挡字幕', prefs.shield, (v) => prefs.shield = v),
+          ],
         ),
-        slider(
-          '显示区域',
-          () => prefs.area,
-          .2,
-          1,
-          () => '${(prefs.area * 100).round()}%',
-          (value) => prefs.area = value,
-        ),
-        SettingsItem(
-          '弹幕 速度 极慢 较慢 适中 较快 极快',
-          watch(
-            prefs,
-            (context) => SettingRow(
-              title: '速度',
-              trailing: SizedBox(
-                width: 300,
-                child: MelonSegmentedControl<int>(
-                  value: prefs.speed,
-                  options: const {0: '极慢', 1: '较慢', 2: '适中', 3: '较快', 4: '极快'},
-                  onChanged: (value) => prefs.update(() => prefs.speed = value),
-                ),
-              ),
-            ),
-          ),
-        ),
-        SettingsItem(
-          '弹幕 密度 稀疏 正常 密集 全部',
-          watch(
-            prefs,
-            (context) => SettingRow(
-              title: '密度',
-              trailing: SizedBox(
-                width: 252,
-                child: MelonSegmentedControl<int>(
-                  value: prefs.density,
-                  options: const {0: '稀疏', 1: '正常', 2: '密集', 3: '全部'},
-                  onChanged: (value) =>
-                      prefs.update(() => prefs.density = value),
-                ),
-              ),
-            ),
-          ),
-        ),
-        SettingsItem(
-          '弹幕 数量 上限 每集 性能 太多',
-          watch(prefs, (context) {
-            const limits = DanmakuPreferences.limits;
-            return SettingSlider(
-              title: '每集最多显示',
-              value: limits.indexOf(prefs.limit).toDouble(),
-              min: 0,
-              max: limits.length - 1,
-              divisions: limits.length - 1,
-              label: danmakuLimitLabel(prefs.limit),
-              onChanged: (value) =>
-                  prefs.preview(() => prefs.limit = limits[value.round()]),
-              onChangeEnd: (_) => prefs.flush(),
-            );
-          }),
-        ),
-        SettingsItem(
-          '弹幕 去重 合并 重复',
-          watch(
-            prefs,
-            (context) => SettingSwitch(
-              title: '合并重复弹幕',
-              subtitle: '10 秒内内容相同的弹幕只显示一条，并标出次数',
-              value: prefs.merge,
-              onChanged: (value) => prefs.update(() => prefs.merge = value),
-            ),
-          ),
-        ),
-        SettingsItem(
-          '弹幕 类型 样式 滚动 顶部 底部 彩色 描边 重叠 防挡字幕',
-          watch(
-            prefs,
-            (context) => SettingRow(
-              title: '类型与样式',
-              trailing: Wrap(
-                spacing: Gap.xs,
-                runSpacing: Gap.xs,
-                children: [
-                  chip('滚动', prefs.scroll, (v) => prefs.scroll = v),
-                  chip('顶部', prefs.top, (v) => prefs.top = v),
-                  chip('底部', prefs.bottom, (v) => prefs.bottom = v),
-                  chip('彩色', prefs.colorful, (v) => prefs.colorful = v),
-                  chip('描边', prefs.stroke, (v) => prefs.stroke = v),
-                  chip('允许重叠', prefs.overlap, (v) => prefs.overlap = v),
-                  chip('防挡字幕', prefs.shield, (v) => prefs.shield = v),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ], title: '显示'),
-      SettingsGroup([
-        SettingsItem(
-          '弹幕 屏蔽 关键词 正则 过滤',
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
-            child: DanmakuFilterEditor(preferences: prefs, heading: false),
-          ),
-        ),
-      ], title: '屏蔽'),
-    ],
+      ),
+    ),
   );
 }
 

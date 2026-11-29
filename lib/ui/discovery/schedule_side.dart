@@ -251,19 +251,13 @@ class _ChartDialog extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(Gap.xl, 20, Gap.lg, Gap.md),
         child: ValueListenableBuilder(
           valueListenable: view,
-          builder: (context, view, _) => _content(context, view),
+          builder: (_, view, _) => _content(view),
         ),
       ),
     ),
   );
 
-  Widget _content(BuildContext context, ChartView view) {
-    final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
-    Widget head(String label, double width) => SizedBox(
-      width: width,
-      child: Text(label, textAlign: TextAlign.end, style: small),
-    );
+  Widget _content(ChartView view) {
     final entries = view.entries;
     final body =
         _placeholder(view, const _DialogRowsSkeleton()) ??
@@ -283,77 +277,20 @@ class _ChartDialog extends StatelessWidget {
             index: index,
             enter: true,
             delay: math.min(index, 12) * 25,
-            child: _row(context, entries[index], view.comparable),
+            child: _ChartDialogRow(
+              entry: entries[index],
+              comparable: view.comparable,
+              onOpen: onOpen,
+            ),
           ),
         );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            const Text(
-              '热度周榜',
-              style: TextStyle(
-                fontSize: FontSize.title,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(width: Gap.md),
-            Text(
-              _range(view.monday),
-              style: TextStyle(
-                fontSize: FontSize.body,
-                color: scheme.onSurfaceVariant,
-                fontFeatures: _tabular,
-              ),
-            ),
-            if (view.updatedAt case final at?) ...[
-              const SizedBox(width: Gap.md),
-              _Updated(at: at, style: small),
-            ],
-            const SizedBox(width: Gap.xs),
-            const HelpHint(message: _chartHelp),
-            const Spacer(),
-            WeekStepper(onPrevious: view.onPrevious, onNext: view.onNext),
-            const SizedBox(width: Gap.sm),
-            IconButton(
-              tooltip: '关闭',
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close),
-            ),
-          ],
-        ),
+        _ChartDialogTitle(view),
         const SizedBox(height: Gap.md),
-        Container(
-          padding: const EdgeInsets.fromLTRB(Gap.sm, 0, Gap.sm, Gap.sm),
-          margin: const EdgeInsets.only(right: Gap.sm),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: _rank,
-                child: Text('名次', style: small),
-              ),
-              _gap,
-              SizedBox(
-                width: _moveWidth,
-                child: Text('变化', style: small),
-              ),
-              _gap,
-              Expanded(child: Text('番剧', style: small)),
-              head('热度', _heat),
-              _gap,
-              head('新增收藏', _number),
-              head('本集吐槽', _number),
-              head('在看', _number),
-              _gap,
-              head('评分', _score),
-            ],
-          ),
-        ),
+        const _ChartDialogColumns(),
         Flexible(
           child: Padding(
             padding: const EdgeInsets.only(right: Gap.sm),
@@ -363,36 +300,115 @@ class _ChartDialog extends StatelessWidget {
       ],
     );
   }
+}
 
-  Widget _row(BuildContext context, ChartEntry entry, bool comparable) {
-    final scheme = Theme.of(context).colorScheme;
+class _ChartDialogTitle extends StatelessWidget {
+  const _ChartDialogTitle(this.view);
+  final ChartView view;
+
+  @override
+  Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
+    return Row(
+      children: [
+        const Text(
+          '热度周榜',
+          style: TextStyle(
+            fontSize: FontSize.title,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(width: Gap.md),
+        Text(
+          _range(view.monday),
+          style: TextStyle(
+            fontSize: FontSize.body,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontFeatures: _tabular,
+          ),
+        ),
+        if (view.updatedAt case final at?) ...[
+          const SizedBox(width: Gap.md),
+          _Updated(at: at, style: small),
+        ],
+        const SizedBox(width: Gap.xs),
+        const HelpHint(message: _chartHelp),
+        const Spacer(),
+        WeekStepper(onPrevious: view.onPrevious, onNext: view.onNext),
+        const SizedBox(width: Gap.sm),
+        IconButton(
+          tooltip: '关闭',
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.close),
+        ),
+      ],
+    );
+  }
+}
+
+/// The names over the full chart's columns.
+class _ChartDialogColumns extends StatelessWidget {
+  const _ChartDialogColumns();
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    Widget head(String label, double width) => SizedBox(
+      width: width,
+      child: Text(label, textAlign: TextAlign.end, style: small),
+    );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Gap.sm, 0, Gap.sm, Gap.sm),
+      margin: const EdgeInsets.only(right: Gap.sm),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _ChartDialog._rank,
+            child: Text('名次', style: small),
+          ),
+          _ChartDialog._gap,
+          SizedBox(
+            width: _ChartDialog._moveWidth,
+            child: Text('变化', style: small),
+          ),
+          _ChartDialog._gap,
+          Expanded(child: Text('番剧', style: small)),
+          head('热度', _ChartDialog._heat),
+          _ChartDialog._gap,
+          head('新增收藏', _ChartDialog._number),
+          head('本集吐槽', _ChartDialog._number),
+          head('在看', _ChartDialog._number),
+          _ChartDialog._gap,
+          head('评分', _ChartDialog._score),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChartDialogRow extends StatelessWidget {
+  const _ChartDialogRow({
+    required this.entry,
+    required this.comparable,
+    required this.onOpen,
+  });
+  final ChartEntry entry;
+  final bool comparable;
+  final ValueChanged<Subject> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final item = entry.slot.subject;
     final heat = entry.heat;
-    final (move, moveColor) = _move(context, entry, comparable);
     final score = item.score;
-    TextStyle number({bool quiet = true, FontWeight? weight}) => TextStyle(
-      fontSize: FontSize.body,
-      fontWeight: weight,
-      color: quiet ? scheme.onSurfaceVariant : null,
-      fontFeatures: _tabular,
-    );
-    Widget cell(double width, Widget child) => SizedBox(
-      width: width,
-      child: Align(alignment: Alignment.centerRight, child: child),
-    );
-    // Counts tick to their new values as the heat updates.
-    Widget count(int? value, double width, {bool quiet = true}) => cell(
-      width,
-      value == null
-          ? Text('—', style: number(quiet: quiet))
-          : MotionCount(
-              value: value,
-              builder: (context, value) =>
-                  Text(thousands(value), style: number(quiet: quiet)),
-            ),
-    );
-    final episode = _episodeLine(entry, comments: false);
     return InkWell(
       borderRadius: controlBorderRadius,
       onTap: () {
@@ -404,7 +420,7 @@ class _ChartDialog extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: _rank,
+              width: _ChartDialog._rank,
               child: Text(
                 '${entry.rank}',
                 style: TextStyle(
@@ -417,22 +433,9 @@ class _ChartDialog extends StatelessWidget {
                 ),
               ),
             ),
-            _gap,
-            SizedBox(
-              width: _moveWidth,
-              child: MotionSwap(
-                value: move,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  move,
-                  style: small?.copyWith(
-                    color: moveColor,
-                    fontFeatures: _tabular,
-                  ),
-                ),
-              ),
-            ),
-            _gap,
+            _ChartDialog._gap,
+            _ChartDialogMove(entry: entry, comparable: comparable),
+            _ChartDialog._gap,
             SizedBox(
               width: 30,
               height: 42,
@@ -446,43 +449,18 @@ class _ChartDialog extends StatelessWidget {
               ),
             ),
             const SizedBox(width: Gap.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: FontSize.body,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (episode.isNotEmpty) Text(episode, style: small),
-                ],
-              ),
-            ),
-            cell(
-              _heat,
-              MotionValue(
-                value: heat.heat,
-                builder: (context, value) => Text(
-                  '${value.round()}',
-                  style: number(quiet: false, weight: FontWeight.w700),
-                ),
-              ),
-            ),
-            _gap,
-            count(heat.gain, _number, quiet: false),
-            count(heat.comments, _number, quiet: false),
-            count(heat.watching, _number),
-            _gap,
-            cell(
-              _score,
+            Expanded(child: _ChartDialogShow(entry)),
+            _ChartHeat(heat.heat),
+            _ChartDialog._gap,
+            _ChartCount(heat.gain, quiet: false),
+            _ChartCount(heat.comments, quiet: false),
+            _ChartCount(heat.watching),
+            _ChartDialog._gap,
+            _ChartCell(
+              _ChartDialog._score,
               Text(
                 score == null || score <= 0 ? '—' : scoreLabel(score),
-                style: number(),
+                style: _chartNumber(context),
               ),
             ),
           ],
@@ -490,6 +468,120 @@ class _ChartDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How a show's rank moved, switching as it changes.
+class _ChartDialogMove extends StatelessWidget {
+  const _ChartDialogMove({required this.entry, required this.comparable});
+  final ChartEntry entry;
+  final bool comparable;
+
+  @override
+  Widget build(BuildContext context) {
+    final (move, moveColor) = _move(context, entry, comparable);
+    return SizedBox(
+      width: _ChartDialog._moveWidth,
+      child: MotionSwap(
+        value: move,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          move,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: moveColor, fontFeatures: _tabular),
+        ),
+      ),
+    );
+  }
+}
+
+/// A show's heat, gliding to its new value as it updates.
+class _ChartHeat extends StatelessWidget {
+  const _ChartHeat(this.heat);
+  final double heat;
+
+  @override
+  Widget build(BuildContext context) => _ChartCell(
+    _ChartDialog._heat,
+    MotionValue(
+      value: heat,
+      builder: (context, value) => Text(
+        '${value.round()}',
+        style: _chartNumber(context, quiet: false, weight: FontWeight.w700),
+      ),
+    ),
+  );
+}
+
+/// A show's title and episode in the full chart.
+class _ChartDialogShow extends StatelessWidget {
+  const _ChartDialogShow(this.entry);
+  final ChartEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final episode = _episodeLine(entry, comments: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          entry.slot.subject.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: FontSize.body,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (episode.isNotEmpty)
+          Text(episode, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
+  }
+}
+
+TextStyle _chartNumber(
+  BuildContext context, {
+  bool quiet = true,
+  FontWeight? weight,
+}) => TextStyle(
+  fontSize: FontSize.body,
+  fontWeight: weight,
+  color: quiet ? Theme.of(context).colorScheme.onSurfaceVariant : null,
+  fontFeatures: _tabular,
+);
+
+/// A number in the full chart, right-aligned in its column.
+class _ChartCell extends StatelessWidget {
+  const _ChartCell(this.width, this.child);
+  final double width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Align(alignment: Alignment.centerRight, child: child),
+  );
+}
+
+/// A count in the full chart; it ticks to its new value as the heat
+/// updates.
+class _ChartCount extends StatelessWidget {
+  const _ChartCount(this.value, {this.quiet = true});
+  final int? value;
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) => _ChartCell(
+    _ChartDialog._number,
+    switch (value) {
+      null => Text('—', style: _chartNumber(context, quiet: quiet)),
+      final value => MotionCount(
+        value: value,
+        builder: (context, value) =>
+            Text(thousands(value), style: _chartNumber(context, quiet: quiet)),
+      ),
+    },
+  );
 }
 
 class _ChartRow extends StatelessWidget {

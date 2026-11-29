@@ -71,23 +71,13 @@ class ResourceResults {
     final fromShownProviders = annotated
         .where((entry) => !entry.$1.providers.every(excludedProviders.contains))
         .toList();
-    String platformOf(ResourceTitleInfo info) => info.platforms.join(' ');
-    final subtitlesOf = seriesSubtitles([
-      for (final (_, info) in fromShownProviders) info,
-    ]);
-    _gaps = {
-      for (final (candidate, info) in fromShownProviders)
-        if ((
-              resourceSelectionGaps(info, qualities: qualities, groups: groups),
-              resourceSelectionGaps(
-                subtitlesOf(info),
-                languages: languages,
-                subtitleForms: subtitleForms,
-              ),
-            )
-            case (final rest?, final subtitles?))
-          candidate.id: [...rest, ...subtitles],
-    };
+    _gaps = _selectionGaps(
+      fromShownProviders,
+      qualities: qualities,
+      groups: groups,
+      languages: languages,
+      subtitleForms: subtitleForms,
+    );
     unstatedCount = fromShownProviders
         .where((e) => kindShown(e.$1) && _gaps[e.$1.id]?.isNotEmpty == true)
         .length;
@@ -99,21 +89,16 @@ class ResourceResults {
     visible = matching.where((entry) => kindShown(entry.$1)).toList();
     // Option counts cover results of the shown sites and kind, before other
     // filters; kind counts cover every other filter.
-    Map<String, int> tally(Iterable<String> Function(ResourceTitleInfo) of) {
-      final counts = <String, int>{};
-      for (final entry in fromShownProviders.where((e) => kindShown(e.$1))) {
-        for (final value in of(entry.$2)) {
-          counts[value] = (counts[value] ?? 0) + 1;
-        }
-      }
-      return counts;
-    }
-
-    qualityCounts = tally(
+    final shownKind = [
+      for (final (candidate, info) in fromShownProviders)
+        if (kindShown(candidate)) info,
+    ];
+    qualityCounts = _tally(
+      shownKind,
       (info) => info.quality == null ? const [] : [info.quality!],
     );
-    groupCounts = tally((info) => info.groups);
-    subtitleCounts = tally((info) => info.subtitleChoices);
+    groupCounts = _tally(shownKind, (info) => info.groups);
+    subtitleCounts = _tally(shownKind, (info) => info.subtitleChoices);
     groupNames = {...groupCounts.keys, ...groups}.toList()
       ..sort((a, b) {
         final byCount = (groupCounts[b] ?? 0).compareTo(groupCounts[a] ?? 0);
@@ -131,128 +116,52 @@ class ResourceResults {
     recommendedId = recommended == null || recommended.possibleMatch
         ? null
         : recommended.id;
-    final unmatched = <ResourceEntry>[];
-    final bySeries = <String, ResourceEntry>{};
-    final targets = {
-      for (final (candidate, info) in visible)
-        if (grouping && candidate.target is ReleaseTarget)
-          candidate.id: releaseEpisode(subject!, info),
+    entries.addAll(
+      _EntryBuilder(
+        visible,
+        subject: subject,
+        grouping: grouping,
+        batches: _batches,
+      ).build(),
+    );
+  }
+
+  static Map<String, List<String>> _selectionGaps(
+    List<(PlayCandidate, ResourceTitleInfo)> results, {
+    required Set<String> qualities,
+    required Set<String> groups,
+    required Set<String> languages,
+    required Set<String> subtitleForms,
+  }) {
+    final subtitlesOf = seriesSubtitles([
+      for (final (_, info) in results) info,
+    ]);
+    return {
+      for (final (candidate, info) in results)
+        if ((
+              resourceSelectionGaps(info, qualities: qualities, groups: groups),
+              resourceSelectionGaps(
+                subtitlesOf(info),
+                languages: languages,
+                subtitleForms: subtitleForms,
+              ),
+            )
+            case (final rest?, final subtitles?))
+          candidate.id: [...rest, ...subtitles],
     };
-    for (final (candidate, info) in visible) {
-      if (info.batch && targets.containsKey(candidate.id)) {
-        _batches[candidate.id] = batchEpisodes(subject!, info);
+  }
+
+  static Map<String, int> _tally(
+    List<ResourceTitleInfo> infos,
+    Iterable<String> Function(ResourceTitleInfo) of,
+  ) {
+    final counts = <String, int>{};
+    for (final info in infos) {
+      for (final value in of(info)) {
+        counts[value] = (counts[value] ?? 0) + 1;
       }
     }
-    bool holds(PlayCandidate candidate) =>
-        targets[candidate.id] != null ||
-        (_batches[candidate.id]?.isNotEmpty ?? false);
-    // Not by site: a torrent DMHY and Mikan both list is one result, credited
-    // to whichever answered first.
-    String? seriesOf(PlayCandidate candidate, ResourceTitleInfo info) =>
-        switch (info.series) {
-          final series? when targets.containsKey(candidate.id) =>
-            'series:${candidate.kind.name}:${holds(candidate)}:$series',
-          _ => null,
-        };
-    // Groups word subtitles differently across episodes (`ASSx2` against
-    // `[简繁内封字幕]`), so a release stating none joins the only version
-    // stated for the series on its platform.
-    final stated = <String, Set<String>>{};
-    for (final (candidate, info) in visible) {
-      if (seriesOf(candidate, info) case final series?
-          when info.subtitles.isNotEmpty) {
-        (stated['$series|${platformOf(info)}'] ??= {}).add(subtitleName(info));
-      }
-    }
-    final split =
-        <ResourceEntry, Map<(String, String, String), List<ResourceMember>>>{};
-    final batches =
-        <(ResourceEntry, ResourceMember, (String, String, String))>[];
-    for (final (candidate, info) in visible) {
-      final release = targets.containsKey(candidate.id);
-      final target = targets[candidate.id];
-      final member = (candidate, info, target);
-      final rest =
-          release && (info.episode != null || info.batch) && !holds(candidate)
-          ? unmatched
-          : entries;
-      final key = seriesOf(candidate, info);
-      final version = switch (stated['$key|${platformOf(info)}']) {
-        final names? when info.subtitles.isEmpty && names.length == 1 =>
-          names.single,
-        _ => subtitleName(info),
-      };
-      final entry = bySeries[key] ?? ResourceEntry(key ?? candidate.id, []);
-      if (entry.members.isEmpty) {
-        rest.add(entry);
-        if (key != null) bySeries[key] = entry;
-      }
-      entry.members.add(member);
-      final quality = info.labels.contains('AI 超分')
-          ? 'AI ${info.quality ?? ''}'.trim()
-          : info.quality ?? '';
-      final part = (platformOf(info), quality, version);
-      if (info.batch && key != null) {
-        batches.add((entry, member, part));
-      } else {
-        ((split[entry] ??= {})[part] ??= []).add(member);
-      }
-    }
-    final rank = {
-      for (final (index, (candidate, _)) in visible.indexed)
-        candidate.id: index,
-    };
-    int byRank(ResourceMember a, ResourceMember b) =>
-        rank[a.$1.id]!.compareTo(rank[b.$1.id]!);
-    // A batch joins the version of the group's single episodes carrying its
-    // subtitles, from the same platform and in the same quality where both
-    // state them, the closest match first; only one matching none makes a
-    // version, which later batches like it share, so 5–8 and 10–13 of one
-    // rip are not each a version.
-    for (final (entry, member, (platform, quality, name)) in batches) {
-      final parts = split[entry] ??= {};
-      bool fits(String a, String b) => a.isEmpty || b.isEmpty || a == b;
-      int closeness((String, String, String) part) =>
-          (part.$1 == platform ? 2 : 0) + (part.$2 == quality ? 1 : 0);
-      final fitting = [
-        for (final part in parts.keys)
-          if ((part.$3 == name || name == '未标明字幕') &&
-              fits(part.$1, platform) &&
-              fits(part.$2, quality))
-            part,
-      ];
-      final joined = fitting.isEmpty
-          ? (platform, quality, name)
-          : fitting.reduce((a, b) => closeness(b) > closeness(a) ? b : a);
-      ((parts[joined] ??= [])..add(member)).sort(byRank);
-    }
-    // Versions are named by what differs between them.
-    for (final MapEntry(key: entry, value: parts) in split.entries) {
-      final platforms = {for (final (platform, _, _) in parts.keys) platform};
-      final qualities = {for (final (_, quality, _) in parts.keys) quality};
-      final subtitles = {for (final (_, _, name) in parts.keys) name};
-      for (final MapEntry(key: (platform, quality, name), value: members)
-          in parts.entries) {
-        final words = [
-          if (platforms.length > 1 && platform.isNotEmpty) platform,
-          if (qualities.length > 1 && quality.isNotEmpty) quality,
-          if (subtitles.length > 1 && name != '未标明字幕') name,
-        ];
-        final named = words.isEmpty
-            ? (subtitles.length > 1 ? name : subtitles.single)
-            : words.join(' ');
-        // Two parts can share a name, such as a rip naming no platform
-        // beside another platform's in one subtitle; they keep rank order.
-        if (entry.versions[named] case final shared?) {
-          shared
-            ..addAll(members)
-            ..sort(byRank);
-        } else {
-          entry.versions[named] = members;
-        }
-      }
-    }
-    entries.addAll(unmatched);
+    return counts;
   }
 
   /// Whether series entries are formed: a whole-subject search.
@@ -298,4 +207,172 @@ class ResourceResults {
       (member.$2.episode == null && !member.$2.batch) ||
       (_batches[member.$1.id]?.isNotEmpty ?? false) ||
       member.$1.target is! ReleaseTarget;
+}
+
+/// A version of a series entry: the platform ripped from, the quality and
+/// the subtitles.
+typedef _Part = (String platform, String quality, String subtitles);
+
+/// The rows of [ResourceResults.entries], formed from its visible results.
+class _EntryBuilder {
+  _EntryBuilder(
+    this.visible, {
+    required Subject? subject,
+    required bool grouping,
+    required this.batches,
+  }) : targets = {
+         for (final (candidate, info) in visible)
+           if (grouping && candidate.target is ReleaseTarget)
+             candidate.id: releaseEpisode(subject!, info),
+       } {
+    for (final (candidate, info) in visible) {
+      if (info.batch && targets.containsKey(candidate.id)) {
+        batches[candidate.id] = batchEpisodes(subject!, info);
+      }
+    }
+    _stated = _statedSubtitles();
+  }
+
+  final List<(PlayCandidate, ResourceTitleInfo)> visible;
+
+  /// The episode each release plays as, by candidate id; releases only.
+  final Map<String, Episode?> targets;
+
+  /// The subject's episodes a batch holds, by candidate id.
+  final Map<String, List<Episode>> batches;
+  late final Map<String, Set<String>> _stated;
+  final _entries = <ResourceEntry>[];
+  final _unmatched = <ResourceEntry>[];
+  final _bySeries = <String, ResourceEntry>{};
+  final _split = <ResourceEntry, Map<_Part, List<ResourceMember>>>{};
+  final _batched = <(ResourceEntry, ResourceMember, _Part)>[];
+  late final Map<String, int> _rank = {
+    for (final (index, (candidate, _)) in visible.indexed) candidate.id: index,
+  };
+
+  List<ResourceEntry> build() {
+    for (final (candidate, info) in visible) {
+      _place(candidate, info);
+    }
+    _joinBatches();
+    _nameVersions();
+    return [..._entries, ..._unmatched];
+  }
+
+  static String _platformOf(ResourceTitleInfo info) => info.platforms.join(' ');
+
+  bool _holds(PlayCandidate candidate) =>
+      targets[candidate.id] != null ||
+      (batches[candidate.id]?.isNotEmpty ?? false);
+
+  // Not by site: a torrent DMHY and Mikan both list is one result, credited
+  // to whichever answered first.
+  String? _seriesOf(PlayCandidate candidate, ResourceTitleInfo info) =>
+      switch (info.series) {
+        final series? when targets.containsKey(candidate.id) =>
+          'series:${candidate.kind.name}:${_holds(candidate)}:$series',
+        _ => null,
+      };
+
+  // Groups word subtitles differently across episodes (`ASSx2` against
+  // `[简繁内封字幕]`), so a release stating none joins the only version
+  // stated for the series on its platform.
+  Map<String, Set<String>> _statedSubtitles() {
+    final stated = <String, Set<String>>{};
+    for (final (candidate, info) in visible) {
+      if (_seriesOf(candidate, info) case final series?
+          when info.subtitles.isNotEmpty) {
+        (stated['$series|${_platformOf(info)}'] ??= {}).add(subtitleName(info));
+      }
+    }
+    return stated;
+  }
+
+  int _byRank(ResourceMember a, ResourceMember b) =>
+      _rank[a.$1.id]!.compareTo(_rank[b.$1.id]!);
+
+  void _place(PlayCandidate candidate, ResourceTitleInfo info) {
+    final release = targets.containsKey(candidate.id);
+    final target = targets[candidate.id];
+    final member = (candidate, info, target);
+    final rest =
+        release && (info.episode != null || info.batch) && !_holds(candidate)
+        ? _unmatched
+        : _entries;
+    final key = _seriesOf(candidate, info);
+    final version = switch (_stated['$key|${_platformOf(info)}']) {
+      final names? when info.subtitles.isEmpty && names.length == 1 =>
+        names.single,
+      _ => subtitleName(info),
+    };
+    final entry = _bySeries[key] ?? ResourceEntry(key ?? candidate.id, []);
+    if (entry.members.isEmpty) {
+      rest.add(entry);
+      if (key != null) _bySeries[key] = entry;
+    }
+    entry.members.add(member);
+    final quality = info.labels.contains('AI 超分')
+        ? 'AI ${info.quality ?? ''}'.trim()
+        : info.quality ?? '';
+    final part = (_platformOf(info), quality, version);
+    if (info.batch && key != null) {
+      _batched.add((entry, member, part));
+    } else {
+      ((_split[entry] ??= {})[part] ??= []).add(member);
+    }
+  }
+
+  // A batch joins the version of the group's single episodes carrying its
+  // subtitles, from the same platform and in the same quality where both
+  // state them, the closest match first; only one matching none makes a
+  // version, which later batches like it share, so 5–8 and 10–13 of one
+  // rip are not each a version.
+  void _joinBatches() {
+    for (final (entry, member, (platform, quality, name)) in _batched) {
+      final parts = _split[entry] ??= {};
+      bool fits(String a, String b) => a.isEmpty || b.isEmpty || a == b;
+      int closeness(_Part part) =>
+          (part.$1 == platform ? 2 : 0) + (part.$2 == quality ? 1 : 0);
+      final fitting = [
+        for (final part in parts.keys)
+          if ((part.$3 == name || name == '未标明字幕') &&
+              fits(part.$1, platform) &&
+              fits(part.$2, quality))
+            part,
+      ];
+      final joined = fitting.isEmpty
+          ? (platform, quality, name)
+          : fitting.reduce((a, b) => closeness(b) > closeness(a) ? b : a);
+      ((parts[joined] ??= [])..add(member)).sort(_byRank);
+    }
+  }
+
+  // Versions are named by what differs between them.
+  void _nameVersions() {
+    for (final MapEntry(key: entry, value: parts) in _split.entries) {
+      final platforms = {for (final (platform, _, _) in parts.keys) platform};
+      final qualities = {for (final (_, quality, _) in parts.keys) quality};
+      final subtitles = {for (final (_, _, name) in parts.keys) name};
+      for (final MapEntry(key: (platform, quality, name), value: members)
+          in parts.entries) {
+        final words = [
+          if (platforms.length > 1 && platform.isNotEmpty) platform,
+          if (qualities.length > 1 && quality.isNotEmpty) quality,
+          if (subtitles.length > 1 && name != '未标明字幕') name,
+        ];
+        final named = words.isEmpty
+            ? (subtitles.length > 1 ? name : subtitles.single)
+            : words.join(' ');
+        // Two parts can share a name, such as a rip naming no platform
+        // beside another platform's in one subtitle; they keep rank order.
+        if (entry.versions[named] case final shared?) {
+          shared
+            ..addAll(members)
+            ..sort(_byRank);
+        } else {
+          entry.versions[named] = members;
+        }
+      }
+    }
+  }
 }

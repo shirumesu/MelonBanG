@@ -560,7 +560,6 @@ class _Job {
     media = initial;
     final count = initial.segments.length;
     final folder = Directory(p.join(savePath, 'segments'));
-    String segment(int index) => p.join(folder.path, '$index.seg');
     // Segments of an earlier run are kept only for the same version of the
     // stream. Tasks saved before layouts were recorded match by count.
     final same =
@@ -578,15 +577,7 @@ class _Job {
       await folder.delete(recursive: true);
     }
     await folder.create(recursive: true);
-    var bytes = 0;
-    for (final index in done.toList()) {
-      final file = File(segment(index));
-      if (file.existsSync()) {
-        bytes += await file.length();
-      } else {
-        done.remove(index);
-      }
-    }
+    final bytes = await _keepSaved(folder, done);
     final extension = initial.map == null ? '.ts' : '.mp4';
     final existingName = transfer._files(task).firstOrNull?['name'];
     if (existingName is! String || !existingName.endsWith(extension)) {
@@ -600,7 +591,7 @@ class _Job {
       ..['segmentsDone'] = finished
       ..['segmentBytes'] = bytes;
     await transfer._persist(task);
-    final initPath = p.join(folder.path, 'init.seg');
+    final initPath = _initPath(folder);
     if (initial.map != null && !File(initPath).existsSync()) {
       final data = await _retry(() => _bytes(media!.map!));
       await File(initPath).writeAsBytes(data);
@@ -609,6 +600,38 @@ class _Job {
       for (var index = 0; index < count; index++)
         if (!done.contains(index)) index,
     ];
+    await _fetchSegments(folder, pending, finished, bytes);
+    if (!active) return;
+    await _join(folder, count, withInit: initial.map != null);
+  }
+
+  static String _segment(Directory folder, int index) =>
+      p.join(folder.path, '$index.seg');
+
+  /// Drops from [done] the segments missing from [folder]; returns the size
+  /// of those still there.
+  static Future<int> _keepSaved(Directory folder, Set<int> done) async {
+    var bytes = 0;
+    for (final index in done.toList()) {
+      final file = File(_segment(folder, index));
+      if (file.existsSync()) {
+        bytes += await file.length();
+      } else {
+        done.remove(index);
+      }
+    }
+    return bytes;
+  }
+
+  /// Fetches [pending] into [folder] over several connections, adding each
+  /// one saved to [finished]; [bytes] were saved before.
+  Future<void> _fetchSegments(
+    Directory folder,
+    List<int> pending,
+    List<int> finished,
+    int bytes,
+  ) async {
+    var saved = bytes;
     var next = 0;
     Object? failure;
     StackTrace? failureStack;
@@ -616,20 +639,14 @@ class _Job {
       while (next < pending.length && failure == null && active) {
         final index = pending[next++];
         try {
-          final data = await _retry(() async {
-            final part = media!.segments[index];
-            final raw = await _bytes(part.uri);
-            return part.key == null
-                ? raw
-                : _decrypt(raw, await _key(part.key!), part.iv!);
-          });
+          final data = await _retry(() => _segmentData(index));
           if (!active) return;
-          final file = File(segment(index));
+          final file = File(_segment(folder, index));
           await File('${file.path}.part').writeAsBytes(data);
           await File('${file.path}.part').rename(file.path);
           finished.add(index);
-          bytes += data.length;
-          task['segmentBytes'] = bytes;
+          saved += data.length;
+          task['segmentBytes'] = saved;
         } on Object catch (error, stack) {
           if (!active) return;
           failure ??= error;
@@ -642,14 +659,30 @@ class _Job {
       for (var i = 0; i < OnlineDownloads._connections; i++) worker(),
     ]);
     if (failure != null) Error.throwWithStackTrace(failure!, failureStack!);
-    if (!active) return;
+  }
+
+  Future<Uint8List> _segmentData(int index) async {
+    final part = media!.segments[index];
+    final raw = await _bytes(part.uri);
+    return part.key == null
+        ? raw
+        : _decrypt(raw, await _key(part.key!), part.iv!);
+  }
+
+  /// Joins the [count] segments in [folder], after its init segment
+  /// [withInit], into the task's file, then removes [folder].
+  Future<void> _join(
+    Directory folder,
+    int count, {
+    required bool withInit,
+  }) async {
     final file = transfer._files(task).first;
     final part = File('${file['path']}.part');
     final sink = part.openWrite();
     try {
-      if (initial.map != null) await sink.addStream(File(initPath).openRead());
+      if (withInit) await sink.addStream(File(_initPath(folder)).openRead());
       for (var index = 0; index < count; index++) {
-        await sink.addStream(File(segment(index)).openRead());
+        await sink.addStream(File(_segment(folder, index)).openRead());
       }
     } finally {
       await sink.close();
@@ -661,6 +694,8 @@ class _Job {
       ..['complete'] = true
       ..['progress'] = 1.0;
   }
+
+  static String _initPath(Directory folder) => p.join(folder.path, 'init.seg');
 
   Future<Uint8List> _key(Uri uri) =>
       _keys[uri] ??= _retry(() => _bytes(uri))

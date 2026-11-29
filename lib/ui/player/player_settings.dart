@@ -116,46 +116,120 @@ class DanmakuQuickSettings extends StatelessWidget {
     ),
   );
 
-  Widget _content(BuildContext context) {
-    final prefs = preferences;
-    Widget slider(
-      String label,
-      double value,
-      double min,
-      double max,
-      String shown,
-      void Function(double) change, {
-      int? divisions,
-    }) => _Row(
-      label: label,
-      child: Row(
-        children: [
-          Expanded(
-            child: Slider(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
-              value: value,
-              min: min,
-              max: max,
-              divisions: divisions,
-              onChanged: (value) => prefs.preview(() => change(value)),
-              onChangeEnd: (_) => prefs.flush(),
-            ),
-          ),
-          SizedBox(
-            width: 36,
-            child: Text(
-              shown,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: FontSize.small,
-                color: overlayMuted,
-                fontFeatures: [FontFeature.tabularFigures()],
+  Widget _content(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.xs, Gap.sm, Gap.md),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '弹幕设置',
+                style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
+            IconButton(
+              focusNode: closeFocusNode,
+              tooltip: '关闭',
+              onPressed: onClose,
+              icon: const Icon(Icons.close, size: 18, color: overlayMuted),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: Gap.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ..._lookRows(),
+              const SizedBox(height: Gap.sm),
+              ..._kindRows(),
+              if (onOpenSources != null) ...[
+                const SizedBox(height: Gap.sm),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                    ),
+                    onPressed: onOpenSources,
+                    child: const Text('来源与屏蔽 ›'),
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
+      ],
+    ),
+  );
+
+  /// How comments look and how many show.
+  List<Widget> _lookRows() {
+    final prefs = preferences;
+    return [
+      _SliderRow(
+        preferences: prefs,
+        label: '不透明度',
+        value: prefs.opacity,
+        min: .1,
+        max: 1,
+        shown: '${(prefs.opacity * 100).round()}%',
+        change: (value) => prefs.opacity = value,
       ),
-    );
+      _SliderRow(
+        preferences: prefs,
+        label: '字号',
+        value: prefs.size,
+        min: 14,
+        max: 36,
+        shown: '${prefs.size.round()}',
+        change: (value) => prefs.size = value,
+      ),
+      _SliderRow(
+        preferences: prefs,
+        label: '显示区域',
+        value: prefs.area,
+        min: .2,
+        max: 1,
+        shown: '${(prefs.area * 100).round()}%',
+        change: (value) => prefs.area = value,
+      ),
+      _Row(
+        label: '速度',
+        child: OverlayChoice(
+          value: prefs.speed,
+          options: const ['极慢', '较慢', '适中', '较快', '极快'],
+          onChanged: (value) => prefs.update(() => prefs.speed = value),
+        ),
+      ),
+      _Row(
+        label: '密度',
+        child: OverlayChoice(
+          value: prefs.density,
+          options: const ['稀疏', '正常', '密集', '全部'],
+          onChanged: (value) => prefs.update(() => prefs.density = value),
+        ),
+      ),
+      _SliderRow(
+        preferences: prefs,
+        label: '上限',
+        value: DanmakuPreferences.limits.indexOf(prefs.limit).toDouble(),
+        min: 0,
+        max: DanmakuPreferences.limits.length - 1.0,
+        shown: danmakuLimitLabel(prefs.limit),
+        change: (value) =>
+            prefs.limit = DanmakuPreferences.limits[value.round()],
+        divisions: DanmakuPreferences.limits.length - 1,
+      ),
+    ];
+  }
+
+  /// Which comments show, and how they are drawn.
+  List<Widget> _kindRows() {
+    final prefs = preferences;
     Widget filter(String label, bool value, void Function(bool) change) =>
         _Toggle(
           label: label,
@@ -168,121 +242,79 @@ class DanmakuQuickSettings extends StatelessWidget {
           value: value,
           onChanged: (value) => prefs.update(() => change(value)),
         );
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.xs, Gap.sm, Gap.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return [
+      Wrap(
+        spacing: Gap.sm,
+        runSpacing: Gap.sm,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '弹幕设置',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-              IconButton(
-                focusNode: closeFocusNode,
-                tooltip: '关闭',
-                onPressed: onClose,
-                icon: const Icon(Icons.close, size: 18, color: overlayMuted),
-              ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: Gap.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                slider(
-                  '不透明度',
-                  prefs.opacity,
-                  .1,
-                  1,
-                  '${(prefs.opacity * 100).round()}%',
-                  (value) => prefs.opacity = value,
-                ),
-                slider(
-                  '字号',
-                  prefs.size,
-                  14,
-                  36,
-                  '${prefs.size.round()}',
-                  (value) => prefs.size = value,
-                ),
-                slider(
-                  '显示区域',
-                  prefs.area,
-                  .2,
-                  1,
-                  '${(prefs.area * 100).round()}%',
-                  (value) => prefs.area = value,
-                ),
-                _Row(
-                  label: '速度',
-                  child: OverlayChoice(
-                    value: prefs.speed,
-                    options: const ['极慢', '较慢', '适中', '较快', '极快'],
-                    onChanged: (value) =>
-                        prefs.update(() => prefs.speed = value),
-                  ),
-                ),
-                _Row(
-                  label: '密度',
-                  child: OverlayChoice(
-                    value: prefs.density,
-                    options: const ['稀疏', '正常', '密集', '全部'],
-                    onChanged: (value) =>
-                        prefs.update(() => prefs.density = value),
-                  ),
-                ),
-                slider(
-                  '上限',
-                  DanmakuPreferences.limits.indexOf(prefs.limit).toDouble(),
-                  0,
-                  DanmakuPreferences.limits.length - 1.0,
-                  danmakuLimitLabel(prefs.limit),
-                  (value) =>
-                      prefs.limit = DanmakuPreferences.limits[value.round()],
-                  divisions: DanmakuPreferences.limits.length - 1,
-                ),
-                const SizedBox(height: Gap.sm),
-                Wrap(
-                  spacing: Gap.sm,
-                  runSpacing: Gap.sm,
-                  children: [
-                    filter('滚动', prefs.scroll, (v) => prefs.scroll = v),
-                    filter('顶部', prefs.top, (v) => prefs.top = v),
-                    filter('底部', prefs.bottom, (v) => prefs.bottom = v),
-                  ],
-                ),
-                const SizedBox(height: Gap.xs),
-                toggle('彩色', prefs.colorful, (v) => prefs.colorful = v),
-                toggle('描边', prefs.stroke, (v) => prefs.stroke = v),
-                toggle('允许重叠', prefs.overlap, (v) => prefs.overlap = v),
-                toggle('防挡字幕', prefs.shield, (v) => prefs.shield = v),
-                toggle('合并重复', prefs.merge, (v) => prefs.merge = v),
-                if (onOpenSources != null) ...[
-                  const SizedBox(height: Gap.sm),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-                      ),
-                      onPressed: onOpenSources,
-                      child: const Text('来源与屏蔽 ›'),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+          filter('滚动', prefs.scroll, (v) => prefs.scroll = v),
+          filter('顶部', prefs.top, (v) => prefs.top = v),
+          filter('底部', prefs.bottom, (v) => prefs.bottom = v),
         ],
       ),
-    );
+      const SizedBox(height: Gap.xs),
+      toggle('彩色', prefs.colorful, (v) => prefs.colorful = v),
+      toggle('描边', prefs.stroke, (v) => prefs.stroke = v),
+      toggle('允许重叠', prefs.overlap, (v) => prefs.overlap = v),
+      toggle('防挡字幕', prefs.shield, (v) => prefs.shield = v),
+      toggle('合并重复', prefs.merge, (v) => prefs.merge = v),
+    ];
   }
+}
+
+/// A slider that previews [change] while dragged and saves on release,
+/// with the value [shown] beside it.
+class _SliderRow extends StatelessWidget {
+  const _SliderRow({
+    required this.preferences,
+    required this.label,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.shown,
+    required this.change,
+    this.divisions,
+  });
+  final DanmakuPreferences preferences;
+  final String label;
+  final double value;
+  final double min;
+  final double max;
+  final String shown;
+  final void Function(double) change;
+  final int? divisions;
+
+  @override
+  Widget build(BuildContext context) => _Row(
+    label: label,
+    child: Row(
+      children: [
+        Expanded(
+          child: Slider(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+            value: value,
+            min: min,
+            max: max,
+            divisions: divisions,
+            onChanged: (value) => preferences.preview(() => change(value)),
+            onChangeEnd: (_) => preferences.flush(),
+          ),
+        ),
+        SizedBox(
+          width: 36,
+          child: Text(
+            shown,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: FontSize.small,
+              color: overlayMuted,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Row extends StatelessWidget {

@@ -451,7 +451,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
       subject: widget.subject,
       filter: filter,
       candidates: releases,
-      wanted: (_) => true,
+      needs: CachingNeeds(wanted: (_) => true),
       preferredGroups: widget.preferredGroups,
       aired: widget.controller.airedAt,
     ).where((judgement) => judgement.download).toList();
@@ -520,34 +520,143 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
     builder: (context, _) => _dialog(context),
   );
 
+  Subscription? get _subscription =>
+      widget.controller.subscriptions[widget.subject.id];
+
+  bool get _offerWatching =>
+      widget.markWatching != MarkWatching.unavailable && !watching;
+
+  bool get _canMark => widget.markWatching == MarkWatching.available;
+
+  bool get _marksWatching => _offerWatching && _canMark && markWatching;
+
   Widget _dialog(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
     final units = ByteUnitsScope.of(context);
-    final subscription = widget.controller.subscriptions[widget.subject.id];
+    final subscription = _subscription;
     // Ended while open, such as by a check finding the show gone.
     final ended = opened != null && subscription == null;
-    final issue = subscription == null
-        ? null
-        : widget.controller.issueOf(subscription);
-    final checking =
-        subscription != null &&
-        widget.controller.checking(subscription.subjectId);
-    final offerWatching =
-        widget.markWatching != MarkWatching.unavailable && !watching;
-    final canMark = widget.markWatching == MarkWatching.available;
     final changed =
         subscription != null &&
         (subscription.filter != filter ||
             (cacheEarlier && earlier.isNotEmpty) ||
-            (offerWatching && canMark && markWatching));
-    MelonFilterOption<String> counted(String value, Map<String, int> counts) =>
-        MelonFilterOption(
-          value,
-          value,
-          detail: searching && counts.isEmpty ? null : '${counts[value] ?? 0}',
-        );
-    final preferred = widget.preferredGroups;
+            _marksWatching);
+    final tabular = small?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final intro = ended
+        ? '这部番的订阅已取消，缓存的剧集保留'
+        : subscription == null
+        ? '新一话播出后，自动缓存第一个符合筛选的文件'
+        : null;
+    return AlertDialog(
+      // A short window scrolls the filter, preview and events.
+      scrollable: true,
+      title: _title(context, subscription, ended: ended),
+      content: SizedBox(
+        width: 540,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // How subscribing works is said before subscribing only.
+            if (intro != null) ...[
+              Text(intro, style: small),
+              const SizedBox(height: Gap.lg),
+            ],
+            _issueBanner(subscription),
+            Wrap(
+              spacing: Gap.sm,
+              runSpacing: Gap.sm,
+              children: [_groupMenu(units), _qualityMenu(), _subtitleMenu()],
+            ),
+            const SizedBox(height: Gap.md),
+            _PicksPreview(
+              rows: [
+                for (final pick in _picks().take(3))
+                  _pickRow(pick, units, tabular),
+              ],
+              busy: searching || onlineSearching,
+              searchError: searchError,
+            ),
+            const SizedBox(height: Gap.sm),
+            ..._options(subscription),
+            if (subscription != null)
+              ..._activity(context, subscription, tabular),
+          ],
+        ),
+      ),
+      actions: _actions(context, subscription, ended: ended, changed: changed),
+    );
+  }
+
+  Widget _title(
+    BuildContext context,
+    Subscription? subscription, {
+    required bool ended,
+  }) {
+    if (ended || subscription == null) return Text(ended ? '已退订' : '订阅更新');
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.subject.title),
+        const SizedBox(height: 2),
+        Text(
+          subscriptionStatus(widget.controller, subscription).text,
+          style: small?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _issueBanner(Subscription? subscription) {
+    final issue = subscription == null
+        ? null
+        : widget.controller.issueOf(subscription);
+    return IssueBanner(
+      issue: issue?.text,
+      // An episode out late is something to know, not a failure.
+      tone: issue?.episode != null ? NoticeTone.warning : NoticeTone.failed,
+      actions: [
+        if (issue?.episode case final episode?)
+          NoticeAction(
+            '继续等',
+            () => _run(
+              () => widget.controller.keepWaiting(
+                subscription!.subjectId,
+                episode,
+              ),
+            ),
+          )
+        else
+          NoticeAction(
+            '重试',
+            () => _run(() => widget.controller.retry(subscription!.subjectId)),
+          ),
+      ],
+    );
+  }
+
+  MelonFilterOption<String> _counted(String value, Map<String, int> counts) =>
+      MelonFilterOption(
+        value,
+        value,
+        detail: searching && counts.isEmpty ? null : '${counts[value] ?? 0}',
+      );
+
+  String get _groupLabel => switch ((filter.groups.length, filter.preferred)) {
+    _ when filter.smart => '智能选择字幕组',
+    (0, false) => '不限字幕组',
+    (0, true) => '偏好字幕组',
+    (1, false) => filter.groups.single,
+    (final count, final preferred) =>
+      '${preferred ? '偏好和' : ''} $count 个字幕组'.trim(),
+  };
+
+  MelonFilterMenu<String> _groupMenu(ByteUnits units) {
     final records = groupRecords(
       subject: widget.subject,
       filter: filter,
@@ -555,6 +664,64 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
       aired: widget.controller.airedAt,
     );
     final judged = !searching && survey.files.isNotEmpty;
+    final (:names, :hidden) = _groupNames(records, judged: judged);
+    return MelonFilterMenu<String>(
+      label: _groupLabel,
+      icon: Icons.groups_outlined,
+      active: !filter.anyGroup,
+      tooltip:
+          '智能：按更新快慢、发布集数和偏好自动选择字幕组，最多三个；'
+          '选择多个时缓存最先发布的',
+      sections: [
+        _groupChoices(records, judged: judged),
+        MelonFilterSection(
+          [
+            for (final name in names)
+              MelonFilterOption(
+                name,
+                name,
+                detail: _counted(name, survey.groups).detail,
+                subtitle: switch (records[groupKey(name)]) {
+                  final record? => _groupSummary(record, units),
+                  null when judged =>
+                    survey.groups.containsKey(name)
+                        ? '没有符合画质和字幕的单集文件'
+                        : '没有找到本作的发布',
+                  null => null,
+                },
+              ),
+          ],
+          title: searching
+              ? '正在查找本作的字幕组…'
+              : survey.groups.isEmpty
+              ? searchError ?? '没有找到本作的字幕组'
+              : [
+                  '本作的字幕组',
+                  // The section title takes text only, so the hidden
+                  // count follows two spaces apart.
+                  if (hidden > 0) '已隐藏 $hidden 个',
+                ].join('  '),
+        ),
+      ],
+      selected: {
+        if (filter.anyGroup) _anyGroup,
+        if (filter.smart) _smart,
+        if (filter.preferred) _preferred,
+        for (final name in names)
+          if (_on(name)) name,
+        ...filter.groups,
+      },
+      onToggle: _toggleGroup,
+    );
+  }
+
+  /// The groups the menu lists, the preferred ones first and then by how
+  /// many files they have, and how many found ones it leaves out.
+  ({List<String> names, int hidden}) _groupNames(
+    Map<String, GroupRecord> records, {
+    required bool judged,
+  }) {
+    final preferred = widget.preferredGroups;
     // Groups without a single-episode file meeting the quality and
     // subtitles, or usually a week late, leave the list unless chosen.
     bool worth(String name) => switch (records[groupKey(name)]) {
@@ -562,18 +729,27 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
       final record => !((record.lag ?? Duration.zero) > slowGroupLag),
     };
     final found = {...survey.groups.keys};
-    final groupNames = [
+    final names = [
       for (final name in {...filter.groups, ...found})
         if (groupsMatch(filter.groups, [name]) || worth(name)) name,
     ];
-    final hidden = found.length - groupNames.where(found.contains).length;
+    final hidden = found.length - names.where(found.contains).length;
     int byPreference(String name) => groupsMatch([name], preferred) ? 0 : 1;
-    groupNames.sort((a, b) {
+    names.sort((a, b) {
       final first = byPreference(a).compareTo(byPreference(b));
       return first != 0
           ? first
           : (survey.groups[b] ?? 0).compareTo(survey.groups[a] ?? 0);
     });
+    return (names: names, hidden: hidden);
+  }
+
+  /// Every group, the smart choice and the preferred groups.
+  MelonFilterSection<String> _groupChoices(
+    Map<String, GroupRecord> records, {
+    required bool judged,
+  }) {
+    final preferred = widget.preferredGroups;
     final ours = [
       for (final record in records.values)
         if (groupsMatch(record.credits, preferred)) record,
@@ -589,460 +765,387 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
       ).values,
       preferred,
     );
-    String lagOf(Iterable<GroupRecord> chosen) => [
-      chosen.map((record) => record.name).join('、'),
-      if (fastestLag(chosen) case final lag?) '通常播出后约 ${_span(lag)}',
-    ].join('  ');
     final partly =
         !filter.preferred &&
         preferred.any((name) => groupsMatch(filter.groups, [name]));
+    return MelonFilterSection([
+      const MelonFilterOption(_anyGroup, '不限'),
+      MelonFilterOption(
+        _smart,
+        '智能',
+        subtitle: picked.isEmpty
+            ? judged
+                  ? '本作还没有符合画质和字幕的发布'
+                  : '按更新快慢、发布集数和偏好挑选'
+            : _lagOf(picked),
+      ),
+      MelonFilterOption(
+        _preferred,
+        '偏好字幕组',
+        detail: preferred.isEmpty
+            ? '未设置'
+            : searching && survey.groups.isEmpty
+            ? null
+            : '${survey.groups.entries.where((entry) => groupsMatch([entry.key], preferred)).fold(0, (sum, entry) => sum + entry.value)}',
+        subtitle: preferred.isEmpty
+            ? '在 设置 › 字幕组 中设置'
+            : ours.isNotEmpty
+            ? _lagOf(ours)
+            : judged
+            ? '本作还没有偏好字幕组符合画质和字幕的发布'
+            : null,
+        enabled: preferred.isNotEmpty,
+        mixed: partly,
+      ),
+    ]);
+  }
+
+  String _lagOf(Iterable<GroupRecord> chosen) => [
+    chosen.map((record) => record.name).join('、'),
+    if (fastestLag(chosen) case final lag?) '通常播出后约 ${_span(lag)}',
+  ].join('  ');
+
+  void _toggleGroup(String value, bool on) {
+    final preferred = widget.preferredGroups;
+    switch (value) {
+      case _anyGroup:
+        setState(
+          () => filter = filter.copyWith(
+            groups: {},
+            preferred: false,
+            smart: false,
+          ),
+        );
+      case _smart:
+        setState(
+          () =>
+              filter = filter.copyWith(groups: {}, preferred: false, smart: on),
+        );
+      case _preferred:
+        setState(
+          () => filter = filter.copyWith(
+            groups: {
+              for (final group in filter.groups)
+                if (!groupsMatch([group], preferred)) group,
+            },
+            preferred: on,
+            smart: false,
+          ),
+        );
+      case _ when groupsMatch([value], preferred):
+        _togglePreferred(value, on);
+      case _:
+        _toggle(_Part.groups, value, on);
+    }
+  }
+
+  MelonFilterMenu<String> _qualityMenu() => MelonFilterMenu<String>(
+    label: filter.qualities.isEmpty
+        ? '不限画质'
+        : resourceQualities.where(filter.qualities.contains).join('、'),
+    icon: Icons.high_quality_outlined,
+    sections: [
+      MelonFilterSection([
+        for (final value in resourceQualities)
+          _counted(value, survey.qualities),
+      ]),
+    ],
+    selected: filter.qualities,
+    onToggle: (value, on) => _toggle(_Part.qualities, value, on),
+  );
+
+  MelonFilterMenu<String> _subtitleMenu() {
     final subtitles = {...filter.languages, ...filter.forms};
-    final menus = [
-      MelonFilterMenu<String>(
-        label: switch ((filter.groups.length, filter.preferred)) {
-          _ when filter.smart => '智能选择字幕组',
-          (0, false) => '不限字幕组',
-          (0, true) => '偏好字幕组',
-          (1, false) => filter.groups.single,
-          (final count, final preferred) =>
-            '${preferred ? '偏好和' : ''} $count 个字幕组'.trim(),
-        },
-        icon: Icons.groups_outlined,
-        active: !filter.anyGroup,
-        tooltip:
-            '智能：按更新快慢、发布集数和偏好自动选择字幕组，最多三个；'
-            '选择多个时缓存最先发布的',
-        sections: [
-          MelonFilterSection([
-            const MelonFilterOption(_anyGroup, '不限'),
-            MelonFilterOption(
-              _smart,
-              '智能',
-              subtitle: picked.isEmpty
-                  ? judged
-                        ? '本作还没有符合画质和字幕的发布'
-                        : '按更新快慢、发布集数和偏好挑选'
-                  : lagOf(picked),
-            ),
-            MelonFilterOption(
-              _preferred,
-              '偏好字幕组',
-              detail: preferred.isEmpty
-                  ? '未设置'
-                  : searching && survey.groups.isEmpty
-                  ? null
-                  : '${survey.groups.entries.where((entry) => groupsMatch([entry.key], preferred)).fold(0, (sum, entry) => sum + entry.value)}',
-              subtitle: preferred.isEmpty
-                  ? '在 设置 › 字幕组 中设置'
-                  : ours.isNotEmpty
-                  ? lagOf(ours)
-                  : judged
-                  ? '本作还没有偏好字幕组符合画质和字幕的发布'
-                  : null,
-              enabled: preferred.isNotEmpty,
-              mixed: partly,
-            ),
-          ]),
-          MelonFilterSection(
-            [
-              for (final name in groupNames)
-                MelonFilterOption(
-                  name,
-                  name,
-                  detail: counted(name, survey.groups).detail,
-                  subtitle: switch (records[groupKey(name)]) {
-                    final record? => _groupSummary(record, units),
-                    null when judged =>
-                      survey.groups.containsKey(name)
-                          ? '没有符合画质和字幕的单集文件'
-                          : '没有找到本作的发布',
-                    null => null,
-                  },
-                ),
-            ],
-            title: searching
-                ? '正在查找本作的字幕组…'
-                : survey.groups.isEmpty
-                ? searchError ?? '没有找到本作的字幕组'
-                : [
-                    '本作的字幕组',
-                    // The section title takes text only, so the hidden
-                    // count follows two spaces apart.
-                    if (hidden > 0) '已隐藏 $hidden 个',
-                  ].join('  '),
-          ),
-        ],
-        selected: {
-          if (filter.anyGroup) _anyGroup,
-          if (filter.smart) _smart,
-          if (filter.preferred) _preferred,
-          for (final name in groupNames)
-            if (_on(name)) name,
-          ...filter.groups,
-        },
-        onToggle: (value, on) => switch (value) {
-          _anyGroup => setState(
-            () => filter = filter.copyWith(
-              groups: {},
-              preferred: false,
-              smart: false,
-            ),
-          ),
-          _smart => setState(
-            () => filter = filter.copyWith(
-              groups: {},
-              preferred: false,
-              smart: on,
-            ),
-          ),
-          _preferred => setState(
-            () => filter = filter.copyWith(
-              groups: {
-                for (final group in filter.groups)
-                  if (!groupsMatch([group], preferred)) group,
-              },
-              preferred: on,
-              smart: false,
-            ),
-          ),
-          _ when groupsMatch([value], preferred) => _togglePreferred(value, on),
-          _ => _toggle(_Part.groups, value, on),
-        },
-      ),
-      MelonFilterMenu<String>(
-        label: filter.qualities.isEmpty
-            ? '不限画质'
-            : resourceQualities.where(filter.qualities.contains).join('、'),
-        icon: Icons.high_quality_outlined,
-        sections: [
-          MelonFilterSection([
-            for (final value in resourceQualities)
-              counted(value, survey.qualities),
-          ]),
-        ],
-        selected: filter.qualities,
-        onToggle: (value, on) => _toggle(_Part.qualities, value, on),
-      ),
-      MelonFilterMenu<String>(
-        label: subtitles.isEmpty ? '不限字幕' : subtitleFilterSummary(subtitles),
-        icon: Icons.subtitles_outlined,
-        active: subtitles.isNotEmpty,
-        tooltip: '按字幕语言和能否关闭筛选',
-        sections: subtitleFilterSections(
-          (value, label, help) => MelonFilterOption(
-            value,
-            label,
-            help: help,
-            detail: counted(value, survey.subtitles).detail,
-          ),
-        ),
-        selected: subtitles,
-        onToggle: (value, on) => _toggle(
-          resourceSubtitleForms.contains(value) ? _Part.forms : _Part.languages,
+    return MelonFilterMenu<String>(
+      label: subtitles.isEmpty ? '不限字幕' : subtitleFilterSummary(subtitles),
+      icon: Icons.subtitles_outlined,
+      active: subtitles.isNotEmpty,
+      tooltip: '按字幕语言和能否关闭筛选',
+      sections: subtitleFilterSections(
+        (value, label, help) => MelonFilterOption(
           value,
-          on,
+          label,
+          help: help,
+          detail: _counted(value, survey.subtitles).detail,
         ),
       ),
-    ];
-    final picks = _picks();
+      selected: subtitles,
+      onToggle: (value, on) => _toggle(
+        resourceSubtitleForms.contains(value) ? _Part.forms : _Part.languages,
+        value,
+        on,
+      ),
+    );
+  }
+
+  Widget _check({
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+    required String title,
+    String? subtitle,
+  }) => CheckboxListTile(
+    value: value,
+    onChanged: onChanged == null
+        ? null
+        : (value) => setState(() => onChanged(value ?? false)),
+    dense: true,
+    visualDensity: VisualDensity.compact,
+    contentPadding: EdgeInsets.zero,
+    controlAffinity: ListTileControlAffinity.leading,
+    title: Text(title),
+    subtitle: subtitle == null ? null : Text(subtitle),
+  );
+
+  /// Online sources, earlier episodes, 在看 and caching on this device.
+  List<Widget> _options(Subscription? subscription) {
     final onlineSources = widget.controller.onlineSources;
-    final tabular = small?.copyWith(
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    Widget check({
-      required bool value,
-      required ValueChanged<bool>? onChanged,
-      required String title,
-      String? subtitle,
-    }) => CheckboxListTile(
-      value: value,
-      onChanged: onChanged == null
-          ? null
-          : (value) => setState(() => onChanged(value ?? false)),
-      dense: true,
-      visualDensity: VisualDensity.compact,
-      contentPadding: EdgeInsets.zero,
-      controlAffinity: ListTileControlAffinity.leading,
-      title: Text(title),
-      subtitle: subtitle == null ? null : Text(subtitle),
-    );
-    final intro = ended
-        ? '这部番的订阅已取消，缓存的剧集保留'
-        : subscription == null
-        ? '新一话播出后，自动缓存第一个符合筛选的文件'
-        : null;
-    return AlertDialog(
-      // A short window scrolls the filter, preview and events.
-      scrollable: true,
-      title: ended || subscription == null
-          ? Text(ended ? '已退订' : '订阅更新')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(widget.subject.title),
-                const SizedBox(height: 2),
-                Text(
-                  subscriptionStatus(widget.controller, subscription).text,
-                  style: small?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-      content: SizedBox(
-        width: 540,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // How subscribing works is said before subscribing only.
-            if (intro != null) ...[
-              Text(intro, style: small),
-              const SizedBox(height: Gap.lg),
-            ],
-            IssueBanner(
-              issue: issue?.text,
-              // An episode out late is something to know, not a failure.
-              tone: issue?.episode != null
-                  ? NoticeTone.warning
-                  : NoticeTone.failed,
-              actions: [
-                if (issue?.episode case final episode?)
-                  NoticeAction(
-                    '继续等',
-                    () => _run(
-                      () => widget.controller.keepWaiting(
-                        subscription!.subjectId,
-                        episode,
+    return [
+      _check(
+        value: filter.online,
+        onChanged: filter.online || onlineSources.isNotEmpty
+            ? (value) {
+                filter = filter.copyWith(online: value);
+                if (value) _searchOnline();
+              }
+            : null,
+        title: '包含在线源',
+        subtitle: switch (onlineError) {
+          _ when onlineSources.isEmpty => '没有启用的在线源，可在「数据源」中启用',
+          final error? when filter.online => error,
+          _ =>
+            '字幕组还没发布符合筛选的文件时，先缓存在线源的。'
+                '在线源不分字幕组和字幕，'
+                '${filter.qualities.isEmpty ? '只用 1080p 及以上' : '按所选画质'}',
+        },
+      ),
+      if (earlier.isNotEmpty)
+        _check(
+          value: cacheEarlier,
+          onChanged: (value) => cacheEarlier = value,
+          title:
+              '${subscription == null ? '同时' : ''}缓存已播出'
+              '${widget.subject.episodes.any((e) => e.watched) ? '、还没看' : ''}'
+              '的${episodeRange(earlier)}',
+          subtitle: cached.isEmpty ? null : '${episodeRange(cached)}已有缓存',
+        ),
+      if (_offerWatching)
+        _check(
+          value: _canMark && markWatching,
+          onChanged: _canMark ? (value) => markWatching = value : null,
+          title: '在 Bangumi 标成在看',
+          subtitle: _canMark ? null : 'Bangumi 同步已暂停，可在 设置 › 账户与同步 中恢复',
+        ),
+      // Per device and applied at once: the subscription itself, and
+      // whether other devices cache it, stay as they are.
+      if (subscription != null)
+        _check(
+          value: !subscription.paused,
+          onChanged: (value) => unawaited(
+            widget.controller.setPaused([subscription.subjectId], !value),
+          ),
+          title: '这台设备缓存新一话',
+          subtitle: subscription.paused ? '订阅仍在各设备间同步，只是这台不下载' : null,
+        ),
+    ];
+  }
+
+  /// The latest events, with a way to check now.
+  List<Widget> _activity(
+    BuildContext context,
+    Subscription subscription,
+    TextStyle? tabular,
+  ) {
+    final checking = widget.controller.checking(subscription.subjectId);
+    return [
+      const SizedBox(height: Gap.md),
+      Row(
+        children: [
+          Expanded(
+            child: Text('订阅动态', style: Theme.of(context).textTheme.titleSmall),
+          ),
+          if (!subscription.paused)
+            Tooltip(
+              message: '立即查找新剧集',
+              child: TextButton.icon(
+                onPressed: checking
+                    ? null
+                    : () => unawaited(
+                        widget.controller.checkOne(subscription.subjectId),
                       ),
-                    ),
-                  )
-                else
-                  NoticeAction(
-                    '重试',
-                    () => _run(
-                      () => widget.controller.retry(subscription!.subjectId),
-                    ),
-                  ),
-              ],
-            ),
-            Wrap(spacing: Gap.sm, runSpacing: Gap.sm, children: menus),
-            const SizedBox(height: Gap.md),
-            Material(
-              color: insetSurface(context),
-              borderRadius: controlBorderRadius,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Gap.md,
-                  vertical: Gap.sm,
-                ),
-                // Sites answer one by one, so the preview changes as they
-                // do: it resizes and crossfades rather than jumping.
-                child: AnimatedSize(
-                  duration: motionDuration(context, 220),
-                  curve: Curves.easeInOutCubic,
-                  alignment: Alignment.topLeft,
-                  child: MotionSwap(
-                    value: picks.isEmpty,
-                    scale: 1,
-                    alignment: Alignment.topLeft,
-                    child: picks.isEmpty
-                        ? switch (searchError) {
-                            final error? when !searching && !onlineSearching =>
-                              InlineIssue(error),
-                            _ => Text(
-                              searching || onlineSearching
-                                  ? '正在查找符合筛选的文件…'
-                                  : '最近没有符合筛选的文件',
-                              style: small,
-                            ),
-                          }
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // What the filter takes for episodes already
-                              // out, as it would for the next.
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '按当前筛选，最近几话将缓存',
-                                      style: small?.copyWith(
-                                        color: scheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
-                                  // Until every site answers, the picks
-                                  // may still change.
-                                  DelayedBusy(
-                                    busy: searching || onlineSearching,
-                                    builder: (context, shown) => MotionReveal(
-                                      visible: shown,
-                                      axis: Axis.horizontal,
-                                      alignment: Alignment.centerRight,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const BusyIndicator(size: 12),
-                                          const SizedBox(width: Gap.xs),
-                                          Text(
-                                            '还在查找…',
-                                            style: small?.copyWith(
-                                              color: scheme.onSurfaceVariant,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: Gap.xs),
-                              for (final pick in picks.take(3))
-                                _pickRow(pick, units, tabular),
-                            ],
-                          ),
-                  ),
-                ),
+                icon: checking
+                    ? const BusyIndicator(size: 14)
+                    : const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(checking ? '检查中' : '立即检查'),
               ),
             ),
-            const SizedBox(height: Gap.sm),
-            check(
-              value: filter.online,
-              onChanged: filter.online || onlineSources.isNotEmpty
-                  ? (value) {
-                      filter = filter.copyWith(online: value);
-                      if (value) _searchOnline();
-                    }
-                  : null,
-              title: '包含在线源',
-              subtitle: switch (onlineError) {
-                _ when onlineSources.isEmpty => '没有启用的在线源，可在「数据源」中启用',
-                final error? when filter.online => error,
-                _ =>
-                  '字幕组还没发布符合筛选的文件时，先缓存在线源的。'
-                      '在线源不分字幕组和字幕，'
-                      '${filter.qualities.isEmpty ? '只用 1080p 及以上' : '按所选画质'}',
-              },
-            ),
-            if (earlier.isNotEmpty)
-              check(
-                value: cacheEarlier,
-                onChanged: (value) => cacheEarlier = value,
-                title:
-                    '${subscription == null ? '同时' : ''}缓存已播出'
-                    '${widget.subject.episodes.any((e) => e.watched) ? '、还没看' : ''}'
-                    '的${episodeRange(earlier)}',
-                subtitle: cached.isEmpty ? null : '${episodeRange(cached)}已有缓存',
-              ),
-            if (offerWatching)
-              check(
-                value: canMark && markWatching,
-                onChanged: canMark ? (value) => markWatching = value : null,
-                title: '在 Bangumi 标成在看',
-                subtitle: canMark ? null : 'Bangumi 同步已暂停，可在 设置 › 账户与同步 中恢复',
-              ),
-            // Per device and applied at once: the subscription itself, and
-            // whether other devices cache it, stay as they are.
-            if (subscription != null)
-              check(
-                value: !subscription.paused,
-                onChanged: (value) => unawaited(
-                  widget.controller.setPaused([subscription.subjectId], !value),
+        ],
+      ),
+      if (subscription.events.isEmpty)
+        const EmptyState.compact(text: '还没有动态', center: false),
+      for (final event in subscription.events.take(4))
+        _EventRow(event: event, tabular: tabular),
+    ];
+  }
+
+  List<Widget> _actions(
+    BuildContext context,
+    Subscription? subscription, {
+    required bool ended,
+    required bool changed,
+  }) => [
+    if (subscription != null)
+      TextButton(
+        onPressed: saving ? null : () => _unsubscribe(subscription),
+        style: TextButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.error,
+        ),
+        child: const Text('取消订阅'),
+      ),
+    TextButton(
+      onPressed: () => Navigator.pop(context),
+      child: Text(ended || subscription == null || !changed ? '关闭' : '不保存'),
+    ),
+    if (!ended && (subscription == null || changed))
+      FilledButton(
+        onPressed: saving
+            ? null
+            : () => _run(
+                () => widget.controller.subscribe(
+                  widget.subject,
+                  filter,
+                  earlier: earlier.isEmpty
+                      ? null
+                      : cacheEarlier
+                      ? earlier
+                      : const [],
+                  markWatching: _marksWatching,
                 ),
-                title: '这台设备缓存新一话',
-                subtitle: subscription.paused ? '订阅仍在各设备间同步，只是这台不下载' : null,
               ),
-            if (subscription != null) ...[
-              const SizedBox(height: Gap.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '订阅动态',
-                      style: Theme.of(context).textTheme.titleSmall,
+        child: Text(subscription == null ? '订阅' : '保存'),
+      ),
+  ];
+}
+
+/// What the filter takes for the latest episodes already out, as it would
+/// for the next, or why there is nothing to show.
+class _PicksPreview extends StatelessWidget {
+  const _PicksPreview({
+    required this.rows,
+    required this.busy,
+    required this.searchError,
+  });
+
+  /// [_PickRow]s, the latest episode first.
+  final List<Widget> rows;
+
+  /// Some site, of releases or online, has yet to answer.
+  final bool busy;
+  final String? searchError;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Material(
+      color: insetSurface(context),
+      borderRadius: controlBorderRadius,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Gap.md,
+          vertical: Gap.sm,
+        ),
+        // Sites answer one by one, so the preview changes as they
+        // do: it resizes and crossfades rather than jumping.
+        child: AnimatedSize(
+          duration: motionDuration(context, 220),
+          curve: Curves.easeInOutCubic,
+          alignment: Alignment.topLeft,
+          child: MotionSwap(
+            value: rows.isEmpty,
+            scale: 1,
+            alignment: Alignment.topLeft,
+            child: rows.isEmpty
+                ? switch (searchError) {
+                    final error? when !busy => InlineIssue(error),
+                    _ => Text(
+                      busy ? '正在查找符合筛选的文件…' : '最近没有符合筛选的文件',
+                      style: small,
                     ),
-                  ),
-                  if (!subscription.paused)
-                    Tooltip(
-                      message: '立即查找新剧集',
-                      child: TextButton.icon(
-                        onPressed: checking
-                            ? null
-                            : () => unawaited(
-                                widget.controller.checkOne(
-                                  subscription.subjectId,
-                                ),
-                              ),
-                        icon: checking
-                            ? const BusyIndicator(size: 14)
-                            : const Icon(Icons.refresh_rounded, size: 18),
-                        label: Text(checking ? '检查中' : '立即检查'),
-                      ),
-                    ),
-                ],
-              ),
-              if (subscription.events.isEmpty)
-                const EmptyState.compact(text: '还没有动态', center: false),
-              for (final event in subscription.events.take(4))
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Row(
+                  }
+                : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: 96,
-                        child: Text(_eventTime(event.at), style: tabular),
-                      ),
-                      Expanded(
-                        child: Text(
-                          event.text,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: small?.copyWith(
-                            color: event.kind == SubscriptionEventKind.failed
-                                ? toneColor(context, NoticeTone.failed)
-                                : null,
-                          ),
-                        ),
-                      ),
+                      _PicksHeader(busy: busy),
+                      const SizedBox(height: Gap.xs),
+                      ...rows,
                     ],
                   ),
-                ),
-            ],
-          ],
+          ),
         ),
       ),
-      actions: [
-        if (subscription != null)
-          TextButton(
-            onPressed: saving ? null : () => _unsubscribe(subscription),
-            style: TextButton.styleFrom(foregroundColor: scheme.error),
-            child: const Text('取消订阅'),
+    );
+  }
+}
+
+class _PicksHeader extends StatelessWidget {
+  const _PicksHeader({required this.busy});
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    return Row(
+      children: [
+        Expanded(child: Text('按当前筛选，最近几话将缓存', style: muted)),
+        // Until every site answers, the picks may still change.
+        DelayedBusy(
+          busy: busy,
+          builder: (context, shown) => MotionReveal(
+            visible: shown,
+            axis: Axis.horizontal,
+            alignment: Alignment.centerRight,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const BusyIndicator(size: 12),
+                const SizedBox(width: Gap.xs),
+                Text('还在查找…', style: muted),
+              ],
+            ),
           ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(ended || subscription == null || !changed ? '关闭' : '不保存'),
         ),
-        if (!ended && (subscription == null || changed))
-          FilledButton(
-            onPressed: saving
-                ? null
-                : () => _run(
-                    () => widget.controller.subscribe(
-                      widget.subject,
-                      filter,
-                      earlier: earlier.isEmpty
-                          ? null
-                          : cacheEarlier
-                          ? earlier
-                          : const [],
-                      markWatching: offerWatching && canMark && markWatching,
-                    ),
-                  ),
-            child: Text(subscription == null ? '订阅' : '保存'),
-          ),
       ],
     );
   }
+}
+
+class _EventRow extends StatelessWidget {
+  const _EventRow({required this.event, required this.tabular});
+  final SubscriptionEvent event;
+  final TextStyle? tabular;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 2),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 96, child: Text(_eventTime(event.at), style: tabular)),
+        Expanded(
+          child: Text(
+            event.text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: event.kind == SubscriptionEventKind.failed
+                  ? toneColor(context, NoticeTone.failed)
+                  : null,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// One episode's chosen file in the preview; the full title on hover.

@@ -302,20 +302,12 @@ class DanmakuPreferences extends ChangeNotifier {
         if (rule.enabled && !rule.invalid) rule,
     ];
     for (final item in comments) {
-      if ((item.mode == DanmakuMode.scroll && !scroll) ||
-          (item.mode == DanmakuMode.top && !top) ||
-          (item.mode == DanmakuMode.bottom && !bottom)) {
-        continue;
-      }
+      if (_modeHidden(item)) continue;
       if (item.own) {
         result.add(item);
         continue;
       }
-      if (!colorful && item.color != 0xffffff) continue;
-      if (rules.isNotEmpty) {
-        final lowered = item.text.toLowerCase();
-        if (rules.any((rule) => rule._matches(item.text, lowered))) continue;
-      }
+      if (_ruledOut(item, rules)) continue;
       if (merge) {
         final key = _mergeKeys[item] ??= _mergeKey(item.text);
         final index = shown[key];
@@ -343,6 +335,18 @@ class DanmakuPreferences extends ChangeNotifier {
       );
     }
     return _thin(result);
+  }
+
+  bool _modeHidden(DanmakuComment item) =>
+      (item.mode == DanmakuMode.scroll && !scroll) ||
+      (item.mode == DanmakuMode.top && !top) ||
+      (item.mode == DanmakuMode.bottom && !bottom);
+
+  bool _ruledOut(DanmakuComment item, List<DanmakuFilter> rules) {
+    if (!colorful && item.color != 0xffffff) return true;
+    if (rules.isEmpty) return false;
+    final lowered = item.text.toLowerCase();
+    return rules.any((rule) => rule._matches(item.text, lowered));
   }
 
   /// [comments] down to [limit], taken evenly through the episode so busy

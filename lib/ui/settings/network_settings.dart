@@ -6,6 +6,7 @@ import '../../core/notices.dart';
 import '../../core/proxy.dart';
 import '../../features/network/connectivity.dart';
 import '../core/motion.dart';
+import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
@@ -104,6 +105,7 @@ class _ProxyAddressState extends State<_ProxyAddress> {
   final focus = FocusNode();
   String? error;
   bool saved = false;
+  late Notices notices;
 
   @override
   void initState() {
@@ -113,17 +115,31 @@ class _ProxyAddressState extends State<_ProxyAddress> {
     });
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    notices = NoticesScope.of(context);
+  }
+
   /// An address typed but not yet saved, when the row goes before the
-  /// field loses focus, such as on leaving settings: saved when valid.
+  /// field loses focus, such as on leaving settings: saved when valid, and
+  /// otherwise said in a notice, since the field that would say why is gone.
   @override
   void deactivate() {
     if (input.text.trim() != widget.proxy.address) {
-      // An invalid one is dropped: the field that would say why is gone.
       unawaited(
-        widget.proxy.setAddress(input.text).catchError((Object _) {
-          // Invalid address draft is discarded on deactivate.
-          return;
-        }, test: (e) => e is FormatException),
+        widget.proxy
+            .setAddress(input.text)
+            .catchError(
+              (Object e) => notices.show(
+                Notice(
+                  '代理地址没有保存',
+                  detail: (e as FormatException).message,
+                  tone: NoticeTone.failed,
+                ),
+              ),
+              test: (e) => e is FormatException,
+            ),
       );
     }
     super.deactivate();
@@ -222,120 +238,21 @@ class _ConnectivityState extends State<_Connectivity> {
         _toggled.clear();
       }
       _wasRunning = check.running;
-      final done = targets
-          .where(
-            (t) => switch (results[t.id]?.state) {
-              ProbeState.reachable ||
-              ProbeState.limited ||
-              ProbeState.failed => true,
-              _ => false,
-            },
-          )
-          .length;
-      int count(ProbeState state) =>
-          targets.where((t) => results[t.id]?.state == state).length;
-      final route = check.proxy.describe();
-      final failed = count(ProbeState.failed);
-      final limited = count(ProbeState.limited);
-      final groups = <String, List<ProbeTarget>>{};
-      for (final target in targets) {
-        if (_filter == _ProbeFilter.problems && !_problem(results[target.id])) {
-          continue;
-        }
-        (groups[target.group] ??= []).add(target);
-      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SettingRow(
-            title: '检查各项服务能否连接',
-            // Only a proxy in use is worth a line; the proxy row above says
-            // the rest.
-            subtitle: route.startsWith('经由') ? '当前$route' : null,
-            trailing: FilledButton.icon(
-              onPressed: check.running ? null : () => unawaited(check.runAll()),
-              icon: check.running
-                  ? const BusyIndicator()
-                  : const Icon(Icons.network_check, size: 18),
-              label: Text(
-                check.running
-                    ? '正在测试 $done/${targets.length}'
-                    : results.isEmpty
-                    ? '开始测试'
-                    : '重新测试',
-              ),
-            ),
-          ),
+          _ConnectivityHeader(check: check),
           if (results.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Wrap(
-                    spacing: Gap.sm,
-                    runSpacing: Gap.sm,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      ChoiceChip(
-                        label: Text('全部 ${targets.length}'),
-                        selected: _filter == _ProbeFilter.all,
-                        onSelected: (_) =>
-                            setState(() => _filter = _ProbeFilter.all),
-                      ),
-                      ChoiceChip(
-                        label: Text('有问题 ${failed + limited}'),
-                        selected: _filter == _ProbeFilter.problems,
-                        onSelected: failed + limited == 0
-                            ? null
-                            : (_) => setState(
-                                () => _filter = _ProbeFilter.problems,
-                              ),
-                      ),
-                      const SizedBox(width: Gap.xs),
-                      _Tally(
-                        tone: NoticeTone.done,
-                        count: count(ProbeState.reachable),
-                        label: '正常',
-                      ),
-                      if (limited > 0)
-                        _Tally(
-                          tone: NoticeTone.warning,
-                          count: limited,
-                          label: '受限',
-                        ),
-                      if (failed > 0)
-                        _Tally(
-                          tone: NoticeTone.failed,
-                          count: failed,
-                          label: '失败',
-                        ),
-                    ],
-                  ),
+                  _filters(targets, results),
                   const SizedBox(height: Gap.sm),
                   // Grows with its open groups: the settings page scrolls,
                   // so opened results are never clipped into a nested list.
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: insetSurface(context),
-                      borderRadius: controlBorderRadius,
-                    ),
-                    child: groups.isEmpty
-                        ? const EmptyState.compact(text: '没有需要关注的服务')
-                        : Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: Gap.xs,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (final MapEntry(key: name, value: members)
-                                    in groups.entries)
-                                  ..._group(context, name, members, results),
-                              ],
-                            ),
-                          ),
-                  ),
+                  _groups(context, targets, results),
                 ],
               ),
             ),
@@ -343,6 +260,75 @@ class _ConnectivityState extends State<_Connectivity> {
       );
     },
   );
+
+  Widget _filters(List<ProbeTarget> targets, Map<String, ProbeResult> results) {
+    int count(ProbeState state) =>
+        targets.where((t) => results[t.id]?.state == state).length;
+    final failed = count(ProbeState.failed);
+    final limited = count(ProbeState.limited);
+    return Wrap(
+      spacing: Gap.sm,
+      runSpacing: Gap.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        ChoiceChip(
+          label: Text('全部 ${targets.length}'),
+          selected: _filter == _ProbeFilter.all,
+          onSelected: (_) => setState(() => _filter = _ProbeFilter.all),
+        ),
+        ChoiceChip(
+          label: Text('有问题 ${failed + limited}'),
+          selected: _filter == _ProbeFilter.problems,
+          onSelected: failed + limited == 0
+              ? null
+              : (_) => setState(() => _filter = _ProbeFilter.problems),
+        ),
+        const SizedBox(width: Gap.xs),
+        _Tally(
+          tone: NoticeTone.done,
+          count: count(ProbeState.reachable),
+          label: '正常',
+        ),
+        if (limited > 0)
+          _Tally(tone: NoticeTone.warning, count: limited, label: '受限'),
+        if (failed > 0)
+          _Tally(tone: NoticeTone.failed, count: failed, label: '失败'),
+      ],
+    );
+  }
+
+  Widget _groups(
+    BuildContext context,
+    List<ProbeTarget> targets,
+    Map<String, ProbeResult> results,
+  ) {
+    final groups = <String, List<ProbeTarget>>{};
+    for (final target in targets) {
+      if (_filter == _ProbeFilter.problems && !_problem(results[target.id])) {
+        continue;
+      }
+      (groups[target.group] ??= []).add(target);
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: insetSurface(context),
+        borderRadius: controlBorderRadius,
+      ),
+      child: groups.isEmpty
+          ? const EmptyState.compact(text: '没有需要关注的服务')
+          : Padding(
+              padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final MapEntry(key: name, value: members)
+                      in groups.entries)
+                    ..._group(context, name, members, results),
+                ],
+              ),
+            ),
+    );
+  }
 
   List<Widget> _group(
     BuildContext context,
@@ -403,6 +389,48 @@ class _ConnectivityState extends State<_Connectivity> {
         ),
       ),
     ];
+  }
+}
+
+/// Starts the test and says how far it got.
+class _ConnectivityHeader extends StatelessWidget {
+  const _ConnectivityHeader({required this.check});
+  final ConnectivityCheck check;
+
+  @override
+  Widget build(BuildContext context) {
+    final targets = check.targets;
+    final results = check.results;
+    final done = targets
+        .where(
+          (t) => switch (results[t.id]?.state) {
+            ProbeState.reachable ||
+            ProbeState.limited ||
+            ProbeState.failed => true,
+            _ => false,
+          },
+        )
+        .length;
+    final route = check.proxy.describe();
+    return SettingRow(
+      title: '检查各项服务能否连接',
+      // Only a proxy in use is worth a line; the proxy row above says
+      // the rest.
+      subtitle: route.startsWith('经由') ? '当前$route' : null,
+      trailing: FilledButton.icon(
+        onPressed: check.running ? null : () => unawaited(check.runAll()),
+        icon: check.running
+            ? const BusyIndicator()
+            : const Icon(Icons.network_check, size: 18),
+        label: Text(
+          check.running
+              ? '正在测试 $done/${targets.length}'
+              : results.isEmpty
+              ? '开始测试'
+              : '重新测试',
+        ),
+      ),
+    );
   }
 }
 

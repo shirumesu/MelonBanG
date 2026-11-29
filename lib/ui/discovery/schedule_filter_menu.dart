@@ -64,7 +64,7 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
       maxHeight: 620,
       // Each opening starts from what is saved.
       onOpen: () => setState(() => draft = null),
-      menuChildren: [_panel(context, filter)],
+      menuChildren: [_panel(filter)],
       footer: _footer(context, saved, filter),
       builder: (context, controller, _) {
         void toggle() =>
@@ -146,92 +146,15 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
     );
   }
 
-  Widget _panel(BuildContext context, ScheduleFilter filter) {
-    final scheme = Theme.of(context).colorScheme;
-    final small = TextStyle(
-      fontSize: FontSize.small,
-      color: scheme.onSurfaceVariant,
+  void _setDraft(ScheduleFilter value) => setState(() => draft = value);
+
+  Widget _panel(ScheduleFilter filter) {
+    final day = _DayCounts(
+      shows: widget.week?.days[widget.day] ?? const <ScheduleSlot>[],
+      now: DateTime.now(),
+      collectedIds: widget.collectedIds,
     );
-    final now = DateTime.now();
-    final shows = widget.week?.days[widget.day] ?? const <ScheduleSlot>[];
-    bool collected(Subject item) => widget.collectedIds.contains(item.id);
-
-    /// How many of the day's shows [probe] lists rather than hides or folds,
-    /// among those [also] picks.
-    String? counted(ScheduleFilter probe, [bool Function(Subject)? also]) {
-      if (shows.isEmpty) return null;
-      final listed = shows
-          .map((slot) => slot.subject)
-          .where(
-            (item) =>
-                probe.accepts(item, now) &&
-                probe.fold(item, now, collected: collected(item)) == null &&
-                (also?.call(item) ?? true),
-          );
-      return '${listed.length}';
-    }
-
-    // The day's most common genres, and any chosen before.
-    final genreCounts = <String, int>{};
-    for (final slot in shows) {
-      for (final genre in scheduleGenres(slot.subject)) {
-        genreCounts[genre] = (genreCounts[genre] ?? 0) + 1;
-      }
-    }
-    final genres = {
-      ...(genreCounts.keys.toList()
-            ..sort((a, b) => genreCounts[b]!.compareTo(genreCounts[a]!)))
-          .take(12),
-      ...filter.genres,
-    };
-    void set(ScheduleFilter value) => setState(() => draft = value);
-    Set<String> flip(Set<String> values, String value) => values.contains(value)
-        ? ({...values}..remove(value))
-        : {...values, value};
-
-    /// A line of the menu: [title] in a column of its own, then [child].
-    Widget line(String title, Widget child, {String? tooltip}) {
-      final label = Text(title, style: small);
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.lg, 5, Gap.lg, 5),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: _labelWidth,
-              height: MelonChip.tintedHeight,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: tooltip == null
-                    ? label
-                    : Tooltip(message: tooltip, child: label),
-              ),
-            ),
-            Expanded(child: child),
-          ],
-        ),
-      );
-    }
-
-    Widget chips(List<Widget> children) =>
-        Wrap(spacing: 6, runSpacing: 6, children: children);
-
-    /// A chip of a multiple choice: [choose] is the filter with these
-    /// values.
-    Widget choice(
-      String label,
-      Set<String> values,
-      ScheduleFilter Function(Set<String>) choose, {
-      String? tooltip,
-    }) => MelonChip(
-      label: label,
-      count: counted(choose({label})),
-      tooltip: tooltip,
-      tinted: true,
-      selected: values.contains(label),
-      onPressed: () => set(choose(flip(values, label))),
-    );
-
+    final genres = day.genres(filter);
     return SizedBox(
       width: _width,
       child: Column(
@@ -239,139 +162,252 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(height: Gap.xs),
-          line(
-            '类型',
-            chips([
-              for (final kind in ScheduleFilter.kindOptions)
-                choice(
-                  kind,
-                  filter.kinds,
-                  (kinds) => filter.copyWith(kinds: kinds),
-                  tooltip: kind == '其他' ? 'OVA、剧场版等' : null,
-                ),
-              const _ChipSeparator(),
-              for (final source in scheduleSources)
-                choice(
-                  source,
-                  filter.sources,
-                  (sources) => filter.copyWith(sources: sources),
-                ),
-            ]),
-          ),
+          _MenuLine('类型', _kindChips(filter, day)),
           if (genres.isNotEmpty)
-            line(
+            _MenuLine(
               '题材',
-              chips([
+              _chips([
                 for (final genre in genres)
-                  choice(
+                  _choice(
+                    day,
                     genre,
                     filter.genres,
                     (genres) => filter.copyWith(genres: genres),
                   ),
               ]),
             ),
-          line(
+          _MenuLine(
             '地区',
-            chips([
+            _chips([
               for (final region in ScheduleFilter.regionOptions)
-                choice(
+                _choice(
+                  day,
                   region,
                   filter.regions,
                   (regions) => filter.copyWith(regions: regions),
                 ),
             ]),
           ),
-          line(
+          _MenuLine(
             'R18',
             tooltip: 'Bangumi 标为 R18 或里番的番剧',
-            chips([
-              for (final value in const [
-                AdultFilter.hide,
-                AdultFilter.show,
-                AdultFilter.only,
-              ])
-                MelonChip(
-                  label: value.label,
-                  count: value == AdultFilter.only
-                      ? counted(filter.copyWith(adult: value))
-                      : null,
-                  tinted: true,
-                  selected: filter.adult == value,
-                  onPressed: () => set(filter.copyWith(adult: value)),
-                ),
-            ]),
+            _adultChips(filter, day),
           ),
-          line(
-            '隐藏',
-            chips([
-              MelonChip(
-                label: '长篇',
-                count: counted(
-                  filter.copyWith(hideLongRunning: false),
-                  (item) => isLongRunning(item, now),
-                ),
-                tooltip: '40 话以上，或已播出一年以上',
-                tinted: true,
-                selected: filter.hideLongRunning,
-                onPressed: () => set(
-                  filter.copyWith(hideLongRunning: !filter.hideLongRunning),
-                ),
-              ),
-              MelonChip(
-                label: '往季度',
-                count: counted(
-                  filter.copyWith(hidePastSeasons: false),
-                  (item) => isFromPastSeason(item, now),
-                ),
-                tooltip: '上一季或更早开播，仍在播出',
-                tinted: true,
-                selected: filter.hidePastSeasons,
-                onPressed: () => set(
-                  filter.copyWith(hidePastSeasons: !filter.hidePastSeasons),
-                ),
-              ),
-            ]),
-          ),
-          line(
-            '评分',
-            tooltip: '还没有评分的番剧不受影响',
-            _ScoreSlider(
-              value: filter.minScore,
-              hidden: filter.minScore > 0
-                  ? counted(filter.copyWith(minScore: 0), filter.scoredBelow)
-                  : null,
-              onChanged: (value) => set(filter.copyWith(minScore: value)),
-            ),
-          ),
+          _MenuLine('隐藏', _hideChips(filter, day)),
+          _MenuLine('评分', tooltip: '还没有评分的番剧不受影响', _scoreSlider(filter, day)),
           const Divider(height: 13),
-          line(
+          _MenuLine(
             '收起',
             tooltip: '放到当天末尾收起，点开才显示',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final fold in ScheduleFold.values)
-                  _FoldSwitch(
-                    fold: fold,
-                    // As many as the day's +N while it is on.
-                    count: shows.isEmpty
-                        ? null
-                        : '${shows.map((slot) => slot.subject).where((item) => filter.accepts(item, now) && !collected(item) && scheduleFold(item, now) == fold).length}',
-                    value: filter.folds.contains(fold),
-                    onChanged: (on) => set(
-                      filter.copyWith(
-                        folds: {
-                          for (final each in ScheduleFold.values)
-                            if (each == fold ? on : filter.folds.contains(each))
-                              each,
-                        },
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            _foldSwitches(filter, day),
           ),
           const SizedBox(height: Gap.xs),
+        ],
+      ),
+    );
+  }
+
+  /// The kinds of show, then where they come from.
+  Widget _kindChips(ScheduleFilter filter, _DayCounts day) => _chips([
+    for (final kind in ScheduleFilter.kindOptions)
+      _choice(
+        day,
+        kind,
+        filter.kinds,
+        (kinds) => filter.copyWith(kinds: kinds),
+        tooltip: kind == '其他' ? 'OVA、剧场版等' : null,
+      ),
+    const _ChipSeparator(),
+    for (final source in scheduleSources)
+      _choice(
+        day,
+        source,
+        filter.sources,
+        (sources) => filter.copyWith(sources: sources),
+      ),
+  ]);
+
+  Widget _scoreSlider(ScheduleFilter filter, _DayCounts day) => _ScoreSlider(
+    value: filter.minScore,
+    hidden: filter.minScore > 0
+        ? day.counted(filter.copyWith(minScore: 0), filter.scoredBelow)
+        : null,
+    onChanged: (value) => _setDraft(filter.copyWith(minScore: value)),
+  );
+
+  static Widget _chips(List<Widget> children) =>
+      Wrap(spacing: 6, runSpacing: 6, children: children);
+
+  static Set<String> _flip(Set<String> values, String value) =>
+      values.contains(value)
+      ? ({...values}..remove(value))
+      : {...values, value};
+
+  /// A chip of a multiple choice: [choose] is the filter with these
+  /// values.
+  Widget _choice(
+    _DayCounts day,
+    String label,
+    Set<String> values,
+    ScheduleFilter Function(Set<String>) choose, {
+    String? tooltip,
+  }) => MelonChip(
+    label: label,
+    count: day.counted(choose({label})),
+    tooltip: tooltip,
+    tinted: true,
+    selected: values.contains(label),
+    onPressed: () => _setDraft(choose(_flip(values, label))),
+  );
+
+  Widget _adultChips(ScheduleFilter filter, _DayCounts day) => _chips([
+    for (final value in const [
+      AdultFilter.hide,
+      AdultFilter.show,
+      AdultFilter.only,
+    ])
+      MelonChip(
+        label: value.label,
+        count: value == AdultFilter.only
+            ? day.counted(filter.copyWith(adult: value))
+            : null,
+        tinted: true,
+        selected: filter.adult == value,
+        onPressed: () => _setDraft(filter.copyWith(adult: value)),
+      ),
+  ]);
+
+  Widget _hideChips(ScheduleFilter filter, _DayCounts day) => _chips([
+    MelonChip(
+      label: '长篇',
+      count: day.counted(
+        filter.copyWith(hideLongRunning: false),
+        (item) => isLongRunning(item, day.now),
+      ),
+      tooltip: '40 话以上，或已播出一年以上',
+      tinted: true,
+      selected: filter.hideLongRunning,
+      onPressed: () =>
+          _setDraft(filter.copyWith(hideLongRunning: !filter.hideLongRunning)),
+    ),
+    MelonChip(
+      label: '往季度',
+      count: day.counted(
+        filter.copyWith(hidePastSeasons: false),
+        (item) => isFromPastSeason(item, day.now),
+      ),
+      tooltip: '上一季或更早开播，仍在播出',
+      tinted: true,
+      selected: filter.hidePastSeasons,
+      onPressed: () =>
+          _setDraft(filter.copyWith(hidePastSeasons: !filter.hidePastSeasons)),
+    ),
+  ]);
+
+  Widget _foldSwitches(ScheduleFilter filter, _DayCounts day) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final fold in ScheduleFold.values)
+        _FoldSwitch(
+          fold: fold,
+          count: day.folding(filter, fold),
+          value: filter.folds.contains(fold),
+          onChanged: (on) => _setDraft(
+            filter.copyWith(
+              folds: {
+                for (final each in ScheduleFold.values)
+                  if (each == fold ? on : filter.folds.contains(each)) each,
+              },
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// The chosen day's shows, which the menu's options count.
+class _DayCounts {
+  const _DayCounts({
+    required this.shows,
+    required this.now,
+    required this.collectedIds,
+  });
+  final List<ScheduleSlot> shows;
+  final DateTime now;
+  final Set<int> collectedIds;
+
+  bool _collected(Subject item) => collectedIds.contains(item.id);
+
+  /// How many of the day's shows [probe] lists rather than hides or folds,
+  /// among those [also] picks.
+  String? counted(ScheduleFilter probe, [bool Function(Subject)? also]) {
+    if (shows.isEmpty) return null;
+    final listed = shows
+        .map((slot) => slot.subject)
+        .where(
+          (item) =>
+              probe.accepts(item, now) &&
+              probe.fold(item, now, collected: _collected(item)) == null &&
+              (also?.call(item) ?? true),
+        );
+    return '${listed.length}';
+  }
+
+  /// As many as the day's +N while [fold] is on.
+  String? folding(ScheduleFilter filter, ScheduleFold fold) => shows.isEmpty
+      ? null
+      : '${shows.map((slot) => slot.subject).where((item) => filter.accepts(item, now) && !_collected(item) && scheduleFold(item, now) == fold).length}';
+
+  /// The day's most common genres, and any chosen before.
+  Set<String> genres(ScheduleFilter filter) {
+    final genreCounts = <String, int>{};
+    for (final slot in shows) {
+      for (final genre in scheduleGenres(slot.subject)) {
+        genreCounts[genre] = (genreCounts[genre] ?? 0) + 1;
+      }
+    }
+    return {
+      ...(genreCounts.keys.toList()
+            ..sort((a, b) => genreCounts[b]!.compareTo(genreCounts[a]!)))
+          .take(12),
+      ...filter.genres,
+    };
+  }
+}
+
+/// A line of the menu: [title] in a column of its own, then [child].
+class _MenuLine extends StatelessWidget {
+  const _MenuLine(this.title, this.child, {this.tooltip});
+  final String title;
+  final Widget child;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(
+      title,
+      style: TextStyle(
+        fontSize: FontSize.small,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+    final tooltip = this.tooltip;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.lg, 5, Gap.lg, 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: _ScheduleFilterMenuState._labelWidth,
+            height: MelonChip.tintedHeight,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: tooltip == null
+                  ? label
+                  : Tooltip(message: tooltip, child: label),
+            ),
+          ),
+          Expanded(child: child),
         ],
       ),
     );

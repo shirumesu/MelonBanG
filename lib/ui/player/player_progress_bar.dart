@@ -40,34 +40,32 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
   double valueAt(double x, double width) =>
       (x / width).clamp(0.0, 1.0) * widget.duration;
 
+  bool get enabled => widget.duration > 0;
+
+  bool get active => enabled && (hoverX != null || dragging);
+
+  List<_Mark> get shownMarks => enabled
+      ? [
+          for (final mark in widget.marks)
+            if (mark.at > 0 && mark.at < widget.duration) mark,
+        ]
+      : const <_Mark>[];
+
+  /// Hovering near a mark names it and shows its exact time.
+  _Mark? hoveredMark(List<_Mark> marks, double width) {
+    final x = hoverX;
+    if (x == null || dragging) return null;
+    return marks
+        .where((mark) => (mark.at / widget.duration * width - x).abs() <= 6)
+        .firstOrNull;
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final enabled = widget.duration > 0;
-      final active = enabled && (hoverX != null || dragging);
-      final marks = enabled
-          ? [
-              for (final mark in widget.marks)
-                if (mark.at > 0 && mark.at < widget.duration) mark,
-            ]
-          : const <({double at, String label})>[];
-      // Hovering near a mark names it and shows its exact time.
-      final hovered = hoverX == null || dragging
-          ? null
-          : marks
-                .where(
-                  (mark) =>
-                      (mark.at / widget.duration * width - hoverX!).abs() <= 6,
-                )
-                .firstOrNull;
-      final bubbleX = hovered != null
-          ? hovered.at / widget.duration * width
-          : hoverX ?? (widget.position / widget.duration) * width;
-      final bubbleWidth = hovered == null ? 56.0 : 112.0;
-      final mergedAvailable = enabled
-          ? _mergeNormalized(widget.available, widget.duration)
-          : const <(double, double)>[];
+      final marks = shownMarks;
+      final hovered = hoveredMark(marks, width);
       return Semantics(
         slider: true,
         label: '播放进度',
@@ -76,95 +74,16 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
           cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
           onHover: (event) => setState(() => hoverX = event.localPosition.dx),
           onExit: (_) => setState(() => hoverX = null),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapUp: enabled
-                ? (details) {
-                    final value =
-                        hovered?.at ?? valueAt(details.localPosition.dx, width);
-                    widget.onDragStart(value);
-                    widget.onDragEnd(value);
-                  }
-                : null,
-            onHorizontalDragStart: enabled
-                ? (details) {
-                    setState(() => dragging = true);
-                    widget.onDragStart(
-                      valueAt(details.localPosition.dx, width),
-                    );
-                  }
-                : null,
-            onHorizontalDragUpdate: enabled
-                ? (details) {
-                    setState(() => hoverX = details.localPosition.dx);
-                    widget.onDragChanged(
-                      valueAt(details.localPosition.dx, width),
-                    );
-                  }
-                : null,
-            onHorizontalDragEnd: enabled
-                ? (_) {
-                    setState(() => dragging = false);
-                    widget.onDragEnd(widget.position);
-                  }
-                : null,
+          child: seekGestures(
+            width,
+            hovered,
             child: SizedBox(
               height: 22,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Positioned.fill(
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: active ? 1 : 0),
-                      duration: motionDuration(context, 120),
-                      builder: (_, emphasis, _) => CustomPaint(
-                        painter: _ProgressPainter(
-                          played: enabled
-                              ? widget.position / widget.duration
-                              : 0,
-                          available: mergedAvailable,
-                          hover: hoverX == null ? null : hoverX! / width,
-                          marks: [
-                            for (final mark in marks) mark.at / widget.duration,
-                          ],
-                          emphasis: emphasis,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (active)
-                    Positioned(
-                      left: (bubbleX - bubbleWidth / 2).clamp(
-                        0,
-                        math.max(0, width - bubbleWidth),
-                      ),
-                      bottom: 24,
-                      width: bubbleWidth,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        decoration: const BoxDecoration(
-                          color: overlaySurface,
-                          borderRadius: badgeBorderRadius,
-                        ),
-                        child: Text.rich(
-                          TextSpan(
-                            text: formatTime(
-                              hovered?.at ?? valueAt(bubbleX, width),
-                            ),
-                            children: [
-                              if (hovered != null)
-                                TextSpan(text: '  ${hovered.label}'),
-                            ],
-                          ),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: FontSize.caption,
-                            color: Colors.white,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                    ),
+                  Positioned.fill(child: track(width, marks)),
+                  if (active) bubble(width, hovered),
                 ],
               ),
             ),
@@ -173,7 +92,95 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
       );
     },
   );
+
+  /// A tap seeks to the mark under the pointer, else to where it lands.
+  Widget seekGestures(double width, _Mark? hovered, {required Widget child}) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: enabled
+            ? (details) {
+                final value =
+                    hovered?.at ?? valueAt(details.localPosition.dx, width);
+                widget.onDragStart(value);
+                widget.onDragEnd(value);
+              }
+            : null,
+        onHorizontalDragStart: enabled
+            ? (details) {
+                setState(() => dragging = true);
+                widget.onDragStart(valueAt(details.localPosition.dx, width));
+              }
+            : null,
+        onHorizontalDragUpdate: enabled
+            ? (details) {
+                setState(() => hoverX = details.localPosition.dx);
+                widget.onDragChanged(valueAt(details.localPosition.dx, width));
+              }
+            : null,
+        onHorizontalDragEnd: enabled
+            ? (_) {
+                setState(() => dragging = false);
+                widget.onDragEnd(widget.position);
+              }
+            : null,
+        child: child,
+      );
+
+  Widget track(double width, List<_Mark> marks) {
+    final available = enabled
+        ? _mergeNormalized(widget.available, widget.duration)
+        : const <(double, double)>[];
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: active ? 1 : 0),
+      duration: motionDuration(context, 120),
+      builder: (_, emphasis, _) => CustomPaint(
+        painter: _ProgressPainter(
+          played: enabled ? widget.position / widget.duration : 0,
+          available: available,
+          hover: hoverX == null ? null : hoverX! / width,
+          marks: [for (final mark in marks) mark.at / widget.duration],
+          emphasis: emphasis,
+        ),
+      ),
+    );
+  }
+
+  /// The time under the pointer, or the hovered mark's time and name.
+  Widget bubble(double width, _Mark? hovered) {
+    final x = hovered != null
+        ? hovered.at / widget.duration * width
+        : hoverX ?? (widget.position / widget.duration) * width;
+    final bubbleWidth = hovered == null ? 56.0 : 112.0;
+    return Positioned(
+      left: (x - bubbleWidth / 2).clamp(0, math.max(0, width - bubbleWidth)),
+      bottom: 24,
+      width: bubbleWidth,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        decoration: const BoxDecoration(
+          color: overlaySurface,
+          borderRadius: badgeBorderRadius,
+        ),
+        child: Text.rich(
+          TextSpan(
+            text: formatTime(hovered?.at ?? valueAt(x, width)),
+            children: [
+              if (hovered != null) TextSpan(text: '  ${hovered.label}'),
+            ],
+          ),
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: FontSize.caption,
+            color: Colors.white,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
+  }
 }
+
+typedef _Mark = ({double at, String label});
 
 class _ProgressPainter extends CustomPainter {
   _ProgressPainter({

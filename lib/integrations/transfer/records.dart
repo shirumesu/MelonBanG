@@ -181,6 +181,15 @@ DownloadFile downloadFile(Json file) => DownloadFile(
   video: file['mediaKind'] == 'video',
 );
 
+/// Where a release being added belongs: its subject, episode and cover, and
+/// the groups it is credited to.
+typedef ReleasePlace = ({
+  int? subjectId,
+  int? episodeId,
+  String? coverUrl,
+  List<String> releaseGroups,
+});
+
 /// Places an existing [task], added again with [subjectId] and [episodeId],
 /// under them when it has none: a torrent first added by hand and later
 /// chosen from a subject joins that subject. A subject or episode the task

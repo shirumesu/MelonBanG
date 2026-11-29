@@ -6,6 +6,21 @@ import '../../core/error_message.dart';
 import '../../domain/sources.dart';
 import '../../domain/transfer.dart';
 
+/// What a new torrent task is cached for: the show and episode it plays as,
+/// the cover the cache list shows and the release groups of its release.
+class TaskContext {
+  const TaskContext({
+    this.subjectId,
+    this.episodeId,
+    this.coverUrl,
+    this.releaseGroups = const [],
+  });
+  final int? subjectId;
+  final int? episodeId;
+  final String? coverUrl;
+  final List<String> releaseGroups;
+}
+
 /// Download tasks across transfers: torrents go to the chosen [CacheMethod]
 /// and nowhere else when it declines them, online entries to the online
 /// transfer, task operations to the transfer that owns the task.
@@ -96,19 +111,16 @@ class DownloadRepository {
   Future<DownloadTask> addMagnet(
     String input, {
     required CacheMethod method,
-    int? subjectId,
-    int? episodeId,
-    String? coverUrl,
-    List<String> releaseGroups = const [],
+    TaskContext context = const TaskContext(),
   }) async {
     await ready;
     return await _changing(
       () => _transfer(method).addMagnet(
         Uri.parse(input.trim()),
-        subjectId: subjectId,
-        episodeId: episodeId,
-        coverUrl: coverUrl,
-        releaseGroups: releaseGroups,
+        subjectId: context.subjectId,
+        episodeId: context.episodeId,
+        coverUrl: context.coverUrl,
+        releaseGroups: context.releaseGroups,
       ),
     );
   }
@@ -117,20 +129,17 @@ class DownloadRepository {
     Uint8List bytes,
     String name, {
     required CacheMethod method,
-    int? subjectId,
-    int? episodeId,
-    String? coverUrl,
-    List<String> releaseGroups = const [],
+    TaskContext context = const TaskContext(),
   }) async {
     await ready;
     return await _changing(
       () => _transfer(method).addTorrent(
         bytes,
         name,
-        subjectId: subjectId,
-        episodeId: episodeId,
-        coverUrl: coverUrl,
-        releaseGroups: releaseGroups,
+        subjectId: context.subjectId,
+        episodeId: context.episodeId,
+        coverUrl: context.coverUrl,
+        releaseGroups: context.releaseGroups,
       ),
     );
   }

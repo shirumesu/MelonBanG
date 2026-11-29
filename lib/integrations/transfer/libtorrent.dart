@@ -220,117 +220,169 @@ class LibtorrentTransfer implements TorrentTransfer {
     final now = _clock.elapsedMilliseconds;
     final elapsed = (now - _lastTick) / 1000;
     _lastTick = now;
-    final before = {for (final t in _tasks.values) t['id']: t['status']};
+    final before = {for (final t in _tasks.values) '${t['id']}': t['status']};
     final shown = {for (final t in _tasks.values) t['id']: _shown(t)};
     var filesRead = false;
-    for (final entry in _handles.entries.toList()) {
-      final id = entry.key;
-      final info = snapshot[entry.value];
+    for (final MapEntry(key: id, value: handle) in _handles.entries.toList()) {
+      final info = snapshot[handle];
       final task = _tasks[id];
       if (info == null || task == null) continue;
-      final wasComplete = task['complete'] == true;
-      final checking =
-          info.state == lt.TorrentState.checkingFiles ||
-          info.state == lt.TorrentState.checkingResume;
-      final wasChecking = _checkingFiles.contains(id);
-      if (checking) {
-        _checkingFiles.add(id);
-      } else {
-        _checkingFiles.remove(id);
-      }
       if (task['status'] == 'seeding' && info.isFinished && !info.isPaused) {
         task['seedSeconds'] = number(task['seedSeconds']) + elapsed;
       }
-      final previousUpload = _uploaded[id] ?? 0;
-      task['uploadedBytes'] =
-          number(task['uploadedBytes']).toInt() +
-          (info.totalUploaded - previousUpload).clamp(0, info.totalUploaded);
-      _uploaded[id] = info.totalUploaded;
-      task.addAll({
-        'title': info.name.isEmpty ? task['title'] : info.name,
-        'progress': checking ? 0.0 : info.progress,
-        'downloadSpeedBytesPerSecond': info.downloadRate,
-        'uploadSpeedBytesPerSecond': info.uploadRate,
-        'peerCount': info.numPeers,
-        'seedCount': info.numSeeds,
-        'knownPeerCount': info.knownPeers,
-        'trackerCount': info.trackerCount,
-        'workingTrackers': info.workingTrackers,
-        'failedTrackers': info.failedTrackers,
-        'dhtNodes': info.dhtNodes,
-        'errorMessage': info.errorMsg.isEmpty
-            ? null
-            : torrentFailure(info.errorMsg),
-        'totalBytes': info.totalWanted,
-        'downloadedBytes': info.totalDone,
-        'complete': !checking && info.isFinished,
-      });
-      if (!wasComplete && task['complete'] == true) {
-        lt.MelonLibtorrent.instance.saveResume(entry.value, _resumePath(task));
-      }
-      if (info.errorMsg.isNotEmpty) {
-        task['status'] = 'failed';
-        _verifying.remove(id);
-        task['manualPaused'] = true;
-      } else if (checking || (_verifying.contains(id) && !info.hasMetadata)) {
-        task['status'] = 'checking';
-      } else {
-        _verifying.remove(id);
-        task['status'] = info.isFinished
-            ? 'seeding'
-            : info.hasMetadata
-            ? 'downloading'
-            : 'metadata';
-      }
-      final refreshFiles =
-          !_fileReadAt.containsKey(id) ||
-          wasChecking != checking ||
-          !_files.containsKey(id) ||
-          _files[id]!.isEmpty ||
-          wasComplete != (!checking && info.isFinished) ||
-          (!info.isPaused &&
-              !info.isFinished &&
-              !checking &&
-              now - (_fileReadAt[id] ?? 0) >= 3000);
-      if (info.hasMetadata && refreshFiles) {
-        filesRead = true;
-        _fileReadAt[id] = now;
-        _files[id] = lt.MelonLibtorrent.instance
-            .getFiles(entry.value)
-            .map(
-              (file) => <String, dynamic>{
-                'id': '${file.index}',
-                'downloadId': id,
-                'name': file.name,
-                'path': p.join('${task['savePath']}', file.path),
-                'size': file.size,
-                'progress': checking
-                    ? 0.0
-                    : file.size == 0
-                    ? 1.0
-                    : (file.downloadedBytes / file.size).clamp(0.0, 1.0),
-                'mediaKind':
-                    !p.split(file.path).contains('.pad') &&
-                        mayBeVideo(file.name, file.size)
-                    ? 'video'
-                    : 'other',
-              },
-            )
-            .toList();
-        task['files'] = _files[id];
-        if (task['kind'] == 'magnet' && task['metadataPath'] == null) {
-          final path = p.join(
-            directory,
-            'metadata',
-            '${task['fingerprint']}.torrent',
-          );
-          if (lt.MelonLibtorrent.instance.saveMetadata(entry.value, path)) {
-            task['metadataPath'] = path;
-          }
-        }
-      }
+      if (_updateTask(id, handle, task, info, now: now)) filesRead = true;
     }
     _schedule();
+    _persistChanged(before, now);
+    // The engine reports every poll; a seeding task with no peers changes
+    // nothing anyone sees.
+    if (filesRead ||
+        shown.length != _tasks.length ||
+        _tasks.values.any((t) => !_sameShown(shown[t['id']], _shown(t)))) {
+      _emit();
+    }
+  }
+
+  /// Takes [info], the engine's report on [task], into it; true when its
+  /// files were read again.
+  bool _updateTask(
+    String id,
+    int handle,
+    Json task,
+    lt.TorrentInfo info, {
+    required int now,
+  }) {
+    final wasComplete = task['complete'] == true;
+    final checking =
+        info.state == lt.TorrentState.checkingFiles ||
+        info.state == lt.TorrentState.checkingResume;
+    final wasChecking = _checkingFiles.contains(id);
+    if (checking) {
+      _checkingFiles.add(id);
+    } else {
+      _checkingFiles.remove(id);
+    }
+    final previousUpload = _uploaded[id] ?? 0;
+    task['uploadedBytes'] =
+        number(task['uploadedBytes']).toInt() +
+        (info.totalUploaded - previousUpload).clamp(0, info.totalUploaded);
+    _uploaded[id] = info.totalUploaded;
+    task.addAll(_reported(task, info, checking: checking));
+    if (!wasComplete && task['complete'] == true) {
+      lt.MelonLibtorrent.instance.saveResume(handle, _resumePath(task));
+    }
+    _updateStatus(id, task, info, checking: checking);
+    final refreshFiles =
+        wasChecking != checking ||
+        wasComplete != (!checking && info.isFinished) ||
+        _filesStale(id, info, now, checking: checking);
+    if (!info.hasMetadata || !refreshFiles) return false;
+    _fileReadAt[id] = now;
+    _readFiles(id, handle, task, checking: checking);
+    return true;
+  }
+
+  /// Whether [id]'s files were never read, or were read 3 s ago while it
+  /// downloads.
+  bool _filesStale(
+    String id,
+    lt.TorrentInfo info,
+    int now, {
+    required bool checking,
+  }) =>
+      !_fileReadAt.containsKey(id) ||
+      !_files.containsKey(id) ||
+      _files[id]!.isEmpty ||
+      (!info.isPaused &&
+          !info.isFinished &&
+          !checking &&
+          now - (_fileReadAt[id] ?? 0) >= 3000);
+
+  static Json _reported(
+    Json task,
+    lt.TorrentInfo info, {
+    required bool checking,
+  }) => {
+    'title': info.name.isEmpty ? task['title'] : info.name,
+    'progress': checking ? 0.0 : info.progress,
+    'downloadSpeedBytesPerSecond': info.downloadRate,
+    'uploadSpeedBytesPerSecond': info.uploadRate,
+    'peerCount': info.numPeers,
+    'seedCount': info.numSeeds,
+    'knownPeerCount': info.knownPeers,
+    'trackerCount': info.trackerCount,
+    'workingTrackers': info.workingTrackers,
+    'failedTrackers': info.failedTrackers,
+    'dhtNodes': info.dhtNodes,
+    'errorMessage': info.errorMsg.isEmpty
+        ? null
+        : torrentFailure(info.errorMsg),
+    'totalBytes': info.totalWanted,
+    'downloadedBytes': info.totalDone,
+    'complete': !checking && info.isFinished,
+  };
+
+  void _updateStatus(
+    String id,
+    Json task,
+    lt.TorrentInfo info, {
+    required bool checking,
+  }) {
+    if (info.errorMsg.isNotEmpty) {
+      task['status'] = 'failed';
+      _verifying.remove(id);
+      task['manualPaused'] = true;
+    } else if (checking || (_verifying.contains(id) && !info.hasMetadata)) {
+      task['status'] = 'checking';
+    } else {
+      _verifying.remove(id);
+      task['status'] = info.isFinished
+          ? 'seeding'
+          : info.hasMetadata
+          ? 'downloading'
+          : 'metadata';
+    }
+  }
+
+  void _readFiles(String id, int handle, Json task, {required bool checking}) {
+    _files[id] = lt.MelonLibtorrent.instance
+        .getFiles(handle)
+        .map(
+          (file) => <String, dynamic>{
+            'id': '${file.index}',
+            'downloadId': id,
+            'name': file.name,
+            'path': p.join('${task['savePath']}', file.path),
+            'size': file.size,
+            'progress': checking
+                ? 0.0
+                : file.size == 0
+                ? 1.0
+                : (file.downloadedBytes / file.size).clamp(0.0, 1.0),
+            'mediaKind':
+                !p.split(file.path).contains('.pad') &&
+                    mayBeVideo(file.name, file.size)
+                ? 'video'
+                : 'other',
+          },
+        )
+        .toList();
+    task['files'] = _files[id];
+    if (task['kind'] == 'magnet' && task['metadataPath'] == null) {
+      final path = p.join(
+        directory,
+        'metadata',
+        '${task['fingerprint']}.torrent',
+      );
+      if (lt.MelonLibtorrent.instance.saveMetadata(handle, path)) {
+        task['metadataPath'] = path;
+      }
+    }
+  }
+
+  /// Saves each task whose status changed since [before], and every 30 s
+  /// those still changing.
+  void _persistChanged(Map<String, Object?> before, int now) {
     final periodic = now - _lastSaved >= 30000;
     for (final task in _tasks.values) {
       final changing = switch (task['status']) {
@@ -338,7 +390,7 @@ class LibtorrentTransfer implements TorrentTransfer {
         _ => false,
       };
       if ((periodic && (changing || task['persistenceError'] != null)) ||
-          before[task['id']] != task['status']) {
+          before['${task['id']}'] != task['status']) {
         unawaited(
           _persist('${task['id']}', task).catchError((Object _) {
             // The error is visible on the task; the next snapshot retries saving.
@@ -348,13 +400,6 @@ class LibtorrentTransfer implements TorrentTransfer {
       }
     }
     if (periodic) _lastSaved = now;
-    // The engine reports every poll; a seeding task with no peers changes
-    // nothing anyone sees.
-    if (filesRead ||
-        shown.length != _tasks.length ||
-        _tasks.values.any((t) => !_sameShown(shown[t['id']], _shown(t)))) {
-      _emit();
-    }
   }
 
   static const _shownKeys = [
@@ -397,6 +442,11 @@ class LibtorrentTransfer implements TorrentTransfer {
     final engine = lt.MelonLibtorrent.instance;
     var downloading = 0;
     var seeding = 0;
+    bool seedSlot() =>
+        settings.activeSeeds == 0 || seeding++ < settings.activeSeeds;
+    bool downloadSlot() =>
+        settings.activeDownloads == 0 ||
+        downloading++ < settings.activeDownloads;
     final ordered = [
       ..._tasks.values.where((task) => _streams.containsValue('${task['id']}')),
       ..._tasks.values.where(
@@ -407,39 +457,11 @@ class LibtorrentTransfer implements TorrentTransfer {
       final id = '${task['id']}';
       final handle = _handles[id];
       if (handle == null || _verifying.contains(id)) continue;
-      var run = false;
-      if (task['errorMessage'] != null) {
-        task['status'] = 'failed';
-      } else if (task['seedingStopped'] == true && task['complete'] == true) {
-        task['status'] = 'completed';
-        task['seedStopReason'] = SeedStop.manual.name;
-      } else if (task['manualPaused'] == true) {
-        task['status'] = 'paused';
-      } else if (task['complete'] == true) {
-        final reason = settings.stopReason(
-          number(task['totalBytes']).toInt(),
-          number(task['uploadedBytes']).toInt(),
-          number(task['seedSeconds']),
-        );
-        task['seedStopReason'] = reason?.name;
-        if (reason != null) {
-          task['status'] = 'completed';
-        } else {
-          run = settings.activeSeeds == 0 || seeding++ < settings.activeSeeds;
-          task['status'] = run ? 'seeding' : 'queued';
-        }
-      } else {
-        task['seedStopReason'] = null;
-        run =
-            settings.activeDownloads == 0 ||
-            downloading++ < settings.activeDownloads;
-        if (!run) {
-          task['status'] = 'queued';
-        } else if (task['status']
-            case 'queued' || 'paused' || 'failed' || 'completed') {
-          task['status'] = 'metadata';
-        }
-      }
+      final run = _settleStatus(
+        task,
+        seedSlot: seedSlot,
+        downloadSlot: downloadSlot,
+      );
       if (run && !_running.contains(id)) {
         engine.resumeTorrent(handle);
         _running.add(id);
@@ -452,6 +474,48 @@ class LibtorrentTransfer implements TorrentTransfer {
         task['peerCount'] = 0;
       }
     }
+  }
+
+  /// Sets [task]'s status by its state and the settings, taking a seeding
+  /// or download slot when it would run; whether it runs.
+  bool _settleStatus(
+    Json task, {
+    required bool Function() seedSlot,
+    required bool Function() downloadSlot,
+  }) {
+    if (task['errorMessage'] != null) {
+      task['status'] = 'failed';
+    } else if (task['seedingStopped'] == true && task['complete'] == true) {
+      task['status'] = 'completed';
+      task['seedStopReason'] = SeedStop.manual.name;
+    } else if (task['manualPaused'] == true) {
+      task['status'] = 'paused';
+    } else if (task['complete'] == true) {
+      final reason = settings.stopReason(
+        number(task['totalBytes']).toInt(),
+        number(task['uploadedBytes']).toInt(),
+        number(task['seedSeconds']),
+      );
+      task['seedStopReason'] = reason?.name;
+      if (reason != null) {
+        task['status'] = 'completed';
+      } else {
+        final run = seedSlot();
+        task['status'] = run ? 'seeding' : 'queued';
+        return run;
+      }
+    } else {
+      task['seedStopReason'] = null;
+      final run = downloadSlot();
+      if (!run) {
+        task['status'] = 'queued';
+      } else if (task['status']
+          case 'queued' || 'paused' || 'failed' || 'completed') {
+        task['status'] = 'metadata';
+      }
+      return run;
+    }
+    return false;
   }
 
   void _attach(Json task, {bool restoring = false}) {
@@ -526,10 +590,12 @@ class LibtorrentTransfer implements TorrentTransfer {
         magnet.toString(),
         magnetInfoHash(magnet),
         title ?? magnet.queryParameters['dn'] ?? '正在获取种子信息',
-        subjectId,
-        episodeId,
-        coverUrl: coverUrl,
-        releaseGroups: releaseGroups,
+        (
+          subjectId: subjectId,
+          episodeId: episodeId,
+          coverUrl: coverUrl,
+          releaseGroups: releaseGroups,
+        ),
       ),
       CacheMethod.bt,
     );
@@ -551,11 +617,13 @@ class LibtorrentTransfer implements TorrentTransfer {
         p.join(directory, 'metadata', '$fingerprint.torrent'),
         fingerprint,
         name,
-        subjectId,
-        episodeId,
+        (
+          subjectId: subjectId,
+          episodeId: episodeId,
+          coverUrl: coverUrl,
+          releaseGroups: releaseGroups,
+        ),
         metadataBytes: bytes,
-        coverUrl: coverUrl,
-        releaseGroups: releaseGroups,
       ),
       CacheMethod.bt,
     );
@@ -566,11 +634,8 @@ class LibtorrentTransfer implements TorrentTransfer {
     String input,
     String fingerprint,
     String title,
-    int? subjectId,
-    int? episodeId, {
+    ReleasePlace place, {
     Uint8List? metadataBytes,
-    String? coverUrl,
-    List<String> releaseGroups = const [],
   }) => _adding.putIfAbsent(
     fingerprint,
     () =>
@@ -579,11 +644,8 @@ class LibtorrentTransfer implements TorrentTransfer {
           input,
           fingerprint,
           title,
-          subjectId,
-          episodeId,
+          place,
           metadataBytes: metadataBytes,
-          coverUrl: coverUrl,
-          releaseGroups: releaseGroups,
         ).whenComplete(() {
           unawaited(_adding.remove(fingerprint));
         }),
@@ -594,12 +656,10 @@ class LibtorrentTransfer implements TorrentTransfer {
     String input,
     String fingerprint,
     String title,
-    int? subjectId,
-    int? episodeId, {
+    ReleasePlace place, {
     Uint8List? metadataBytes,
-    String? coverUrl,
-    List<String> releaseGroups = const [],
   }) async {
+    final (:subjectId, :episodeId, :coverUrl, :releaseGroups) = place;
     await ready;
     final resolvedCover = coverUrl ?? await cachedCover(store, subjectId);
     await _removing[fingerprint];

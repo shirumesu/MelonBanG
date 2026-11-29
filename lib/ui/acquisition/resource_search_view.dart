@@ -32,6 +32,7 @@ import 'group_filter.dart';
 import 'resource_batch_dialog.dart';
 import 'resource_labels.dart';
 import 'resource_widgets.dart';
+import 'series_releases.dart';
 
 /// The resource search shared by the resources page, the player's resource
 /// sheet and the source picker: a search form, pinned local filters and one
@@ -261,6 +262,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   void toggle(Set<String> set, String value, bool selected) =>
       changeForm(() => selected ? set.add(value) : set.remove(value));
 
+  void toggleExpanded(String id) => changeForm(() {
+    if (!expandedTitles.remove(id)) expandedTitles.add(id);
+  });
+
   static String summary(Set<String> selected, List<String> order) {
     if (selected.length == 1) return selected.single;
     final ordered = order.where(selected.contains).toList();
@@ -348,12 +353,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   Future<void> play(PlayCandidate candidate, Episode target) async {
     if (opening != null) return;
     if (candidate.possibleMatch) {
-      final confirmed = await showConfirmDialog(
-        context,
+      final confirmed = await ConfirmDialog(
         title: '确认条目匹配',
         message: '请确认所选资源对应${target.label}：\n${candidate.title}',
         confirmLabel: '观看',
-      );
+      ).show(context);
       if (!confirmed || !mounted) return;
     }
     setState(() => opening = candidate.id);
@@ -386,27 +390,31 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     final subject = this.subject!;
     final chosen = await showResourceBatchDialog(
       context,
-      title: title,
-      source: source,
-      episodes: subject.episodes,
-      versions: {
-        for (final MapEntry(key: name, value: options) in versions.entries)
-          name: (
-            available: options.keys.toSet(),
-            added: {
-              for (final MapEntry(key: id, value: candidate) in options.entries)
-                if (adding.contains(candidate.id) || taskOf(candidate) != null)
-                  id,
-            },
-          ),
-      },
-      version: version,
-      cached: {
-        for (final task in controller.downloads.snapshot().forSubject(
-          subject.id,
-        ))
-          ...taskEpisodeIds(subject, task),
-      },
+      ResourceBatch(
+        title: title,
+        source: source,
+        episodes: subject.episodes,
+        versions: {
+          for (final MapEntry(key: name, value: options) in versions.entries)
+            name: (
+              available: options.keys.toSet(),
+              added: {
+                for (final MapEntry(key: id, value: candidate)
+                    in options.entries)
+                  if (adding.contains(candidate.id) ||
+                      taskOf(candidate) != null)
+                    id,
+              },
+            ),
+        },
+        version: version,
+        cached: {
+          for (final task in controller.downloads.snapshot().forSubject(
+            subject.id,
+          ))
+            ...taskEpisodeIds(subject, task),
+        },
+      ),
     );
     if (chosen == null || !mounted) return;
     final (name, episodes) = chosen;
@@ -525,16 +533,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       unstated: showUnstated,
     );
     final entries = results.entries;
-    // Rows joining the list, the first results and those a filter brings
-    // back included, rise in one after another while the rows already there
-    // glide to their new places, so a burst of results reads as it loads.
-    final arriving = <String, int>{};
-    for (final entry in entries) {
-      if (!shownEntries.contains(entry.id)) {
-        arriving[entry.id] = arriving.length;
-      }
-    }
-    shownEntries = {for (final entry in entries) entry.id};
+    final arriving = _arrivals(entries);
     final scheme = Theme.of(context).colorScheme;
     return CustomScrollView(
       key: const PageStorageKey('page-scroll'),
@@ -546,7 +545,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             pageGutter,
             Gap.md,
           ),
-          sliver: SliverToBoxAdapter(child: _form(context)),
+          sliver: SliverToBoxAdapter(child: _form()),
         ),
         SliverPersistentHeader(
           pinned: true,
@@ -575,49 +574,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
               if (index == entries.length + 1) {
                 return _emptyResults(results);
               }
-              final i = index - 1;
-              final entry = entries[i];
-              return MotionSlide(
-                key: ValueKey(entry.id),
-                index: i,
-                enter: arriving.containsKey(entry.id),
-                delay: math.min(arriving[entry.id] ?? 0, 8) * 35,
-                child: LayoutBuilder(
-                  builder: (context, constraints) => Material(
-                    color: scheme.surface,
-                    borderRadius: BorderRadius.vertical(
-                      top: i == 0 && constraints.maxWidth < resourceTableWidth
-                          ? panelBorderRadius.topLeft
-                          : Radius.zero,
-                      bottom: i == entries.length - 1
-                          ? panelBorderRadius.bottomLeft
-                          : Radius.zero,
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (i > 0)
-                          const Divider(height: 1, indent: 16, endIndent: 16),
-                        if (entry.series)
-                          _seriesRow(results, entry)
-                        else
-                          switch (entry.members.single) {
-                            final member &&
-                                (
-                                  PlayCandidate(
-                                    target: OnlineTarget(chooseFrom: _?),
-                                  ),
-                                  _,
-                                  _,
-                                ) =>
-                              _onlineRow(results, member),
-                            final member => _resultRow(results, member),
-                          },
-                      ],
-                    ),
-                  ),
-                ),
+              return _entryTile(
+                results,
+                index - 1,
+                arriving: arriving,
+                scheme: scheme,
               );
             },
           ),
@@ -626,13 +587,102 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  Widget _form(BuildContext context) {
+  /// Rows joining the list, the first results and those a filter brings
+  /// back included, rise in one after another while the rows already there
+  /// glide to their new places, so a burst of results reads as it loads.
+  Map<String, int> _arrivals(List<ResourceEntry> entries) {
+    final arriving = <String, int>{};
+    for (final entry in entries) {
+      if (!shownEntries.contains(entry.id)) {
+        arriving[entry.id] = arriving.length;
+      }
+    }
+    shownEntries = {for (final entry in entries) entry.id};
+    return arriving;
+  }
+
+  Widget _entryTile(
+    ResourceResults results,
+    int i, {
+    required Map<String, int> arriving,
+    required ColorScheme scheme,
+  }) {
+    final entries = results.entries;
+    final entry = entries[i];
+    return MotionSlide(
+      key: ValueKey(entry.id),
+      index: i,
+      enter: arriving.containsKey(entry.id),
+      delay: math.min(arriving[entry.id] ?? 0, 8) * 35,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Material(
+          color: scheme.surface,
+          borderRadius: BorderRadius.vertical(
+            top: i == 0 && constraints.maxWidth < resourceTableWidth
+                ? panelBorderRadius.topLeft
+                : Radius.zero,
+            bottom: i == entries.length - 1
+                ? panelBorderRadius.bottomLeft
+                : Radius.zero,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+              _entryRow(results, entry),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _entryRow(ResourceResults results, ResourceEntry entry) {
+    if (entry.series) return _seriesRow(results, entry);
+    return switch (entry.members.single) {
+      final member &&
+          (PlayCandidate(target: OnlineTarget(chooseFrom: _?)), _, _) =>
+        _onlineRow(results, member),
+      final member => _resultRow(results, member),
+    };
+  }
+
+  Widget _form() {
+    final shownEpisode = state.terms == null ? episode : searched;
+    final aliasMenu = _aliasMenu();
+    final failingSites = _failingSites();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SubjectHeading(
+          subject: subject,
+          episode: shownEpisode,
+          actions: widget.actions,
+        ),
+        const SizedBox(height: Gap.md),
+        _searchFields(aliasMenu),
+        MotionReveal(
+          visible: searchBusy,
+          child: Padding(
+            padding: const EdgeInsets.only(top: Gap.md),
+            child: ResourceSearchStatus(
+              providers: state.sites,
+              cloud: state.cloud,
+              settled: controller.slow && state.candidates.isNotEmpty,
+            ),
+          ),
+        ),
+        ..._failures(failingSites),
+      ],
+    );
+  }
+
+  MelonFilterMenu<String> _aliasMenu() {
     final names = subject == null ? const <String>[] : resourceNames(subject!);
     final aliases = names.where((name) => name != keyword.text.trim()).toList();
-    final small = Theme.of(context).textTheme.bodySmall;
-    final shownEpisode = state.terms == null ? episode : searched;
     final includedAliases = aliases.where((name) => !excluded.contains(name));
-    final aliasMenu = MelonFilterMenu<String>(
+    return MelonFilterMenu<String>(
       key: const ValueKey('resource-aliases-toggle'),
       compact: true,
       label: '别名',
@@ -661,8 +711,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             ('全部取消', () => changeForm(() => excluded.addAll(aliases))),
       ],
     );
+  }
+
+  List<SourceInstance> _failingSites() {
     final sourceRegistry = controller.sources;
-    final failingSites = [
+    return [
       if (state.terms != null &&
           (kind == ResourceFamily.all || kind == ResourceFamily.online))
         for (final rule in sourceRegistry.instancesOf(SourceKind.online))
@@ -680,7 +733,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
               sourceRegistry.status(rule.id) == SourceHealth.verification)
             rule,
     ];
-    Widget failingSite(SourceInstance rule) => Padding(
+  }
+
+  Widget _failingSite(SourceInstance rule) {
+    final sourceRegistry = controller.sources;
+    return Padding(
       padding: const EdgeInsets.only(top: Gap.sm),
       child: Row(
         children: [
@@ -710,183 +767,204 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         ],
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+  }
+
+  /// Several failing sites share one line that opens to each.
+  List<Widget> _failures(List<SourceInstance> failingSites) => [
+    if (failingSites.length == 1)
+      _failingSite(failingSites.single)
+    else if (failingSites.length > 1) ...[
+      Padding(
+        padding: const EdgeInsets.only(top: Gap.sm),
+        child: Row(
           children: [
-            CoverFrame(
-              radius: badgeBorderRadius,
-              child: SizedBox(
-                width: 34,
-                height: 46,
-                child: SubjectCover(
-                  url: subject?.coverUrl,
-                  title: subject?.title ?? '未命名',
-                  id: subject?.id ?? 0,
-                ),
-              ),
-            ),
-            const SizedBox(width: Gap.md),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    subject?.title ?? '未命名',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  if (shownEpisode != null) ...[
-                    const SizedBox(height: 2),
-                    Text(shownEpisode.label, style: small),
-                  ],
-                ],
+              child: InlineIssue(
+                '${failingSites.length} 个'
+                '${failingSites.every((rule) => rule.kind == SourceKind.online) ? '在线源' : '资源站'}'
+                '暂时不可用：'
+                '${failingSites.take(2).map((rule) => rule.name).join('、')}'
+                '${failingSites.length > 2 ? ' 等' : ''}',
+                maxLines: 2,
               ),
             ),
-            ...widget.actions,
+            TextButton(
+              onPressed: () => setState(() => failuresOpen = !failuresOpen),
+              child: Text(failuresOpen ? '收起' : '查看'),
+            ),
           ],
         ),
-        const SizedBox(height: Gap.md),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final keywordField = TextField(
-              controller: keyword,
-              focusNode: queryFocus,
-              onChanged: (_) => setState(() {
-                // Recompute alias list against the updated keyword.
-                return;
-              }),
-              onSubmitted: (_) => search(),
-              decoration: InputDecoration(
-                hintText: '资源关键词',
-                prefixIcon: const Icon(Icons.search, size: 19),
-                suffixIcon: Padding(
-                  padding: const EdgeInsets.only(right: Gap.xs),
-                  child: aliasMenu,
-                ),
-              ),
-            );
-            final episodeField = TextField(
-              controller: episodeQuery,
-              focusNode: episodeFocus,
-              onChanged: (_) => setState(() {
-                // Refresh button labels against the updated episode query.
-                return;
-              }),
-              onSubmitted: (_) => search(),
-              decoration: const InputDecoration(
-                hintText: '如 01 / S01E01',
-                prefixText: '集数  ',
-              ),
-            );
-            // Searching again stops the running search, so a mistyped
-            // keyword or episode never has to wait it out.
-            final button = Tooltip(
-              message: searchBusy ? '停止当前搜索，按新的关键词重新搜索' : '搜索资源',
-              child: FilledButton(
-                onPressed: () => unawaited(search()),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    // Keeps the fields still when the label changes.
-                    const Opacity(opacity: 0, child: Text('重新搜索')),
-                    Text(searchBusy ? '重新搜索' : '搜索'),
-                  ],
-                ),
-              ),
-            );
-            if (constraints.maxWidth < 490) {
-              return Column(
-                children: [
-                  keywordField,
-                  const SizedBox(height: Gap.md),
-                  Row(
-                    children: [
-                      Expanded(child: episodeField),
-                      const SizedBox(width: Gap.md),
-                      button,
-                    ],
-                  ),
-                ],
-              );
-            }
-            return Row(
+      ),
+      if (failuresOpen) ...failingSites.map(_failingSite),
+    ],
+  ];
+
+  /// Whether each failing site shows on its own line.
+  bool failuresOpen = false;
+
+  Widget _searchFields(Widget aliasMenu) => LayoutBuilder(
+    builder: (context, constraints) {
+      final keywordField = _keywordField(aliasMenu);
+      final episodeField = _episodeField();
+      final button = _searchButton();
+      if (constraints.maxWidth < 490) {
+        return Column(
+          children: [
+            keywordField,
+            const SizedBox(height: Gap.md),
+            Row(
               children: [
-                Expanded(child: keywordField),
-                const SizedBox(width: Gap.md),
-                SizedBox(width: 168, child: episodeField),
+                Expanded(child: episodeField),
                 const SizedBox(width: Gap.md),
                 button,
               ],
-            );
-          },
-        ),
-        MotionReveal(
-          visible: searchBusy,
-          child: Padding(
-            padding: const EdgeInsets.only(top: Gap.md),
-            child: ResourceSearchStatus(
-              providers: state.sites,
-              cloud: state.cloud,
-              settled: controller.slow && state.candidates.isNotEmpty,
             ),
+          ],
+        );
+      }
+      return Row(
+        children: [
+          Expanded(child: keywordField),
+          const SizedBox(width: Gap.md),
+          SizedBox(width: 168, child: episodeField),
+          const SizedBox(width: Gap.md),
+          button,
+        ],
+      );
+    },
+  );
+
+  Widget _keywordField(Widget aliasMenu) => TextField(
+    controller: keyword,
+    focusNode: queryFocus,
+    onChanged: (_) => setState(() {
+      // Recompute alias list against the updated keyword.
+      return;
+    }),
+    onSubmitted: (_) => search(),
+    decoration: InputDecoration(
+      hintText: '资源关键词',
+      prefixIcon: const Icon(Icons.search, size: 19),
+      suffixIcon: Padding(
+        padding: const EdgeInsets.only(right: Gap.xs),
+        child: aliasMenu,
+      ),
+    ),
+  );
+
+  Widget _episodeField() => TextField(
+    controller: episodeQuery,
+    focusNode: episodeFocus,
+    onChanged: (_) => setState(() {
+      // Refresh button labels against the updated episode query.
+      return;
+    }),
+    onSubmitted: (_) => search(),
+    decoration: const InputDecoration(
+      hintText: '如 01 / S01E01',
+      prefixText: '集数  ',
+    ),
+  );
+
+  /// Searching again stops the running search, so a mistyped keyword or
+  /// episode never has to wait it out.
+  Widget _searchButton() => Tooltip(
+    message: searchBusy ? '停止当前搜索，按新的关键词重新搜索' : '搜索资源',
+    child: FilledButton(
+      onPressed: () => unawaited(search()),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Keeps the fields still when the label changes.
+          const Opacity(opacity: 0, child: Text('重新搜索')),
+          Text(searchBusy ? '重新搜索' : '搜索'),
+        ],
+      ),
+    ),
+  );
+
+  bool get filtered =>
+      [qualities, groups, languages, subtitleForms].any((e) => e.isNotEmpty) ||
+      excludedProviders.isNotEmpty;
+
+  Widget _filterBar(BuildContext context, ResourceResults results) {
+    final background = Material.of(context).color!;
+    return ColoredBox(
+      color: background,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: pageGutter),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _filterHeading(context, results),
+            const SizedBox(height: Gap.sm),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final menu in <Widget>[
+                    _providerMenu(context),
+                    _qualityMenu(results),
+                    _groupMenu(results),
+                    _subtitleMenu(results),
+                  ]) ...[menu, const SizedBox(width: Gap.sm)],
+                  if (filtered) ..._filterResets(results),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The kind switch, the filtered count and batch download.
+  Widget _filterHeading(BuildContext context, ResourceResults results) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Row(
+      children: [
+        SizedBox(
+          width: 4 * 96,
+          child: MelonSegmentedControl<ResourceFamily>(
+            key: const ValueKey('resource-filter-kind'),
+            semanticLabel: '资源类型',
+            options: {
+              for (final value in ResourceFamily.values)
+                value: '${value.label} ${results.kindCounts[value]}',
+            },
+            value: kind,
+            onChanged: (value) => changeForm(() => kind = value),
           ),
         ),
-        // Several failing sites share one line that opens to each.
-        if (failingSites.length == 1)
-          failingSite(failingSites.single)
-        else if (failingSites.length > 1) ...[
-          Padding(
-            padding: const EdgeInsets.only(top: Gap.sm),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InlineIssue(
-                    '${failingSites.length} 个'
-                    '${failingSites.every((rule) => rule.kind == SourceKind.online) ? '在线源' : '资源站'}'
-                    '暂时不可用：'
-                    '${failingSites.take(2).map((rule) => rule.name).join('、')}'
-                    '${failingSites.length > 2 ? ' 等' : ''}',
-                    maxLines: 2,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => setState(() => failuresOpen = !failuresOpen),
-                  child: Text(failuresOpen ? '收起' : '查看'),
-                ),
-              ],
+        const Spacer(),
+        if (filtered)
+          Text(
+            '筛选后 ${results.visible.length} 条',
+            style: small?.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          if (failuresOpen) ...failingSites.map(failingSite),
+        if (state.terms != null && !results.grouping) ...[
+          const SizedBox(width: Gap.sm),
+          Tooltip(
+            message: '搜索全部集数，按字幕组选择要下载的集数',
+            child: TextButton.icon(
+              onPressed: () {
+                episodeQuery.clear();
+                unawaited(search());
+              },
+              icon: const Icon(Icons.download_rounded, size: 17),
+              label: const Text('批量下载'),
+            ),
+          ),
         ],
       ],
     );
   }
 
-  /// Whether each failing site shows on its own line.
-  bool failuresOpen = false;
-
-  Widget _filterBar(BuildContext context, ResourceResults results) {
+  Widget _providerMenu(BuildContext context) {
     final sources = state.sites;
-    final small = Theme.of(context).textTheme.bodySmall;
-    final background = Material.of(context).color!;
-    MelonFilterOption<String> counted(String value, Map<String, int> counts) =>
-        MelonFilterOption(
-          value,
-          value,
-          detail: '${counts[value] ?? 0}',
-          enabled: (counts[value] ?? 0) > 0,
-        );
-    final filtered =
-        [
-          qualities,
-          groups,
-          languages,
-          subtitleForms,
-        ].any((e) => e.isNotEmpty) ||
-        excludedProviders.isNotEmpty;
     final providerWarning = sources.any(
       (provider) => const [
         SearchStatus.error,
@@ -896,217 +974,135 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     final shownProviders = sources
         .where((provider) => !excludedProviders.contains(provider.sourceId))
         .length;
-    return ColoredBox(
-      color: background,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: pageGutter),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                SizedBox(
-                  width: 4 * 96,
-                  child: MelonSegmentedControl<ResourceFamily>(
-                    key: const ValueKey('resource-filter-kind'),
-                    semanticLabel: '资源类型',
-                    options: {
-                      for (final value in ResourceFamily.values)
-                        value: '${value.label} ${results.kindCounts[value]}',
-                    },
-                    value: kind,
-                    onChanged: (value) => changeForm(() => kind = value),
-                  ),
-                ),
-                const Spacer(),
-                if (filtered)
-                  Text(
-                    '筛选后 ${results.visible.length} 条',
-                    style: small?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                if (state.terms != null && !results.grouping) ...[
-                  const SizedBox(width: Gap.sm),
-                  Tooltip(
-                    message: '搜索全部集数，按字幕组选择要下载的集数',
-                    child: TextButton.icon(
-                      onPressed: () {
-                        episodeQuery.clear();
-                        unawaited(search());
-                      },
-                      icon: const Icon(Icons.download_rounded, size: 17),
-                      label: const Text('批量下载'),
-                    ),
-                  ),
-                ],
-              ],
+    return MelonFilterMenu<String>(
+      key: const ValueKey('resource-filter-providers'),
+      label: '资源站',
+      icon: Icons.public_rounded,
+      active: excludedProviders.isNotEmpty,
+      summary: '$shownProviders / ${sources.length}',
+      warning: providerWarning,
+      tooltip: providerWarning ? '有资源站搜索失败，打开查看' : '显示或隐藏资源站的结果',
+      sections: [
+        MelonFilterSection([
+          for (final provider in sources)
+            MelonFilterOption(
+              provider.sourceId,
+              provider.sourceName,
+              detail: resourceProviderStatus(provider),
+              detailColor: switch (provider.status) {
+                SearchStatus.error => toneColor(context, NoticeTone.failed),
+                SearchStatus.partial => toneColor(context, NoticeTone.warning),
+                _ => null,
+              },
             ),
-            const SizedBox(height: Gap.sm),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final menu in <Widget>[
-                    MelonFilterMenu<String>(
-                      key: const ValueKey('resource-filter-providers'),
-                      label: '资源站',
-                      icon: Icons.public_rounded,
-                      active: excludedProviders.isNotEmpty,
-                      summary: '$shownProviders / ${sources.length}',
-                      warning: providerWarning,
-                      tooltip: providerWarning
-                          ? '有资源站搜索失败，打开查看'
-                          : '显示或隐藏资源站的结果',
-                      sections: [
-                        MelonFilterSection([
-                          for (final provider in sources)
-                            MelonFilterOption(
-                              provider.sourceId,
-                              provider.sourceName,
-                              detail: resourceProviderStatus(provider),
-                              detailColor: switch (provider.status) {
-                                SearchStatus.error => toneColor(
-                                  context,
-                                  NoticeTone.failed,
-                                ),
-                                SearchStatus.partial => toneColor(
-                                  context,
-                                  NoticeTone.warning,
-                                ),
-                                _ => null,
-                              },
-                            ),
-                        ], title: sources.isEmpty ? '搜索后显示资源站' : null),
-                      ],
-                      selected: {
-                        for (final provider in sources)
-                          if (!excludedProviders.contains(provider.sourceId))
-                            provider.sourceId,
-                      },
-                      onToggle: (id, selected) => changeForm(
-                        () => selected
-                            ? excludedProviders.remove(id)
-                            : excludedProviders.add(id),
-                      ),
-                      actions: [
-                        if (excludedProviders.isNotEmpty)
-                          ('全部显示', () => changeForm(excludedProviders.clear)),
-                      ],
-                    ),
-                    MelonFilterMenu<String>(
-                      key: const ValueKey('resource-filter-quality'),
-                      label: '画质',
-                      icon: Icons.high_quality_outlined,
-                      summary: summary(qualities, resourceQualities),
-                      tooltip: '按画质筛选',
-                      sections: [
-                        MelonFilterSection([
-                          for (final value in resourceQualities)
-                            counted(value, results.qualityCounts),
-                        ]),
-                      ],
-                      selected: qualities,
-                      onToggle: (value, on) => toggle(qualities, value, on),
-                      actions: [
-                        if (qualities.isNotEmpty)
-                          ('清除', () => changeForm(qualities.clear)),
-                      ],
-                    ),
-                    MelonFilterMenu<String>(
-                      key: const ValueKey('resource-filter-groups'),
-                      label: '字幕组',
-                      icon: Icons.groups_outlined,
-                      summary: summary(groups, results.groupNames),
-                      tooltip: '按字幕组筛选，拖动设置偏好字幕组',
-                      sections: const [],
-                      panel: GroupFilterPanel(
-                        prefs: controller.playback.settings,
-                        names: results.groupNames,
-                        counts: results.groupCounts,
-                        selected: groups,
-                        onToggle: (value, on) => toggle(groups, value, on),
-                        onSelect: (names) => changeForm(
-                          () => groups
-                            ..clear()
-                            ..addAll(names),
-                        ),
-                      ),
-                      selected: groups,
-                      onToggle: (value, on) => toggle(groups, value, on),
-                      actions: [
-                        if (groups.isNotEmpty)
-                          ('清除', () => changeForm(groups.clear)),
-                      ],
-                    ),
-                    MelonFilterMenu<String>(
-                      key: const ValueKey('resource-filter-language'),
-                      label: '字幕',
-                      icon: Icons.subtitles_outlined,
-                      active: languages.isNotEmpty || subtitleForms.isNotEmpty,
-                      summary: summary({
-                        ...languages,
-                        ...subtitleForms,
-                      }, resourceSubtitleChoices),
-                      tooltip: '按字幕语言和能否关闭筛选',
-                      sections: subtitleFilterSections(
-                        (value, label, help) => MelonFilterOption(
-                          value,
-                          label,
-                          help: help,
-                          detail: '${results.subtitleCounts[value] ?? 0}',
-                          enabled: (results.subtitleCounts[value] ?? 0) > 0,
-                        ),
-                      ),
-                      selected: {...languages, ...subtitleForms},
-                      onToggle: (value, on) => toggle(
-                        resourceSubtitleForms.contains(value)
-                            ? subtitleForms
-                            : languages,
-                        value,
-                        on,
-                      ),
-                      actions: [
-                        if (languages.isNotEmpty || subtitleForms.isNotEmpty)
-                          (
-                            '清除',
-                            () => changeForm(() {
-                              languages.clear();
-                              subtitleForms.clear();
-                            }),
-                          ),
-                      ],
-                    ),
-                  ]) ...[menu, const SizedBox(width: Gap.sm)],
-                  if (filtered) ...[
-                    const SizedBox(width: Gap.xs),
-                    TextButton(
-                      onPressed: clearFilters,
-                      child: const Text('清除筛选'),
-                    ),
-                    if (results.unstatedCount > 0)
-                      Tooltip(
-                        message: '标题里没写所选的画质、字幕组或字幕，不确定是否符合',
-                        child: TextButton(
-                          onPressed: () =>
-                              changeForm(() => showUnstated = !showUnstated),
-                          child: Text(
-                            showUnstated
-                                ? '隐藏未标明的'
-                                : '显示 ${results.unstatedCount} 个未标明的',
-                          ),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
+        ], title: sources.isEmpty ? '搜索后显示资源站' : null),
+      ],
+      selected: {
+        for (final provider in sources)
+          if (!excludedProviders.contains(provider.sourceId)) provider.sourceId,
+      },
+      onToggle: (id, selected) => changeForm(
+        () =>
+            selected ? excludedProviders.remove(id) : excludedProviders.add(id),
       ),
+      actions: [
+        if (excludedProviders.isNotEmpty)
+          ('全部显示', () => changeForm(excludedProviders.clear)),
+      ],
     );
   }
+
+  Widget _qualityMenu(ResourceResults results) => MelonFilterMenu<String>(
+    key: const ValueKey('resource-filter-quality'),
+    label: '画质',
+    icon: Icons.high_quality_outlined,
+    summary: summary(qualities, resourceQualities),
+    tooltip: '按画质筛选',
+    sections: [
+      MelonFilterSection([
+        for (final value in resourceQualities)
+          _countedOption(value, results.qualityCounts),
+      ]),
+    ],
+    selected: qualities,
+    onToggle: (value, on) => toggle(qualities, value, on),
+    actions: [
+      if (qualities.isNotEmpty) ('清除', () => changeForm(qualities.clear)),
+    ],
+  );
+
+  Widget _groupMenu(ResourceResults results) => MelonFilterMenu<String>(
+    key: const ValueKey('resource-filter-groups'),
+    label: '字幕组',
+    icon: Icons.groups_outlined,
+    summary: summary(groups, results.groupNames),
+    tooltip: '按字幕组筛选，拖动设置偏好字幕组',
+    sections: const [],
+    panel: GroupFilterPanel(
+      prefs: controller.playback.settings,
+      names: results.groupNames,
+      counts: results.groupCounts,
+      selected: groups,
+      onToggle: (value, on) => toggle(groups, value, on),
+      onSelect: (names) => changeForm(
+        () => groups
+          ..clear()
+          ..addAll(names),
+      ),
+    ),
+    selected: groups,
+    onToggle: (value, on) => toggle(groups, value, on),
+    actions: [if (groups.isNotEmpty) ('清除', () => changeForm(groups.clear))],
+  );
+
+  Widget _subtitleMenu(ResourceResults results) => MelonFilterMenu<String>(
+    key: const ValueKey('resource-filter-language'),
+    label: '字幕',
+    icon: Icons.subtitles_outlined,
+    active: languages.isNotEmpty || subtitleForms.isNotEmpty,
+    summary: summary({...languages, ...subtitleForms}, resourceSubtitleChoices),
+    tooltip: '按字幕语言和能否关闭筛选',
+    sections: subtitleFilterSections(
+      (value, label, help) => MelonFilterOption(
+        value,
+        label,
+        help: help,
+        detail: '${results.subtitleCounts[value] ?? 0}',
+        enabled: (results.subtitleCounts[value] ?? 0) > 0,
+      ),
+    ),
+    selected: {...languages, ...subtitleForms},
+    onToggle: (value, on) => toggle(
+      resourceSubtitleForms.contains(value) ? subtitleForms : languages,
+      value,
+      on,
+    ),
+    actions: [
+      if (languages.isNotEmpty || subtitleForms.isNotEmpty)
+        (
+          '清除',
+          () => changeForm(() {
+            languages.clear();
+            subtitleForms.clear();
+          }),
+        ),
+    ],
+  );
+
+  List<Widget> _filterResets(ResourceResults results) => [
+    const SizedBox(width: Gap.xs),
+    TextButton(onPressed: clearFilters, child: const Text('清除筛选')),
+    if (results.unstatedCount > 0)
+      Tooltip(
+        message: '标题里没写所选的画质、字幕组或字幕，不确定是否符合',
+        child: TextButton(
+          onPressed: () => changeForm(() => showUnstated = !showUnstated),
+          child: Text(
+            showUnstated ? '隐藏未标明的' : '显示 ${results.unstatedCount} 个未标明的',
+          ),
+        ),
+      ),
+  ];
 
   /// The column headings of the result table, shown when it is wide.
   Widget _tableHeader(BuildContext context) {
@@ -1162,78 +1158,90 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   Widget _emptyResults(ResourceResults results) {
     final candidates = state.candidates;
     final sources = state.sites;
-    final providersFailed =
-        sources.isNotEmpty &&
-        sources.every((e) => e.status == SearchStatus.error) &&
-        candidates.isEmpty;
     final allProvidersExcluded =
         sources.isNotEmpty &&
         sources.every(
           (provider) => excludedProviders.contains(provider.sourceId),
         );
-    final emptyKind = results.matching.isNotEmpty;
-    // Every site turned off on the Sources page: nothing was searched. A
-    // site waiting on verification or an update is on, and shows its own
-    // row above.
-    final noSources =
-        state.terms != null &&
-        !searchBusy &&
-        candidates.isEmpty &&
-        controller.sources.instances.every(
-          (rule) => controller.sources.status(rule.id) == SourceHealth.disabled,
-        );
-    if (noSources) {
+    if (_noSources) {
       return const EmptyState(text: '没有可用的资源站', detail: '在「数据源」中启用在线源或资源站后再搜索');
     }
-    return (results.visible.isEmpty &&
-            (allProvidersExcluded || !searchBusy || candidates.isNotEmpty))
-        ? EmptyState(
-            text: allProvidersExcluded
-                ? '已隐藏全部资源站的结果'
-                : emptyKind
-                ? '此分类暂无资源'
-                : results.unstatedCount > 0
-                ? '没有标明符合筛选的资源'
-                : candidates.isNotEmpty
-                ? '没有符合筛选条件的资源'
-                : providersFailed
-                ? '资源站暂时无法连接'
-                : '没有找到资源，试试其他名称或清空集数关键词',
-            action: allProvidersExcluded
-                ? () => changeForm(excludedProviders.clear)
-                : emptyKind
-                ? () => changeForm(() => kind = ResourceFamily.all)
-                : results.unstatedCount > 0
-                ? () => changeForm(() => showUnstated = true)
-                : candidates.isNotEmpty
-                ? clearFilters
-                : () {
-                    if (!providersFailed) episodeQuery.clear();
-                    unawaited(search());
-                  },
-            actionLabel: allProvidersExcluded
-                ? '显示全部资源站'
-                : emptyKind
-                ? '查看全部'
-                : results.unstatedCount > 0
-                ? '显示 ${results.unstatedCount} 个未标明的'
-                : candidates.isNotEmpty
-                ? '清除筛选'
-                : !providersFailed && episodeQuery.text.isNotEmpty
-                ? '清空集数并搜索'
-                : '重新搜索',
-          )
-        // Rows in the table's shape hold the place of results to come.
-        : results.visible.isEmpty && candidates.isEmpty
-        ? DelayedBusy(
-            busy: true,
-            builder: (context, shown) => SkeletonGroup(
-              label: '正在搜索资源',
-              shown: shown,
-              child: const _ResultsSkeleton(),
-            ),
-          )
-        : const SizedBox.shrink();
+    if (results.visible.isEmpty &&
+        (allProvidersExcluded || !searchBusy || candidates.isNotEmpty)) {
+      return _noResults(results, allProvidersExcluded: allProvidersExcluded);
+    }
+    // Rows in the table's shape hold the place of results to come.
+    if (results.visible.isEmpty && candidates.isEmpty) {
+      return DelayedBusy(
+        busy: true,
+        builder: (context, shown) => SkeletonGroup(
+          label: '正在搜索资源',
+          shown: shown,
+          child: const _ResultsSkeleton(),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
+  /// Every site turned off on the Sources page: nothing was searched. A
+  /// site waiting on verification or an update is on, and shows its own
+  /// row above.
+  bool get _noSources =>
+      state.terms != null &&
+      !searchBusy &&
+      state.candidates.isEmpty &&
+      controller.sources.instances.every(
+        (rule) => controller.sources.status(rule.id) == SourceHealth.disabled,
+      );
+
+  EmptyState _noResults(
+    ResourceResults results, {
+    required bool allProvidersExcluded,
+  }) {
+    final unstated = results.unstatedCount;
+    if (allProvidersExcluded) {
+      return EmptyState(
+        text: '已隐藏全部资源站的结果',
+        action: () => changeForm(excludedProviders.clear),
+        actionLabel: '显示全部资源站',
+      );
+    }
+    if (results.matching.isNotEmpty) {
+      return EmptyState(
+        text: '此分类暂无资源',
+        action: () => changeForm(() => kind = ResourceFamily.all),
+        actionLabel: '查看全部',
+      );
+    }
+    if (unstated > 0) {
+      return EmptyState(
+        text: '没有标明符合筛选的资源',
+        action: () => changeForm(() => showUnstated = true),
+        actionLabel: '显示 $unstated 个未标明的',
+      );
+    }
+    if (state.candidates.isNotEmpty) {
+      return EmptyState(
+        text: '没有符合筛选条件的资源',
+        action: clearFilters,
+        actionLabel: '清除筛选',
+      );
+    }
+    final sources = state.sites;
+    final providersFailed =
+        sources.isNotEmpty &&
+        sources.every((e) => e.status == SearchStatus.error);
+    return EmptyState(
+      text: providersFailed ? '资源站暂时无法连接' : '没有找到资源，试试其他名称或清空集数关键词',
+      action: () {
+        if (!providersFailed) episodeQuery.clear();
+        unawaited(search());
+      },
+      actionLabel: !providersFailed && episodeQuery.text.isNotEmpty
+          ? '清空集数并搜索'
+          : '重新搜索',
+    );
   }
 
   Widget _resultRow(ResourceResults results, ResourceMember member) {
@@ -1244,11 +1252,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       candidate: candidate,
       info: info,
       expanded: expanded,
-      onExpand: () => changeForm(() {
-        if (!expandedTitles.remove(candidate.id)) {
-          expandedTitles.add(candidate.id);
-        }
-      }),
+      onExpand: () => toggleExpanded(candidate.id),
       notes: [
         ...notesOf(candidate),
         ...results.unstated(candidate),
@@ -1295,11 +1299,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       title: info.title,
       detailUrl: release.detailUrl,
       expanded: expanded,
-      onExpand: () => changeForm(() {
-        if (!expandedTitles.remove(candidate.id)) {
-          expandedTitles.add(candidate.id);
-        }
-      }),
+      onExpand: () => toggleExpanded(candidate.id),
       notes: [
         if (target != null && target.sort != info.episode)
           '标题为${info.episodeLabel}',
@@ -1337,86 +1337,12 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         : versions.keys.first;
     final shown = versions[version]!;
     final (best, info, _) = shown.first;
-    // Releases in episode order, a batch of episodes released only in it
-    // where its range starts (1、2、合集 03–05、6); a batch holding any
-    // episode released singly too follows them all, as another way to get
-    // them.
-    final single = {
-      for (final member in shown)
-        if (!member.$2.batch) ...results.episodesOf(member).map((e) => e.id),
-    };
-    bool alternative(ResourceMember member) {
-      final held = results.episodesOf(member);
-      return member.$2.batch && held.any((e) => single.contains(e.id));
-    }
-
-    double startOf(ResourceMember member) =>
-        results.episodesOf(member).firstOrNull?.sort ??
-        member.$2.episode ??
-        double.tryParse(
-          RegExp(r'^\d+').stringMatch(member.$2.episodeLabel ?? '') ?? '',
-        ) ??
-        0;
-    final members = [...shown]
-      ..sort((a, b) {
-        for (final order in [
-          (alternative(a) ? 1 : 0).compareTo(alternative(b) ? 1 : 0),
-          startOf(a).compareTo(startOf(b)),
-          (a.$2.batch ? 1 : 0).compareTo(b.$2.batch ? 1 : 0),
-        ]) {
-          if (order != 0) return order;
-        }
-        return 0;
-      });
-    // Each episode number with the best-ranked single release holding it
-    // and the subject's episode, else the best-ranked batch holding it: a
-    // group's batches fill in what it released no single episode of.
-    Map<double, (PlayCandidate, Episode?)> eachOf(
-      List<ResourceMember> members,
-    ) {
-      final found = <double, (PlayCandidate, Episode?)>{};
-      for (final batch in [false, true]) {
-        for (final member in members) {
-          if (member.$2.batch != batch) continue;
-          final held = results.episodesOf(member);
-          if (member.$2.episode case final number? when held.isEmpty) {
-            found.putIfAbsent(number, () => (member.$1, null));
-          }
-          for (final episode in held) {
-            found.putIfAbsent(episode.sort, () => (member.$1, episode));
-          }
-        }
-      }
-      return found;
-    }
-
-    Map<int, PlayCandidate> optionsOf(List<ResourceMember> members) => {
-      for (final (candidate, episode) in eachOf(members).values)
-        if (episode != null) episode.id: candidate,
-    };
-    final options = optionsOf(shown);
-    final each = eachOf(shown);
-    final bytes = [
-      for (final candidate in {for (final (c, _) in each.values) c})
-        if (candidate.target case ReleaseTarget(
-          candidate: ReleaseCandidate(:final release),
-        ))
-          releaseBytes(release),
-    ].nonNulls;
-    final dates = [
-      for (final (candidate, _, _) in shown)
-        if (candidate.target case ReleaseTarget(
-          candidate: ReleaseCandidate(:final release),
-        ))
-          resourceDateLabel(release),
-    ].where((date) => date != '—').toList()..sort();
+    final members = results.inEpisodeOrder(shown);
+    final options = results.downloadOptions(shown);
+    final each = results.releasesByEpisode(shown);
+    final bytes = totalReleaseBytes([for (final (c, _) in each.values) c]);
     final expanded = expandedTitles.contains(entry.key);
     final several = versions.length > 1;
-    final stated = info.subtitles.split('|').toSet();
-    // What the version names already say, such as the quality of `CR 1080p`
-    // against `CR AI 4K`, is not repeated from the shown version's best.
-    final named = {for (final name in versions.keys) ...name.split(' ')};
-    final qualities = {for (final member in entry.members) member.$2.quality};
     void choose(String name) => changeForm(() => versionOf[entry.key] = name);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1424,32 +1350,16 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         ResourceSeriesRow(
           candidate: best,
           info: info,
-          labels: several
-              ? [
-                  ...info.labels.where(
-                    (label) =>
-                        !stated.contains(label) &&
-                        !named.contains(label == 'AI 超分' ? 'AI' : label),
-                  ),
-                  ...versions.keys,
-                ]
-              : null,
+          labels: several ? seriesVersionLabels(info, versions.keys) : null,
           title: resourceSeriesTitle(info),
           group: resourceGroupLabel(info),
           coverage: '第 ${episodeSpans(each.keys)} 话',
-          size: bytes.isEmpty
+          size: bytes == null
               ? '—'
-              : resourceBytesLabel(
-                  bytes.reduce((a, b) => a + b),
-                  ByteUnitsScope.of(context),
-                ),
-          date: dates.lastOrNull ?? '—',
+              : resourceBytesLabel(bytes, ByteUnitsScope.of(context)),
+          date: latestReleaseDate(shown) ?? '—',
           expanded: expanded,
-          onExpand: () => changeForm(() {
-            if (!expandedTitles.remove(entry.key)) {
-              expandedTitles.add(entry.key);
-            }
-          }),
+          onExpand: () => toggleExpanded(entry.key),
           recommended: entry.members.first.$1.id == results.recommendedId,
           notes: [
             if (controller.state.remembered?.affinity(best) == 2) '上次选择',
@@ -1464,28 +1374,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                 options.values.every((candidate) => taskOf(candidate) != null),
             onPressed: options.isEmpty
                 ? null
-                : () => downloadRange(
-                    {
-                      for (final MapEntry(key: name, value: members)
-                          in versions.entries)
-                        if (optionsOf(members) case final options
-                            when options.isNotEmpty)
-                          name: options,
-                    },
+                : () => _downloadSeries(
+                    results,
+                    entry,
                     version: version,
                     onVersion: choose,
-                    title: [
-                      resourceGroupLabel(info),
-                      resourceSeriesTitle(info),
-                    ].where((e) => e.isNotEmpty).join('  '),
-                    source: [
-                      best.providerLabel ?? best.provider,
-                      if (qualities.length == 1) ?info.quality,
-                      if (!several) ...[
-                        ...info.languages,
-                        ...info.subtitleForms,
-                      ],
-                    ].join('  '),
                   ),
           ),
         ),
@@ -1494,31 +1387,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           child: ResourceEpisodePanel(
             rows: (wide) => [
               if (several)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    26,
-                    Gap.sm,
-                    Gap.sm,
-                    Gap.xs,
-                  ),
-                  child: Row(
-                    children: [
-                      Text('版本', style: Theme.of(context).textTheme.bodySmall),
-                      const SizedBox(width: Gap.md),
-                      Flexible(
-                        child: SizedBox(
-                          width: 116.0 * versions.length,
-                          child: MelonSegmentedControl<String>(
-                            options: {
-                              for (final name in versions.keys) name: name,
-                            },
-                            value: version,
-                            onChanged: choose,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                _VersionPicker(
+                  versions: versions.keys,
+                  value: version,
+                  onChanged: choose,
                 ),
               for (final member in members) _memberRow(member, wide),
             ],
@@ -1528,188 +1400,339 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
+  /// Lets the user download a range of [entry], starting at [version].
+  Future<void> _downloadSeries(
+    ResourceResults results,
+    ResourceEntry entry, {
+    required String version,
+    required ValueChanged<String> onVersion,
+  }) {
+    final versions = entry.versions;
+    final (best, info, _) = versions[version]!.first;
+    final several = versions.length > 1;
+    final qualities = {for (final member in entry.members) member.$2.quality};
+    return downloadRange(
+      {
+        for (final MapEntry(key: name, value: members) in versions.entries)
+          if (results.downloadOptions(members) case final options
+              when options.isNotEmpty)
+            name: options,
+      },
+      version: version,
+      onVersion: onVersion,
+      title: [
+        resourceGroupLabel(info),
+        resourceSeriesTitle(info),
+      ].where((e) => e.isNotEmpty).join('  '),
+      source: [
+        best.providerLabel ?? best.provider,
+        if (qualities.length == 1) ?info.quality,
+        if (!several) ...[...info.languages, ...info.subtitleForms],
+      ].join('  '),
+    );
+  }
+
   /// An online subject: its entries, read when first needed, are its
   /// episodes, by line.
   Widget _onlineRow(ResourceResults results, ResourceMember member) {
-    final (candidate, info, _) = member;
+    final candidate = member.$1;
     final id = candidate.id;
     final expanded = expandedTitles.contains(id);
     final future = expanded
         ? parts[id] ??= controller.entries(candidate)
         : parts[id];
-    final small = Theme.of(context).textTheme.bodySmall;
     return FutureBuilder<List<SourceEpisode>>(
       future: future,
-      builder: (context, snapshot) {
-        final rows = snapshot.data;
-        final lines = rows == null
-            ? null
-            : onlineLines(
-                candidate,
-                rows,
-                subject: subject,
-                searched: searched,
-              );
-        final matched = {
-          for (final items in lines?.values ?? const <List<OnlinePart>>[])
-            for (final (_, _, target) in items) ?target?.sort,
-        };
-        final options = lines?.values
-            .map(onlineLineOptions)
-            .fold(
-              <int, PlayCandidate>{},
-              (a, b) => b.length > a.length ? b : a,
-            );
-        Widget line(String name, List<OnlinePart> items) {
-          final options = onlineLineOptions(items);
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(26, Gap.xs, Gap.sm, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    name.isEmpty ? '默认线路' : name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: small?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                if (searched == null && options.length > 1)
-                  TextButton.icon(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: () => downloadRange(
-                      {'': options},
-                      title: candidate.title,
-                      source: [candidate.sourceLabel, name].join('  '),
-                    ),
-                    icon: const Icon(Icons.download_rounded, size: 16),
-                    label: const Text('批量下载'),
-                  ),
-              ],
-            ),
-          );
-        }
-
-        Widget part(OnlinePart part, bool wide) {
-          final (entry, item, target) = part;
-          return ResourceEpisodeRow(
-            label: item.label,
-            wide: wide,
-            notes: [
-              if (searched != null) '作为${searched!.label}',
-              ?item.description,
-            ],
-            warnings: [if (target == null) '未对应本作剧集'],
-            error: downloadErrors[entry.id],
-            download: target == null
-                ? null
-                : ResourceDownloadButton(
-                    adding: adding.contains(entry.id),
-                    task: taskOf(entry),
-                    failed: downloadErrors.containsKey(entry.id),
-                    showLabel: wide,
-                    onPressed: () => downloadOne(entry, episode: target),
-                  ),
-            play: target == null
-                ? null
-                : ResourcePlayButton(
-                    onPressed: opening == null
-                        ? () => play(entry, target)
-                        : null,
-                    instant: true,
-                    playing: opening == entry.id,
-                    showLabel: wide,
-                  ),
-          );
-        }
-
-        Widget notice(Widget child) => Padding(
-          padding: const EdgeInsets.fromLTRB(26, Gap.sm, Gap.sm, Gap.sm),
-          child: child,
-        );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ResourceSeriesRow(
-              candidate: candidate,
-              info: info,
-              title: info.displayTitle,
-              group: candidate.line,
-              coverage: rows == null
-                  ? null
-                  : searched == null && matched.isNotEmpty
-                  ? '第 ${episodeSpans(matched)} 话'
-                  : '${rows.length} 个条目',
-              notes: [...notesOf(candidate), ...results.unstated(candidate)],
-              warnings: warningsOf(candidate),
-              recommended: id == results.recommendedId,
-              expanded: expanded,
-              onExpand: () => changeForm(() {
-                if (!expandedTitles.remove(id)) expandedTitles.add(id);
-              }),
-              action: searched != null
-                  ? null
-                  : (wide) => ResourceBatchButton(
-                      showLabel: wide,
-                      loading:
-                          future != null &&
-                          snapshot.connectionState != ConnectionState.done,
-                      added:
-                          options != null &&
-                          options.isNotEmpty &&
-                          options.values.every((part) => taskOf(part) != null),
-                      onPressed: options != null && options.isEmpty
-                          ? null
-                          : () => downloadOnline(candidate),
-                    ),
-            ),
-            MotionReveal(
-              visible: expanded,
-              child: ResourceEpisodePanel(
-                rows: (wide) => [
-                  if (snapshot.hasError)
-                    notice(
-                      InlineIssue(
-                        '读取失败：${errorMessage(snapshot.error!)}',
-                        onRetry: () => setState(() => parts.remove(id)),
-                      ),
-                    )
-                  else if (rows == null)
-                    notice(
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: SizedBox(
-                          width: 160,
-                          child: LinearProgressIndicator(minHeight: 2),
-                        ),
-                      ),
-                    )
-                  else if (rows.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(26, 0, Gap.sm, 0),
-                      child: EmptyState.compact(
-                        text: '没有可播放的条目',
-                        center: false,
-                      ),
-                    )
-                  else
-                    for (final MapEntry(key: name, value: items)
-                        in lines!.entries) ...[
-                      if (lines.length > 1) line(name, items),
-                      for (final item in items) part(item, wide),
-                    ],
-                ],
-              ),
-            ),
-          ],
-        );
-      },
+      builder: (context, snapshot) => _onlineSeries(
+        results,
+        member,
+        snapshot,
+        expanded: expanded,
+        loading:
+            future != null && snapshot.connectionState != ConnectionState.done,
+      ),
     );
   }
+
+  Widget _onlineSeries(
+    ResourceResults results,
+    ResourceMember member,
+    AsyncSnapshot<List<SourceEpisode>> snapshot, {
+    required bool expanded,
+    required bool loading,
+  }) {
+    final (candidate, info, _) = member;
+    final id = candidate.id;
+    final rows = snapshot.data;
+    final lines = rows == null
+        ? null
+        : onlineLines(candidate, rows, subject: subject, searched: searched);
+    final matched = {
+      for (final items in lines?.values ?? const <List<OnlinePart>>[])
+        for (final (_, _, target) in items) ?target?.sort,
+    };
+    final options = lines?.values
+        .map(onlineLineOptions)
+        .fold(<int, PlayCandidate>{}, (a, b) => b.length > a.length ? b : a);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ResourceSeriesRow(
+          candidate: candidate,
+          info: info,
+          title: info.displayTitle,
+          group: candidate.line,
+          coverage: rows == null
+              ? null
+              : searched == null && matched.isNotEmpty
+              ? '第 ${episodeSpans(matched)} 话'
+              : '${rows.length} 个条目',
+          notes: [...notesOf(candidate), ...results.unstated(candidate)],
+          warnings: warningsOf(candidate),
+          recommended: id == results.recommendedId,
+          expanded: expanded,
+          onExpand: () => toggleExpanded(id),
+          action: searched != null
+              ? null
+              : (wide) => ResourceBatchButton(
+                  showLabel: wide,
+                  loading: loading,
+                  added:
+                      options != null &&
+                      options.isNotEmpty &&
+                      options.values.every((part) => taskOf(part) != null),
+                  onPressed: options != null && options.isEmpty
+                      ? null
+                      : () => downloadOnline(candidate),
+                ),
+        ),
+        MotionReveal(
+          visible: expanded,
+          child: ResourceEpisodePanel(
+            rows: (wide) => _onlineEntries(candidate, snapshot, lines, wide),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The expanded rows of an online subject: why it has none yet, or its
+  /// entries under each line's name.
+  List<Widget> _onlineEntries(
+    PlayCandidate candidate,
+    AsyncSnapshot<List<SourceEpisode>> snapshot,
+    Map<String, List<OnlinePart>>? lines,
+    bool wide,
+  ) {
+    final rows = snapshot.data;
+    if (snapshot.hasError) {
+      return [
+        _onlineNotice(
+          InlineIssue(
+            '读取失败：${errorMessage(snapshot.error!)}',
+            onRetry: () => setState(() => parts.remove(candidate.id)),
+          ),
+        ),
+      ];
+    }
+    if (rows == null) {
+      return [
+        _onlineNotice(
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: 160,
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          ),
+        ),
+      ];
+    }
+    if (rows.isEmpty) {
+      return const [
+        Padding(
+          padding: EdgeInsets.fromLTRB(26, 0, Gap.sm, 0),
+          child: EmptyState.compact(text: '没有可播放的条目', center: false),
+        ),
+      ];
+    }
+    return [
+      for (final MapEntry(key: name, value: items) in lines!.entries) ...[
+        if (lines.length > 1) _onlineLine(candidate, name, items),
+        for (final item in items) _onlinePart(item, wide),
+      ],
+    ];
+  }
+
+  Widget _onlineNotice(Widget child) => Padding(
+    padding: const EdgeInsets.fromLTRB(26, Gap.sm, Gap.sm, Gap.sm),
+    child: child,
+  );
+
+  Widget _onlineLine(
+    PlayCandidate candidate,
+    String name,
+    List<OnlinePart> items,
+  ) {
+    final theme = Theme.of(context);
+    final options = onlineLineOptions(items);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, Gap.xs, Gap.sm, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              name.isEmpty ? '默认线路' : name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+          ),
+          if (searched == null && options.length > 1)
+            TextButton.icon(
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: () => downloadRange(
+                {'': options},
+                title: candidate.title,
+                source: [candidate.sourceLabel, name].join('  '),
+              ),
+              icon: const Icon(Icons.download_rounded, size: 16),
+              label: const Text('批量下载'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _onlinePart(OnlinePart part, bool wide) {
+    final (entry, item, target) = part;
+    return ResourceEpisodeRow(
+      label: item.label,
+      wide: wide,
+      notes: [if (searched != null) '作为${searched!.label}', ?item.description],
+      warnings: [if (target == null) '未对应本作剧集'],
+      error: downloadErrors[entry.id],
+      download: target == null
+          ? null
+          : ResourceDownloadButton(
+              adding: adding.contains(entry.id),
+              task: taskOf(entry),
+              failed: downloadErrors.containsKey(entry.id),
+              showLabel: wide,
+              onPressed: () => downloadOne(entry, episode: target),
+            ),
+      play: target == null
+          ? null
+          : ResourcePlayButton(
+              onPressed: opening == null ? () => play(entry, target) : null,
+              instant: true,
+              playing: opening == entry.id,
+              showLabel: wide,
+            ),
+    );
+  }
+}
+
+MelonFilterOption<String> _countedOption(
+  String value,
+  Map<String, int> counts,
+) => MelonFilterOption(
+  value,
+  value,
+  detail: '${counts[value] ?? 0}',
+  enabled: (counts[value] ?? 0) > 0,
+);
+
+/// The subject's cover and title with the episode searched, then the
+/// host's actions.
+class _SubjectHeading extends StatelessWidget {
+  const _SubjectHeading({
+    required this.subject,
+    required this.episode,
+    required this.actions,
+  });
+  final Subject? subject;
+  final Episode? episode;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final subject = this.subject;
+    final episode = this.episode;
+    return Row(
+      children: [
+        CoverFrame(
+          radius: badgeBorderRadius,
+          child: SizedBox(
+            width: 34,
+            height: 46,
+            child: SubjectCover(
+              url: subject?.coverUrl,
+              title: subject?.title ?? '未命名',
+              id: subject?.id ?? 0,
+            ),
+          ),
+        ),
+        const SizedBox(width: Gap.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                subject?.title ?? '未命名',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              if (episode != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  episode.label,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
+          ),
+        ),
+        ...actions,
+      ],
+    );
+  }
+}
+
+/// Switches the version of a series shown.
+class _VersionPicker extends StatelessWidget {
+  const _VersionPicker({
+    required this.versions,
+    required this.value,
+    required this.onChanged,
+  });
+  final Iterable<String> versions;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(26, Gap.sm, Gap.sm, Gap.xs),
+    child: Row(
+      children: [
+        Text('版本', style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(width: Gap.md),
+        Flexible(
+          child: SizedBox(
+            width: 116.0 * versions.length,
+            child: MelonSegmentedControl<String>(
+              options: {for (final name in versions) name: name},
+              value: value,
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _PinnedBar extends SliverPersistentHeaderDelegate {

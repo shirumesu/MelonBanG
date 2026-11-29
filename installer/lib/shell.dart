@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -82,7 +83,9 @@ class SetupShell extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _TitleBar(onClose: closable ? closeWindow : null),
+              _TitleBar(
+                onClose: closable ? () => unawaited(closeWindow()) : null,
+              ),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(44, 12, 44, 36),
@@ -331,10 +334,10 @@ class _TitleBar extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const _WindowButton(
+          _WindowButton(
             tooltip: '最小化',
             icon: Icons.remove,
-            onPressed: minimize,
+            onPressed: () => unawaited(minimize()),
           ),
           _WindowButton(
             tooltip: '关闭',
@@ -601,32 +604,7 @@ class _ProgressBlockState extends State<ProgressBlock>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Text(
-              '${(widget.progress * 100).round()}',
-              style: TextStyle(
-                fontSize: 64,
-                height: 1,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -2,
-                color: widget.colour,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              '%',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: widget.colour,
-              ),
-            ),
-          ],
-        ),
+        _Percentage(progress: widget.progress, colour: widget.colour),
         const SizedBox(height: 18),
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
@@ -687,6 +665,40 @@ class _ProgressBlockState extends State<ProgressBlock>
       ],
     );
   }
+}
+
+class _Percentage extends StatelessWidget {
+  const _Percentage({required this.progress, required this.colour});
+  final double progress;
+  final Color colour;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
+    children: [
+      Text(
+        '${(progress * 100).round()}',
+        style: TextStyle(
+          fontSize: 64,
+          height: 1,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -2,
+          color: colour,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      const SizedBox(width: 4),
+      Text(
+        '%',
+        style: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: colour,
+        ),
+      ),
+    ],
+  );
 }
 
 /// A rounded panel on the canvas tint, used for fields and choices.

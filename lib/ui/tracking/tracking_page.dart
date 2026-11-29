@@ -142,34 +142,24 @@ class _TrackingPageState extends State<TrackingPage> {
     );
   }
 
-  Widget _page() {
-    final personal = widget.personal;
-    final collection = personal.collection;
-    final text = search.text.toLowerCase();
-    final base = collection
-        .where(
-          (item) =>
-              item.status == personal.filter &&
-              [
-                item.title,
-                item.name,
-              ].any((name) => name?.toLowerCase().contains(text) ?? false) &&
-              (!airingOnly || widget.airing.contains(item.id)),
-        )
-        .toList();
+  bool _matches(Subject item, String query) =>
+      item.status == widget.personal.filter &&
+      [
+        item.title,
+        item.name,
+      ].any((name) => name?.toLowerCase().contains(query) ?? false) &&
+      (!airingOnly || widget.airing.contains(item.id));
+
+  Map<String, int> _countSeasons(List<Subject> base) {
     final seasonCounts = <String, int>{for (final season in seasons) season: 0};
     for (final item in base) {
       seasonCounts.update(_season(item), (n) => n + 1, ifAbsent: () => 1);
     }
-    final years = <String, List<String>>{};
-    for (final season
-        in seasonCounts.keys.where((s) => s.isNotEmpty).toList()
-          ..sort((a, b) => b.compareTo(a))) {
-      years.putIfAbsent(season.substring(0, 4), () => []).add(season);
-    }
-    final items = base
-        .where((item) => seasons.isEmpty || seasons.contains(_season(item)))
-        .toList();
+    return seasonCounts;
+  }
+
+  /// Sorts [items] in place by [order].
+  void _sort(List<Subject> items) {
     // Ties fall back to the newest collected, then the stored order.
     final position = {for (final (i, item) in items.indexed) item.id: i};
     final played = {
@@ -193,66 +183,45 @@ class _TrackingPageState extends State<TrackingPage> {
       }
       return position[a.id]!.compareTo(position[b.id]!);
     });
-    final filtered = search.text.isNotEmpty || airingOnly || seasons.isNotEmpty;
-    // Until the saved collection is read, or while the first pull fills an
-    // empty one, an empty grid is not yet known to be empty.
-    final waiting =
-        collection.isEmpty &&
-        (!personal.loaded || (personal.signedIn && personal.syncing));
-    return DelayedBusy(
-      busy: waiting,
-      builder: (context, skeleton) => _scroll(
-        context,
-        personal: personal,
-        collection: collection,
-        items: items,
-        filtered: filtered,
-        years: years,
-        seasonCounts: seasonCounts,
-        skeleton: skeleton,
-        waiting: waiting,
-      ),
-    );
   }
 
-  Widget _scroll(
-    BuildContext context, {
-    required TrackingController personal,
-    required List<Subject> collection,
-    required List<Subject> items,
-    required bool filtered,
-    required Map<String, List<String>> years,
-    required Map<String, int> seasonCounts,
-    required bool skeleton,
-    required bool waiting,
-  }) {
-    return PosterZoomRegion(
-      zoom: widget.zoom,
-      child: _content(
-        context,
-        personal: personal,
-        collection: collection,
-        items: items,
-        filtered: filtered,
-        years: years,
-        seasonCounts: seasonCounts,
-        skeleton: skeleton,
-        waiting: waiting,
+  Widget _page() {
+    final personal = widget.personal;
+    final collection = personal.collection;
+    final query = search.text.toLowerCase();
+    final base = collection.where((item) => _matches(item, query)).toList();
+    final seasonCounts = _countSeasons(base);
+    final items = base
+        .where((item) => seasons.isEmpty || seasons.contains(_season(item)))
+        .toList();
+    _sort(items);
+    final shelf = _Shelf(
+      collection: collection,
+      items: items,
+      years: _yearsOf(seasonCounts),
+      seasonCounts: seasonCounts,
+      filtered: search.text.isNotEmpty || airingOnly || seasons.isNotEmpty,
+      // Until the saved collection is read, or while the first pull fills an
+      // empty one, an empty grid is not yet known to be empty.
+      waiting:
+          collection.isEmpty &&
+          (!personal.loaded || (personal.signedIn && personal.syncing)),
+    );
+    return DelayedBusy(
+      busy: shelf.waiting,
+      builder: (context, skeleton) => PosterZoomRegion(
+        zoom: widget.zoom,
+        child: _content(context, shelf, skeleton: skeleton),
       ),
     );
   }
 
   Widget _content(
-    BuildContext context, {
-    required TrackingController personal,
-    required List<Subject> collection,
-    required List<Subject> items,
-    required bool filtered,
-    required Map<String, List<String>> years,
-    required Map<String, int> seasonCounts,
+    BuildContext context,
+    _Shelf shelf, {
     required bool skeleton,
-    required bool waiting,
   }) {
+    final personal = widget.personal;
     return PageScroll(
       children: [
         const SizedBox(height: Gap.sm),
@@ -260,154 +229,196 @@ class _TrackingPageState extends State<TrackingPage> {
           options: {
             for (final entry in collectionLabels.entries)
               entry.key:
-                  '${entry.value} ${collection.where((item) => item.status == entry.key).length}',
+                  '${entry.value} ${shelf.collection.where((item) => item.status == entry.key).length}',
           },
           value: personal.filter,
           onChanged: personal.setFilter,
           semanticLabel: '追番分类',
         ),
         const SizedBox(height: Gap.lg),
-        Wrap(
-          spacing: Gap.sm,
-          runSpacing: Gap.sm,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SizedBox(
-              width: 236,
-              child: TextField(
-                key: const PageStorageKey('collection-search'),
-                controller: search,
-                decoration: InputDecoration(
-                  hintText: '搜索收藏',
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  suffixIcon: search.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清除搜索',
-                          onPressed: () => updateFilters(search.clear),
-                          icon: const Icon(Icons.close_rounded, size: 16),
-                        ),
-                ),
-                onChanged: (_) => updateFilters(() {
-                  // Search text is read directly from the controller.
-                  return;
-                }),
-              ),
-            ),
-            // Unselected, the same fill as the filter menus beside it.
-            FilterChip(
-              label: const Text('7 天内更新'),
-              selected: airingOnly,
-              backgroundColor: Theme.of(context)
-                  .colorScheme
-                  .surfaceContainerHigh,
-              onSelected: (value) => updateFilters(() => airingOnly = value),
-            ),
-            MelonFilterMenu<String>(
-              label: '放送',
-              icon: Icons.date_range_outlined,
-              summary: seasons.length == 1
-                  ? _seasonLabel(seasons.single)
-                  : '${seasons.length} 项',
-              tooltip: '按放送季度筛选',
-              sections: [
-                for (final MapEntry(key: year, value: quarters)
-                    in years.entries)
-                  MelonFilterSection([
-                    for (final season in quarters)
-                      MelonFilterOption(
-                        season,
-                        '${int.parse(season.substring(5))}月',
-                        detail: '${seasonCounts[season]}',
-                      ),
-                  ], title: '$year 年'),
-                if (seasonCounts[''] case final count?)
-                  MelonFilterSection([
-                    MelonFilterOption('', _seasonLabel(''), detail: '$count'),
-                  ]),
-                if (seasonCounts.isEmpty)
-                  const MelonFilterSection([], title: '没有可筛选的季度'),
-              ],
-              selected: seasons,
-              onToggle: (season, on) => updateFilters(
-                () => on ? seasons.add(season) : seasons.remove(season),
-              ),
-              actions: [
-                if (seasons.isNotEmpty)
-                  ('清除', () => updateFilters(seasons.clear)),
-              ],
-            ),
-            MelonChoiceMenu<_Order>(
-              options: const {
-                _Order.collected: '最近收藏',
-                _Order.score: '按评分',
-                _Order.personal: '按我的评分',
-                _Order.played: '最近观看',
-                _Order.popularity: '按收藏人数',
-              },
-              value: order,
-              onSelected: (value) => updateFilters(() => order = value),
-              icon: Icons.sort,
-              tooltip: '追番排序',
-            ),
-            if (personal.signedIn)
-              _SyncStatus(
-                syncing: personal.syncing,
-                syncedAt: personal.syncedAt,
-                updated: personal.updated.length,
-              ),
-          ],
-        ),
+        _filters(context, shelf),
         const SizedBox(height: Gap.lg),
         _accountIssue(personal),
-        if (skeleton)
-          PosterGridSkeleton(tracking: true, level: widget.zoom.level)
-        else if (waiting)
-          const SizedBox.shrink()
-        else if (collection.isEmpty && !filtered && !personal.signedIn)
-          EmptyState(
-            text: '还没有收藏的番剧',
-            detail: '登录后同步收藏和观看进度',
-            actionLabel: personal.accountBusy ? '登录中…' : '登录 Bangumi',
-            action: personal.accountBusy ? null : widget.onAccountAction,
-          )
-        else if (items.isEmpty)
-          EmptyState(
-            text: collection.isEmpty
-                ? '还没有收藏的番剧'
-                : filtered
-                ? '没有符合条件的番剧'
-                : '还没有${collectionLabels[personal.filter]}的番剧',
-            actionLabel: filtered ? '清除筛选' : '搜索番剧',
-            action: filtered
-                ? () => updateFilters(() {
-                    search.clear();
-                    airingOnly = false;
-                    seasons.clear();
-                  })
-                : widget.onExplore,
-          )
-        else
-          PageSliver(
-            child: SubjectPosterGrid(
-              onOpen: widget.onOpenSubject,
-              onMenu: (item, position) =>
-                  unawaited(widget.menu.show(context, item, position)),
-              items: items,
-              tracking: true,
-              statusBadge: false,
-              personalScore: order == _Order.personal,
-              marked: personal.updated,
-              markedAt: personal.syncedAt,
-              zoom: widget.zoom,
+        _grid(context, shelf, skeleton: skeleton),
+      ],
+    );
+  }
+
+  Widget _filters(BuildContext context, _Shelf shelf) {
+    final personal = widget.personal;
+    return Wrap(
+      spacing: Gap.sm,
+      runSpacing: Gap.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SizedBox(
+          width: 236,
+          child: TextField(
+            key: const PageStorageKey('collection-search'),
+            controller: search,
+            decoration: InputDecoration(
+              hintText: '搜索收藏',
+              prefixIcon: const Icon(Icons.search, size: 18),
+              suffixIcon: search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: '清除搜索',
+                      onPressed: () => updateFilters(search.clear),
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                    ),
             ),
+            onChanged: (_) => updateFilters(() {
+              // Search text is read directly from the controller.
+              return;
+            }),
+          ),
+        ),
+        // Unselected, the same fill as the filter menus beside it.
+        FilterChip(
+          label: const Text('7 天内更新'),
+          selected: airingOnly,
+          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+          onSelected: (value) => updateFilters(() => airingOnly = value),
+        ),
+        _seasonMenu(shelf),
+        MelonChoiceMenu<_Order>(
+          options: const {
+            _Order.collected: '最近收藏',
+            _Order.score: '按评分',
+            _Order.personal: '按我的评分',
+            _Order.played: '最近观看',
+            _Order.popularity: '按收藏人数',
+          },
+          value: order,
+          onSelected: (value) => updateFilters(() => order = value),
+          icon: Icons.sort,
+          tooltip: '追番排序',
+        ),
+        if (personal.signedIn)
+          _SyncStatus(
+            syncing: personal.syncing,
+            syncedAt: personal.syncedAt,
+            updated: personal.updated.length,
           ),
       ],
     );
   }
+
+  Widget _seasonMenu(_Shelf shelf) {
+    final seasonCounts = shelf.seasonCounts;
+    return MelonFilterMenu<String>(
+      label: '放送',
+      icon: Icons.date_range_outlined,
+      summary: seasons.length == 1
+          ? _seasonLabel(seasons.single)
+          : '${seasons.length} 项',
+      tooltip: '按放送季度筛选',
+      sections: [
+        for (final MapEntry(key: year, value: quarters) in shelf.years.entries)
+          MelonFilterSection([
+            for (final season in quarters)
+              MelonFilterOption(
+                season,
+                '${int.parse(season.substring(5))}月',
+                detail: '${seasonCounts[season]}',
+              ),
+          ], title: '$year 年'),
+        if (seasonCounts[''] case final count?)
+          MelonFilterSection([
+            MelonFilterOption('', _seasonLabel(''), detail: '$count'),
+          ]),
+        if (seasonCounts.isEmpty)
+          const MelonFilterSection([], title: '没有可筛选的季度'),
+      ],
+      selected: seasons,
+      onToggle: (season, on) => updateFilters(
+        () => on ? seasons.add(season) : seasons.remove(season),
+      ),
+      actions: [
+        if (seasons.isNotEmpty) ('清除', () => updateFilters(seasons.clear)),
+      ],
+    );
+  }
+
+  Widget _grid(BuildContext context, _Shelf shelf, {required bool skeleton}) {
+    final personal = widget.personal;
+    final _Shelf(:collection, :items, :filtered) = shelf;
+    if (skeleton) {
+      return PosterGridSkeleton(tracking: true, level: widget.zoom.level);
+    }
+    if (shelf.waiting) return const SizedBox.shrink();
+    if (collection.isEmpty && !filtered && !personal.signedIn) {
+      return EmptyState(
+        text: '还没有收藏的番剧',
+        detail: '登录后同步收藏和观看进度',
+        actionLabel: personal.accountBusy ? '登录中…' : '登录 Bangumi',
+        action: personal.accountBusy ? null : widget.onAccountAction,
+      );
+    }
+    if (items.isEmpty) {
+      return EmptyState(
+        text: collection.isEmpty
+            ? '还没有收藏的番剧'
+            : filtered
+            ? '没有符合条件的番剧'
+            : '还没有${collectionLabels[personal.filter]}的番剧',
+        actionLabel: filtered ? '清除筛选' : '搜索番剧',
+        action: filtered
+            ? () => updateFilters(() {
+                search.clear();
+                airingOnly = false;
+                seasons.clear();
+              })
+            : widget.onExplore,
+      );
+    }
+    return PageSliver(
+      child: SubjectPosterGrid(
+        onOpen: widget.onOpenSubject,
+        onMenu: (item, position) =>
+            unawaited(widget.menu.show(context, item, position)),
+        items: items,
+        tracking: true,
+        statusBadge: false,
+        personalScore: order == _Order.personal,
+        marked: personal.updated,
+        markedAt: personal.syncedAt,
+        zoom: widget.zoom,
+      ),
+    );
+  }
 }
 
-/// The pull from Bangumi, quietly at the end of the filters: a turning
+/// Seasons grouped by year, newest first, leaving out the unknown one.
+Map<String, List<String>> _yearsOf(Map<String, int> seasonCounts) {
+  final years = <String, List<String>>{};
+  for (final season
+      in seasonCounts.keys.where((s) => s.isNotEmpty).toList()
+        ..sort((a, b) => b.compareTo(a))) {
+    years.putIfAbsent(season.substring(0, 4), () => []).add(season);
+  }
+  return years;
+}
+
+/// The collection as filtered and ordered for the grid.
+class _Shelf {
+  const _Shelf({
+    required this.collection,
+    required this.items,
+    required this.years,
+    required this.seasonCounts,
+    required this.filtered,
+    required this.waiting,
+  });
+  final List<Subject> collection;
+  final List<Subject> items;
+  final Map<String, List<String>> years;
+  final Map<String, int> seasonCounts;
+  final bool filtered;
+  final bool waiting;
+}
+
+// The pull from Bangumi, quietly at the end of the filters: a turning
 /// sync mark once it has run [busyDelay], then for a few seconds what it
 /// changed. A quick pull that changed nothing says nothing.
 class _SyncStatus extends StatefulWidget {

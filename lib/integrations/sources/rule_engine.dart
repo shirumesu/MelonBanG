@@ -162,66 +162,75 @@ abstract class HttpRuleEngine implements SourceEngine {
   Object? extract(Object? input, Object? specification) {
     final spec = object(specification);
     final path = '${spec['path'] ?? ''}';
-    switch (spec['type']) {
-      case 'css':
-        final root = input is Element ? input : html.parse('$input');
-        final nodes = path.isEmpty && input is Element
-            ? [input]
-            : root.querySelectorAll(path);
-        String? value(Element node) => spec['attribute'] != null
-            ? node.attributes['${spec['attribute']}']
-            : node.text.trim();
-        return spec['all'] == true || spec['nodes'] == true
-            ? nodes
-                  .map((node) => spec['nodes'] == true ? node : value(node))
-                  .toList()
-            : nodes.firstOrNull == null
-            ? null
-            : value(nodes.first);
-      case 'regex':
-        final matches = RegExp(
-          path,
-          dotAll: true,
-          multiLine: true,
-        ).allMatches('$input');
-        final group = spec['group'] == null ? 1 : number(spec['group']).toInt();
-        return spec['all'] == true
-            ? matches.map((m) => m.group(group)).toList()
-            : matches.firstOrNull?.group(group);
-      case 'jsonpath':
-        var values = <Object?>[
-          if (input is String) jsonDecode(input) else input,
-        ];
-        for (final token
-            in path
-                .replaceFirst(RegExp(r'^\$\.?'), '')
-                .replaceAllMapped(RegExp(r'\[(\d+|\*)\]'), (m) => '.${m[1]}')
-                .split('.')
-                .where((e) => e.isNotEmpty)) {
-          values = values
-              .expand<Object?>((value) {
-                if (token == '*') {
-                  return value is List
-                      ? value
-                      : value is Map
-                      ? value.values
-                      : const <Object?>[];
-                }
-                if (value is Map) return <Object?>[value[token]];
-                final index = int.tryParse(token);
-                return value is List && index != null && index < value.length
-                    ? <Object?>[value[index]]
-                    : const <Object?>[];
-              })
-              .where((value) => value != null)
-              .toList();
-        }
-        return spec['all'] == true || path.contains('*')
-            ? values
-            : values.firstOrNull;
-      default:
-        return input is Map ? input[path] : input;
+    return switch (spec['type']) {
+      'css' => _css(input, spec, path),
+      'regex' => _regex(input, spec, path),
+      'jsonpath' => _jsonPath(input, spec, path),
+      _ => input is Map ? input[path] : input,
+    };
+  }
+
+  static Object? _css(Object? input, Json spec, String path) {
+    final root = input is Element ? input : html.parse('$input');
+    final nodes = path.isEmpty && input is Element
+        ? [input]
+        : root.querySelectorAll(path);
+    String? value(Element node) => spec['attribute'] != null
+        ? node.attributes['${spec['attribute']}']
+        : node.text.trim();
+    return spec['all'] == true || spec['nodes'] == true
+        ? nodes
+              .map((node) => spec['nodes'] == true ? node : value(node))
+              .toList()
+        : nodes.firstOrNull == null
+        ? null
+        : value(nodes.first);
+  }
+
+  static Object? _regex(Object? input, Json spec, String path) {
+    final matches = RegExp(
+      path,
+      dotAll: true,
+      multiLine: true,
+    ).allMatches('$input');
+    final group = spec['group'] == null ? 1 : number(spec['group']).toInt();
+    return spec['all'] == true
+        ? matches.map((m) => m.group(group)).toList()
+        : matches.firstOrNull?.group(group);
+  }
+
+  static Object? _jsonPath(Object? input, Json spec, String path) {
+    var values = <Object?>[if (input is String) jsonDecode(input) else input];
+    for (final token
+        in path
+            .replaceFirst(RegExp(r'^\$\.?'), '')
+            .replaceAllMapped(RegExp(r'\[(\d+|\*)\]'), (m) => '.${m[1]}')
+            .split('.')
+            .where((e) => e.isNotEmpty)) {
+      values = values
+          .expand<Object?>((value) => _jsonStep(value, token))
+          .where((value) => value != null)
+          .toList();
     }
+    return spec['all'] == true || path.contains('*')
+        ? values
+        : values.firstOrNull;
+  }
+
+  /// What one `.token` of a JSON path reaches from [value].
+  static Iterable<Object?> _jsonStep(Object? value, String token) {
+    if (token == '*') {
+      return value is List
+          ? value
+          : value is Map
+          ? value.values
+          : const <Object?>[];
+    }
+    if (value is Map) return <Object?>[value[token]];
+    final index = int.tryParse(token);
+    return value is List && index != null && index < value.length
+        ? <Object?>[value[index]]
+        : const <Object?>[];
   }
 }
 

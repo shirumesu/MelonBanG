@@ -299,151 +299,167 @@ class _AddGroupState extends State<_AddGroup> {
     input.clear();
   }
 
+  List<_Option> _options(TextEditingValue value) {
+    final text = value.text.trim();
+    final query = text.toLowerCase();
+    final found = widget
+        .suggestions()
+        .where((e) => e.$1.toLowerCase().contains(query))
+        .take(8)
+        .toList();
+    return [
+      for (final (name, count, cached) in found) _Option(name, count, cached),
+      if (text.isNotEmpty && !found.any((e) => e.$1.toLowerCase() == query))
+        _Option(text, -1, false),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 220,
+    child: RawAutocomplete<_Option>(
+      textEditingController: input,
+      focusNode: focus,
+      displayStringForOption: (option) => option.name,
+      optionsBuilder: _options,
+      onSelected: (option) => add(option.name),
+      fieldViewBuilder: (context, controller, focus, submit) => TextField(
+        controller: controller,
+        focusNode: focus,
+        style: const TextStyle(fontSize: FontSize.body),
+        decoration: const InputDecoration(
+          hintText: '添加字幕组',
+          prefixIcon: Icon(Icons.add_rounded, size: 18),
+          prefixIconConstraints: BoxConstraints(minWidth: 36),
+        ),
+        // Enter takes the highlighted suggestion, which the arrow keys
+        // move; with the suggestions closed it adds the typed name.
+        onSubmitted: (text) {
+          submit();
+          if (input.text == text) add(text);
+        },
+      ),
+      optionsViewBuilder: (context, select, options) =>
+          _OptionsMenu(options: options, onSelect: select),
+    ),
+  );
+}
+
+class _OptionsMenu extends StatelessWidget {
+  const _OptionsMenu({required this.options, required this.onSelect});
+  final Iterable<_Option> options;
+  final AutocompleteOnSelected<_Option> onSelect;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topLeft,
+    child: Material(
+      color: menuSurface(context),
+      elevation: 4,
+      shadowColor: Colors.black.withValues(alpha: .2),
+      borderRadius: panelBorderRadius,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 300, maxHeight: 340),
+        child: ScrollEdgeFade(
+          color: menuSurface(context),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(Gap.xs),
+            children: [
+              if (options.any((e) => e.count >= 0))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Gap.sm,
+                    Gap.xs,
+                    Gap.sm,
+                    Gap.xs,
+                  ),
+                  child: Text(
+                    '搜到过的字幕组',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              for (final (index, option) in options.indexed)
+                _OptionTile(
+                  option: option,
+                  index: index,
+                  onTap: () => onSelect(option),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _OptionTile extends StatelessWidget {
+  const _OptionTile({
+    required this.option,
+    required this.index,
+    required this.onTap,
+  });
+  final _Option option;
+  final int index;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
-    return SizedBox(
-      width: 220,
-      child: RawAutocomplete<_Option>(
-        textEditingController: input,
-        focusNode: focus,
-        displayStringForOption: (option) => option.name,
-        optionsBuilder: (value) {
-          final text = value.text.trim();
-          final query = text.toLowerCase();
-          final found = widget
-              .suggestions()
-              .where((e) => e.$1.toLowerCase().contains(query))
-              .take(8)
-              .toList();
-          return [
-            for (final (name, count, cached) in found)
-              _Option(name, count, cached),
-            if (text.isNotEmpty &&
-                !found.any((e) => e.$1.toLowerCase() == query))
-              _Option(text, -1, false),
-          ];
-        },
-        onSelected: (option) => add(option.name),
-        fieldViewBuilder: (context, controller, focus, submit) => TextField(
-          controller: controller,
-          focusNode: focus,
-          style: const TextStyle(fontSize: FontSize.body),
-          decoration: const InputDecoration(
-            hintText: '添加字幕组',
-            prefixIcon: Icon(Icons.add_rounded, size: 18),
-            prefixIconConstraints: BoxConstraints(minWidth: 36),
-          ),
-          // Enter takes the highlighted suggestion, which the arrow keys
-          // move; with the suggestions closed it adds the typed name.
-          onSubmitted: (text) {
-            submit();
-            if (input.text == text) add(text);
-          },
+    final highlighted = AutocompleteHighlightedOption.of(context) == index;
+    final _Option(:name, :count, :cached) = option;
+    final corner = insetRadius(panelBorderRadius, Gap.xs);
+    return InkWell(
+      borderRadius: corner,
+      onTap: onTap,
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+        decoration: BoxDecoration(
+          color: highlighted ? scheme.primary.withValues(alpha: .08) : null,
+          borderRadius: corner,
         ),
-        optionsViewBuilder: (context, select, options) => Align(
-          alignment: Alignment.topLeft,
-          child: Material(
-            color: menuSurface(context),
-            elevation: 4,
-            shadowColor: Colors.black.withValues(alpha: .2),
-            borderRadius: panelBorderRadius,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 300, maxHeight: 340),
-              child: ScrollEdgeFade(
-                color: menuSurface(context),
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.all(Gap.xs),
-                  children: [
-                    if (options.any((e) => e.count >= 0))
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          Gap.sm,
-                          Gap.xs,
-                          Gap.sm,
-                          Gap.xs,
-                        ),
-                        child: Text('搜到过的字幕组', style: small),
-                      ),
-                    for (final (index, option) in options.indexed)
-                      Builder(
-                        builder: (context) {
-                          final highlighted =
-                              AutocompleteHighlightedOption.of(context) ==
-                              index;
-                          final _Option(:name, :count, :cached) = option;
-                          final corner = insetRadius(panelBorderRadius, Gap.xs);
-                          return InkWell(
-                            borderRadius: corner,
-                            onTap: () => select(option),
-                            child: Container(
-                              height: 32,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: Gap.sm,
-                              ),
-                              decoration: BoxDecoration(
-                                color: highlighted
-                                    ? scheme.primary.withValues(alpha: .08)
-                                    : null,
-                                borderRadius: corner,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      count < 0 ? '添加“$name”' : name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: FontSize.body,
-                                        color: count < 0
-                                            ? scheme.primary
-                                            : null,
-                                      ),
-                                    ),
-                                  ),
-                                  if (count > 0)
-                                    Text(
-                                      '$count 条',
-                                      style: small?.copyWith(
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                    ),
-                                  if (count >= 0 && cached) ...[
-                                    if (count > 0)
-                                      const SizedBox(width: Gap.xs),
-                                    Tooltip(
-                                      message: '缓存过',
-                                      child: Icon(
-                                        Icons.download_done_rounded,
-                                        size: 14,
-                                        color: scheme.onSurfaceVariant,
-                                        semanticLabel: '缓存过',
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                  ],
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                count < 0 ? '添加“$name”' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: FontSize.body,
+                  color: count < 0 ? scheme.primary : null,
                 ),
               ),
             ),
-          ),
+            if (count > 0)
+              Text(
+                '$count 条',
+                style: small?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            if (count >= 0 && cached) ...[
+              if (count > 0) const SizedBox(width: Gap.xs),
+              Tooltip(
+                message: '缓存过',
+                child: Icon(
+                  Icons.download_done_rounded,
+                  size: 14,
+                  color: scheme.onSurfaceVariant,
+                  semanticLabel: '缓存过',
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
   }
 }
 
-/// A suggestion, or the typed name when [count] is negative. Compared by
+// A suggestion, or the typed name when [count] is negative. Compared by
 /// identity: the autocomplete ignores selecting an option equal to the last
 /// one, which would stop a group removed and typed again from being added.
 class _Option {

@@ -271,58 +271,12 @@ class PlayerControls extends StatelessWidget {
         0,
       ),
       child: IconButtonTheme(
-        data: IconButtonThemeData(
-          style: ButtonStyle(
-            foregroundColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.disabled)
-                  ? Colors.white38
-                  : Colors.white,
-            ),
-            backgroundColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.selected)
-                  ? overlayFillActive
-                  : null,
-            ),
-            overlayColor: const WidgetStatePropertyAll(Colors.white12),
-            minimumSize: WidgetStatePropertyAll(Size.square(side)),
-            padding: WidgetStatePropertyAll(EdgeInsets.all(padding)),
-            iconSize: WidgetStatePropertyAll(icon),
-          ),
-        ),
+        data: _buttonTheme(side: side, padding: padding, icon: icon),
         child: Row(
           children: [
             _left(play: play, volume: volume, frames: !bare),
             SizedBox(width: gap),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) => Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    ..._danmaku(),
-                    // Beside the two danmaku buttons, where it fits.
-                    if (playback.danmaku.sendable &&
-                        constraints.maxWidth >=
-                            (mini
-                                    ? DanmakuComposer.compactMinWidth
-                                    : DanmakuComposer.minWidth) +
-                                side * 2 +
-                                Gap.sm)
-                      Flexible(
-                        child: DanmakuComposer(
-                          playback: playback,
-                          draft: danmakuDraft,
-                          focusNode: danmakuInput,
-                          onPopupChanged: onPopupChanged,
-                          onFeedback: onFeedback,
-                          onDone: onDanmakuInputDone,
-                          hint: danmakuHint,
-                          compact: mini,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            Expanded(child: _middle(side)),
             SizedBox(width: gap),
             _right(
               compact: compact,
@@ -334,6 +288,58 @@ class PlayerControls extends StatelessWidget {
       ),
     );
   }
+
+  static IconButtonThemeData _buttonTheme({
+    required double side,
+    required double padding,
+    required double icon,
+  }) => IconButtonThemeData(
+    style: ButtonStyle(
+      foregroundColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.disabled)
+            ? Colors.white38
+            : Colors.white,
+      ),
+      backgroundColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.selected) ? overlayFillActive : null,
+      ),
+      overlayColor: const WidgetStatePropertyAll(Colors.white12),
+      minimumSize: WidgetStatePropertyAll(Size.square(side)),
+      padding: WidgetStatePropertyAll(EdgeInsets.all(padding)),
+      iconSize: WidgetStatePropertyAll(icon),
+    ),
+  );
+
+  /// The danmaku buttons, and the comment field beside them where it fits
+  /// next to buttons [side] wide.
+  Widget _middle(double side) => LayoutBuilder(
+    builder: (context, constraints) => Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        ..._danmaku(),
+        if (playback.danmaku.sendable &&
+            constraints.maxWidth >=
+                (mini
+                        ? DanmakuComposer.compactMinWidth
+                        : DanmakuComposer.minWidth) +
+                    side * 2 +
+                    Gap.sm)
+          Flexible(
+            child: DanmakuComposer(
+              playback: playback,
+              draft: danmakuDraft,
+              focusNode: danmakuInput,
+              onPopupChanged: onPopupChanged,
+              onFeedback: onFeedback,
+              onDone: onDanmakuInputDone,
+              hint: danmakuHint,
+              compact: mini,
+            ),
+          ),
+      ],
+    ),
+  );
 
   Widget _left({
     required double play,
@@ -473,37 +479,7 @@ class PlayerControls extends StatelessWidget {
         ),
         if (!trimmed) ...[
           SubtitleMenu(playback: playback, onPopupChanged: onPopupChanged),
-          IconHover(
-            child: IconButton(
-              tooltip: '小窗播放',
-              onPressed: onMini,
-              icon: GestureIcon(
-                IconGesture.swell,
-                child: Icon(
-                  Icons.picture_in_picture_alt_rounded,
-                  size: compact ? 18 : 20,
-                ),
-              ),
-            ),
-          ),
-          IconHover(
-            child: IconButton(
-              tooltip: windowFullScreen ? '退出窗口全屏' : '窗口全屏',
-              onPressed: onWindowFullScreen,
-              icon: GestureIcon(
-                IconGesture.swell,
-                child: MotionSwap(
-                  value: windowFullScreen,
-                  child: Icon(
-                    windowFullScreen
-                        ? Icons.close_fullscreen_rounded
-                        : Icons.open_in_full_rounded,
-                    size: compact ? 16 : 18,
-                  ),
-                ),
-              ),
-            ),
-          ),
+          ..._windowButtons(compact: compact),
         ],
       ],
       IconHover(
@@ -526,4 +502,39 @@ class PlayerControls extends StatelessWidget {
       ),
     ],
   );
+
+  /// The small window and window fullscreen.
+  List<Widget> _windowButtons({required bool compact}) => [
+    IconHover(
+      child: IconButton(
+        tooltip: '小窗播放',
+        onPressed: onMini,
+        icon: GestureIcon(
+          IconGesture.swell,
+          child: Icon(
+            Icons.picture_in_picture_alt_rounded,
+            size: compact ? 18 : 20,
+          ),
+        ),
+      ),
+    ),
+    IconHover(
+      child: IconButton(
+        tooltip: windowFullScreen ? '退出窗口全屏' : '窗口全屏',
+        onPressed: onWindowFullScreen,
+        icon: GestureIcon(
+          IconGesture.swell,
+          child: MotionSwap(
+            value: windowFullScreen,
+            child: Icon(
+              windowFullScreen
+                  ? Icons.close_fullscreen_rounded
+                  : Icons.open_in_full_rounded,
+              size: compact ? 16 : 18,
+            ),
+          ),
+        ),
+      ),
+    ),
+  ];
 }

@@ -8,6 +8,13 @@ import 'json.dart';
 /// Stored rows keyed by scope and id, null where a row was absent.
 typedef DocumentSnapshot = Map<(String, String), Map<String, Object?>?>;
 
+/// A pull of `account`'s rows sent at `requestedAt` (milliseconds since the
+/// epoch): rows changed locally since then keep their local values.
+typedef RemotePull = ({String account, int requestedAt});
+
+/// An edit of `account`'s `entity` queued to sync as `body`.
+typedef QueuedEdit = ({String account, String entity, Json body});
+
 /// The app's SQLite database: JSON documents by scope and id, the queue of
 /// collection edits waiting to sync, and the image cache.
 class AppStore {
@@ -200,39 +207,87 @@ class AppStore {
     });
   }
 
-  Future<void> mergeRemote(
+  /// Saves the collection rows of [pull] into [scope], all of them with
+  /// [replace]. A field edited locally since the pull, queued, or named in
+  /// [preserveFields] keeps its local value, and so does the watched count
+  /// of a subject in [preserveEpisodeCounts] or with queued episode edits.
+  Future<void> mergeRemoteSubjects(
     String scope,
-    Map<String, Json> values, {
-    required String account,
-    required String entityKind,
-    required int requestedAt,
+    Map<String, Json> values,
+    RemotePull pull, {
     bool replace = false,
     Set<String> preserveEpisodeCounts = const {},
-    Set<String> preserveEntities = const {},
     Map<String, Set<String>> preserveFields = const {},
-    String? episodeCollectionScope,
-    int? episodeSubjectId,
   }) async {
     await database.transaction((tx) async {
-      final pendingRows = await tx.query(
-        'mutations',
-        where: 'account=?',
-        whereArgs: [account],
-      );
-      final pending = pendingRows.map((row) => row['entity']).toSet();
-      final pendingBodies = [
-        for (final row in pendingRows)
-          (
-            entity: row['entity'],
-            body: object(jsonDecode(row['body']! as String)),
-          ),
-      ];
+      final queued = await _queuedMutations(tx, pull.account);
       final local = await tx.query(
         'documents',
-        where: episodeSubjectId == null
-            ? 'scope=?'
-            : r"scope=? AND json_extract(body, '$.subjectId')=?",
-        whereArgs: [scope, ?episodeSubjectId],
+        where: 'scope=?',
+        whereArgs: [scope],
+      );
+      final merged = Map<String, Json>.from(values);
+      // Preserve edits made while the request was in flight, even if their
+      // queued writes were already acknowledged before the response arrived.
+      for (final row in local) {
+        final id = row['id']! as String;
+        final body = object(jsonDecode(row['body']! as String));
+        final fields = {...?preserveFields[id]};
+        for (final mutation in queued) {
+          if (mutation.entity == 'subject:$id') {
+            fields.addAll(collectionMutationFields(mutation.body).keys);
+          }
+        }
+        final fieldTimes = object(body['_collectionFieldUpdated']);
+        fields.addAll(
+          fieldTimes.keys.where(
+            (field) => number(fieldTimes[field]) >= pull.requestedAt,
+          ),
+        );
+        _keepLocalFields(merged, id, body, fields);
+        merged[id]?.addAll(
+          _localSubjectCounts(
+            body,
+            fieldTimes,
+            keepWatched:
+                preserveEpisodeCounts.contains(id) ||
+                queued.any(
+                  (mutation) =>
+                      mutation.body['kind'] != 'subject' &&
+                      '${mutation.body['subjectId']}' == id,
+                ) ||
+                number(body['_episodeCountUpdated']) >= pull.requestedAt,
+          ),
+        );
+      }
+      if (replace) {
+        await tx.delete('documents', where: 'scope=?', whereArgs: [scope]);
+      }
+      await _insertMerged(tx, scope, merged, (_) => pull.requestedAt);
+    });
+  }
+
+  /// Saves the episode rows of [pull] for [subjectId] into [scope] and
+  /// recounts the subject's watched episodes in [collectionScope]. An
+  /// episode changed locally since the pull, queued, or in
+  /// [preserveEntities] keeps its local row.
+  Future<void> mergeRemoteEpisodes(
+    String scope,
+    Map<String, Json> values,
+    RemotePull pull, {
+    required String collectionScope,
+    required int subjectId,
+    Set<String> preserveEntities = const {},
+  }) async {
+    await database.transaction((tx) async {
+      final queued = {
+        for (final mutation in await _queuedMutations(tx, pull.account))
+          mutation.entity,
+      };
+      final local = await tx.query(
+        'documents',
+        where: r"scope=? AND json_extract(body, '$.subjectId')=?",
+        whereArgs: [scope, subjectId],
       );
       final merged = Map<String, Json>.from(values);
       final updated = <String, int>{};
@@ -241,85 +296,88 @@ class AppStore {
       for (final row in local) {
         final id = row['id']! as String;
         final body = object(jsonDecode(row['body']! as String));
-        if (entityKind == 'subject') {
-          final fields = {...?preserveFields[id]};
-          for (final mutation in pendingBodies) {
-            if (mutation.entity == 'subject:$id') {
-              fields.addAll(collectionMutationFields(mutation.body).keys);
-            }
-          }
-          final fieldTimes = object(body['_collectionFieldUpdated']);
-          fields.addAll(
-            fieldTimes.keys.where(
-              (field) => number(fieldTimes[field]) >= requestedAt,
-            ),
-          );
-          if (fields.isNotEmpty) {
-            merged[id] ??= {...body};
-            for (final field in fields) {
-              final localField = collectionFieldNames[field];
-              if (localField != null) {
-                merged[id]![localField] = body[localField];
-              }
-            }
-          }
-          if (merged[id] != null) {
-            merged[id]!['_collectionFieldUpdated'] = fieldTimes;
-            final pendingEpisodes = pendingBodies.any(
-              (mutation) =>
-                  mutation.body['kind'] != 'subject' &&
-                  '${mutation.body['subjectId']}' == id,
-            );
-            if (preserveEpisodeCounts.contains(id) ||
-                pendingEpisodes ||
-                number(body['_episodeCountUpdated']) >= requestedAt) {
-              merged[id]!['watchedEpisodes'] = body['watchedEpisodes'];
-            }
-            merged[id]!['_episodeCountUpdated'] = body['_episodeCountUpdated'];
-          }
-          continue;
-        }
-        if (pending.contains('$entityKind:$id') ||
-            preserveEntities.contains('$entityKind:$id') ||
-            (row['updated']! as int) >= requestedAt) {
+        if (queued.contains('episode:$id') ||
+            preserveEntities.contains('episode:$id') ||
+            (row['updated']! as int) >= pull.requestedAt) {
           merged[id] = body;
           updated[id] = row['updated']! as int;
-        } else if (preserveEpisodeCounts.contains(id) &&
-            merged.containsKey(id)) {
-          if (body['watchedEpisodes'] != null) {
-            merged[id] = {
-              ...merged[id]!,
-              'watchedEpisodes': body['watchedEpisodes'],
-            };
-          }
         }
       }
-      if (replace) {
-        await tx.delete('documents', where: 'scope=?', whereArgs: [scope]);
-      }
-      for (final entry in merged.entries) {
-        await tx.insert('documents', {
-          'scope': scope,
-          'id': entry.key,
-          'body': jsonEncode(entry.value),
-          'updated': updated[entry.key] ?? requestedAt,
-        }, conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-      if (episodeCollectionScope != null && episodeSubjectId != null) {
-        await _updateWatchedCount(
-          tx,
-          episodeCollectionScope,
-          episodeSubjectId,
-          (_) async => merged.values
-              .where(
-                (episode) =>
-                    episode['subjectId'] == episodeSubjectId &&
-                    episode['status'] == 'watched',
-              )
-              .length,
-        );
-      }
+      await _insertMerged(
+        tx,
+        scope,
+        merged,
+        (id) => updated[id] ?? pull.requestedAt,
+      );
+      await _updateWatchedCount(
+        tx,
+        collectionScope,
+        subjectId,
+        (_) async => merged.values
+            .where(
+              (episode) =>
+                  episode['subjectId'] == subjectId &&
+                  episode['status'] == 'watched',
+            )
+            .length,
+      );
     });
+  }
+
+  static Future<List<({Object? entity, Json body})>> _queuedMutations(
+    Transaction tx,
+    String account,
+  ) async => [
+    for (final row in await tx.query(
+      'mutations',
+      where: 'account=?',
+      whereArgs: [account],
+    ))
+      (entity: row['entity'], body: object(jsonDecode(row['body']! as String))),
+  ];
+
+  /// Puts the local value of each of [fields] of subject [id] over the
+  /// pulled one in [merged], adding the local row when the pull lacks it.
+  static void _keepLocalFields(
+    Map<String, Json> merged,
+    String id,
+    Json body,
+    Set<String> fields,
+  ) {
+    if (fields.isEmpty) return;
+    final subject = merged[id] ??= {...body};
+    for (final field in fields) {
+      final localField = collectionFieldNames[field];
+      if (localField != null) subject[localField] = body[localField];
+    }
+  }
+
+  /// The bookkeeping a merged subject keeps from its local [body], with the
+  /// local watched count when [keepWatched].
+  static Json _localSubjectCounts(
+    Json body,
+    Json fieldTimes, {
+    required bool keepWatched,
+  }) => {
+    '_collectionFieldUpdated': fieldTimes,
+    if (keepWatched) 'watchedEpisodes': body['watchedEpisodes'],
+    '_episodeCountUpdated': body['_episodeCountUpdated'],
+  };
+
+  static Future<void> _insertMerged(
+    Transaction tx,
+    String scope,
+    Map<String, Json> merged,
+    int Function(String id) updated,
+  ) async {
+    for (final entry in merged.entries) {
+      await tx.insert('documents', {
+        'scope': scope,
+        'id': entry.key,
+        'body': jsonEncode(entry.value),
+        'updated': updated(entry.key),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
   }
 
   /// Sets the collection row of [subjectId] to [count] watched episodes,
@@ -364,19 +422,18 @@ class AppStore {
           )).single['count']!
           as int;
 
-  /// Writes [value] and, for a signed-in [account], queues [mutation];
-  /// returns the queued sequence.
+  /// Writes [value] as [document] and, for a signed-in account, queues
+  /// [edit]; returns the queued sequence.
   Future<int?> mutate(
-    String scope,
-    String id,
+    (String, String) document,
     Json value,
-    String account,
-    String entity,
-    Json mutation, {
+    QueuedEdit edit, {
     Json? defaults,
     Json? initialMutation,
     String? episodeCollectionScope,
   }) => database.transaction((tx) async {
+    final (scope, id) = document;
+    final (:account, :entity, body: mutation) = edit;
     final rows = defaults != null || episodeCollectionScope != null
         ? await tx.query(
             'documents',

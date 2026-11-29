@@ -41,7 +41,6 @@ class _DanmakuFilterEditorState extends State<DanmakuFilterEditor> {
     listenable: widget.preferences,
     builder: (context, _) {
       final prefs = widget.preferences;
-      final scheme = Theme.of(context).colorScheme;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -73,52 +72,69 @@ class _DanmakuFilterEditorState extends State<DanmakuFilterEditor> {
           if (prefs.filters.isEmpty)
             const EmptyState.compact(text: '还没有屏蔽规则', center: false),
           for (final (index, rule) in prefs.filters.indexed)
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.xs),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      rule.isRegex ? '/${rule.pattern}/' : rule.pattern,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: rule.enabled ? null : scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  if (rule.invalid)
-                    Padding(
-                      padding: const EdgeInsets.only(right: Gap.sm),
-                      child: Text(
-                        '正则无效',
-                        style: TextStyle(
-                          color: toneColor(context, NoticeTone.failed),
-                          fontSize: FontSize.small,
-                        ),
-                      ),
-                    ),
-                  Switch(
-                    value: rule.enabled,
-                    onChanged: (value) => prefs.update(
-                      () => prefs.filters[index] = DanmakuFilter(
-                        rule.pattern,
-                        isRegex: rule.isRegex,
-                        enabled: value,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '删除屏蔽规则',
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () =>
-                        prefs.update(() => prefs.filters.removeAt(index)),
-                  ),
-                ],
+            _FilterRow(
+              rule: rule,
+              onEnabled: (value) => prefs.update(
+                () => prefs.filters[index] = DanmakuFilter(
+                  rule.pattern,
+                  isRegex: rule.isRegex,
+                  enabled: value,
+                ),
               ),
+              onRemove: () => prefs.update(() => prefs.filters.removeAt(index)),
             ),
         ],
       );
     },
   );
+}
+
+class _FilterRow extends StatelessWidget {
+  const _FilterRow({
+    required this.rule,
+    required this.onEnabled,
+    required this.onRemove,
+  });
+  final DanmakuFilter rule;
+  final ValueChanged<bool> onEnabled;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: Gap.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              rule.isRegex ? '/${rule.pattern}/' : rule.pattern,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: rule.enabled ? null : scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (rule.invalid)
+            Padding(
+              padding: const EdgeInsets.only(right: Gap.sm),
+              child: Text(
+                '正则无效',
+                style: TextStyle(
+                  color: toneColor(context, NoticeTone.failed),
+                  fontSize: FontSize.small,
+                ),
+              ),
+            ),
+          Switch(value: rule.enabled, onChanged: onEnabled),
+          IconButton(
+            tooltip: '删除屏蔽规则',
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: onRemove,
+          ),
+        ],
+      ),
+    );
+  }
 }

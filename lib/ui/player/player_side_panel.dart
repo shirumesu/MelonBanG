@@ -88,7 +88,6 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
     final subject = widget.subject;
     final episode = current;
     final linked = widget.session?.subjectId != null;
@@ -98,40 +97,12 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.lg, Gap.md, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        subject?.title ?? widget.session?.title ?? '播放器',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall
-                            ?.copyWith(fontSize: FontSize.emphasis),
-                      ),
-                      if (episode != null) ...[
-                        const SizedBox(height: Gap.xs),
-                        Text(
-                          episodeLabel(episode),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: small,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (subject != null && linked) ...[
-                  const SizedBox(width: Gap.sm),
-                  _DetailButton(onPressed: () => widget.onOpenSubject(subject)),
-                ],
-              ],
-            ),
+          _PanelHeading(
+            title: subject?.title ?? widget.session?.title ?? '播放器',
+            episode: episode,
+            onOpenSubject: subject != null && linked
+                ? () => widget.onOpenSubject(subject)
+                : null,
           ),
           if (linked)
             Padding(
@@ -152,40 +123,93 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
               scale: 1,
               milliseconds: 200,
               alignment: Alignment.topCenter,
-              child: SizedBox.expand(
-                child: switch (tab) {
-                  // Only this pane follows download progress.
-                  PlayerPanelTab.episodes =>
-                    ValueListenableBuilder<TransferSnapshot>(
-                      key: ValueKey('episodes:${widget.session?.subjectId}'),
-                      valueListenable: widget.downloads,
-                      builder: (context, downloads, _) => PlayerEpisodesPane(
-                        subject: subject,
-                        session: widget.session,
-                        source: widget.source,
-                        remembered: widget.remembered,
-                        onForgetSource: widget.onForgetSource,
-                        downloads: downloads,
-                        onEpisode: widget.onEpisode,
-                        onFindResources: widget.onFindResources,
-                        onPlayFile: widget.onPlayFile,
-                        onToggleTask: widget.onToggleTask,
-                        onMark: mark,
-                      ),
-                    ),
-                  PlayerPanelTab.discussion => PlayerDiscussionPane(
-                    key: ValueKey('discussion:${episode?.id}'),
-                    community: widget.community,
-                    episode: episode,
-                  ),
-                  PlayerPanelTab.danmaku => PlayerDanmakuPane(
-                    playback: widget.playback,
-                    title: subject?.title ?? widget.session?.title,
-                  ),
-                },
-              ),
+              child: SizedBox.expand(child: _pane(tab, episode)),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pane(PlayerPanelTab tab, Episode? episode) => switch (tab) {
+    // Only this pane follows download progress.
+    PlayerPanelTab.episodes => ValueListenableBuilder<TransferSnapshot>(
+      key: ValueKey('episodes:${widget.session?.subjectId}'),
+      valueListenable: widget.downloads,
+      builder: (context, downloads, _) => PlayerEpisodesPane(
+        subject: widget.subject,
+        session: widget.session,
+        source: widget.source,
+        remembered: widget.remembered,
+        onForgetSource: widget.onForgetSource,
+        downloads: downloads,
+        onEpisode: widget.onEpisode,
+        onFindResources: widget.onFindResources,
+        onPlayFile: widget.onPlayFile,
+        onToggleTask: widget.onToggleTask,
+        onMark: mark,
+      ),
+    ),
+    PlayerPanelTab.discussion => PlayerDiscussionPane(
+      key: ValueKey('discussion:${episode?.id}'),
+      community: widget.community,
+      episode: episode,
+    ),
+    PlayerPanelTab.danmaku => PlayerDanmakuPane(
+      playback: widget.playback,
+      title: widget.subject?.title ?? widget.session?.title,
+    ),
+  };
+}
+
+/// The subject's title over the playing episode, and the way to its detail
+/// page when [onOpenSubject] is set.
+class _PanelHeading extends StatelessWidget {
+  const _PanelHeading({
+    required this.title,
+    required this.episode,
+    required this.onOpenSubject,
+  });
+  final String title;
+  final Episode? episode;
+  final VoidCallback? onOpenSubject;
+
+  @override
+  Widget build(BuildContext context) {
+    final episode = this.episode;
+    final onOpenSubject = this.onOpenSubject;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.lg, Gap.md, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontSize: FontSize.emphasis),
+                ),
+                if (episode != null) ...[
+                  const SizedBox(height: Gap.xs),
+                  Text(
+                    episodeLabel(episode),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (onOpenSubject != null) ...[
+            const SizedBox(width: Gap.sm),
+            _DetailButton(onPressed: onOpenSubject),
+          ],
         ],
       ),
     );

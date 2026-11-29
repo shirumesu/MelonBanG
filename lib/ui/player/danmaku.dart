@@ -276,13 +276,15 @@ class DanmakuPainter extends CustomPainter {
       revision: playback.danmaku.revision,
       sent: sent,
       time: clock.value,
-      viewport: size,
-      fontSize: preferences.size,
-      area: preferences.area,
-      density: preferences.density,
-      speed: preferences.speedFactor,
-      overlap: preferences.overlap,
-      shield: preferences.shield,
+      arrangement: (
+        viewport: size,
+        fontSize: preferences.size,
+        area: preferences.area,
+        density: preferences.density,
+        speed: preferences.speedFactor,
+        overlap: preferences.overlap,
+        shield: preferences.shield,
+      ),
       measure: (item) => _sprite(item).size,
     );
     sent.clear();

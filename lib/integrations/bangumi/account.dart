@@ -139,31 +139,10 @@ class AccountRepository implements Account {
     final authorization = Completer<String>();
     _authorization = authorization;
     _callback = server;
-    Future<void> handleCallback(HttpRequest request) async {
-      if (request.uri.path != redirect.path ||
-          request.uri.queryParameters['state'] != state) {
-        request.response.statusCode = 400;
-      } else if (request.uri.queryParameters['code'] case final String code) {
-        if (!authorization.isCompleted) authorization.complete(code);
-        request.response.headers.contentType = ContentType.html;
-        request.response.write('<meta charset="utf-8">登录完成，可以返回 MelonBanG。');
-      } else {
-        if (!authorization.isCompleted) {
-          authorization.completeError(StateError('登录未授权'));
-        }
-        request.response.headers.contentType = ContentType.html;
-        request.response.write(
-          '<meta charset="utf-8">没有完成授权，可以返回 MelonBanG 重新登录。',
-        );
-      }
-      // The browser may have gone already; the sign-in does not depend on it.
-      await request.response.close().catchError((Object _) {
-        // Ignore broken client sockets on callback response close.
-        return;
-      }, test: (error) => error is IOException);
-    }
-
-    server.listen((request) => unawaited(handleCallback(request)));
+    server.listen(
+      (request) =>
+          unawaited(_answerCallback(request, redirect, state, authorization)),
+    );
     try {
       // Attach the timeout before opening the browser so cancellation is observed.
       final codeFuture = authorization.future.timeout(
@@ -181,27 +160,12 @@ class AccountRepository implements Account {
           if (!authorization.isCompleted) authorization.completeError(e);
         }),
       );
-      final code = await codeFuture;
-      final token = await _token(config, {
-        'grant_type': 'authorization_code',
-        'code': code,
-        'state': state,
-      });
-      if (_closed || _authorization != authorization) throw StateError('登录已取消');
-      final me = await api.map(
-        Uri.https('api.bgm.tv', '/v0/me'),
-        headers: {'Authorization': 'Bearer ${token['access_token']}'},
+      final bundle = await _signedInBundle(
+        config,
+        await codeFuture,
+        state,
+        authorization,
       );
-      if (_closed || _authorization != authorization) throw StateError('登录已取消');
-      final bundle = <String, dynamic>{
-        ...token,
-        'user': {
-          'userId': '${me['id']}',
-          'username': me['username'],
-          'nickname': me['nickname'],
-          'avatarUrl': object(me['avatar'])['medium'],
-        },
-      };
       await _saveBundle(
         bundle,
         () =>
@@ -217,6 +181,65 @@ class AccountRepository implements Account {
         _callback = null;
       }
     }
+  }
+
+  static Future<void> _answerCallback(
+    HttpRequest request,
+    Uri redirect,
+    String state,
+    Completer<String> authorization,
+  ) async {
+    if (request.uri.path != redirect.path ||
+        request.uri.queryParameters['state'] != state) {
+      request.response.statusCode = 400;
+    } else if (request.uri.queryParameters['code'] case final String code) {
+      if (!authorization.isCompleted) authorization.complete(code);
+      request.response.headers.contentType = ContentType.html;
+      request.response.write('<meta charset="utf-8">登录完成，可以返回 MelonBanG。');
+    } else {
+      if (!authorization.isCompleted) {
+        authorization.completeError(StateError('登录未授权'));
+      }
+      request.response.headers.contentType = ContentType.html;
+      request.response.write(
+        '<meta charset="utf-8">没有完成授权，可以返回 MelonBanG 重新登录。',
+      );
+    }
+    // The browser may have gone already; the sign-in does not depend on it.
+    await request.response.close().catchError((Object _) {
+      // Ignore broken client sockets on callback response close.
+      return;
+    }, test: (error) => error is IOException);
+  }
+
+  /// The tokens and profile [code] signs in as, while [authorization] is
+  /// still the sign-in in progress.
+  Future<Json> _signedInBundle(
+    Json config,
+    String code,
+    String state,
+    Completer<String> authorization,
+  ) async {
+    final token = await _token(config, {
+      'grant_type': 'authorization_code',
+      'code': code,
+      'state': state,
+    });
+    if (_closed || _authorization != authorization) throw StateError('登录已取消');
+    final me = await api.map(
+      Uri.https('api.bgm.tv', '/v0/me'),
+      headers: {'Authorization': 'Bearer ${token['access_token']}'},
+    );
+    if (_closed || _authorization != authorization) throw StateError('登录已取消');
+    return <String, dynamic>{
+      ...token,
+      'user': {
+        'userId': '${me['id']}',
+        'username': me['username'],
+        'nickname': me['nickname'],
+        'avatarUrl': object(me['avatar'])['medium'],
+      },
+    };
   }
 
   Future<Json> _token(Json config, Map<String, String> grant) async {

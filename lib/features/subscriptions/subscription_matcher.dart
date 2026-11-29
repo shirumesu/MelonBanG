@@ -58,29 +58,41 @@ class ReleaseJudgement {
 /// this of its first one count as found together.
 const airingCheckInterval = Duration(minutes: 30);
 
+/// What a check still caches: only episodes [wanted] and not [held] (cached
+/// by the subscription or by hand), and no file [known] already.
+/// [replaceable] episodes, by the title of their cached file, take that
+/// group's corrected release when [revisions] allows.
+class CachingNeeds {
+  const CachingNeeds({
+    required this.wanted,
+    this.revisions = RevisionPolicy.skip,
+    this.held = const {},
+    this.replaceable = const {},
+    this.known = const {},
+  });
+  final bool Function(Episode) wanted;
+  final RevisionPolicy revisions;
+  final Set<int> held;
+  final Map<int, String> replaceable;
+  final Set<String> known;
+}
+
 /// Judges [candidates] for a subscription with [filter]: at most one release
-/// per episode is cached, only of episodes [wanted] and not [held] (cached by
-/// the subscription or by hand), and none [known] already. [replaceable]
-/// episodes, by the title of their cached file, take that group's corrected
-/// release when [revisions] allows. An episode's files out within
-/// [airingCheckInterval] of its first are chosen among together, so the
-/// choice is the same whether a check finds each as it comes out or, after
-/// the computer slept, all at once. A smart filter follows the groups
-/// [smartGroups] picks, timing episodes by [aired]. Subtitles are read across
-/// a group's series; a release still stating nothing for a selection counts
-/// only while the filter names one group, whose releases word it their own
-/// way.
+/// per episode is cached, only of episodes the [needs] leave. An episode's
+/// files out within [airingCheckInterval] of its first are chosen among
+/// together, so the choice is the same whether a check finds each as it
+/// comes out or, after the computer slept, all at once. A smart filter
+/// follows the groups [smartGroups] picks, timing episodes by [aired].
+/// Subtitles are read across a group's series; a release still stating
+/// nothing for a selection counts only while the filter names one group,
+/// whose releases word it their own way.
 List<ReleaseJudgement> judgeReleases({
   required Subject subject,
   required SubscriptionFilter filter,
   required Iterable<ReleaseCandidate> candidates,
-  required bool Function(Episode) wanted,
+  required CachingNeeds needs,
   List<String> preferredGroups = const [],
   DateTime? Function(Episode)? aired,
-  RevisionPolicy revisions = RevisionPolicy.skip,
-  Set<int> held = const {},
-  Map<int, String> replaceable = const {},
-  Set<String> known = const {},
 }) {
   final names = filter.smart
       ? [
@@ -97,16 +109,20 @@ List<ReleaseJudgement> judgeReleases({
             record.name,
         ]
       : filter.groupNames(preferredGroups);
-  // Preferred groups while none are set leave every group in.
-  final anyGroup = filter.anyGroup || (!filter.smart && names.isEmpty);
-  final loosely = !anyGroup && names.length == 1;
-  final subtitlesOf = seriesSubtitles([
-    for (final candidate in candidates)
-      describeResource(
-        candidate.release.title,
-        releaseGroups: candidate.release.releaseGroups,
-      ),
-  ]);
+  final judge = _ReleaseJudge(
+    subject,
+    filter,
+    needs,
+    names: names,
+    preferredGroups: preferredGroups,
+    subtitlesOf: seriesSubtitles([
+      for (final candidate in candidates)
+        describeResource(
+          candidate.release.title,
+          releaseGroups: candidate.release.releaseGroups,
+        ),
+    ]),
+  );
   final ordered = candidates.toList()
     ..sort((a, b) {
       final x = releasePublished(a.release.publishedAt);
@@ -117,12 +133,41 @@ List<ReleaseJudgement> judgeReleases({
       }
       return x.compareTo(y);
     });
+  ordered.forEach(judge.judge);
+  <int>{...judge.exact.keys, ...judge.loose.keys}.forEach(judge.choose);
+  return judge.judged;
+}
+
+/// One [judgeReleases] run: the judgements so far and the releases left for
+/// each episode.
+class _ReleaseJudge {
+  _ReleaseJudge(
+    this.subject,
+    this.filter,
+    this.needs, {
+    required this.names,
+    required this.preferredGroups,
+    required this.subtitlesOf,
+  });
+
+  final Subject subject;
+  final SubscriptionFilter filter;
+  final CachingNeeds needs;
+  final List<String> names;
+  final List<String> preferredGroups;
+  final ResourceTitleInfo Function(ResourceTitleInfo) subtitlesOf;
+
+  // Preferred groups while none are set leave every group in.
+  bool get anyGroup => filter.anyGroup || (!filter.smart && names.isEmpty);
+  bool get loosely => !anyGroup && names.length == 1;
   final judged = <ReleaseJudgement>[];
+
   // Releases left for each episode: those meeting the filter, then those
   // stating nothing for part of it.
   final exact = <int, List<ReleaseJudgement>>{};
   final loose = <int, List<ReleaseJudgement>>{};
-  for (final candidate in ordered) {
+
+  void judge(ReleaseCandidate candidate) {
     final release = candidate.release;
     final info = describeResource(
       release.title,
@@ -136,21 +181,9 @@ List<ReleaseJudgement> judgeReleases({
           reason: reason,
           episode: episode,
         );
-    if (!anyGroup && !groupsMatch(creditedGroups(info), names)) {
-      judged.add(skip(Verdict.otherGroup, '不是订阅的字幕组'));
-      continue;
-    }
-    if (known.contains(torrentIdentity(release.locator))) {
-      judged.add(skip(Verdict.known, '已经缓存过这个文件'));
-      continue;
-    }
-    if (info.batch) {
-      judged.add(skip(Verdict.batch, '合集'));
-      continue;
-    }
-    if (releaseRebroadcast(release.title)) {
-      judged.add(skip(Verdict.rebroadcast, '重映，对应的是往期集'));
-      continue;
+    if (_unusable(release, info) case (final verdict, final reason)) {
+      judged.add(skip(verdict, reason));
+      return;
     }
     final episode = releaseEpisode(subject, info);
     if (episode == null) {
@@ -160,7 +193,7 @@ List<ReleaseJudgement> judgeReleases({
           info.episode == null ? '认不出集数' : '对不上 Bangumi 的剧集',
         ),
       );
-      continue;
+      return;
     }
     final gaps = filter.gaps(info, subtitlesOf);
     if (gaps == null || (gaps.isNotEmpty && !loosely)) {
@@ -173,66 +206,71 @@ List<ReleaseJudgement> judgeReleases({
           episode: episode,
         ),
       );
-      continue;
+      return;
     }
-    final same = gaps.isEmpty;
-    final revision = releaseRevision(release.title);
+    if (_unneeded(release, info, episode) case (final verdict, final reason)) {
+      judged.add(skip(verdict, reason, episode: episode));
+      return;
+    }
+    (gaps.isEmpty ? exact : loose)
+        .putIfAbsent(episode.id, () => [])
+        .add(skip(Verdict.download, '', episode: episode));
+  }
+
+  (Verdict, String)? _unusable(TorrentRelease release, ResourceTitleInfo info) {
+    if (!anyGroup && !groupsMatch(creditedGroups(info), names)) {
+      return (Verdict.otherGroup, '不是订阅的字幕组');
+    }
+    if (needs.known.contains(torrentIdentity(release.locator))) {
+      return (Verdict.known, '已经缓存过这个文件');
+    }
+    if (info.batch) return (Verdict.batch, '合集');
+    if (releaseRebroadcast(release.title)) {
+      return (Verdict.rebroadcast, '重映，对应的是往期集');
+    }
+    return null;
+  }
+
+  (Verdict, String)? _unneeded(
+    TorrentRelease release,
+    ResourceTitleInfo info,
+    Episode episode,
+  ) {
     final label = episode.label;
-    if (revision && held.contains(episode.id)) {
-      if (revisions == RevisionPolicy.skip) {
-        judged.add(skip(Verdict.revision, '$label的修正版', episode: episode));
-        continue;
+    if (releaseRevision(release.title) && needs.held.contains(episode.id)) {
+      if (needs.revisions == RevisionPolicy.skip) {
+        return (Verdict.revision, '$label的修正版');
       }
-      final cached = replaceable[episode.id];
+      final cached = needs.replaceable[episode.id];
       if (cached == null) {
-        judged.add(
-          skip(
-            Verdict.revision,
-            '$label的修正版；这一集已经看过或不是订阅缓存的',
-            episode: episode,
-          ),
-        );
-        continue;
+        return (Verdict.revision, '$label的修正版；这一集已经看过或不是订阅缓存的');
       }
       // Another group's v2 corrects that group's file, not the one cached.
       final cachedGroups = creditedGroups(describeResource(cached));
       if (cachedGroups.isNotEmpty &&
           !groupsMatch(creditedGroups(info), cachedGroups)) {
-        judged.add(
-          skip(Verdict.revision, '$label的修正版，但缓存的是别的字幕组的文件', episode: episode),
-        );
-        continue;
+        return (Verdict.revision, '$label的修正版，但缓存的是别的字幕组的文件');
       }
-    } else if (held.contains(episode.id)) {
-      judged.add(skip(Verdict.held, '$label已经有缓存', episode: episode));
-      continue;
+    } else if (needs.held.contains(episode.id)) {
+      return (Verdict.held, '$label已经有缓存');
     }
-    if (!wanted(episode)) {
-      judged.add(skip(Verdict.early, '$label在订阅之前播出', episode: episode));
-      continue;
-    }
-    (same ? exact : loose)
-        .putIfAbsent(episode.id, () => [])
-        .add(skip(Verdict.download, '', episode: episode));
+    if (!needs.wanted(episode)) return (Verdict.early, '$label在订阅之前播出');
+    return null;
   }
-  for (final episode in {...exact.keys, ...loose.keys}) {
-    // Releases a check would only find after it chose one: out more than a
-    // check's interval after the episode's first. A bare date says nothing
-    // of the hour, so such a release counts as out with the first.
-    DateTime? at(ReleaseJudgement option) =>
-        switch (option.candidate.release.publishedAt) {
-          final raw? when raw.trim().length > 10 => releasePublished(raw),
-          _ => null,
-        };
+
+  void choose(int episode) {
     final all = [...?exact[episode], ...?loose[episode]];
     final first = all
-        .map(at)
+        .map(_checkedAt)
         .nonNulls
         .fold<DateTime?>(
           null,
           (first, at) => first == null || at.isBefore(first) ? at : first,
         );
-    bool together(ReleaseJudgement option) => switch ((first, at(option))) {
+    bool together(ReleaseJudgement option) => switch ((
+      first,
+      _checkedAt(option),
+    )) {
       (final first?, final at?) => at.difference(first) <= airingCheckInterval,
       _ => true,
     };
@@ -253,39 +291,11 @@ List<ReleaseJudgement> judgeReleases({
           ),
         );
       }
-      continue;
+      return;
     }
-    // Following the preferred groups, the earliest of them out with the
-    // episode in their order; otherwise whichever came first. Of that
-    // group's files, the earliest with subtitles in a track of their own,
-    // else the earliest; a corrected release goes before the others when
-    // both are new, the latest of them.
-    final order = filter.preferred ? preferredGroups : const <String>[];
-    int rank(ReleaseJudgement option) =>
-        preferredGroupIndex(creditedGroups(option.info), order) ?? order.length;
-    final best = options.map(rank).reduce(math.min);
-    final ranked = options.where((option) => rank(option) == best);
-    final group = creditedGroups(ranked.first.info);
-    final versions = ranked
-        .where((option) => groupsMatch(creditedGroups(option.info), group))
-        .toList();
-    final corrected = versions
-        .where((option) => releaseRevision(option.candidate.release.title))
-        .toList()
-        .reversed
-        .toList();
-    final pool = corrected.isEmpty ? versions : corrected;
-    final chosen =
-        pool
-            .where(
-              (option) => resourceSubtitleForms.any(
-                subtitlesOf(option.info).subtitleForms.contains,
-              ),
-            )
-            .firstOrNull ??
-        pool.first;
+    final chosen = _best(options);
     for (final option in [...options, ...later]) {
-      final replaces = held.contains(episode);
+      final replaces = needs.held.contains(episode);
       judged.add(
         identical(option, chosen)
             ? ReleaseJudgement(
@@ -306,8 +316,47 @@ List<ReleaseJudgement> judgeReleases({
       );
     }
   }
-  return judged;
+
+  // Following the preferred groups, the earliest of them out with the
+  // episode in their order; otherwise whichever came first. Of that
+  // group's files, the earliest with subtitles in a track of their own,
+  // else the earliest; a corrected release goes before the others when
+  // both are new, the latest of them.
+  ReleaseJudgement _best(List<ReleaseJudgement> options) {
+    final order = filter.preferred ? preferredGroups : const <String>[];
+    int rank(ReleaseJudgement option) =>
+        preferredGroupIndex(creditedGroups(option.info), order) ?? order.length;
+    final best = options.map(rank).reduce(math.min);
+    final ranked = options.where((option) => rank(option) == best);
+    final group = creditedGroups(ranked.first.info);
+    final versions = ranked
+        .where((option) => groupsMatch(creditedGroups(option.info), group))
+        .toList();
+    final corrected = versions
+        .where((option) => releaseRevision(option.candidate.release.title))
+        .toList()
+        .reversed
+        .toList();
+    final pool = corrected.isEmpty ? versions : corrected;
+    return pool
+            .where(
+              (option) => resourceSubtitleForms.any(
+                subtitlesOf(option.info).subtitleForms.contains,
+              ),
+            )
+            .firstOrNull ??
+        pool.first;
+  }
 }
+
+// Releases a check would only find after it chose one: out more than a
+// check's interval after the episode's first. A bare date says nothing
+// of the hour, so such a release counts as out with the first.
+DateTime? _checkedAt(ReleaseJudgement option) =>
+    switch (option.candidate.release.publishedAt) {
+      final raw? when raw.trim().length > 10 => releasePublished(raw),
+      _ => null,
+    };
 
 /// The qualities an online entry must have when a filter chooses none: a
 /// site's 720p re-encode is no stand-in for a group's file.

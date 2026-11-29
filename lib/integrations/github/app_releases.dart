@@ -94,6 +94,9 @@ class AppReleases {
     }
     final package = object(object(manifest['platforms'])[platform]);
     if (package['urls'] is! List || package['sha256'] is! String) return null;
+    if ((package['urls'] as List).isEmpty) {
+      throw StateError('更新清单没有下载地址');
+    }
     return AppRelease(
       latest.toString(),
       changelog == null

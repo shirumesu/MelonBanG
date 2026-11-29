@@ -64,11 +64,7 @@ class HomePage extends StatelessWidget {
   );
 
   Widget _layout(BuildContext context, BoxConstraints constraints) {
-    final trending = discovery.trending;
     final today = discovery.today;
-    final trendingLoading = discovery.trendingLoading;
-    final error = discovery.trendingError;
-    final watching = personal.watching;
     final wide = constraints.maxWidth - 2 * pageGutter >= 860;
     // The lower row fills the window's rest, so the timeline scrolls inside.
     final lowerHeight = math.max(
@@ -78,84 +74,10 @@ class HomePage extends StatelessWidget {
     // The startup's skeleton stands in until the home page first builds;
     // its own then follows at once.
     final arriving = !_homeArrived;
-    final showcaseLoading = trendingLoading && trending.isEmpty;
-    final showcase = DelayedBusy(
-      busy: showcaseLoading,
-      immediate: arriving,
-      builder: (context, shown) => shown
-          ? ShowcaseSkeleton(wide: wide)
-          : showcaseLoading
-          ? const SizedBox(height: showcaseHeight)
-          : trending.isEmpty
-          ? EmptyState(
-              text: error == null ? '暂时没有热门番剧' : '暂时无法加载番剧',
-              detail: error,
-              action: onRefresh,
-            )
-          : TrendingShowcase(
-              key: const PageStorageKey('trending-showcase'),
-              items: trending,
-              wide: wide,
-              onOpen: onOpenSubject,
-            ),
-    );
+    final showcase = _showcase(wide: wide, arriving: arriving);
     final now = DateTime.now();
-    final filter = scheduleFilter.value;
-    final listedToday = [
-      for (final item in today)
-        if (filter.accepts(item, now)) item,
-    ];
-    final timeline = TodayTimeline(
-      items: listedToday,
-      hidden: today.length - listedToday.length,
-      loading: discovery.todayLoading,
-      skeletonAtOnce: arriving,
-      error: discovery.todayError,
-      watchingIds: {for (final item in watching) item.id},
-      onOpen: onOpenSubject,
-      onCalendar: onCalendar,
-      onRetry: onRefresh,
-    );
-    final airings = <int, List<DateTime>>{};
-    for (final day in discovery.calendar) {
-      for (final item in day.items) {
-        if (item.airingAt case final at?) (airings[item.id] ??= []).add(at);
-      }
-    }
-    // A show airs within the range while the schedule lists it or an episode
-    // of it airs on or after the range's first day; one not known yet stays.
-    final from = range.from(now);
-    bool inRange(Subject item) {
-      if (from == null || airings[item.id] != null) return true;
-      final dates = [
-        for (final episode
-            in resume.watching[item.id]?.episodes ?? const <Episode>[])
-          if (episode.main) ?episode.aired,
-      ];
-      final latest = dates.isEmpty
-          ? DateTime.tryParse(item.airDate ?? '')
-          : dates.reduce((a, b) => a.isAfter(b) ? a : b);
-      return latest == null || !latest.isBefore(from);
-    }
-
-    final listed = watching.where(inRange).toList();
-    final continuation = ContinueSection(
-      loaded: personal.loaded,
-      watching: listed,
-      outOfRange: watching.length - listed.length,
-      range: range,
-      subscriptions: subscriptions,
-      details: resume.watching,
-      playable: resume.watchingPlayable,
-      resumable: resume.resumable,
-      played: resume.played,
-      airings: airings,
-      airingToday: {for (final item in today) item.id},
-      onOpenSubject: onOpenSubject,
-      onPlayEpisode: onPlayEpisode,
-      onExplore: onExplore,
-      onOpenTracking: onOpenTracking,
-    );
+    final timeline = _timeline(today, now, arriving: arriving);
+    final continuation = _continuation(today, now);
     if (arriving) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _homeArrived = true);
     }
@@ -208,6 +130,105 @@ class HomePage extends StatelessWidget {
         ],
       ],
     );
+  }
+
+  Widget _showcase({required bool wide, required bool arriving}) {
+    final trending = discovery.trending;
+    final error = discovery.trendingError;
+    final showcaseLoading = discovery.trendingLoading && trending.isEmpty;
+    return DelayedBusy(
+      busy: showcaseLoading,
+      immediate: arriving,
+      builder: (context, shown) => shown
+          ? ShowcaseSkeleton(wide: wide)
+          : showcaseLoading
+          ? const SizedBox(height: showcaseHeight)
+          : trending.isEmpty
+          ? EmptyState(
+              text: error == null ? '暂时没有热门番剧' : '暂时无法加载番剧',
+              detail: error,
+              action: onRefresh,
+            )
+          : TrendingShowcase(
+              key: const PageStorageKey('trending-showcase'),
+              items: trending,
+              wide: wide,
+              onOpen: onOpenSubject,
+            ),
+    );
+  }
+
+  TodayTimeline _timeline(
+    List<Subject> today,
+    DateTime now, {
+    required bool arriving,
+  }) {
+    final filter = scheduleFilter.value;
+    final listedToday = [
+      for (final item in today)
+        if (filter.accepts(item, now)) item,
+    ];
+    return TodayTimeline(
+      items: listedToday,
+      hidden: today.length - listedToday.length,
+      loading: discovery.todayLoading,
+      skeletonAtOnce: arriving,
+      error: discovery.todayError,
+      watchingIds: {for (final item in personal.watching) item.id},
+      onOpen: onOpenSubject,
+      onCalendar: onCalendar,
+      onRetry: onRefresh,
+    );
+  }
+
+  ContinueSection _continuation(List<Subject> today, DateTime now) {
+    final watching = personal.watching;
+    final airings = <int, List<DateTime>>{};
+    for (final day in discovery.calendar) {
+      for (final item in day.items) {
+        if (item.airingAt case final at?) (airings[item.id] ??= []).add(at);
+      }
+    }
+    final from = range.from(now);
+    final listed = watching
+        .where((item) => _inRange(item, airings, from))
+        .toList();
+    return ContinueSection(
+      loaded: personal.loaded,
+      watching: listed,
+      outOfRange: watching.length - listed.length,
+      range: range,
+      subscriptions: subscriptions,
+      details: resume.watching,
+      playable: resume.watchingPlayable,
+      resumable: resume.resumable,
+      played: resume.played,
+      airings: airings,
+      airingToday: {for (final item in today) item.id},
+      onOpenSubject: onOpenSubject,
+      onPlayEpisode: onPlayEpisode,
+      onExplore: onExplore,
+      onOpenTracking: onOpenTracking,
+    );
+  }
+
+  /// A show airs within the range while the schedule lists it or an episode
+  /// of it airs on or after the range's first day; one not known yet stays.
+  bool _inRange(
+    Subject item,
+    Map<int, List<DateTime>> airings,
+    DateTime? from,
+  ) {
+    if (from == null || airings[item.id] != null) return true;
+    final dates = [
+      for (final episode
+          in resume.watching[item.id]?.episodes ?? const <Episode>[])
+        if (episode.main) ?episode.aired,
+    ];
+    final latest = dates.isEmpty
+        ? DateTime.tryParse(item.airDate ?? '')
+        : dates.reduce((a, b) => a.isAfter(b) ? a : b);
+    return latest == null || !latest.isBefore(from);
   }
 }
 

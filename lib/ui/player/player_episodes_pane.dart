@@ -155,7 +155,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
       }
     }
     final shown = hovered;
-    final source = sourceCard(context);
+    final source = sourceCard();
     // The card's height is not known here; scroll by an estimate of it.
     reveal(source == null ? 40 : 170);
     return CustomScrollView(
@@ -253,143 +253,20 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
     );
   }
 
-  Widget? sourceCard(BuildContext context) {
+  Widget? sourceCard() {
     final session = widget.session;
     if (session == null) return null;
-    final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
-    final task = switch (session.downloadId) {
-      final id? => widget.downloads.task(id),
-      null => null,
-    };
-    final source = widget.source;
-    final kind = switch (task?.method) {
-      CacheMethod.bt => 'BT',
-      CacheMethod.pikpak => 'PikPak',
-      CacheMethod.online => '在线缓存',
-      null => source?.kind.label ?? '在线',
-    };
-    // Only a torrent's file name says more than the episode.
-    final torrent = switch (task?.method) {
-      CacheMethod.bt || CacheMethod.pikpak => true,
-      CacheMethod.online => false,
-      null => source?.kind == PlayKind.bt || source?.kind == PlayKind.pikpak,
-    };
-    final name =
-        source?.sourceLabel ?? task?.releaseGroups.firstOrNull ?? task?.source;
-    final live = task == null || task.complete
-        ? null
-        : transferLine(
-            task,
-            ByteUnitsScope.of(context),
-            status:
-                '${session.streamId != null ? '边下边播' : downloadStatus(task)} '
-                '${(task.progress * 100).floor()}%',
-          );
-    final episode = widget.subject?.episode(session.episodeId ?? -1);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.xs, Gap.md),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: controlBorderRadius,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Gap.xs,
-                  vertical: 1,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: badgeBorderRadius,
-                ),
-                child: Text(
-                  kind,
-                  style: TextStyle(
-                    fontSize: FontSize.caption,
-                    color: scheme.onPrimaryContainer,
-                  ),
-                ),
-              ),
-              const SizedBox(width: Gap.sm),
-              Expanded(
-                child: Text(
-                  name ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: FontSize.body),
-                ),
-              ),
-              if (episode != null)
-                TextButton(
-                  onPressed: () => widget.onFindResources(episode),
-                  child: const Text('换资源'),
-                ),
-            ],
-          ),
-          if (torrent)
-            Padding(
-              padding: const EdgeInsets.only(right: Gap.sm),
-              child: Text(
-                task?.title ?? source?.title ?? session.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: small,
-              ),
-            ),
-          if (live != null) ...[
-            const SizedBox(height: Gap.xs),
-            Text(
-              live,
-              style: small?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-          if (task != null && !task.complete) ...[
-            const SizedBox(height: Gap.sm),
-            Padding(
-              padding: const EdgeInsets.only(right: Gap.sm),
-              child: MotionValue(
-                value: task.progress,
-                builder: (context, value) => LinearProgressIndicator(
-                  value: value,
-                  minHeight: 2,
-                  borderRadius: pillBorderRadius,
-                ),
-              ),
-            ),
-          ],
-          if (widget.remembered case final remembered?) ...[
-            const SizedBox(height: Gap.xs),
-            Row(
-              children: [
-                Icon(Icons.bookmark_outline, size: 14, color: small?.color),
-                const SizedBox(width: Gap.xs),
-                Expanded(
-                  child: Tooltip(
-                    message: '再看这部番时优先使用这个来源',
-                    child: Text(
-                      '已记住 ${remembered.label}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: small,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: widget.onForgetSource,
-                  child: const Text('忘记'),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
+    return _SourceCard(
+      session: session,
+      task: switch (session.downloadId) {
+        final id? => widget.downloads.task(id),
+        null => null,
+      },
+      source: widget.source,
+      episode: widget.subject?.episode(session.episodeId ?? -1),
+      remembered: widget.remembered,
+      onFindResources: widget.onFindResources,
+      onForgetSource: widget.onForgetSource,
     );
   }
 
@@ -458,39 +335,11 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
                 : released || caches.isNotEmpty
                 ? () => widget.onEpisode(episode)
                 : () => widget.onFindResources(episode),
-            child: Stack(
-              children: [
-                Center(
-                  child: playing
-                      ? Icon(
-                          Icons.equalizer_rounded,
-                          size: 18,
-                          color: foreground,
-                        )
-                      : DefaultTextStyle.merge(
-                          style: TextStyle(
-                            fontSize: FontSize.body,
-                            color: foreground,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                          child: EpisodeNumber(episode),
-                        ),
-                ),
-                if (downloading != null && !playing)
-                  Positioned(
-                    left: Gap.sm,
-                    right: Gap.sm,
-                    bottom: Gap.xs,
-                    child: MotionValue(
-                      value: downloading.progress,
-                      builder: (context, value) => LinearProgressIndicator(
-                        value: value,
-                        minHeight: 2,
-                        borderRadius: pillBorderRadius,
-                      ),
-                    ),
-                  ),
-              ],
+            child: _CellFace(
+              episode: episode,
+              playing: playing,
+              foreground: foreground,
+              progress: playing ? null : downloading?.progress,
             ),
           ),
         ),
@@ -681,6 +530,248 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The playing source: its kind and name, how its download goes, and
+/// whether it is remembered for the subject.
+class _SourceCard extends StatelessWidget {
+  const _SourceCard({
+    required this.session,
+    required this.task,
+    required this.source,
+    required this.episode,
+    required this.remembered,
+    required this.onFindResources,
+    required this.onForgetSource,
+  });
+  final PlaybackSession session;
+  final DownloadTask? task;
+  final PlayCandidate? source;
+  final Episode? episode;
+  final RememberedSource? remembered;
+  final ValueChanged<Episode?> onFindResources;
+  final VoidCallback onForgetSource;
+
+  String get _kind => switch (task?.method) {
+    CacheMethod.bt => 'BT',
+    CacheMethod.pikpak => 'PikPak',
+    CacheMethod.online => '在线缓存',
+    null => source?.kind.label ?? '在线',
+  };
+
+  // Only a torrent's file name says more than the episode.
+  bool get _torrent => switch (task?.method) {
+    CacheMethod.bt || CacheMethod.pikpak => true,
+    CacheMethod.online => false,
+    null => source?.kind == PlayKind.bt || source?.kind == PlayKind.pikpak,
+  };
+
+  String? _live(BuildContext context) {
+    final task = this.task;
+    if (task == null || task.complete) return null;
+    return transferLine(
+      task,
+      ByteUnitsScope.of(context),
+      status:
+          '${session.streamId != null ? '边下边播' : downloadStatus(task)} '
+          '${(task.progress * 100).floor()}%',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final task = this.task;
+    final episode = this.episode;
+    final live = _live(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.xs, Gap.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: controlBorderRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SourceHeading(
+            kind: _kind,
+            name:
+                source?.sourceLabel ??
+                task?.releaseGroups.firstOrNull ??
+                task?.source,
+            onFindResources: episode == null
+                ? null
+                : () => onFindResources(episode),
+          ),
+          if (_torrent)
+            Padding(
+              padding: const EdgeInsets.only(right: Gap.sm),
+              child: Text(
+                task?.title ?? source?.title ?? session.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: small,
+              ),
+            ),
+          if (live != null) ...[
+            const SizedBox(height: Gap.xs),
+            Text(
+              live,
+              style: small?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+          if (task != null && !task.complete) ...[
+            const SizedBox(height: Gap.sm),
+            Padding(
+              padding: const EdgeInsets.only(right: Gap.sm),
+              child: MotionValue(
+                value: task.progress,
+                builder: (context, value) => LinearProgressIndicator(
+                  value: value,
+                  minHeight: 2,
+                  borderRadius: pillBorderRadius,
+                ),
+              ),
+            ),
+          ],
+          if (remembered case final remembered?) ...[
+            const SizedBox(height: Gap.xs),
+            _RememberedLine(remembered: remembered, onForget: onForgetSource),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SourceHeading extends StatelessWidget {
+  const _SourceHeading({
+    required this.kind,
+    required this.name,
+    required this.onFindResources,
+  });
+  final String kind;
+  final String? name;
+
+  /// Set while an episode is playing.
+  final VoidCallback? onFindResources;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final onFindResources = this.onFindResources;
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.xs, vertical: 1),
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer,
+            borderRadius: badgeBorderRadius,
+          ),
+          child: Text(
+            kind,
+            style: TextStyle(
+              fontSize: FontSize.caption,
+              color: scheme.onPrimaryContainer,
+            ),
+          ),
+        ),
+        const SizedBox(width: Gap.sm),
+        Expanded(
+          child: Text(
+            name ?? '',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: FontSize.body),
+          ),
+        ),
+        if (onFindResources != null)
+          TextButton(onPressed: onFindResources, child: const Text('换资源')),
+      ],
+    );
+  }
+}
+
+class _RememberedLine extends StatelessWidget {
+  const _RememberedLine({required this.remembered, required this.onForget});
+  final RememberedSource remembered;
+  final VoidCallback onForget;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Row(
+      children: [
+        Icon(Icons.bookmark_outline, size: 14, color: small?.color),
+        const SizedBox(width: Gap.xs),
+        Expanded(
+          child: Tooltip(
+            message: '再看这部番时优先使用这个来源',
+            child: Text(
+              '已记住 ${remembered.label}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: small,
+            ),
+          ),
+        ),
+        TextButton(onPressed: onForget, child: const Text('忘记')),
+      ],
+    );
+  }
+}
+
+/// An episode cell's number, or a mark while it plays, over the
+/// [progress] of its download.
+class _CellFace extends StatelessWidget {
+  const _CellFace({
+    required this.episode,
+    required this.playing,
+    required this.foreground,
+    required this.progress,
+  });
+  final Episode episode;
+  final bool playing;
+  final Color foreground;
+  final double? progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = this.progress;
+    return Stack(
+      children: [
+        Center(
+          child: playing
+              ? Icon(Icons.equalizer_rounded, size: 18, color: foreground)
+              : DefaultTextStyle.merge(
+                  style: TextStyle(
+                    fontSize: FontSize.body,
+                    color: foreground,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  child: EpisodeNumber(episode),
+                ),
+        ),
+        if (progress != null)
+          Positioned(
+            left: Gap.sm,
+            right: Gap.sm,
+            bottom: Gap.xs,
+            child: MotionValue(
+              value: progress,
+              builder: (context, value) => LinearProgressIndicator(
+                value: value,
+                minHeight: 2,
+                borderRadius: pillBorderRadius,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

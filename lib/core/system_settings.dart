@@ -108,6 +108,13 @@ abstract final class SystemSettings {
   /// GNOME's manual proxy, or else the `http_proxy` family of variables the
   /// app was started with.
   static Future<SystemProxy> _linuxProxy() async {
+    final gnome = await _gnomeProxySettings();
+    return gnome['mode'] == 'manual' ? _gnomeProxy(gnome) : _environmentProxy();
+  }
+
+  /// GNOME's `org.gnome.system.proxy` settings by key, such as `http.host`;
+  /// none on a desktop without GNOME settings.
+  static Future<Map<String, String>> _gnomeProxySettings() async {
     final gnome = <String, String>{};
     try {
       final result = await Process.run('gsettings', [
@@ -126,29 +133,34 @@ abstract final class SystemSettings {
     } on ProcessException {
       // A desktop without GNOME settings.
     }
-    if (gnome['mode'] == 'manual') {
-      String? server(String scheme) {
-        final host = gnome['$scheme.host'] ?? '';
-        final port = gnome['$scheme.port'] ?? '0';
-        return host.isEmpty || port == '0' ? null : '$host:$port';
-      }
+    return gnome;
+  }
 
-      return SystemProxy(
-        http: server('http'),
-        https: server('https'),
-        socks: switch (server('socks')) {
-          final address? => 'socks5://$address',
-          null => null,
-        },
-        // "['localhost', '127.0.0.0/8', '::1']"
-        exceptions: [
-          for (final match in RegExp(
-            "'([^']+)'",
-          ).allMatches(gnome['ignore-hosts'] ?? ''))
-            match[1]!,
-        ],
-      );
+  static SystemProxy _gnomeProxy(Map<String, String> gnome) {
+    String? server(String scheme) {
+      final host = gnome['$scheme.host'] ?? '';
+      final port = gnome['$scheme.port'] ?? '0';
+      return host.isEmpty || port == '0' ? null : '$host:$port';
     }
+
+    return SystemProxy(
+      http: server('http'),
+      https: server('https'),
+      socks: switch (server('socks')) {
+        final address? => 'socks5://$address',
+        null => null,
+      },
+      // "['localhost', '127.0.0.0/8', '::1']"
+      exceptions: [
+        for (final match in RegExp(
+          "'([^']+)'",
+        ).allMatches(gnome['ignore-hosts'] ?? ''))
+          match[1]!,
+      ],
+    );
+  }
+
+  static SystemProxy _environmentProxy() {
     final environment = Platform.environment;
     String? variable(String name) =>
         environment[name] ?? environment[name.toUpperCase()];

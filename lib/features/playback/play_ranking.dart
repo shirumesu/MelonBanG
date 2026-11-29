@@ -93,21 +93,29 @@ class ReleaseTaste {
   };
 }
 
+/// Which family of sources playback tries first, and the player's subtitle
+/// language releases are scored by.
+class PlayOrder {
+  const PlayOrder({this.onlineFirst = false, this.language = 'auto'});
+  final bool onlineFirst;
+  final String language;
+}
+
 /// Ranks candidates for playback and recommendation: cached files first, then
-/// online or torrent by [onlineFirst], PikPak last unless it was [remembered].
+/// online or torrent by the [order], PikPak last unless it was [remembered].
 /// Within a tier: confident matches, fewer failures, the [remembered] source,
 /// this run's [continuity], single episodes before batches when
 /// [singleEpisode], the [taste]'s groups in order, releases meeting its
 /// selections; [resourceScores] orders the rest.
 List<PlayCandidate> rankPlayCandidates(
   Iterable<PlayCandidate> candidates, {
-  required bool onlineFirst,
+  required PlayOrder order,
   RememberedSource? remembered,
   String? continuity,
-  String language = 'auto',
   bool singleEpisode = true,
   ReleaseTaste taste = const ReleaseTaste(),
 }) {
+  final onlineFirst = order.onlineFirst;
   final torrents = onlineFirst ? 2.0 : 1.0;
   double tier(PlayCandidate c) => switch (c.kind) {
     PlayKind.local => 0,
@@ -125,7 +133,7 @@ List<PlayCandidate> rankPlayCandidates(
             groups.length;
   final scores = resourceScores(
     result,
-    language: language,
+    language: order.language,
     singleEpisode: singleEpisode,
     described: described,
   );
@@ -215,55 +223,74 @@ Map<String, double> resourceScores(
     for (final MapEntry(key: quality, value: values) in sizes.entries)
       quality: (values..sort())[values.length ~/ 2],
   };
-  double score(ResourceTitleInfo info, int? size) {
-    final labels = info.labels;
-    final languages = info.languages;
-    final median = medians[info.quality];
-    var value = switch (info.quality) {
-      '4K' => 300.0,
-      '1080p' => 200.0,
-      '720p' => 100.0,
-      _ => 80.0,
-    };
-    value += languages.contains(preferred)
-        ? 30
-        : languages.any((e) => e != '日文')
-        ? 18
-        : languages.isNotEmpty
-        ? 5
-        : 0;
-    value += info.subtitleForms.contains('内封')
-        ? 10
-        : info.subtitleForms.isNotEmpty
-        ? 6
-        : 3;
-    value += labels.any((e) => e.startsWith('BD'))
-        ? 8
-        : labels.contains('WEB-DL')
-        ? 6
-        : labels.contains('WebRip')
-        ? 5
-        : 3;
-    value += labels.contains('HEVC')
-        ? 6
-        : labels.contains('AVC')
-        ? 4
-        : 3;
-    if (labels.contains('10bit')) value += 2;
-    if (median != null && !info.batch) {
-      value += size == null
-          ? -4
-          : (6 - 12 * (log(size / median) / ln2).abs()).clamp(-20, 6);
-    }
-    if (info.episodeConflict) value -= 400;
-    if (singleEpisode && info.batch) value -= 40;
-    return value;
-  }
-
   return {
     for (final MapEntry(key: id, value: (info, size)) in details.entries)
-      id: score(info, size),
+      id: _resourceScore(
+        info,
+        size,
+        preferred: preferred,
+        median: medians[info.quality],
+        singleEpisode: singleEpisode,
+      ),
   };
+}
+
+double _resourceScore(
+  ResourceTitleInfo info,
+  int? size, {
+  required String? preferred,
+  required int? median,
+  required bool singleEpisode,
+}) {
+  var value = switch (info.quality) {
+    '4K' => 300.0,
+    '1080p' => 200.0,
+    '720p' => 100.0,
+    _ => 80.0,
+  };
+  value += _subtitleScore(info, preferred);
+  value += _encodingScore(info.labels);
+  if (median != null && !info.batch) {
+    value += size == null
+        ? -4
+        : (6 - 12 * (log(size / median) / ln2).abs()).clamp(-20, 6);
+  }
+  if (info.episodeConflict) value -= 400;
+  if (singleEpisode && info.batch) value -= 40;
+  return value;
+}
+
+int _subtitleScore(ResourceTitleInfo info, String? preferred) {
+  final languages = info.languages;
+  final language = languages.contains(preferred)
+      ? 30
+      : languages.any((e) => e != '日文')
+      ? 18
+      : languages.isNotEmpty
+      ? 5
+      : 0;
+  final form = info.subtitleForms.contains('内封')
+      ? 10
+      : info.subtitleForms.isNotEmpty
+      ? 6
+      : 3;
+  return language + form;
+}
+
+int _encodingScore(List<String> labels) {
+  final source = labels.any((e) => e.startsWith('BD'))
+      ? 8
+      : labels.contains('WEB-DL')
+      ? 6
+      : labels.contains('WebRip')
+      ? 5
+      : 3;
+  final codec = labels.contains('HEVC')
+      ? 6
+      : labels.contains('AVC')
+      ? 4
+      : 3;
+  return source + codec + (labels.contains('10bit') ? 2 : 0);
 }
 
 final _sizeLabel = RegExp(

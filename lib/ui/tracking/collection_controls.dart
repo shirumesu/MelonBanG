@@ -68,48 +68,48 @@ class _StarRatingState extends State<StarRating> {
     _pick(math.max(n, 1));
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final empty = scheme.surfaceContainerHighest;
-    final shown = widget.enabled && hover > 0 ? hover : widget.value;
-    final stars = MouseRegion(
-      onExit: (_) => setState(() => hover = 0),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var n = 1; n <= 10; n++)
-            Semantics(
-              button: true,
-              label: '$n 分',
-              selected: widget.value == n,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                onEnter: (_) => setState(() => hover = n),
-                child: GestureDetector(
-                  onTap: () => _pick(n),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: .5),
-                    child: _Star(
-                      key: ValueKey(n == popped ? pops : 0),
-                      pop: n == popped && pops > 0,
-                      lifted: widget.enabled && hover == n,
-                      size: widget.size,
-                      color: n > shown
-                          ? empty
-                          : hover > 0 && widget.enabled
-                          ? gold.withValues(alpha: .6)
-                          : widget.enabled
-                          ? gold
-                          : gold.withValues(alpha: .35),
-                    ),
+  Color _starColor(int n, int shown) {
+    if (n > shown) return Theme.of(context).colorScheme.surfaceContainerHighest;
+    if (hover > 0 && widget.enabled) return gold.withValues(alpha: .6);
+    return widget.enabled ? gold : gold.withValues(alpha: .35);
+  }
+
+  Widget _stars(int shown) => MouseRegion(
+    onExit: (_) => setState(() => hover = 0),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var n = 1; n <= 10; n++)
+          Semantics(
+            button: true,
+            label: '$n 分',
+            selected: widget.value == n,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => hover = n),
+              child: GestureDetector(
+                onTap: () => _pick(n),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: .5),
+                  child: _Star(
+                    key: ValueKey(n == popped ? pops : 0),
+                    pop: n == popped && pops > 0,
+                    lifted: widget.enabled && hover == n,
+                    size: widget.size,
+                    color: _starColor(n, shown),
                   ),
                 ),
               ),
             ),
-        ],
-      ),
-    );
+          ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final shown = widget.enabled && hover > 0 ? hover : widget.value;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -149,7 +149,7 @@ class _StarRatingState extends State<StarRating> {
                       )
                     : null,
               ),
-              child: stars,
+              child: _stars(shown),
             ),
           ),
         ),

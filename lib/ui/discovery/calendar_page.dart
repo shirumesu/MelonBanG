@@ -74,6 +74,11 @@ class CalendarPage extends StatefulWidget {
   State<CalendarPage> createState() => _CalendarPageState();
 }
 
+typedef _DaySlots = ({
+  List<List<ScheduleSlot>> listed,
+  List<List<(ScheduleSlot, ScheduleFold)>> folded,
+});
+
 class _CalendarPageState extends State<CalendarPage> {
   int? day;
   ScheduleScope scope = ScheduleScope.all;
@@ -196,7 +201,7 @@ class _CalendarPageState extends State<CalendarPage> {
     builder: (context, _) => _page(context, widget.filter.value),
   );
 
-  Widget _page(BuildContext context, ScheduleFilter filter) {
+  Widget _page(BuildContext _, ScheduleFilter filter) {
     final now = DateTime.now();
     final week = widget.week?.monday == widget.monday ? widget.week : null;
     final start = DateTime.parse('${widget.monday}T00:00:00Z');
@@ -205,85 +210,25 @@ class _CalendarPageState extends State<CalendarPage> {
     final selected = day ?? (thisWeek ? todayIndex.clamp(0, 6) : 0);
     bool accepts(Subject subject) => filter.accepts(subject, now);
 
-    final listed = <List<ScheduleSlot>>[];
-    final folded = <List<(ScheduleSlot, ScheduleFold)>>[];
-    for (var i = 0; i < 7; i++) {
-      final shows = <ScheduleSlot>[];
-      final quiet = <(ScheduleSlot, ScheduleFold)>[];
-      for (final slot in week?.days[i] ?? const <ScheduleSlot>[]) {
-        if (!accepts(slot.subject)) continue;
-        final fold = filter.fold(
-          slot.subject,
-          now,
-          collected: widget.collectedIds.contains(slot.subject.id),
-        );
-        if (fold == null) {
-          shows.add(slot);
-        } else {
-          quiet.add((slot, fold));
-        }
-      }
-      listed.add(shows);
-      folded.add(quiet);
-    }
-    final days = [
-      for (var i = 0; i < 7; i++)
-        (
-          label: weekdayLabels[i],
-          date: start.add(Duration(days: i)),
-          today: thisWeek && i == todayIndex,
-          listed: listed[i],
-          folded: folded[i].length,
-          watching: listed[i]
-              .where((slot) => widget.watchingIds.contains(slot.subject.id))
-              .length,
-        ),
-    ];
+    final slots = _daySlots(week, filter, now);
+    final listed = slots.listed;
+    final days = _summaries(start, slots, today: thisWeek ? todayIndex : null);
     final heat = widget.heat?.monday == widget.monday ? widget.heat : null;
     final chart = week == null || heat == null
         ? const <ChartEntry>[]
         : weeklyChart(week, heat, accepts);
-    final heatFailed = heat == null && widget.heatError != null;
-    final weekFailed = week == null && !widget.loading && widget.error != null;
     final finales = week == null
         ? const <ScheduleSlot>[]
         : weekFinales(week, accepts);
-    final previous = _monday(-1);
-    final next = _monday(1);
-    final chartView = ChartView(
-      monday: widget.monday,
-      entries: chart,
-      comparable: heat != null && chartComparable(heat),
-      waiting:
-          !heatFailed &&
-          !weekFailed &&
-          (week == null || heat == null || heat.incomplete > 0),
-      error: heatFailed
-          ? widget.heatError
-          : weekFailed
-          ? widget.error
-          : null,
-      updatedAt: thisWeek ? heat?.generatedAt : null,
-      onRetry: heatFailed ? widget.onRetryHeat : widget.onRetry,
-      onPrevious: previous == null ? null : () => widget.onWeek(previous),
-      onNext: next == null ? null : () => widget.onWeek(next),
-    );
+    final chartView = _chartViewOf(week, heat, chart, thisWeek: thisWeek);
     _showChart(chartView);
 
-    final main = _dayBody(filter, week, selected, listed, folded, chart, now);
-    final side = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        WeeklyChartPanel(
-          view: chartView,
-          full: _chartView!,
-          onOpen: widget.onOpenSubject,
-        ),
-        if (finales.isNotEmpty) ...[
-          const SizedBox(height: Gap.lg),
-          WeekFinalesPanel(finales: finales, onOpen: widget.onOpenSubject),
-        ],
-      ],
+    final main = _dayBody(filter, week, selected, slots, chart, now);
+    final side = _WeekSide(
+      view: chartView,
+      full: _chartView!,
+      finales: finales,
+      onOpen: widget.onOpenSubject,
     );
     ScheduleFilterMenu filterMenu({bool iconOnly = false}) =>
         ScheduleFilterMenu(
@@ -305,15 +250,7 @@ class _CalendarPageState extends State<CalendarPage> {
           onNext: chartView.onNext,
           onThisWeek: thisWeek ? null : () => widget.onWeek(widget.thisMonday),
           scope: scope,
-          scopeCounts: {
-            for (final value in ScheduleScope.values)
-              value: listed[selected]
-                  .where(
-                    (slot) =>
-                        value.includes(slot.subject, now, widget.watchingIds),
-                  )
-                  .length,
-          },
+          scopeCounts: _scopeCounts(listed[selected], now),
           onScope: _selectScope,
           filter: filterMenu(),
         ),
@@ -332,67 +269,161 @@ class _CalendarPageState extends State<CalendarPage> {
             ),
           ),
         const SizedBox(height: Gap.xl),
-        LayoutBuilder(
-          key: _bodyKey,
-          builder: (context, constraints) => constraints.maxWidth >= 1000
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: main),
-                    const SizedBox(width: Gap.xl),
-                    SizedBox(width: 340, child: side),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    main,
-                    const SizedBox(height: Gap.xl),
-                    side,
-                  ],
-                ),
-        ),
+        _bodyLayout(main, side),
       ],
     );
-    final duration = motionDuration(context, 160);
     return Stack(
-      children: [
-        page,
-        Positioned(
-          top: Gap.sm,
-          left: pageGutter,
-          right: pageGutter,
-          child: ExcludeFocus(
-            excluding: !compact,
-            child: IgnorePointer(
-              ignoring: !compact,
-              child: AnimatedSlide(
-                offset: compact ? Offset.zero : const Offset(0, -.25),
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                child: AnimatedOpacity(
-                  opacity: compact ? 1 : 0,
-                  duration: duration,
-                  child: ScheduleCompactBar(
-                    days: days,
-                    selected: selected,
-                    onSelect: (value) {
-                      _selectDay(value);
-                      _revealBody();
-                    },
-                    scope: scope,
-                    onScope: (value) {
-                      _selectScope(value);
-                      _revealBody();
-                    },
-                    filter: filterMenu(iconOnly: true),
-                  ),
-                ),
+      children: [page, _compactBar(days, selected, filterMenu(iconOnly: true))],
+    );
+  }
+
+  /// Each day's shows the filter lets through: listed ones, and those it
+  /// folds away with why.
+  _DaySlots _daySlots(ScheduleWeek? week, ScheduleFilter filter, DateTime now) {
+    final listed = <List<ScheduleSlot>>[];
+    final folded = <List<(ScheduleSlot, ScheduleFold)>>[];
+    for (var i = 0; i < 7; i++) {
+      final shows = <ScheduleSlot>[];
+      final quiet = <(ScheduleSlot, ScheduleFold)>[];
+      for (final slot in week?.days[i] ?? const <ScheduleSlot>[]) {
+        if (!filter.accepts(slot.subject, now)) continue;
+        final fold = filter.fold(
+          slot.subject,
+          now,
+          collected: widget.collectedIds.contains(slot.subject.id),
+        );
+        if (fold == null) {
+          shows.add(slot);
+        } else {
+          quiet.add((slot, fold));
+        }
+      }
+      listed.add(shows);
+      folded.add(quiet);
+    }
+    return (listed: listed, folded: folded);
+  }
+
+  List<ScheduleDaySummary> _summaries(
+    DateTime start,
+    _DaySlots slots, {
+    required int? today,
+  }) => [
+    for (var i = 0; i < 7; i++)
+      (
+        label: weekdayLabels[i],
+        date: start.add(Duration(days: i)),
+        today: i == today,
+        listed: slots.listed[i],
+        folded: slots.folded[i].length,
+        watching: slots.listed[i]
+            .where((slot) => widget.watchingIds.contains(slot.subject.id))
+            .length,
+      ),
+  ];
+
+  ChartView _chartViewOf(
+    ScheduleWeek? week,
+    WeekHeat? heat,
+    List<ChartEntry> chart, {
+    required bool thisWeek,
+  }) {
+    final heatFailed = heat == null && widget.heatError != null;
+    final weekFailed = week == null && !widget.loading && widget.error != null;
+    final previous = _monday(-1);
+    final next = _monday(1);
+    return ChartView(
+      monday: widget.monday,
+      entries: chart,
+      comparable: heat != null && chartComparable(heat),
+      waiting:
+          !heatFailed &&
+          !weekFailed &&
+          (week == null || heat == null || heat.incomplete > 0),
+      error: heatFailed
+          ? widget.heatError
+          : weekFailed
+          ? widget.error
+          : null,
+      updatedAt: thisWeek ? heat?.generatedAt : null,
+      onRetry: heatFailed ? widget.onRetryHeat : widget.onRetry,
+      onPrevious: previous == null ? null : () => widget.onWeek(previous),
+      onNext: next == null ? null : () => widget.onWeek(next),
+    );
+  }
+
+  Map<ScheduleScope, int> _scopeCounts(
+    List<ScheduleSlot> listed,
+    DateTime now,
+  ) => {
+    for (final value in ScheduleScope.values)
+      value: listed
+          .where(
+            (slot) => value.includes(slot.subject, now, widget.watchingIds),
+          )
+          .length,
+  };
+
+  Widget _bodyLayout(Widget main, Widget side) => LayoutBuilder(
+    key: _bodyKey,
+    builder: (context, constraints) => constraints.maxWidth >= 1000
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: main),
+              const SizedBox(width: Gap.xl),
+              SizedBox(width: 340, child: side),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              main,
+              const SizedBox(height: Gap.xl),
+              side,
+            ],
+          ),
+  );
+
+  Widget _compactBar(
+    List<ScheduleDaySummary> days,
+    int selected,
+    ScheduleFilterMenu filter,
+  ) {
+    final duration = motionDuration(context, 160);
+    return Positioned(
+      top: Gap.sm,
+      left: pageGutter,
+      right: pageGutter,
+      child: ExcludeFocus(
+        excluding: !compact,
+        child: IgnorePointer(
+          ignoring: !compact,
+          child: AnimatedSlide(
+            offset: compact ? Offset.zero : const Offset(0, -.25),
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            child: AnimatedOpacity(
+              opacity: compact ? 1 : 0,
+              duration: duration,
+              child: ScheduleCompactBar(
+                days: days,
+                selected: selected,
+                onSelect: (value) {
+                  _selectDay(value);
+                  _revealBody();
+                },
+                scope: scope,
+                onScope: (value) {
+                  _selectScope(value);
+                  _revealBody();
+                },
+                filter: filter,
               ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -400,8 +431,7 @@ class _CalendarPageState extends State<CalendarPage> {
     ScheduleFilter filter,
     ScheduleWeek? week,
     int selected,
-    List<List<ScheduleSlot>> listed,
-    List<List<(ScheduleSlot, ScheduleFold)>> folded,
+    _DaySlots slots,
     List<ChartEntry> chart,
     DateTime now,
   ) {
@@ -416,6 +446,7 @@ class _CalendarPageState extends State<CalendarPage> {
     }
     final all = week.days[selected];
     if (all.isEmpty) return const EmptyState(text: '本日没有番剧放送');
+    final (:listed, :folded) = slots;
     if (listed[selected].isEmpty && folded[selected].isEmpty) {
       return _filteredOut(filter, all, now);
     }
@@ -493,4 +524,30 @@ class _CalendarPageState extends State<CalendarPage> {
       actionLabel: onlyAdult ? '显示 R18' : '清除筛选',
     );
   }
+}
+
+/// The chart beside the day, and the week's finales under it.
+class _WeekSide extends StatelessWidget {
+  const _WeekSide({
+    required this.view,
+    required this.full,
+    required this.finales,
+    required this.onOpen,
+  });
+  final ChartView view;
+  final ValueNotifier<ChartView> full;
+  final List<ScheduleSlot> finales;
+  final ValueChanged<Subject> onOpen;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      WeeklyChartPanel(view: view, full: full, onOpen: onOpen),
+      if (finales.isNotEmpty) ...[
+        const SizedBox(height: Gap.lg),
+        WeekFinalesPanel(finales: finales, onOpen: onOpen),
+      ],
+    ],
+  );
 }

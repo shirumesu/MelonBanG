@@ -117,20 +117,18 @@ class _DownloadsPageState extends State<DownloadsPage> {
   }
 
   Future<void> _remove(DownloadTask task) async {
-    final remove = await showConfirmDialog(
-      context,
+    final remove = await ConfirmDialog(
       title: '删除缓存？',
       message: '将删除下载任务及本机缓存文件：${task.title}',
       confirmLabel: '删除',
       destructive: true,
-    );
+    ).show(context);
     if (remove) await _perform(() => widget.downloads.remove(task.id));
   }
 
   /// Deletes one video of a finished batch.
   Future<void> _removeFile(DownloadTask task, DownloadFile file) async {
-    final remove = await showConfirmDialog(
-      context,
+    final remove = await ConfirmDialog(
       title: '删除这个视频？',
       message: [
         '将删除本机文件：${file.name}',
@@ -138,7 +136,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       ].join('\n'),
       confirmLabel: '删除',
       destructive: true,
-    );
+    ).show(context);
     if (remove) {
       await _perform(() => widget.downloads.removeFiles(task.id, {file.id}));
     }
@@ -146,13 +144,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   /// Deletes every cache of an entry.
   Future<void> _removeEntry(String title, List<DownloadTask> tasks) async {
-    final remove = await showConfirmDialog(
-      context,
+    final remove = await ConfirmDialog(
       title: '删除这部番的全部缓存？',
       message: '将删除「$title」的 ${tasks.length} 项缓存及其本机文件',
       confirmLabel: '删除',
       destructive: true,
-    );
+    ).show(context);
     if (remove) await _removeAll(tasks.map((task) => task.id), const {});
   }
 
@@ -161,8 +158,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
   Future<void> _removeSelected(TransferSnapshot snapshot) async {
     final tasks = {for (final task in snapshot.tasks) task.id: task};
     final (tasks: whole, :files) = selection.resolve(tasks);
-    final remove = await showConfirmDialog(
-      context,
+    final remove = await ConfirmDialog(
       title: '删除所选缓存？',
       message: [
         '将删除所选的 ${selection.length} 项及其本机缓存文件',
@@ -170,7 +166,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       ].join('\n'),
       confirmLabel: '删除',
       destructive: true,
-    );
+    ).show(context);
     if (!remove || !mounted) return;
     setState(selection.clear);
     await _removeAll(whole, files);
@@ -437,41 +433,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
     List<DownloadTask> visible,
   ) {
     final tasks = snapshot.tasks;
-    final subscriptions = widget.subscriptions;
-    final speed = tasks.fold<int>(0, (sum, t) => sum + t.downloadSpeed);
-    // A subject's tasks, however they were cached, form one entry.
-    final entries = <List<DownloadTask>>[];
-    final bySubject = <int, List<DownloadTask>>{};
-    for (final task in visible) {
-      if (task.subjectId case final id?) {
-        if (bySubject[id] case final entry?) {
-          entry.add(task);
-          continue;
-        }
-        entries.add(bySubject[id] = [task]);
-      } else {
-        entries.add([task]);
-      }
-    }
-    bool complete(List<DownloadTask> entry) => entry.every((t) => t.complete);
-    // Subscriptions needing the user lead their group.
-    final warned = <int?, bool>{};
-    bool warns(List<DownloadTask> entry) => warned[entry.first.subjectId] ??=
-        switch (subscriptions.subscriptions[entry.first.subjectId]) {
-          final subscription? => subscriptions.issueOf(subscription) != null,
-          null => false,
-        };
-    List<List<DownloadTask>> leading(Iterable<List<DownloadTask>> group) => [
-      ...group.where(warns),
-      ...group.where((entry) => !warns(entry)),
-    ];
-    final active = leading(entries.where((e) => !complete(e)));
-    final cached = leading(entries.where(complete));
+    final (:active, :cached) = _entries(visible);
     // Subscribed shows yet to cache anything have a group of their own;
     // the 订阅中 filter shows them with the subscribed shows' caches.
     final waiting = [
       if ((filter == '全部' || filter == '订阅中') && statusFilter == '全部状态')
-        for (final subscription in subscriptions.subscriptions.values)
+        for (final subscription in widget.subscriptions.subscriptions.values)
           if (!tasks.any((task) => task.subjectId == subscription.subjectId))
             subscription,
     ];
@@ -480,59 +447,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
       ('订阅中', const <List<DownloadTask>>[], waiting),
       ('已缓存', cached, const <Subscription>[]),
     ].where((group) => group.$2.isNotEmpty || group.$3.isNotEmpty).toList();
-    // Entries joining a group once the page shows some fade in, such as a
-    // task that finished moving to 已缓存.
-    final hadEntries = shown.values.any((ids) => ids.isNotEmpty);
-    final arriving = <String>{};
-    for (final (name, group) in [('进行中', active), ('已缓存', cached)]) {
-      final ids = shown.putIfAbsent(name, () => {});
-      final current = group.map(_entryId).toSet();
-      if (hadEntries) arriving.addAll(current.difference(ids));
-      ids
-        ..clear()
-        ..addAll(current);
-    }
+    final arriving = _arrivals(active: active, cached: cached);
     return PageScroll(
       children: [
         const SectionTitle(title: '缓存'),
-        Wrap(
-          spacing: Gap.md,
-          runSpacing: Gap.md,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SizedBox(
-              width: 386,
-              child: MelonSegmentedControl<String>(
-                options: const {
-                  '全部': '全部',
-                  '进行中': '进行中',
-                  '订阅中': '订阅中',
-                  '已缓存': '已缓存',
-                },
-                value: filter,
-                onChanged: (value) => setState(() => filter = value),
-              ),
-            ),
-            MelonChoiceMenu<String>(
-              options: const {
-                '全部状态': '全部状态',
-                '已暂停': '已暂停',
-                '失败': '失败',
-                '做种中': '做种中',
-              },
-              value: statusFilter,
-              onSelected: (value) => setState(() => statusFilter = value),
-            ),
-            if (speed > 0)
-              Text(
-                '↓ ${ByteUnitsScope.of(context).rate(speed)}',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontSize: FontSize.small,
-                ),
-              ),
-          ],
-        ),
+        _filters(context, tasks),
         // A transfer that could not start; the others work on.
         for (final issue in widget.downloads.downloads.failures.values)
           Padding(
@@ -540,43 +459,18 @@ class _DownloadsPageState extends State<DownloadsPage> {
             child: InlineIssue('$issue，这类缓存暂时不能下载或播放，重新启动应用后再试'),
           ),
         if (filter != '全部' && groups.isNotEmpty) const SizedBox(height: Gap.lg),
-        for (final group in groups) ...[
+        for (final (name, entries, subscriptions) in groups) ...[
           if (filter == '全部')
             SectionTitle(
-              title: '${group.$1} ${group.$2.length + group.$3.length}',
+              title: '$name ${entries.length + subscriptions.length}',
             ),
-          for (final subscription in group.$3)
+          for (final subscription in subscriptions)
             Padding(
               key: ValueKey('subscription:${subscription.subjectId}'),
               padding: const EdgeInsets.only(bottom: Gap.md),
               child: _waiting(subscription),
             ),
-          if (group.$2.isNotEmpty) ...[
-            PageSliver(
-              child: SliverList.builder(
-                itemCount: group.$2.length,
-                // Entries keep their state when others join or leave.
-                findChildIndexCallback: (key) {
-                  final index = group.$2.indexWhere(
-                    (entry) => key == ValueKey(_entryId(entry)),
-                  );
-                  return index < 0 ? null : index;
-                },
-                itemBuilder: (context, index) {
-                  final id = _entryId(group.$2[index]);
-                  return MotionSlide(
-                    key: ValueKey(id),
-                    index: index,
-                    enter: arriving.contains(id),
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: Gap.md),
-                      child: _entry(context, snapshot, group.$2[index]),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
+          if (entries.isNotEmpty) _entryList(snapshot, entries, arriving),
         ],
         if (visible.isEmpty && waiting.isEmpty)
           EmptyState(
@@ -596,6 +490,135 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
+  /// The [visible] tasks as entries, unfinished ones apart from those all
+  /// cached.
+  ({List<List<DownloadTask>> active, List<List<DownloadTask>> cached}) _entries(
+    List<DownloadTask> visible,
+  ) {
+    // A subject's tasks, however they were cached, form one entry.
+    final entries = <List<DownloadTask>>[];
+    final bySubject = <int, List<DownloadTask>>{};
+    for (final task in visible) {
+      if (task.subjectId case final id?) {
+        if (bySubject[id] case final entry?) {
+          entry.add(task);
+          continue;
+        }
+        entries.add(bySubject[id] = [task]);
+      } else {
+        entries.add([task]);
+      }
+    }
+    final subscriptions = widget.subscriptions;
+    bool complete(List<DownloadTask> entry) => entry.every((t) => t.complete);
+    // Subscriptions needing the user lead their group.
+    final warned = <int?, bool>{};
+    bool warns(List<DownloadTask> entry) => warned[entry.first.subjectId] ??=
+        switch (subscriptions.subscriptions[entry.first.subjectId]) {
+          final subscription? => subscriptions.issueOf(subscription) != null,
+          null => false,
+        };
+    List<List<DownloadTask>> leading(Iterable<List<DownloadTask>> group) => [
+      ...group.where(warns),
+      ...group.where((entry) => !warns(entry)),
+    ];
+    return (
+      active: leading(entries.where((e) => !complete(e))),
+      cached: leading(entries.where(complete)),
+    );
+  }
+
+  /// Entries joining a group once the page shows some fade in, such as a
+  /// task that finished moving to 已缓存.
+  Set<String> _arrivals({
+    required List<List<DownloadTask>> active,
+    required List<List<DownloadTask>> cached,
+  }) {
+    final hadEntries = shown.values.any((ids) => ids.isNotEmpty);
+    final arriving = <String>{};
+    for (final (name, group) in [('进行中', active), ('已缓存', cached)]) {
+      final ids = shown.putIfAbsent(name, () => {});
+      final current = group.map(_entryId).toSet();
+      if (hadEntries) arriving.addAll(current.difference(ids));
+      ids
+        ..clear()
+        ..addAll(current);
+    }
+    return arriving;
+  }
+
+  /// The group and state filters, with the total download speed.
+  Widget _filters(BuildContext context, List<DownloadTask> tasks) {
+    final speed = tasks.fold<int>(0, (sum, t) => sum + t.downloadSpeed);
+    return Wrap(
+      spacing: Gap.md,
+      runSpacing: Gap.md,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SizedBox(
+          width: 386,
+          child: MelonSegmentedControl<String>(
+            options: const {
+              '全部': '全部',
+              '进行中': '进行中',
+              '订阅中': '订阅中',
+              '已缓存': '已缓存',
+            },
+            value: filter,
+            onChanged: (value) => setState(() => filter = value),
+          ),
+        ),
+        MelonChoiceMenu<String>(
+          options: const {
+            '全部状态': '全部状态',
+            '已暂停': '已暂停',
+            '失败': '失败',
+            '做种中': '做种中',
+          },
+          value: statusFilter,
+          onSelected: (value) => setState(() => statusFilter = value),
+        ),
+        if (speed > 0)
+          Text(
+            '↓ ${ByteUnitsScope.of(context).rate(speed)}',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.primary,
+              fontSize: FontSize.small,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _entryList(
+    TransferSnapshot snapshot,
+    List<List<DownloadTask>> entries,
+    Set<String> arriving,
+  ) => PageSliver(
+    child: SliverList.builder(
+      itemCount: entries.length,
+      // Entries keep their state when others join or leave.
+      findChildIndexCallback: (key) {
+        final index = entries.indexWhere(
+          (entry) => key == ValueKey(_entryId(entry)),
+        );
+        return index < 0 ? null : index;
+      },
+      itemBuilder: (context, index) {
+        final id = _entryId(entries[index]);
+        return MotionSlide(
+          key: ValueKey(id),
+          index: index,
+          enter: arriving.contains(id),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: Gap.md),
+            child: _entry(context, snapshot, entries[index]),
+          ),
+        );
+      },
+    ),
+  );
+
   /// A subject's entry keeps its subject's key as tasks join it.
   static String _entryOf(DownloadTask task) => switch (task.subjectId) {
     final id? => 'subject:$id',
@@ -612,24 +635,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final subjectId = tasks.first.subjectId;
     if (subjectId != null) _loadSubject(subjectId);
     return _group(context, snapshot, subjects[subjectId], tasks);
-  }
-
-  /// How many episodes [tasks] hold: two files of one episode count once,
-  /// and a batch counts the episodes its videos hold. Videos of no known
-  /// episode count one each.
-  static int _episodeCount(Subject? subject, Iterable<DownloadTask> tasks) {
-    final known = <int>{};
-    var unknown = 0;
-    for (final task in tasks) {
-      final episodes = subject == null
-          ? const <int>{}
-          : taskEpisodeIds(subject, task);
-      if (episodes.isEmpty) {
-        unknown += task.videos.length > 1 ? task.videos.length : 1;
-      }
-      known.addAll(episodes);
-    }
-    return known.length + unknown;
   }
 
   /// Starts or continues watching an entry: the subject's cache from where
@@ -729,26 +734,153 @@ class _DownloadsPageState extends State<DownloadsPage> {
     Subject? subject,
     List<DownloadTask> tasks,
   ) {
-    final subjectId = tasks.first.subjectId;
     final key = _entryId(tasks);
     final open = expanded.contains(key);
     final ordered = _ordered(subject, tasks);
-    final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
-    final units = ByteUnitsScope.of(context);
-    final lone = tasks.length == 1 ? tasks.single : null;
-    final complete = tasks.where((t) => t.complete);
-    final done = complete.length;
-    final failed = tasks.where((t) => t.status == DownloadStatus.failed).length;
-    final ongoing = tasks.length - done - failed;
-    final episodes = _episodeCount(subject, complete);
-    final size = complete.fold<int>(0, (sum, t) => sum + t.totalBytes);
-    final speed = tasks.fold<int>(0, (sum, t) => sum + t.downloadSpeed);
     final title = subject?.title ?? ordered.first.title;
-    final subscription = _subscription(subjectId);
-    void openSubject() => widget.onOpenSubject(subjectId!);
     void toggleOpen() =>
         setState(() => open ? expanded.remove(key) : expanded.add(key));
+    return MelonPanel(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            customBorder: CardTheme.of(context).shape,
+            onTap: toggleOpen,
+            onSecondaryTapUp: (details) =>
+                _entryMenu(details.globalPosition, snapshot, title, tasks),
+            child: Padding(
+              padding: const EdgeInsets.all(Gap.lg),
+              child: _entryCard(
+                subject,
+                ordered,
+                title: title,
+                open: open,
+                onToggleOpen: toggleOpen,
+              ),
+            ),
+          ),
+          MotionReveal(
+            visible: open,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Divider(
+                  height: 1,
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Gap.sm,
+                    Gap.xs,
+                    Gap.sm,
+                    Gap.sm,
+                  ),
+                  child: _entryRows(snapshot, subject, key, ordered),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The entry's cover, title and state with its buttons, and a lone task's
+  /// issues while the entry is closed.
+  Widget _entryCard(
+    Subject? subject,
+    List<DownloadTask> ordered, {
+    required String title,
+    required bool open,
+    required VoidCallback onToggleOpen,
+  }) {
+    final subjectId = ordered.first.subjectId;
+    final lone = ordered.length == 1 ? ordered.single : null;
+    final subscription = _subscription(subjectId);
+    void openSubject() => widget.onOpenSubject(subjectId!);
+    final loneIssues = [
+      if (lone != null && !open) ...[
+        if (lone.errorMessage ?? lone.persistenceError case final issue?)
+          InlineIssue(issue),
+        if (stalledHint(lone) case final hint?)
+          InlineIssue(hint, tone: NoticeTone.warning),
+      ],
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _SubjectCoverLink(
+              url: subject?.coverUrl ?? ordered.first.coverUrl,
+              title: title,
+              id: subjectId ?? 0,
+              onOpen: subjectId == null ? null : openSubject,
+            ),
+            const SizedBox(width: Gap.lg),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _SubjectTitleLink(
+                    title: title,
+                    onOpen: subjectId == null ? null : openSubject,
+                  ),
+                  const SizedBox(height: Gap.sm),
+                  if (lone != null)
+                    DownloadTaskStatus(task: lone, details: true, size: true)
+                  else
+                    _EntryCounts(subject: subject, tasks: ordered),
+                  if (subscription case (final status, _)) ...[
+                    const SizedBox(height: Gap.xs),
+                    status,
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: Gap.md),
+            // Buttons of different heights centre on one line.
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (subscription case (_, final button)) button,
+                _watchButton(subject, ordered),
+                if (lone?.toggle != null) ...[
+                  const SizedBox(width: Gap.sm),
+                  DownloadToggleButton(
+                    task: lone!,
+                    onToggle: _toggle,
+                    labelled: true,
+                  ),
+                ],
+                IconButton(
+                  tooltip: open ? '收起' : '展开剧集',
+                  onPressed: onToggleOpen,
+                  icon: ExpandChevron(open: open),
+                ),
+              ],
+            ),
+          ],
+        ),
+        for (final issue in loneIssues)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.md),
+            child: issue,
+          ),
+      ],
+    );
+  }
+
+  /// An open entry's rows: each task, then the videos of a batch.
+  Widget _entryRows(
+    TransferSnapshot snapshot,
+    Subject? subject,
+    String key,
+    List<DownloadTask> ordered,
+  ) {
     final videos = {
       for (final task in ordered)
         if (task.videos.length > 1) task.id: _batchVideos(subject, task),
@@ -763,187 +895,37 @@ class _DownloadsPageState extends State<DownloadsPage> {
             (task: task.id, file: file.id),
       ],
     ];
-    final loneIssues = [
-      if (lone != null && !open) ...[
-        if (lone.errorMessage ?? lone.persistenceError case final issue?)
-          InlineIssue(issue),
-        if (stalledHint(lone) case final hint?)
-          InlineIssue(hint, tone: NoticeTone.warning),
-      ],
-    ];
-    return MelonPanel(
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            customBorder: CardTheme.of(context).shape,
-            onTap: toggleOpen,
-            onSecondaryTapUp: (details) =>
-                _entryMenu(details.globalPosition, snapshot, title, tasks),
-            child: Padding(
-              padding: const EdgeInsets.all(Gap.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _SubjectCoverLink(
-                        url: subject?.coverUrl ?? ordered.first.coverUrl,
-                        title: title,
-                        id: subjectId ?? 0,
-                        onOpen: subjectId == null ? null : openSubject,
-                      ),
-                      const SizedBox(width: Gap.lg),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _SubjectTitleLink(
-                              title: title,
-                              onOpen: subjectId == null ? null : openSubject,
-                            ),
-                            const SizedBox(height: Gap.sm),
-                            if (lone != null)
-                              DownloadTaskStatus(
-                                task: lone,
-                                details: true,
-                                size: true,
-                              )
-                            else
-                              Wrap(
-                                spacing: Gap.sm,
-                                runSpacing: Gap.xs,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  if (done == tasks.length)
-                                    Text('$episodes 话', style: small)
-                                  else if (done > 0)
-                                    MelonBadge('已缓存 $episodes 话', color: sky),
-                                  if (ongoing > 0) MelonBadge('进行中 $ongoing'),
-                                  if (failed > 0)
-                                    MelonBadge(
-                                      '需要重试 $failed',
-                                      color: toneColor(
-                                        context,
-                                        NoticeTone.failed,
-                                      ),
-                                    ),
-                                  if (size > 0)
-                                    Text(units.format(size), style: small),
-                                  if (speed > 0)
-                                    Text(
-                                      '↓ ${units.rate(speed)}',
-                                      style: small,
-                                    ),
-                                ],
-                              ),
-                            if (subscription case (final status, _)) ...[
-                              const SizedBox(height: Gap.xs),
-                              status,
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: Gap.md),
-                      // Buttons of different heights centre on one line.
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (subscription case (_, final button)) button,
-                          _watchButton(subject, ordered),
-                          if (lone?.toggle != null) ...[
-                            const SizedBox(width: Gap.sm),
-                            DownloadToggleButton(
-                              task: lone!,
-                              onToggle: _toggle,
-                              labelled: true,
-                            ),
-                          ],
-                          IconButton(
-                            tooltip: open ? '收起' : '展开剧集',
-                            onPressed: toggleOpen,
-                            icon: ExpandChevron(open: open),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  for (final issue in loneIssues)
-                    Padding(
-                      padding: const EdgeInsets.only(top: Gap.md),
-                      child: issue,
-                    ),
-                ],
-              ),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final task in ordered) ...[
+          CacheTaskRow(
+            task: task,
+            label: _episodeLabel(subject, task),
+            selected: selection.contains((task: task.id, file: null)),
+            onTap: () => _click(key, rows, (task: task.id, file: null)),
+            onMenu: (position) => _rowMenu(position, snapshot, key, task),
+            onToggle: _toggle,
+            onPlay: widget.onPlay,
+            onRemove: () => _remove(task),
           ),
-          MotionReveal(
-            visible: open,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Divider(height: 1, color: scheme.outlineVariant),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Gap.sm,
-                    Gap.xs,
-                    Gap.sm,
-                    Gap.sm,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final task in ordered) ...[
-                        CacheTaskRow(
-                          task: task,
-                          label: _episodeLabel(subject, task),
-                          selected: selection.contains((
-                            task: task.id,
-                            file: null,
-                          )),
-                          onTap: () =>
-                              _click(key, rows, (task: task.id, file: null)),
-                          onMenu: (position) =>
-                              _rowMenu(position, snapshot, key, task),
-                          onToggle: _toggle,
-                          onPlay: widget.onPlay,
-                          onRemove: () => _remove(task),
-                        ),
-                        for (final (file, label)
-                            in videos[task.id] ??
-                                const <(DownloadFile, String)>[])
-                          CacheVideoRow(
-                            task: task,
-                            file: file,
-                            label: label,
-                            selected: selection.contains((
-                              task: task.id,
-                              file: file.id,
-                            )),
-                            onTap: task.complete
-                                ? () => _click(key, rows, (
-                                    task: task.id,
-                                    file: file.id,
-                                  ))
-                                : null,
-                            onMenu: (position) =>
-                                _rowMenu(position, snapshot, key, task, file),
-                            onPlay: widget.onPlay,
-                            onRemove: task.complete
-                                ? () => _removeFile(task, file)
-                                : null,
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
+          for (final (file, label)
+              in videos[task.id] ?? const <(DownloadFile, String)>[])
+            CacheVideoRow(
+              task: task,
+              file: file,
+              label: label,
+              selected: selection.contains((task: task.id, file: file.id)),
+              onTap: task.complete
+                  ? () => _click(key, rows, (task: task.id, file: file.id))
+                  : null,
+              onMenu: (position) =>
+                  _rowMenu(position, snapshot, key, task, file),
+              onPlay: widget.onPlay,
+              onRemove: task.complete ? () => _removeFile(task, file) : null,
             ),
-          ),
         ],
-      ),
+      ],
     );
   }
 
@@ -979,6 +961,64 @@ class _DownloadsPageState extends State<DownloadsPage> {
           button,
         ],
       ),
+    );
+  }
+}
+
+/// How far an entry of several tasks is: the episodes cached, the tasks
+/// still going or failed, the size cached and the speed.
+class _EntryCounts extends StatelessWidget {
+  const _EntryCounts({required this.subject, required this.tasks});
+  final Subject? subject;
+  final List<DownloadTask> tasks;
+
+  /// How many episodes [tasks] hold: two files of one episode count once,
+  /// and a batch counts the episodes its videos hold. Videos of no known
+  /// episode count one each.
+  static int _episodeCount(Subject? subject, Iterable<DownloadTask> tasks) {
+    final known = <int>{};
+    var unknown = 0;
+    for (final task in tasks) {
+      final episodes = subject == null
+          ? const <int>{}
+          : taskEpisodeIds(subject, task);
+      if (episodes.isEmpty) {
+        unknown += task.videos.length > 1 ? task.videos.length : 1;
+      }
+      known.addAll(episodes);
+    }
+    return known.length + unknown;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    final units = ByteUnitsScope.of(context);
+    final complete = tasks.where((t) => t.complete);
+    final done = complete.length;
+    final failed = tasks.where((t) => t.status == DownloadStatus.failed).length;
+    final ongoing = tasks.length - done - failed;
+    final episodes = _episodeCount(subject, complete);
+    final size = complete.fold<int>(0, (sum, t) => sum + t.totalBytes);
+    final speed = tasks.fold<int>(0, (sum, t) => sum + t.downloadSpeed);
+    return Wrap(
+      spacing: Gap.sm,
+      runSpacing: Gap.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (done == tasks.length)
+          Text('$episodes 话', style: small)
+        else if (done > 0)
+          MelonBadge('已缓存 $episodes 话', color: sky),
+        if (ongoing > 0) MelonBadge('进行中 $ongoing'),
+        if (failed > 0)
+          MelonBadge(
+            '需要重试 $failed',
+            color: toneColor(context, NoticeTone.failed),
+          ),
+        if (size > 0) Text(units.format(size), style: small),
+        if (speed > 0) Text('↓ ${units.rate(speed)}', style: small),
+      ],
     );
   }
 }

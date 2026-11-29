@@ -788,46 +788,57 @@ Future<T?> showMelonDialog<T>({
   builder: (context) => _DialogMotion(child: builder(context)),
 );
 
-/// Asks to confirm [title], with [message] or [content]; true only when
-/// confirmed. [destructive] is for what cannot be undone: confirming is red
-/// and cancelling takes the focus, so Enter changes nothing.
-Future<bool> showConfirmDialog(
-  BuildContext context, {
-  required String title,
-  required String confirmLabel,
-  String? message,
-  Widget? content,
-  String cancelLabel = '取消',
-  bool destructive = false,
-  bool enabled = true,
-  double width = 420,
-}) async {
-  assert(
-    (message == null) != (content == null),
-    'Provide either message or content, not both',
+/// Asks to confirm [title], with [message] or [content]; [show] completes
+/// with true only when confirmed. [destructive] is for what cannot be undone:
+/// confirming is red and cancelling takes the focus, so Enter changes nothing.
+class ConfirmDialog extends StatelessWidget {
+  const ConfirmDialog({
+    required this.title,
+    required this.confirmLabel,
+    this.message,
+    this.content,
+    this.destructive = false,
+    this.enabled = true,
+    super.key,
+  }) : assert(
+         (message == null) != (content == null),
+         'Provide either message or content, not both',
+       );
+
+  final String title;
+  final String confirmLabel;
+  final String? message;
+  final Widget? content;
+  final bool destructive;
+  final bool enabled;
+
+  Future<bool> show(BuildContext context) async {
+    final confirmed = await showMelonDialog<bool>(
+      context: context,
+      builder: (context) => this,
+    );
+    return confirmed ?? false;
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(title),
+    content: SizedBox(width: 420, child: content ?? Text(message!)),
+    actions: [
+      TextButton(
+        autofocus: destructive,
+        onPressed: () => Navigator.pop(context, false),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        style: destructive
+            ? destructiveButtonStyle(Theme.of(context).colorScheme)
+            : null,
+        onPressed: enabled ? () => Navigator.pop(context, true) : null,
+        child: Text(confirmLabel),
+      ),
+    ],
   );
-  final confirmed = await showMelonDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: SizedBox(width: width, child: content ?? Text(message!)),
-      actions: [
-        TextButton(
-          autofocus: destructive,
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(cancelLabel),
-        ),
-        FilledButton(
-          style: destructive
-              ? destructiveButtonStyle(Theme.of(context).colorScheme)
-              : null,
-          onPressed: enabled ? () => Navigator.pop(context, true) : null,
-          child: Text(confirmLabel),
-        ),
-      ],
-    ),
-  );
-  return confirmed ?? false;
 }
 
 /// A dialog's title row with a close button at its end.

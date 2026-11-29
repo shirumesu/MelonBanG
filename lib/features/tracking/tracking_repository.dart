@@ -149,41 +149,21 @@ class TrackingRepository {
       final status = change.status;
       final comment = change.comment;
       final tags = change.tags;
-      var score = change.score;
       final completeEpisodes = change.completeEpisodes;
       final current =
           await store.get(_collection(user), '$subjectId') ??
           _row(await catalog.subject(subjectId));
       if (_closed || user != account.userId) throw StateError('账号已经切换');
-      if ((status?.key ?? current['status'] ?? 'wish') == 'wish') {
-        if (status == CollectionStatus.wish &&
-            number(current['userScore']) > 0) {
-          _heldScores['$user:$subjectId'] = number(current['userScore'])
-              .toInt();
-          score = 0;
-        }
-      } else if (score != null) {
-        _heldScores.remove('$user:$subjectId');
-      } else if (current['status'] == 'wish') {
-        // Leaving wish restores the score Bangumi made us clear on entering it.
-        score = _heldScores.remove('$user:$subjectId');
-      }
+      final score = _scoreToSend(user, subjectId, change, current);
       final fields = {
         'type': ?status?.remoteValue,
         'rate': ?score,
         'tags': ?tags,
         'comment': ?comment,
       };
-      var episodeIds = <int>[];
-      if (completeEpisodes) {
-        final detail = await catalog.subject(subjectId);
-        episodeIds = detail.episodes
-            .where((episode) => episode.main && episode.id > 0)
-            .map((episode) => episode.id)
-            .toSet()
-            .toList();
-        if (_closed || user != account.userId) throw StateError('账号已经切换');
-      }
+      final episodeIds = completeEpisodes
+          ? await _mainEpisodeIds(user, subjectId)
+          : <int>[];
       if (fields.isEmpty && !completeEpisodes) return;
       await _apply(
         user,
@@ -195,8 +175,7 @@ class TrackingRepository {
         () async => [
           if (fields.isNotEmpty)
             await store.mutate(
-              _collection(user),
-              '$subjectId',
+              (_collection(user), '$subjectId'),
               {
                 'subjectId': subjectId,
                 'status': ?status?.key,
@@ -204,9 +183,15 @@ class TrackingRepository {
                 'collectionTags': ?tags,
                 'comment': ?comment,
               },
-              user,
-              'subject:$subjectId',
-              {'kind': 'subject', 'subjectId': subjectId, 'fields': fields},
+              (
+                account: user,
+                entity: 'subject:$subjectId',
+                body: {
+                  'kind': 'subject',
+                  'subjectId': subjectId,
+                  'fields': fields,
+                },
+              ),
               defaults: {...current, 'status': current['status'] ?? 'wish'},
               initialMutation: const {
                 'fields': {'type': 1},
@@ -225,6 +210,45 @@ class TrackingRepository {
     });
   }
 
+  /// The score [change] sends for the subject, whose saved row is
+  /// [current]: entering wish holds the score to clear it.
+  int? _scoreToSend(
+    String user,
+    int subjectId,
+    CollectionChange change,
+    Json current,
+  ) {
+    final status = change.status;
+    final score = change.score;
+    if ((status?.key ?? current['status'] ?? 'wish') == 'wish') {
+      if (status == CollectionStatus.wish && number(current['userScore']) > 0) {
+        _heldScores['$user:$subjectId'] = number(current['userScore']).toInt();
+        return 0;
+      }
+      return score;
+    }
+    if (score != null) {
+      _heldScores.remove('$user:$subjectId');
+      return score;
+    }
+    if (current['status'] == 'wish') {
+      // Leaving wish restores the score Bangumi made us clear on entering it.
+      return _heldScores.remove('$user:$subjectId');
+    }
+    return null;
+  }
+
+  Future<List<int>> _mainEpisodeIds(String user, int subjectId) async {
+    final detail = await catalog.subject(subjectId);
+    final ids = detail.episodes
+        .where((episode) => episode.main && episode.id > 0)
+        .map((episode) => episode.id)
+        .toSet()
+        .toList();
+    if (_closed || user != account.userId) throw StateError('账号已经切换');
+    return ids;
+  }
+
   Future<void> setEpisode(
     int subjectId,
     int episodeId,
@@ -238,21 +262,22 @@ class TrackingRepository {
       [(_episodes(user), '$episodeId'), (_collection(user), '$subjectId')],
       () async => [
         await store.mutate(
-          _episodes(user),
-          '$episodeId',
+          (_episodes(user), '$episodeId'),
           {
             'subjectId': subjectId,
             'episodeId': episodeId,
             'status': status.key,
           },
-          user,
-          'episode:$episodeId',
-          {
-            'kind': 'episode',
-            'subjectId': subjectId,
-            'episodeId': episodeId,
-            'status': status.key,
-          },
+          (
+            account: user,
+            entity: 'episode:$episodeId',
+            body: {
+              'kind': 'episode',
+              'subjectId': subjectId,
+              'episodeId': episodeId,
+              'status': status.key,
+            },
+          ),
           episodeCollectionScope: _collection(user),
         ),
       ],
@@ -538,12 +563,10 @@ class TrackingRepository {
       }
     }
     if (user != account.userId || _closed) return;
-    await store.mergeRemote(
+    await store.mergeRemoteSubjects(
       _collection(user),
       remote,
-      account: user,
-      entityKind: 'subject',
-      requestedAt: requestedAt,
+      (account: user, requestedAt: requestedAt),
       replace: true,
       preserveEpisodeCounts: pendingEpisodeSubjects,
       preserveFields: pendingFields,
@@ -656,12 +679,10 @@ class TrackingRepository {
           )) {
         return;
       }
-      await store.mergeRemote(
+      await store.mergeRemoteSubjects(
         _collection(user),
         {'$subjectId': remote},
-        account: user,
-        entityKind: 'subject',
-        requestedAt: requestedAt,
+        (account: user, requestedAt: requestedAt),
       );
     }
     _changed();
@@ -716,15 +737,13 @@ class TrackingRepository {
         throw const FormatException('章节列表未完整接收，请稍后再试');
       }
     }
-    await store.mergeRemote(
+    await store.mergeRemoteEpisodes(
       _episodes(user),
       remote,
-      account: user,
-      entityKind: 'episode',
-      requestedAt: requestedAt,
+      (account: user, requestedAt: requestedAt),
+      collectionScope: _collection(user),
+      subjectId: subjectId,
       preserveEntities: preserveEntities,
-      episodeCollectionScope: _collection(user),
-      episodeSubjectId: subjectId,
     );
     _changed();
   }

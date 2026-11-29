@@ -422,37 +422,7 @@ class _ScheduleCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            item.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: FontSize.emphasis,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        if (chart case final chart?)
-                          Padding(
-                            padding: const EdgeInsets.only(left: Gap.sm),
-                            child: Tooltip(
-                              message: '热度周榜第 ${chart.rank} 名',
-                              child: MelonBadge(
-                                '周榜 #${chart.rank}',
-                                color: gold,
-                              ),
-                            ),
-                          ),
-                        if (watching)
-                          const Padding(
-                            padding: EdgeInsets.only(left: Gap.sm),
-                            child: MelonBadge('在追'),
-                          ),
-                      ],
-                    ),
+                    _CardTitle(item: item, chart: chart, watching: watching),
                     if ((item.name ?? '').isNotEmpty && item.name != item.title)
                       Text(
                         item.name!,
@@ -489,6 +459,48 @@ class _ScheduleCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The title, with the show's place in the weekly chart and 在追.
+class _CardTitle extends StatelessWidget {
+  const _CardTitle({
+    required this.item,
+    required this.chart,
+    required this.watching,
+  });
+  final Subject item;
+  final ChartEntry? chart;
+  final bool watching;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          item.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: FontSize.emphasis,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      if (chart case final chart?)
+        Padding(
+          padding: const EdgeInsets.only(left: Gap.sm),
+          child: Tooltip(
+            message: '热度周榜第 ${chart.rank} 名',
+            child: MelonBadge('周榜 #${chart.rank}', color: gold),
+          ),
+        ),
+      if (watching)
+        const Padding(
+          padding: EdgeInsets.only(left: Gap.sm),
+          child: MelonBadge('在追'),
+        ),
+    ],
+  );
 }
 
 /// Score, rank, raters and collectors, as Bangumi counts them.

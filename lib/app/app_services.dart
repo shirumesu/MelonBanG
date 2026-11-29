@@ -148,6 +148,18 @@ class AppServices {
   }
 
   Future<void> _start() async {
+    await _openDataDirectory();
+    final credentialIdentity = await _openAccounts();
+    final mediaDirectory = await _openDownloads();
+    await _openSources();
+    await _prepareUninstall(mediaDirectory, credentialIdentity);
+    _openSubscriptions();
+    _openPlayback();
+    await _startSync();
+    _restoreDownloads();
+  }
+
+  Future<void> _openDataDirectory() async {
     if (_dataOverride case final override?) {
       dataDirectory = override;
     } else {
@@ -162,6 +174,11 @@ class AppServices {
     cache = ContentCache(api, store);
     _dispose.add(cache.close);
     await cache.initialize();
+  }
+
+  /// Opens the Bangumi and Bilibili accounts and what reads through them;
+  /// completes with the identity the credentials are kept under.
+  Future<String> _openAccounts() async {
     final credentialFolder = p.join(dataDirectory!, 'credentials');
     // A keyring entry (macOS, Linux) outlives a moved data folder.
     final credentialIdentity = storage?.credentialIdentity ?? credentialFolder;
@@ -179,25 +196,8 @@ class AppServices {
       api,
       store,
       cache,
-      isSignedIn: () =>
-          account.session != null &&
-          !account.needsAuthorization &&
-          !account.sessionExpired,
-      authToken: () async {
-        if (account.session == null ||
-            account.needsAuthorization ||
-            account.sessionExpired) {
-          return null;
-        }
-        try {
-          return await account.accessToken();
-        } on CredentialInteractionRequired {
-          return null;
-        } on Object catch (error) {
-          if (error is StateError) return null;
-          rethrow;
-        }
-      },
+      isSignedIn: _bangumiSignedIn,
+      authToken: _bangumiToken,
     );
     _dispose.add(catalog.close);
     tracking = TrackingRepository(store, account, catalog);
@@ -206,6 +206,28 @@ class AppServices {
     bilibili = BilibiliAccount(api, credentials);
     await bilibili.initialize();
     _dispose.add(() async => bilibili.dispose());
+    return credentialIdentity;
+  }
+
+  bool _bangumiSignedIn() =>
+      account.session != null &&
+      !account.needsAuthorization &&
+      !account.sessionExpired;
+
+  Future<String?> _bangumiToken() async {
+    if (!_bangumiSignedIn()) return null;
+    try {
+      return await account.accessToken();
+    } on CredentialInteractionRequired {
+      return null;
+    } on Object catch (error) {
+      if (error is StateError) return null;
+      rethrow;
+    }
+  }
+
+  /// Opens the download transfers; completes with the folder they save to.
+  Future<String> _openDownloads() async {
     final pikpak = PikPakClient(credentials);
     _dispose.add(() async => pikpak.close());
     await pikpak.initialize();
@@ -223,6 +245,10 @@ class AppServices {
     downloads = DownloadRepository([bt, pikpakTransfer, online]);
     _dispose.add(downloads.close);
     await bt.loadPreferences();
+    return mediaDirectory;
+  }
+
+  Future<void> _openSources() async {
     library = PlaybackLibrary(store, downloads, catalog);
     update = AppUpdate(api, settings);
     await update.initialize();
@@ -261,6 +287,12 @@ class AppServices {
         ].firstOrNull ??
         id;
     connectivity = ConnectivityCheck(sources, proxy);
+  }
+
+  Future<void> _prepareUninstall(
+    String mediaDirectory,
+    String credentialIdentity,
+  ) async {
     final support = (await getApplicationSupportDirectory()).path;
     final folders = <String>[];
     for (final folder in [support, dataDirectory!, mediaDirectory]) {
@@ -278,6 +310,9 @@ class AppServices {
           ? KeyringCredentials.serviceFor(credentialIdentity)
           : null,
     );
+  }
+
+  void _openSubscriptions() {
     releases = ReleaseSearch(api, sources, downloads);
     // Closed before the downloads it adds to.
     subscriptions = SubscriptionController(
@@ -294,6 +329,9 @@ class AppServices {
       preferredGroups: () => playback.settings.preferredGroups,
     );
     _dispose.add(subscriptions.close);
+  }
+
+  void _openPlayback() {
     selection = PlaySelectionRepository(
       store,
       library,
@@ -333,6 +371,9 @@ class AppServices {
     downloadList = DownloadsController(downloads, stopSeeding: bt.stopSeeding);
     _dispose.add(downloadList.close);
     resume = ResumeController(library, tracking);
+  }
+
+  Future<void> _startSync() async {
     await account.initialize();
     librarySync = LibrarySync(
       settings: settings,
@@ -365,6 +406,9 @@ class AppServices {
     }
     // After the subscriptions are read: before, there would seem to be none.
     sync.start();
+  }
+
+  void _restoreDownloads() {
     _restoringDownloads = downloads.initialize();
     unawaited(
       _restoringDownloads!.then(

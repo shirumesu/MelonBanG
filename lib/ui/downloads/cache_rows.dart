@@ -83,19 +83,72 @@ class CacheTaskRow extends StatelessWidget {
     return name == null || name == task.title ? '' : name;
   }
 
-  @override
-  Widget build(BuildContext context) {
+  double get _progress => task.progress.clamp(0.0, 1.0);
+
+  /// The task's episode, title, origin, state and progress or size, with
+  /// its buttons.
+  Widget _heading(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
     final units = ByteUnitsScope.of(context);
-    final progress = task.progress.clamp(0.0, 1.0);
     final measure = [
       if (!task.complete && task.cloudProgress == null) ...[
-        '${(progress * 100).floor()}%',
+        '${(_progress * 100).floor()}%',
         if (task.downloadSpeed > 0) '↓ ${units.rate(task.downloadSpeed)}',
       ] else if (task.complete && task.totalBytes > 0)
         units.format(task.totalBytes),
     ].join('  ');
+    return Row(
+      children: [
+        SizedBox(
+          width: 64,
+          child: Text(label, style: const TextStyle(fontSize: FontSize.body)),
+        ),
+        Expanded(
+          child: Tooltip(
+            message: _fileName,
+            child: Text(
+              task.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: small,
+            ),
+          ),
+        ),
+        const SizedBox(width: Gap.md),
+        if (downloadOrigin(task) case final origin?) ...[
+          MelonBadge(origin, color: scheme.onSurfaceVariant),
+          const SizedBox(width: Gap.sm),
+        ],
+        if (DownloadStatusBadge.shows(task)) ...[
+          DownloadStatusBadge(task, details: true),
+          const SizedBox(width: Gap.sm),
+        ],
+        if (measure.isNotEmpty)
+          Text(measure, textAlign: TextAlign.end, style: small),
+        const SizedBox(width: Gap.xs),
+        // Slots of their own, so the buttons line up down the list.
+        _ButtonSlot(
+          DownloadToggleButton(task: task, onToggle: onToggle, size: 20),
+        ),
+        _ButtonSlot(
+          task.videos.length > 1
+              ? null
+              : DownloadPlayButton(task: task, onPlay: onPlay),
+        ),
+        IconButton(
+          tooltip: task.videos.length > 1 ? '删除整个合集' : '删除',
+          onPressed: onRemove,
+          icon: const Icon(Icons.delete_outline, size: 20),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final progress = _progress;
     final issues = [
       if (task.errorMessage ?? task.persistenceError case final issue?)
         InlineIssue(issue),
@@ -111,58 +164,7 @@ class CacheTaskRow extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                SizedBox(
-                  width: 64,
-                  child: Text(
-                    label,
-                    style: const TextStyle(fontSize: FontSize.body),
-                  ),
-                ),
-                Expanded(
-                  child: Tooltip(
-                    message: _fileName,
-                    child: Text(
-                      task.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: small,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: Gap.md),
-                if (downloadOrigin(task) case final origin?) ...[
-                  MelonBadge(origin, color: scheme.onSurfaceVariant),
-                  const SizedBox(width: Gap.sm),
-                ],
-                if (DownloadStatusBadge.shows(task)) ...[
-                  DownloadStatusBadge(task, details: true),
-                  const SizedBox(width: Gap.sm),
-                ],
-                if (measure.isNotEmpty)
-                  Text(measure, textAlign: TextAlign.end, style: small),
-                const SizedBox(width: Gap.xs),
-                // Slots of their own, so the buttons line up down the list.
-                _ButtonSlot(
-                  DownloadToggleButton(
-                    task: task,
-                    onToggle: onToggle,
-                    size: 20,
-                  ),
-                ),
-                _ButtonSlot(
-                  task.videos.length > 1
-                      ? null
-                      : DownloadPlayButton(task: task, onPlay: onPlay),
-                ),
-                IconButton(
-                  tooltip: task.videos.length > 1 ? '删除整个合集' : '删除',
-                  onPressed: onRemove,
-                  icon: const Icon(Icons.delete_outline, size: 20),
-                ),
-              ],
-            ),
+            _heading(context),
             if (!task.complete)
               Padding(
                 padding: const EdgeInsets.fromLTRB(64, 0, Gap.sm, Gap.xs),

@@ -178,101 +178,18 @@ class _StorageSettingsState extends State<_StorageSettings> {
     try {
       final picked = await getDirectoryPath(confirmButtonText: '选择文件夹');
       if (picked == null || !mounted) return;
-      final current = media ? widget.mediaDirectory : widget.dataDirectory;
-      final selected = await storageTarget(picked, media: media);
-      if (p.equals(picked, current) || p.equals(selected, current)) {
-        throw StateError(media ? '媒体缓存已经在这个位置' : '应用数据已经在这个位置');
-      }
-      final nonEmpty =
-          media &&
-          Directory(selected).existsSync() &&
-          !await isEmptyFolder(selected);
-      await widget.storage!.check(
-        dataPath: media ? null : selected,
-        mediaPath: media ? selected : null,
-        allowNonEmptyMedia: media,
-      );
-      final (space, source) = await (
-        DiskSpace.of(selected),
-        DiskSpace.of(current),
-      ).wait;
-      // Within a volume the folder is renamed and takes no extra space.
-      final needed = space.volume == source.volume
-          ? null
-          : media
-          ? usage?.mediaBytes
-          : usage?.dataBytes;
-      final short = needed != null && needed > space.free;
-      final inside = p.isWithin(AppUninstall.installation, selected);
+      final plan = await _planMove(picked, media: media);
       if (!mounted) return;
-      final small = Theme.of(context).textTheme.bodySmall;
-      final units = ByteUnitsScope.of(context);
-      final confirmed = await showConfirmDialog(
-        context,
+      final confirmed = await ConfirmDialog(
         title: media ? '迁移媒体缓存？' : '迁移应用数据？',
         confirmLabel: '确认迁移',
-        enabled: !short,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('新位置'),
-            const SizedBox(height: Gap.sm),
-            SelectableText(selected),
-            if (!p.equals(selected, picked)) ...[
-              const SizedBox(height: Gap.sm),
-              Text(
-                inside
-                    ? '所选位置在安装目录里，将使用其中的 downloads 文件夹，更新时不会被替换。'
-                    : '将在所选位置下新建 ${p.basename(selected)} 文件夹，不会和那里的其他文件混在一起。',
-                style: small,
-              ),
-            ],
-            const SizedBox(height: Gap.sm),
-            if (short)
-              InlineIssue(
-                '所在磁盘可用 ${units.format(space.free)}'
-                '，迁移约需 ${units.format(needed)}，空间不足',
-              )
-            else
-              Text(
-                '所在磁盘可用 ${units.format(space.free)}'
-                '${needed == null ? '' : '，迁移约需 ${units.format(needed)}'}',
-                style: small,
-              ),
-            if (nonEmpty) ...[
-              const SizedBox(height: Gap.sm),
-              const InlineIssue(_nonEmptyMediaNote, tone: NoticeTone.warning),
-            ],
-            if (media && space.system) ...[
-              const SizedBox(height: Gap.sm),
-              const InlineIssue(
-                '这是系统盘。番剧很占空间，系统盘空间紧张会拖慢整个系统，建议选择其他磁盘。',
-                tone: NoticeTone.warning,
-              ),
-            ],
-            if (cloudSynced(selected)) ...[
-              const SizedBox(height: Gap.sm),
-              const InlineIssue(_syncedNote, tone: NoticeTone.warning),
-            ],
-            if (inside) ...[
-              const SizedBox(height: Gap.md),
-              const InlineIssue(
-                '卸载时选择删除数据，或手动删除安装目录，已下载的番剧会被一起删除。',
-                tone: NoticeTone.warning,
-              ),
-            ],
-            const SizedBox(height: 20),
-            const Text('重新打开应用后生效，原位置的文件会被删除；跨磁盘时会先在后台复制'),
-            const SizedBox(height: Gap.md),
-            const Text('迁移完成前请保持原位置和新位置的磁盘连接。'),
-          ],
-        ),
-      );
+        enabled: !plan.short,
+        content: _MoveConfirmation(plan),
+      ).show(context);
       if (!confirmed || !mounted) return;
       await widget.storage!.schedule(
-        dataPath: media ? null : selected,
-        mediaPath: media ? selected : null,
+        dataPath: media ? null : plan.selected,
+        mediaPath: media ? plan.selected : null,
         allowNonEmptyMedia: media,
       );
     } on Object catch (e) {
@@ -280,6 +197,41 @@ class _StorageSettingsState extends State<_StorageSettings> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  /// Where [picked] moves the data or media to, checked that it can.
+  Future<_MovePlan> _planMove(String picked, {required bool media}) async {
+    final current = media ? widget.mediaDirectory : widget.dataDirectory;
+    final selected = await storageTarget(picked, media: media);
+    if (p.equals(picked, current) || p.equals(selected, current)) {
+      throw StateError(media ? '媒体缓存已经在这个位置' : '应用数据已经在这个位置');
+    }
+    final nonEmpty =
+        media &&
+        Directory(selected).existsSync() &&
+        !await isEmptyFolder(selected);
+    await widget.storage!.check(
+      dataPath: media ? null : selected,
+      mediaPath: media ? selected : null,
+      allowNonEmptyMedia: media,
+    );
+    final (space, source) = await (
+      DiskSpace.of(selected),
+      DiskSpace.of(current),
+    ).wait;
+    return _MovePlan(
+      picked: picked,
+      selected: selected,
+      media: media,
+      nonEmpty: nonEmpty,
+      space: space,
+      // Within a volume the folder is renamed and takes no extra space.
+      needed: space.volume == source.volume
+          ? null
+          : media
+          ? usage?.mediaBytes
+          : usage?.dataBytes,
+    );
   }
 
   Future<void> _cancelMove(StorageLocations storage) async {
@@ -375,47 +327,46 @@ class _StorageSettingsState extends State<_StorageSettings> {
     );
   }
 
+  Widget _location(bool media) => SettingRow(
+    title: media ? '媒体缓存' : '应用数据',
+    subtitle: [
+      usageLabel(media ? usage?.mediaBytes : usage?.dataBytes, usageIssue),
+      if (widget.storage == null) '位置由启动参数指定，移除该参数后才能更改',
+    ].join('；'),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Usage is measured on opening, after cleaning and after moving;
+        // this catches files changed outside the app.
+        IconButton(
+          tooltip: '刷新空间用量',
+          visualDensity: VisualDensity.compact,
+          onPressed: measuring ? null : () => unawaited(refreshUsage()),
+          icon: const Icon(Icons.refresh, size: 18),
+        ),
+        const SizedBox(width: Gap.xs),
+        OutlinedButton.icon(
+          // Without location management (a data folder given at launch)
+          // there is nothing to move.
+          onPressed:
+              busy || widget.storage == null || widget.storage!.pending != null
+              ? null
+              : () => choose(media),
+          icon: const Icon(Icons.drive_file_move_outline, size: 18),
+          label: const Text('更改位置'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _path(String value) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.md),
+    child: SelectableText(value, style: Theme.of(context).textTheme.bodySmall),
+  );
+
   @override
   Widget build(BuildContext context) {
     const divider = Divider(height: 1, indent: 20, endIndent: 20);
-    final small = Theme.of(context).textTheme.bodySmall;
-    Widget location(bool media) => SettingRow(
-      title: media ? '媒体缓存' : '应用数据',
-      subtitle: [
-        usageLabel(media ? usage?.mediaBytes : usage?.dataBytes, usageIssue),
-        if (widget.storage == null) '位置由启动参数指定，移除该参数后才能更改',
-      ].join('；'),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Usage is measured on opening, after cleaning and after moving;
-          // this catches files changed outside the app.
-          IconButton(
-            tooltip: '刷新空间用量',
-            visualDensity: VisualDensity.compact,
-            onPressed: measuring ? null : () => unawaited(refreshUsage()),
-            icon: const Icon(Icons.refresh, size: 18),
-          ),
-          const SizedBox(width: Gap.xs),
-          OutlinedButton.icon(
-            // Without location management (a data folder given at launch)
-            // there is nothing to move.
-            onPressed:
-                busy ||
-                    widget.storage == null ||
-                    widget.storage!.pending != null
-                ? null
-                : () => choose(media),
-            icon: const Icon(Icons.drive_file_move_outline, size: 18),
-            label: const Text('更改位置'),
-          ),
-        ],
-      ),
-    );
-    Widget path(String value) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.md),
-      child: SelectableText(value, style: small),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -442,11 +393,11 @@ class _StorageSettingsState extends State<_StorageSettings> {
           ),
         ),
         divider,
-        location(false),
-        path(widget.dataDirectory),
+        _location(false),
+        _path(widget.dataDirectory),
         divider,
-        location(true),
-        path(widget.mediaDirectory),
+        _location(true),
+        _path(widget.mediaDirectory),
         if (widget.storage case final storage?
             when storage.pending != null) ...[
           divider,
@@ -465,7 +416,99 @@ class _StorageSettingsState extends State<_StorageSettings> {
   }
 }
 
-/// The first launch: where downloaded episodes go, before anything is stored.
+/// A move of the app data or media to [selected], the folder [picked]
+/// resolves to.
+class _MovePlan {
+  const _MovePlan({
+    required this.picked,
+    required this.selected,
+    required this.media,
+    required this.nonEmpty,
+    required this.space,
+    required this.needed,
+  });
+  final String picked;
+  final String selected;
+  final bool media;
+  final bool nonEmpty;
+  final DiskSpace space;
+
+  /// What the copy takes on the new disk; null when the folder is renamed.
+  final int? needed;
+
+  bool get short => needed != null && needed! > space.free;
+  bool get inside => p.isWithin(AppUninstall.installation, selected);
+}
+
+class _MoveConfirmation extends StatelessWidget {
+  const _MoveConfirmation(this.plan);
+  final _MovePlan plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    final units = ByteUnitsScope.of(context);
+    final _MovePlan(:selected, :space, :needed, :inside) = plan;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('新位置'),
+        const SizedBox(height: Gap.sm),
+        SelectableText(selected),
+        if (!p.equals(selected, plan.picked)) ...[
+          const SizedBox(height: Gap.sm),
+          Text(
+            inside
+                ? '所选位置在安装目录里，将使用其中的 downloads 文件夹，更新时不会被替换。'
+                : '将在所选位置下新建 ${p.basename(selected)} 文件夹，不会和那里的其他文件混在一起。',
+            style: small,
+          ),
+        ],
+        const SizedBox(height: Gap.sm),
+        if (plan.short)
+          InlineIssue(
+            '所在磁盘可用 ${units.format(space.free)}'
+            '，迁移约需 ${units.format(needed!)}，空间不足',
+          )
+        else
+          Text(
+            '所在磁盘可用 ${units.format(space.free)}'
+            '${needed == null ? '' : '，迁移约需 ${units.format(needed)}'}',
+            style: small,
+          ),
+        if (plan.nonEmpty) ...[
+          const SizedBox(height: Gap.sm),
+          const InlineIssue(_nonEmptyMediaNote, tone: NoticeTone.warning),
+        ],
+        if (plan.media && space.system) ...[
+          const SizedBox(height: Gap.sm),
+          const InlineIssue(
+            '这是系统盘。番剧很占空间，系统盘空间紧张会拖慢整个系统，建议选择其他磁盘。',
+            tone: NoticeTone.warning,
+          ),
+        ],
+        if (cloudSynced(selected)) ...[
+          const SizedBox(height: Gap.sm),
+          const InlineIssue(_syncedNote, tone: NoticeTone.warning),
+        ],
+        if (inside) ...[
+          const SizedBox(height: Gap.md),
+          const InlineIssue(
+            '卸载时选择删除数据，或手动删除安装目录，已下载的番剧会被一起删除。',
+            tone: NoticeTone.warning,
+          ),
+        ],
+        const SizedBox(height: 20),
+        const Text('重新打开应用后生效，原位置的文件会被删除；跨磁盘时会先在后台复制'),
+        const SizedBox(height: Gap.md),
+        const Text('迁移完成前请保持原位置和新位置的磁盘连接。'),
+      ],
+    );
+  }
+}
+
+// The first launch: where downloaded episodes go, before anything is stored.
 class StorageSetup extends StatefulWidget {
   const StorageSetup({super.key, required this.storage, required this.onDone});
   final StorageLocations storage;

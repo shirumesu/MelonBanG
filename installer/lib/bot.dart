@@ -310,8 +310,7 @@ class _BotState extends State<Bot> with SingleTickerProviderStateMixin {
       aim = (pointer - centre) / 320;
       if (aim.distance > 1) aim /= aim.distance;
     }
-    _look = Offset.lerp(_look, aim, 1 - math.exp(-dt * 8))!;
-    setState(() {});
+    setState(() => _look = Offset.lerp(_look, aim, 1 - math.exp(-dt * 8))!);
   }
 
   @override
@@ -336,6 +335,30 @@ class _BotPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 200);
+    _place(canvas);
+
+    const centre = Offset(_centreX, _centreY);
+    _paintRing(canvas, centre);
+    canvas.drawCircle(
+      centre,
+      _hole,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.16, -0.24),
+          radius: 0.7,
+          colors: [Color(0xffffffff), Color(0xfff6fcf8)],
+        ).createShader(Rect.fromCircle(center: centre, radius: _hole)),
+    );
+
+    // The arrow sits in front of the ring, so it follows the pointer more.
+    final arrowCentre = centre + look * 5 + Offset(pose.nudge, 0);
+    final play = 1 - _ease(pose.pause.clamp(0.0, 1.0));
+    final pause = 1 - play;
+    if (play > 0.01) _paintArrow(canvas, arrowCentre, play);
+    if (pause > 0.01) _paintPauseBars(canvas, arrowCentre, pause);
+  }
+
+  void _place(Canvas canvas) {
     canvas
       ..translate(100 + pose.dx, _ground + pose.dy)
       ..translate(0, _centreY - _ground)
@@ -343,8 +366,9 @@ class _BotPainter extends CustomPainter {
       ..translate(0, _ground - _centreY)
       ..scale(pose.scale * pose.sx, pose.scale * pose.sy)
       ..translate(-100, -_ground);
+  }
 
-    const centre = Offset(_centreX, _centreY);
+  void _paintRing(Canvas canvas, Offset centre) {
     final colour = pose.colour;
     final ringBounds = Rect.fromCircle(center: centre, radius: _radius);
 
@@ -392,7 +416,12 @@ class _BotPainter extends CustomPainter {
           ..color = Color.lerp(colour, _deep, 0.25)!.withValues(alpha: 0.35),
       )
       ..drawPath(_fleshEdge, Paint()..color = _fleshColour);
+    _paintDashesAndGloss(canvas, centre);
+    canvas.restore();
+  }
 
+  void _paintDashesAndGloss(Canvas canvas, Offset centre) {
+    final colour = pose.colour;
     const mid = (_radius + _flesh) / 2;
     final dash = Paint()
       ..style = PaintingStyle.stroke
@@ -432,75 +461,60 @@ class _BotPainter extends CustomPainter {
         _rad(4),
         false,
         gloss..strokeWidth = 12 * _k,
+      );
+  }
+
+  void _paintArrow(Canvas canvas, Offset arrowCentre, double play) {
+    canvas
+      ..save()
+      ..translate(arrowCentre.dx, arrowCentre.dy)
+      ..scale(pose.pulse * play)
+      ..drawPath(
+        _arrow.shift(const Offset(4 * _k, 10 * _k)),
+        Paint()
+          ..color = const Color(0x38b23a52)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9 * _k),
+      )
+      ..drawPath(
+        _arrow.shift(const Offset(7 * _k, 9 * _k)),
+        Paint()..color = _coralDark,
+      )
+      ..drawPath(
+        _arrow,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_coralLight, _coral],
+            stops: [0, 0.6],
+          ).createShader(_arrow.getBounds()),
       )
       ..restore();
+  }
 
-    canvas.drawCircle(
-      centre,
-      _hole,
-      Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(-0.16, -0.24),
-          radius: 0.7,
-          colors: [Color(0xffffffff), Color(0xfff6fcf8)],
-        ).createShader(Rect.fromCircle(center: centre, radius: _hole)),
+  void _paintPauseBars(Canvas canvas, Offset arrowCentre, double pause) {
+    final bar = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: _arrowHeight * 0.22,
+        height: _arrowHeight * 0.82,
+      ),
+      const Radius.circular(_arrowHeight * 0.11),
     );
-
-    // The arrow sits in front of the ring, so it follows the pointer more.
-    final arrowCentre = centre + look * 5 + Offset(pose.nudge, 0);
-    final play = 1 - _ease(pose.pause.clamp(0.0, 1.0));
-    final pause = 1 - play;
-    if (play > 0.01) {
+    canvas
+      ..save()
+      ..translate(arrowCentre.dx, arrowCentre.dy)
+      ..scale(pause);
+    for (final side in const [-1, 1]) {
+      final shifted = bar.shift(Offset(side * _arrowHeight * 0.2, 0));
       canvas
-        ..save()
-        ..translate(arrowCentre.dx, arrowCentre.dy)
-        ..scale(pose.pulse * play)
-        ..drawPath(
-          _arrow.shift(const Offset(4 * _k, 10 * _k)),
-          Paint()
-            ..color = const Color(0x38b23a52)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9 * _k),
-        )
-        ..drawPath(
-          _arrow.shift(const Offset(7 * _k, 9 * _k)),
+        ..drawRRect(
+          shifted.shift(const Offset(7 * _k, 9 * _k)),
           Paint()..color = _coralDark,
         )
-        ..drawPath(
-          _arrow,
-          Paint()
-            ..shader = const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [_coralLight, _coral],
-              stops: [0, 0.6],
-            ).createShader(_arrow.getBounds()),
-        )
-        ..restore();
+        ..drawRRect(shifted, Paint()..color = _coral);
     }
-    if (pause > 0.01) {
-      final bar = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset.zero,
-          width: _arrowHeight * 0.22,
-          height: _arrowHeight * 0.82,
-        ),
-        const Radius.circular(_arrowHeight * 0.11),
-      );
-      canvas
-        ..save()
-        ..translate(arrowCentre.dx, arrowCentre.dy)
-        ..scale(pause);
-      for (final side in const [-1, 1]) {
-        final shifted = bar.shift(Offset(side * _arrowHeight * 0.2, 0));
-        canvas
-          ..drawRRect(
-            shifted.shift(const Offset(7 * _k, 9 * _k)),
-            Paint()..color = _coralDark,
-          )
-          ..drawRRect(shifted, Paint()..color = _coral);
-      }
-      canvas.restore();
-    }
+    canvas.restore();
   }
 
   @override

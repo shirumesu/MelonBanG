@@ -137,45 +137,46 @@ class SettingRow extends StatelessWidget {
   /// is read as the hint.
   final bool? toggled;
 
+  Widget _label(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: _marked(
+              context,
+              title,
+              const TextStyle(
+                fontSize: FontSize.body,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (help != null) ...[
+            const SizedBox(width: Gap.xs),
+            ExcludeSemantics(
+              excluding: toggled != null,
+              child: HelpHint(message: help!),
+            ),
+          ],
+        ],
+      ),
+      if (subtitle != null) ...[
+        const SizedBox(height: Gap.xs),
+        _marked(
+          context,
+          subtitle!,
+          Theme.of(context).textTheme.bodySmall?.copyWith(color: subtitleColor),
+        ),
+      ],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final switches = toggled != null;
-    final label = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: _marked(
-                context,
-                title,
-                const TextStyle(
-                  fontSize: FontSize.body,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            if (help != null) ...[
-              const SizedBox(width: Gap.xs),
-              ExcludeSemantics(
-                excluding: switches,
-                child: HelpHint(message: help!),
-              ),
-            ],
-          ],
-        ),
-        if (subtitle != null) ...[
-          const SizedBox(height: Gap.xs),
-          _marked(
-            context,
-            subtitle!,
-            Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: subtitleColor),
-          ),
-        ],
-      ],
-    );
+    final label = _label(context);
     final trailing = switch (this.trailing) {
       final control? when switches => ExcludeSemantics(
         child: ExcludeFocus(child: control),

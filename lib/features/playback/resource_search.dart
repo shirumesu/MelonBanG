@@ -140,25 +140,7 @@ class ResourceSearchController extends ChangeNotifier {
     var stale = false;
     RememberedSource? remembered;
     final progress = <String, SourceProgress>{};
-    Timer? pending;
-    // Results and progress arrive in bursts (a page of torrents, a PikPak
-    // lookup per torrent). Ranking and laying them out runs on the thread
-    // that handles input and moves the window, so each update waits three
-    // times as long as the last one took, leaving most of that thread free.
-    var interval = const Duration(milliseconds: 120);
-    void show() {
-      pending?.cancel();
-      pending = null;
-      if (ticket != _ticket) return;
-      final took = Stopwatch()..start();
-      unawaited(
-        SchedulerBinding.instance.endOfFrame.then((_) {
-          final wait = took.elapsed * 3;
-          interval = wait > const Duration(milliseconds: 120)
-              ? wait
-              : const Duration(milliseconds: 120);
-        }),
-      );
+    final updates = _PacedUpdates(current: () => ticket == _ticket, () {
       if (stale) {
         candidates = _rank!();
         stale = false;
@@ -173,18 +155,9 @@ class ResourceSearchController extends ChangeNotifier {
         remembered: remembered,
       );
       notifyListeners();
-    }
-
-    void showSoon() => pending ??= Timer(interval, show);
-
-    busy = true;
-    slow = false;
-    _patience?.cancel();
-    _patience = Timer(patience, () {
-      slow = true;
-      notifyListeners();
     });
-    show();
+    _beginBusy();
+    updates.now();
     final settings = playback.settings;
     try {
       // Opened from a detail page whose episodes had yet to arrive; releases
@@ -197,41 +170,39 @@ class ResourceSearchController extends ChangeNotifier {
         if (ticket != _ticket) return;
         subject = detail.copyWith(collection: subject.collection);
         searched = keywordEpisode(subject, terms.episodeKeyword, episode);
-        show();
+        updates.now();
       }
       remembered = await selection.remembered(subject.id);
       candidates = await selection.candidates(
         subject,
         searched,
-        terms: terms,
-        includeDownloads: false,
+        search: CandidateSearch(
+          terms: terms,
+          includeDownloads: false,
+          order: PlayOrder(
+            onlineFirst: settings.onlineFirst(subject),
+            language: settings.subtitleLanguage,
+          ),
+          useContinuity: playback.session?.subjectId == subject.id,
+        ),
         cancel: cancellation,
-        onlineFirst: settings.onlineFirst(subject),
-        language: settings.subtitleLanguage,
-        useContinuity: playback.session?.subjectId == subject.id,
         onUpdate: (rank) {
           _rank = rank;
           stale = true;
-          showSoon();
+          updates.soon();
         },
         onProgress: (value) {
           progress[value.sourceId] = value;
-          showSoon();
+          updates.soon();
         },
       );
       stale = false;
-      show();
-      unawaited(
-        settings.recordGroups([
-          for (final candidate in candidates)
-            if (candidate.kind == PlayKind.bt)
-              ...describeCandidate(candidate).groups,
-        ]),
-      );
+      updates.now();
+      unawaited(settings.recordGroups(_btGroups(candidates)));
     } on RequestCancelled {
       // A newer search or leaving the page replaced this one.
     } finally {
-      if (pending != null) show();
+      if (updates.pending) updates.now();
       if (ticket == _ticket) {
         busy = false;
         _patience?.cancel();
@@ -239,6 +210,21 @@ class ResourceSearchController extends ChangeNotifier {
       }
     }
   }
+
+  void _beginBusy() {
+    busy = true;
+    slow = false;
+    _patience?.cancel();
+    _patience = Timer(patience, () {
+      slow = true;
+      notifyListeners();
+    });
+  }
+
+  static List<String> _btGroups(List<PlayCandidate> candidates) => [
+    for (final candidate in candidates)
+      if (candidate.kind == PlayKind.bt) ...describeCandidate(candidate).groups,
+  ];
 
   /// Entries of an upload or site subject that must be chosen before playing.
   Future<List<SourceEpisode>> entries(PlayCandidate candidate) {
@@ -278,4 +264,39 @@ class ResourceSearchController extends ChangeNotifier {
     playback.settings.removeListener(_rerank);
     super.dispose();
   }
+}
+
+/// Shows a search's results as they arrive in bursts (a page of torrents, a
+/// PikPak lookup per torrent). Ranking and laying them out runs on the
+/// thread that handles input and moves the window, so each update waits
+/// three times as long as the last one took, leaving most of that thread
+/// free.
+class _PacedUpdates {
+  _PacedUpdates(this._update, {required this.current});
+  final void Function() _update;
+
+  /// Whether the search is still the one shown.
+  final bool Function() current;
+  Timer? _pending;
+  Duration _interval = const Duration(milliseconds: 120);
+
+  bool get pending => _pending != null;
+
+  void now() {
+    _pending?.cancel();
+    _pending = null;
+    if (!current()) return;
+    final took = Stopwatch()..start();
+    unawaited(
+      SchedulerBinding.instance.endOfFrame.then((_) {
+        final wait = took.elapsed * 3;
+        _interval = wait > const Duration(milliseconds: 120)
+            ? wait
+            : const Duration(milliseconds: 120);
+      }),
+    );
+    _update();
+  }
+
+  void soon() => _pending ??= Timer(_interval, now);
 }

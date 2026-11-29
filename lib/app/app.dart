@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -228,89 +229,10 @@ class _MelonAppState extends State<MelonApp>
 
   Future<void> boot() async {
     try {
-      if (await (await service.locate())?.fresh ?? false) {
-        if (!mounted || closing) return;
-        setState(() => storageSetup = Completer());
-        await storageSetup!.future;
-        if (!mounted || closing) return;
-        setState(() => storageSetup = null);
-      }
+      if (!await awaitStorageSetup()) return;
       await service.start();
       if (!mounted || closing) return;
-      covers = CoverColors(service.cache);
-      coordinator.shell = this;
-      _controllers = Listenable.merge([
-        coordinator,
-        service.sources,
-        service.downloadsAvailable,
-        discovery,
-        personal,
-        subjects,
-        resources,
-        service.subscriptions,
-      ])..addListener(servicesChanged);
-      downloads.availability.addListener(availabilityChanged);
-      final showCache = NoticeAction('查看缓存', () => navigate('downloads'));
-      service.subscriptions.onCached = (subscription, episode) =>
-          service.notices.show(
-            Notice(
-              '${subscription.title} ${episode?.label ?? '新一话'}已缓存',
-              detail: subscription.ledger[episode?.id]?.title,
-              tone: NoticeTone.done,
-              actions: [showCache],
-            ),
-          );
-      service.subscriptions.onEnded = (subscription, reason) =>
-          service.notices.show(
-            Notice('${subscription.title} 已取消订阅', detail: '$reason；已缓存的文件都还在'),
-          );
-      service.subscriptions.onCheckedAll = (found) {
-        if (found.isEmpty) return;
-        final lines = [
-          for (final MapEntry(key: subscription, value: text)
-              in found.entries.take(4))
-            '${subscription.title}：$text',
-          if (found.length > 4) '另有 ${found.length - 4} 部，在各自的订阅动态里',
-        ];
-        service.notices.show(
-          Notice(
-            '检查完 ${found.length} 部订阅',
-            detail: lines.join('\n'),
-            actions: [showCache],
-            key: 'subscriptions-checked',
-          ),
-        );
-      };
-      updatePhase = service.update.phase;
-      service.update.addListener(updateChanged);
-      reminders = AiringReminders(
-        calendar: () => discovery.calendar,
-        watching: () => personal.watching,
-        subscribed: (id) => switch (service.subscriptions.subscriptions[id]) {
-          final subscription? =>
-            subscription.finishedAt == null && !subscription.paused,
-          null => false,
-        },
-        episodes: (id) => resume.watching[id]?.episodes,
-        enabled: () => service.subscriptions.preferences.airingReminder,
-        reloadCalendar: discovery.loadCalendar,
-        notices: service.notices,
-        onOpen: (subject) => unawaited(openSubject(subject)),
-      )..start();
-      service.subscriptions.addListener(syncTray);
-      downloads.active.addListener(syncTray);
-      service.sync.addListener(syncConflicted);
-      // A change stays here when the upload fails; say so, and the next
-      // sync takes it up.
-      service.sync.onFailed = (message) =>
-          showError('设置已保存在这台设备，但没能同步到云端：$message');
-      subscriptions.add(
-        service.tracking.changes.stream.listen((_) {
-          if (!mounted) return;
-          unawaited(perform(personal.refresh));
-          unawaited(perform(refreshPlaybackAvailability));
-        }),
-      );
+      connectServices();
       setState(() => ready = true);
       syncTray();
       unawaited(perform(pullProgress));
@@ -334,6 +256,103 @@ class _MelonAppState extends State<MelonApp>
       }
     }
   }
+
+  /// On a first launch, waits until the download location is confirmed;
+  /// false when the window closed meanwhile.
+  Future<bool> awaitStorageSetup() async {
+    if (!(await (await service.locate())?.fresh ?? false)) return true;
+    if (!mounted || closing) return false;
+    setState(() => storageSetup = Completer());
+    await storageSetup!.future;
+    if (!mounted || closing) return false;
+    setState(() => storageSetup = null);
+    return true;
+  }
+
+  /// Listens to the started services and gives them the window's hooks.
+  void connectServices() {
+    covers = CoverColors(service.cache);
+    coordinator.shell = this;
+    _controllers = Listenable.merge([
+      coordinator,
+      service.sources,
+      service.downloadsAvailable,
+      discovery,
+      personal,
+      subjects,
+      resources,
+      service.subscriptions,
+    ])..addListener(servicesChanged);
+    downloads.availability.addListener(availabilityChanged);
+    announceSubscriptions();
+    updatePhase = service.update.phase;
+    service.update.addListener(updateChanged);
+    reminders = airingReminders()..start();
+    service.subscriptions.addListener(syncTray);
+    downloads.active.addListener(syncTray);
+    service.sync.addListener(syncConflicted);
+    // A change stays here when the upload fails; say so, and the next
+    // sync takes it up.
+    service.sync.onFailed = (message) =>
+        showError('设置已保存在这台设备，但没能同步到云端：$message');
+    subscriptions.add(
+      service.tracking.changes.stream.listen((_) {
+        if (!mounted) return;
+        unawaited(perform(personal.refresh));
+        unawaited(perform(refreshPlaybackAvailability));
+      }),
+    );
+  }
+
+  /// Notices for what subscriptions cache, end and find.
+  void announceSubscriptions() {
+    final showCache = NoticeAction('查看缓存', () => navigate('downloads'));
+    service.subscriptions.onCached = (subscription, episode) =>
+        service.notices.show(
+          Notice(
+            '${subscription.title} ${episode?.label ?? '新一话'}已缓存',
+            detail: subscription.ledger[episode?.id]?.title,
+            tone: NoticeTone.done,
+            actions: [showCache],
+          ),
+        );
+    service.subscriptions.onEnded = (subscription, reason) =>
+        service.notices.show(
+          Notice('${subscription.title} 已取消订阅', detail: '$reason；已缓存的文件都还在'),
+        );
+    service.subscriptions.onCheckedAll = (found) {
+      if (found.isEmpty) return;
+      final lines = [
+        for (final MapEntry(key: subscription, value: text)
+            in found.entries.take(4))
+          '${subscription.title}：$text',
+        if (found.length > 4) '另有 ${found.length - 4} 部，在各自的订阅动态里',
+      ];
+      service.notices.show(
+        Notice(
+          '检查完 ${found.length} 部订阅',
+          detail: lines.join('\n'),
+          actions: [showCache],
+          key: 'subscriptions-checked',
+        ),
+      );
+    };
+  }
+
+  AiringReminders airingReminders() => AiringReminders(
+    calendar: () => discovery.calendar,
+    watching: () => personal.watching,
+    subscribed: (id) => switch (service.subscriptions.subscriptions[id]) {
+      final subscription? =>
+        subscription.finishedAt == null && !subscription.paused,
+      null => false,
+    },
+    episodes: (id) => resume.watching[id]?.episodes,
+    enabled: () => service.subscriptions.preferences.airingReminder,
+    reloadCalendar: discovery.loadCalendar,
+    notices: service.notices,
+    onOpen: (subject) => unawaited(openSubject(subject)),
+  );
 
   void servicesChanged() {
     if (mounted && !closing) {
@@ -377,11 +396,7 @@ class _MelonAppState extends State<MelonApp>
   /// played subjects; the tracking changes refresh the pages.
   Future<void> pullProgress() async {
     await personal.pull();
-    try {
-      await resume.pull();
-    } on Object catch (_) {
-      // Progress pull is best-effort; local resume state stays usable.
-    }
+    await resume.pull();
   }
 
   Future<void> refreshPlaybackAvailability() => resume.refresh(subjects.id);
@@ -902,24 +917,8 @@ class _MelonAppState extends State<MelonApp>
   Future<void> closeWindow() async {
     if (closing || (askingClose && !quitting)) return;
     if (!quitting && ready && service.subscriptions.active) {
-      final preferences = service.subscriptions.preferences;
-      var action = preferences.closeAction;
-      if (action == null) {
-        final target = navigation.currentState?.overlay?.context;
-        if (target == null) return;
-        askingClose = true;
-        try {
-          action = await askCloseAction(
-            target,
-            shows: service.subscriptions.subscriptions.length,
-          );
-        } finally {
-          askingClose = false;
-        }
-        // A quit while asking has closed already.
-        if (action == null || closing) return;
-        await preferences.setCloseAction(action);
-      }
+      final action = await closeAction();
+      if (action == null) return;
       if (action == CloseAction.background) {
         await toBackground();
         return;
@@ -935,40 +934,71 @@ class _MelonAppState extends State<MelonApp>
       if (ready) await coordinator.close();
     } finally {
       try {
-        // A service stuck closing would leave a blank window that never
-        // quits; an update is not applied over services still running.
-        var closed = false;
-        try {
-          // The place just left goes up first, so another device resumes
-          // there; a slow network keeps it for this one's next start.
-          await service
-              .close(upload: const Duration(seconds: 2))
-              .timeout(const Duration(seconds: 20));
-          closed = true;
-        } on TimeoutException {
-          // Quits anyway.
-        }
-        if (closed && ready && !uninstalling) {
-          await service.update.applyOnExit(restart: restartForUpdate);
-        }
+        await closeServices();
       } finally {
-        // A failed relaunch surfaces only after quitting, which must not
-        // leave a blank window, or a macOS logout or shutdown, waiting.
-        try {
-          if (relaunching) await relaunchAfterExit();
-        } finally {
-          tray?.hide();
-          exiting = true;
-          if (Platform.isLinux) {
-            window.close();
-          } else {
-            // The macOS runner stays open without windows and quits itself;
-            // the Windows runner posts its own WM_CLOSE, which destroys its
-            // view before leaving the message loop. window.close() would
-            // send that WM_CLOSE inside this Dart call and hang the engine.
-            await Background.quit();
-          }
-        }
+        await exitProcess();
+      }
+    }
+  }
+
+  /// What closing the window does, asked the first time; null when the
+  /// question could not be asked or went unanswered.
+  Future<CloseAction?> closeAction() async {
+    final preferences = service.subscriptions.preferences;
+    if (preferences.closeAction case final saved?) return saved;
+    final target = navigation.currentState?.overlay?.context;
+    if (target == null) return null;
+    askingClose = true;
+    final CloseAction? action;
+    try {
+      action = await askCloseAction(
+        target,
+        shows: service.subscriptions.subscriptions.length,
+      );
+    } finally {
+      askingClose = false;
+    }
+    // A quit while asking has closed already.
+    if (action == null || closing) return null;
+    await preferences.setCloseAction(action);
+    return action;
+  }
+
+  /// A service stuck closing would leave a blank window that never quits;
+  /// an update is not applied over services still running.
+  Future<void> closeServices() async {
+    var closed = false;
+    try {
+      // The place just left goes up first, so another device resumes
+      // there; a slow network keeps it for this one's next start.
+      await service
+          .close(upload: const Duration(seconds: 2))
+          .timeout(const Duration(seconds: 20));
+      closed = true;
+    } on TimeoutException {
+      // Quits anyway.
+    }
+    if (closed && ready && !uninstalling) {
+      await service.update.applyOnExit(restart: restartForUpdate);
+    }
+  }
+
+  /// A failed relaunch surfaces only after quitting, which must not leave a
+  /// blank window, or a macOS logout or shutdown, waiting.
+  Future<void> exitProcess() async {
+    try {
+      if (relaunching) await relaunchAfterExit();
+    } finally {
+      tray?.hide();
+      exiting = true;
+      if (Platform.isLinux) {
+        window.close();
+      } else {
+        // The macOS runner stays open without windows and quits itself;
+        // the Windows runner posts its own WM_CLOSE, which destroys its
+        // view before leaving the message loop. window.close() would
+        // send that WM_CLOSE inside this Dart call and hang the engine.
+        await Background.quit();
       }
     }
   }
@@ -1493,17 +1523,19 @@ class _MelonAppState extends State<MelonApp>
 
   List<SettingsSection> settingsSections() => [
     accountSection(
-      personal: personal,
+      bangumi: BangumiAccountControls(
+        personal: personal,
+        onAccountAction: () => perform(personal.toggleAccount),
+        onCancelSignIn: () => perform(personal.cancelSignIn),
+        onUnlock: () => perform(personal.unlock),
+        onSaveCredentials: () => perform(personal.saveCredentials),
+      ),
       sync: service.sync,
       library: service.librarySync,
       onSubscriptionSync: (value) =>
           perform(() => service.librarySync.setSubscriptionSync(value)),
       pikpak: service.pikpakTransfer,
       bilibili: service.bilibili,
-      onAccountAction: () => perform(personal.toggleAccount),
-      onCancelSignIn: () => perform(personal.cancelSignIn),
-      onUnlock: () => perform(personal.unlock),
-      onSaveCredentials: () => perform(personal.saveCredentials),
     ),
     appearanceSection(appearance, continueRange),
     playbackSection(playback.settings),
@@ -1594,43 +1626,11 @@ class _MelonAppState extends State<MelonApp>
     }
     if (!ready) {
       return startError == null
-          ? Stack(
-              fit: StackFit.expand,
-              children: [
-                if (target == 'home')
-                  HomeSkeleton(
-                    onOpenTracking: () => navigate('tracking'),
-                    onCalendar: () => navigate('calendar'),
-                  ),
-                // What the start is doing, named only once it takes a while,
-                // such as moving the data to a new folder.
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: Gap.xl),
-                    child: MotionAppear(
-                      delay: 1000,
-                      child: ValueListenableBuilder<String>(
-                        valueListenable: service.startupStatus,
-                        builder: (context, status, _) => Semantics(
-                          liveRegion: true,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const BusyIndicator(size: 12),
-                              const SizedBox(width: Gap.sm),
-                              Text(
-                                status,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          ? _StartingPage(
+              home: target == 'home',
+              status: service.startupStatus,
+              onOpenTracking: () => navigate('tracking'),
+              onCalendar: () => navigate('calendar'),
             )
           : EmptyState(
               text: '应用服务未能启动',
@@ -1643,199 +1643,240 @@ class _MelonAppState extends State<MelonApp>
               secondaryActionLabel: '取消迁移并重启',
             );
     }
-    switch (target) {
-      case 'home':
-        return HomePage(
-          discovery: discovery,
-          personal: personal,
-          resume: resume,
-          onOpenTracking: () => navigate('tracking'),
-          onExplore: focusSearch,
-          feedback: homeFeedback,
-          onCalendar: () => navigate('calendar'),
-          onRefresh: () => unawaited(refreshHome()),
-          onOpenSubject: (subject) => unawaited(openSubject(subject)),
-          scheduleFilter: scheduleFilter,
-          range: continueRange.value,
-          subscriptions: {
-            for (final subscription
-                in service.subscriptions.subscriptions.values)
-              subscription.subjectId: switch (service.subscriptions.issueOf(
-                subscription,
-              )) {
-                final issue? => (
-                  lateEpisode: issue.episode?.id,
-                  late: issue.late,
-                ),
-                null => (lateEpisode: null, late: null),
-              },
-          },
-          onPlayEpisode: (subject, episode) => unawaited(
-            coordinator.prepare(
-              subject,
-              episode,
-              () => coordinator.selectEpisode(subject, episode),
-            ),
-          ),
-        );
-      case 'search':
-        return SearchPage(
-          discovery: discovery,
-          onOpenSubject: (subject) => unawaited(openSubject(subject)),
-          onQuery: (query) => unawaited(refineSearch(query)),
-        );
-      case 'calendar':
-        return CalendarPage(
-          week: discovery.week,
-          monday: discovery.weekMonday,
-          thisMonday: DiscoveryController.mondayOf(
-            service.catalog.scheduleDate,
-          ),
-          loading: discovery.weekLoading,
-          error: discovery.weekError,
-          heat: discovery.heat,
-          heatError: discovery.heatError,
-          onWeek: (monday) => unawaited(discovery.loadWeek(monday)),
-          onOpenSubject: (subject) => unawaited(openSubject(subject)),
-          onRetry: () => unawaited(discovery.loadWeek()),
-          onRetryHeat: () => unawaited(discovery.loadHeat()),
-          filter: scheduleFilter,
-          watchingIds: {for (final item in personal.watching) item.id},
-          collectedIds: {for (final item in personal.collection) item.id},
-        );
-      case 'tracking':
-        return TrackingPage(
-          personal: personal,
-          resume: resume,
-          airing: {
-            for (final day in discovery.calendar)
-              for (final item in day.items) item.id,
-          },
-          onOpenSubject: (subject) => unawaited(openSubject(subject)),
-          onAccountAction: () => perform(personal.toggleAccount),
-          onUnlock: () => perform(personal.unlock),
-          onSaveCredentials: () => perform(personal.saveCredentials),
-          onExplore: focusSearch,
-          zoom: trackingZoom,
-          menu: CollectionMenu(
-            personal: personal,
-            subscriptions: service.subscriptions,
-            preferredGroups: () => playback.settings.preferredGroups,
-            played: (id) => resume.played.containsKey(id),
-            onWatch: (item) => perform(() => watchNext(item)),
-            onFindResources: findResources,
-            onError: showError,
-          ),
-        );
-      case 'subject':
-        return SubjectPage(
-          subjects: subjects,
-          coverTint: themeCover != null && coverSeed != null,
-          personal: personal,
-          resume: resume,
-          airings: [
-            for (final day in discovery.calendar)
-              for (final item in day.items)
-                if (item.id == subjects.id) ?item.airingAt,
-          ],
-          community: service.community,
-          catalog: service.catalog,
-          onFindResources: (episode) {
-            final item = subjects.subject;
-            if (episode == null) {
-              findResources(item);
-            } else if (item != null) {
-              unawaited(coordinator.chooseSource(item, episode));
-            }
-          },
-          onPlayEpisode: (episode) {
-            final item = subjects.subject!;
-            unawaited(
-              coordinator.prepare(
-                item,
-                episode,
-                () => coordinator.selectEpisode(item, episode),
-              ),
-            );
-          },
-          onOpenEpisode: (episode) => unawaited(
-            perform(() => coordinator.openEpisode(subjects.subject!, episode)),
-          ),
-          onOpenSubject: (subject) => unawaited(openSubject(subject)),
-          onSearch: (query) => unawaited(searchCatalogue(query)),
-          onError: showError,
-          subscribeButton: (subject) => SubscribeButton(
-            controller: service.subscriptions,
-            subject: subject,
-            preferredGroups: () => playback.settings.preferredGroups,
-            onError: showError,
-            markWatching: markWatchingFor(personal),
-          ),
-        );
-      case 'resources':
-        final subject = resources.state.subject;
-        return ResourceSearchView(
-          key: ValueKey(
-            'resources:${subject?.id}:${resources.state.episode?.id}',
-          ),
-          search: resources,
-          onOpenDownloads: () => navigate('downloads'),
-          onPlay: (candidate, episode) => coordinator.prepare(
-            subject!,
-            episode,
-            () => coordinator.playCandidate(candidate, subject, episode),
-          ),
-        );
-      case 'downloads':
-        return restoredDownloads(
-          () => DownloadsPage(
-            downloads: downloads,
-            onExplore: () => navigate('home'),
-            onError: showError,
-            onPlay: (id, fileId) => unawaited(playDownload(id, fileId)),
-            subjectOf: (id) async =>
-                await service.catalog.cached(id) ??
-                await service.catalog.subject(id, forPlayback: true),
-            onPlaySubject: coordinator.continueCache,
-            hasProgress: (id) async =>
-                await service.library.lastPlayed(id) != null,
-            subscriptions: service.subscriptions,
-            preferredGroups: () => playback.settings.preferredGroups,
-            onOpenSubject: (id) => unawaited(
-              perform(() async {
-                await openSubject(
-                  await service.catalog.cached(id) ?? Subject(id: id),
-                );
-              }),
-            ),
-          ),
-        );
-      case 'sources':
-        return SourcesPage(
-          registry: service.sources,
-          danmaku: service.danmaku,
-          connectivity: service.connectivity,
-          pikpak: service.pikpakTransfer,
-          bilibili: service.bilibili,
-          onOpenAccounts: () => openSettings('account'),
-          onPlay: (stream) => coordinator.play(
-            () async => service.library.online(stream),
-            title: '在线视频',
-          ),
-          onOpenUpdates: () => openSettings('about'),
-        );
-      case 'settings':
-        return SettingsPage(
-          sections: settingsSections(),
-          initial: settingsSection,
-        );
-      default:
-        return const EmptyState(text: '打开一部喜欢的作品');
-    }
+    return switch (target) {
+      'home' => homePage(),
+      'search' => SearchPage(
+        discovery: discovery,
+        onOpenSubject: (subject) => unawaited(openSubject(subject)),
+        onQuery: (query) => unawaited(refineSearch(query)),
+      ),
+      'calendar' => calendarPage(),
+      'tracking' => trackingPage(),
+      'subject' => subjectPage(),
+      'resources' => resourcesPage(),
+      'downloads' => restoredDownloads(downloadsPage),
+      'sources' => sourcesPage(),
+      'settings' => SettingsPage(
+        sections: settingsSections(),
+        initial: settingsSection,
+      ),
+      _ => const EmptyState(text: '打开一部喜欢的作品'),
+    };
   }
+
+  Widget homePage() => HomePage(
+    discovery: discovery,
+    personal: personal,
+    resume: resume,
+    onOpenTracking: () => navigate('tracking'),
+    onExplore: focusSearch,
+    feedback: homeFeedback,
+    onCalendar: () => navigate('calendar'),
+    onRefresh: () => unawaited(refreshHome()),
+    onOpenSubject: (subject) => unawaited(openSubject(subject)),
+    scheduleFilter: scheduleFilter,
+    range: continueRange.value,
+    subscriptions: {
+      for (final subscription in service.subscriptions.subscriptions.values)
+        subscription.subjectId: switch (service.subscriptions.issueOf(
+          subscription,
+        )) {
+          final issue? => (lateEpisode: issue.episode?.id, late: issue.late),
+          null => (lateEpisode: null, late: null),
+        },
+    },
+    onPlayEpisode: (subject, episode) => unawaited(
+      coordinator.prepare(
+        subject,
+        episode,
+        () => coordinator.selectEpisode(subject, episode),
+      ),
+    ),
+  );
+
+  Widget calendarPage() => CalendarPage(
+    week: discovery.week,
+    monday: discovery.weekMonday,
+    thisMonday: DiscoveryController.mondayOf(service.catalog.scheduleDate),
+    loading: discovery.weekLoading,
+    error: discovery.weekError,
+    heat: discovery.heat,
+    heatError: discovery.heatError,
+    onWeek: (monday) => unawaited(discovery.loadWeek(monday)),
+    onOpenSubject: (subject) => unawaited(openSubject(subject)),
+    onRetry: () => unawaited(discovery.loadWeek()),
+    onRetryHeat: () => unawaited(discovery.loadHeat()),
+    filter: scheduleFilter,
+    watchingIds: {for (final item in personal.watching) item.id},
+    collectedIds: {for (final item in personal.collection) item.id},
+  );
+
+  Widget trackingPage() => TrackingPage(
+    personal: personal,
+    resume: resume,
+    airing: {
+      for (final day in discovery.calendar)
+        for (final item in day.items) item.id,
+    },
+    onOpenSubject: (subject) => unawaited(openSubject(subject)),
+    onAccountAction: () => perform(personal.toggleAccount),
+    onUnlock: () => perform(personal.unlock),
+    onSaveCredentials: () => perform(personal.saveCredentials),
+    onExplore: focusSearch,
+    zoom: trackingZoom,
+    menu: CollectionMenu(
+      personal: personal,
+      subscriptions: service.subscriptions,
+      preferredGroups: () => playback.settings.preferredGroups,
+      played: (id) => resume.played.containsKey(id),
+      onWatch: (item) => perform(() => watchNext(item)),
+      onFindResources: findResources,
+      onError: showError,
+    ),
+  );
+
+  Widget subjectPage() => SubjectPage(
+    subjects: subjects,
+    coverTint: themeCover != null && coverSeed != null,
+    personal: personal,
+    resume: resume,
+    airings: [
+      for (final day in discovery.calendar)
+        for (final item in day.items)
+          if (item.id == subjects.id) ?item.airingAt,
+    ],
+    community: service.community,
+    catalog: service.catalog,
+    onFindResources: (episode) {
+      final item = subjects.subject;
+      if (episode == null) {
+        findResources(item);
+      } else if (item != null) {
+        unawaited(coordinator.chooseSource(item, episode));
+      }
+    },
+    onPlayEpisode: (episode) {
+      final item = subjects.subject!;
+      unawaited(
+        coordinator.prepare(
+          item,
+          episode,
+          () => coordinator.selectEpisode(item, episode),
+        ),
+      );
+    },
+    onOpenEpisode: (episode) => unawaited(
+      perform(() => coordinator.openEpisode(subjects.subject!, episode)),
+    ),
+    onOpenSubject: (subject) => unawaited(openSubject(subject)),
+    onSearch: (query) => unawaited(searchCatalogue(query)),
+    onError: showError,
+    subscribeButton: (subject) => SubscribeButton(
+      controller: service.subscriptions,
+      subject: subject,
+      preferredGroups: () => playback.settings.preferredGroups,
+      onError: showError,
+      markWatching: markWatchingFor(personal),
+    ),
+  );
+
+  Widget resourcesPage() {
+    final subject = resources.state.subject;
+    return ResourceSearchView(
+      key: ValueKey('resources:${subject?.id}:${resources.state.episode?.id}'),
+      search: resources,
+      onOpenDownloads: () => navigate('downloads'),
+      onPlay: (candidate, episode) => coordinator.prepare(
+        subject!,
+        episode,
+        () => coordinator.playCandidate(candidate, subject, episode),
+      ),
+    );
+  }
+
+  Widget downloadsPage() => DownloadsPage(
+    downloads: downloads,
+    onExplore: () => navigate('home'),
+    onError: showError,
+    onPlay: (id, fileId) => unawaited(playDownload(id, fileId)),
+    subjectOf: (id) async =>
+        await service.catalog.cached(id) ??
+        await service.catalog.subject(id, forPlayback: true),
+    onPlaySubject: coordinator.continueCache,
+    hasProgress: (id) async => await service.library.lastPlayed(id) != null,
+    subscriptions: service.subscriptions,
+    preferredGroups: () => playback.settings.preferredGroups,
+    onOpenSubject: (id) => unawaited(
+      perform(() async {
+        await openSubject(await service.catalog.cached(id) ?? Subject(id: id));
+      }),
+    ),
+  );
+
+  Widget sourcesPage() => SourcesPage(
+    registry: service.sources,
+    danmaku: service.danmaku,
+    connectivity: service.connectivity,
+    pikpak: service.pikpakTransfer,
+    bilibili: service.bilibili,
+    onOpenAccounts: () => openSettings('account'),
+    onPlay: (stream) => coordinator.play(
+      () async => service.library.online(stream),
+      title: '在线视频',
+    ),
+    onOpenUpdates: () => openSettings('about'),
+  );
 }
 
-/// The pages the sidebar leads to.
+/// The page while the services start: the home page's skeleton, and what
+/// the start is doing, named only once it takes a while, such as moving the
+/// data to a new folder.
+class _StartingPage extends StatelessWidget {
+  const _StartingPage({
+    required this.home,
+    required this.status,
+    required this.onOpenTracking,
+    required this.onCalendar,
+  });
+  final bool home;
+  final ValueListenable<String> status;
+  final VoidCallback onOpenTracking;
+  final VoidCallback onCalendar;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      if (home)
+        HomeSkeleton(onOpenTracking: onOpenTracking, onCalendar: onCalendar),
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: Gap.xl),
+          child: MotionAppear(
+            delay: 1000,
+            child: ValueListenableBuilder<String>(
+              valueListenable: status,
+              builder: (context, status, _) => Semantics(
+                liveRegion: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const BusyIndicator(size: 12),
+                    const SizedBox(width: Gap.sm),
+                    Text(status, style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+// The pages the sidebar leads to.
 const _sections = ['home', 'tracking', 'downloads', 'sources', 'settings'];
 
 /// A sidebar page kept once shown. Hidden, it keeps what it last built,

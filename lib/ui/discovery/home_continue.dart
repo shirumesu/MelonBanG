@@ -202,7 +202,7 @@ class _ContinueSectionState extends State<ContinueSection> {
   Widget build(BuildContext context) =>
       ShownClock(period: const Duration(minutes: 1), builder: _build);
 
-  Widget _build(BuildContext context) {
+  Widget _build(BuildContext _) {
     final resumes = {
       for (final item in widget.resumable) item.subject.id: item,
     };
@@ -217,28 +217,13 @@ class _ContinueSectionState extends State<ContinueSection> {
           subscription: widget.subscriptions[item.id],
         ),
     ];
-    // Watchable ones by when they last played; the rest below by when
-    // their next episode airs, rejoining the order once it does.
-    final ready = all.where((e) => e.ready).toList()..sort(_bySeen);
-    final waiting = all.where((e) => !e.ready).toList()
-      ..sort(
-        (a, b) => switch ((a.release, b.release)) {
-          (final x?, final y?) => x.at.compareTo(y.at),
-          (_?, null) => -1,
-          (null, _?) => 1,
-          _ => _bySeen(a, b),
-        },
-      );
-    final hero = ready.firstOrNull ?? ([...waiting]..sort(_bySeen)).firstOrNull;
-    final readyRest = ready.where((e) => e != hero).toList();
-    final waitingRest = waiting.where((e) => e != hero).toList();
+    final (:hero, :readyRest, :waitingRest) = _queue(all);
     final known = _shown.isNotEmpty;
-    var place = 0;
-    Widget row(_Watch watch) {
+    Widget row(_Watch watch, int index) {
       final id = watch.item.id;
       return MotionSlide(
         key: ValueKey(id),
-        index: place++,
+        index: index,
         enter: known && !_shown.contains(id),
         child: _QueueRow(
           watch: watch,
@@ -260,140 +245,191 @@ class _ContinueSectionState extends State<ContinueSection> {
       child: hero == null && !widget.loaded
           ? const SizedBox.shrink()
           : hero == null
-          ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.lg),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Shows left out by the range are still being watched;
-                    // saying there are none would read as a lost collection.
-                    Text(
-                      widget.outOfRange > 0
-                          ? '${widget.range.label}没有在追的番剧'
-                          : '还没有在追的番剧',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    if (widget.outOfRange > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(top: Gap.xs),
-                        child: Tooltip(
-                          message: '可在「设置 › 外观 › 首页继续观看」中调整显示范围',
-                          child: Text(
-                            '另有 ${widget.outOfRange} 部更早开播的在追',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                      ),
-                    TextButton(
-                      onPressed: widget.outOfRange > 0
-                          ? widget.onOpenTracking
-                          : widget.onExplore,
-                      child: Text(widget.outOfRange > 0 ? '全部追番' : '搜索番剧'),
-                    ),
-                  ],
-                ),
-              ),
+          ? _NothingWatched(
+              outOfRange: widget.outOfRange,
+              range: widget.range,
+              onOpenTracking: widget.onOpenTracking,
+              onExplore: widget.onExplore,
             )
-          : LayoutBuilder(
-              builder: (context, constraints) => Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    // With the header's and rows' own inset, contents line
-                    // up with the panel title.
-                    padding: const EdgeInsets.fromLTRB(
-                      Gap.sm,
-                      Gap.sm,
-                      Gap.sm,
-                      Gap.lg,
-                    ),
-                    child: SizedBox(
-                      width: (constraints.maxWidth * .48).clamp(260.0, 344.0),
-                      child: _Hero(
-                        watch: hero,
-                        playable:
-                            widget.playable[hero.item.id] ?? const <int>{},
-                        onOpen: widget.onOpenSubject,
-                        onPlay: widget.onPlayEpisode,
-                      ),
-                    ),
-                  ),
-                  // A hairline keeps the hero part of the panel rather than
-                  // a block set into it.
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Gap.lg),
-                    child: VerticalDivider(
-                      width: 1,
-                      thickness: 1,
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                  ),
-                  Expanded(
-                    // Ends on the hero's bottom edge.
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: Gap.lg),
-                      child: ScrollEdgeFade(
-                        child: ListView.builder(
-                          key: const PageStorageKey('continue-queue'),
-                          padding: const EdgeInsets.fromLTRB(
-                            Gap.sm,
-                            Gap.sm,
-                            Gap.sm,
-                            0,
-                          ),
-                          itemCount:
-                              readyRest.length +
-                              (waitingRest.isEmpty
-                                  ? 0
-                                  : waitingRest.length + 1),
-                          itemBuilder: (context, index) {
-                            if (index < readyRest.length) {
-                              return row(readyRest[index]);
-                            }
-                            if (index == readyRest.length) {
-                              return Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  Gap.sm,
-                                  Gap.sm,
-                                  Gap.sm,
-                                  Gap.xs,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Text(
-                                      '等待更新',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                    const SizedBox(width: Gap.sm),
-                                    Expanded(
-                                      child: Divider(
-                                        height: 1,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .outlineVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }
-                            return row(
-                              waitingRest[index - readyRest.length - 1],
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+          : _HeroAndQueue(
+              hero: hero,
+              playable: widget.playable[hero.item.id] ?? const <int>{},
+              readyRest: readyRest,
+              waitingRest: waitingRest,
+              row: row,
+              onOpen: widget.onOpenSubject,
+              onPlay: widget.onPlayEpisode,
             ),
     );
   }
+}
+
+/// The hero and the rest in queue order: watchable ones by when they last
+/// played; the rest below by when their next episode airs, rejoining the
+/// order once it does.
+({_Watch? hero, List<_Watch> readyRest, List<_Watch> waitingRest}) _queue(
+  List<_Watch> all,
+) {
+  final ready = all.where((e) => e.ready).toList()..sort(_bySeen);
+  final waiting = all.where((e) => !e.ready).toList()
+    ..sort(
+      (a, b) => switch ((a.release, b.release)) {
+        (final x?, final y?) => x.at.compareTo(y.at),
+        (_?, null) => -1,
+        (null, _?) => 1,
+        _ => _bySeen(a, b),
+      },
+    );
+  final hero = ready.firstOrNull ?? ([...waiting]..sort(_bySeen)).firstOrNull;
+  return (
+    hero: hero,
+    readyRest: ready.where((e) => e != hero).toList(),
+    waitingRest: waiting.where((e) => e != hero).toList(),
+  );
+}
+
+class _NothingWatched extends StatelessWidget {
+  const _NothingWatched({
+    required this.outOfRange,
+    required this.range,
+    required this.onOpenTracking,
+    required this.onExplore,
+  });
+  final int outOfRange;
+  final ContinueRange range;
+  final VoidCallback onOpenTracking;
+  final VoidCallback onExplore;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: Gap.lg),
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Shows left out by the range are still being watched;
+          // saying there are none would read as a lost collection.
+          Text(
+            outOfRange > 0 ? '${range.label}没有在追的番剧' : '还没有在追的番剧',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (outOfRange > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: Gap.xs),
+              child: Tooltip(
+                message: '可在「设置 › 外观 › 首页继续观看」中调整显示范围',
+                child: Text(
+                  '另有 $outOfRange 部更早开播的在追',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+          TextButton(
+            onPressed: outOfRange > 0 ? onOpenTracking : onExplore,
+            child: Text(outOfRange > 0 ? '全部追番' : '搜索番剧'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _HeroAndQueue extends StatelessWidget {
+  const _HeroAndQueue({
+    required this.hero,
+    required this.playable,
+    required this.readyRest,
+    required this.waitingRest,
+    required this.row,
+    required this.onOpen,
+    required this.onPlay,
+  });
+  final _Watch hero;
+  final Set<int> playable;
+  final List<_Watch> readyRest;
+  final List<_Watch> waitingRest;
+  final Widget Function(_Watch watch, int index) row;
+  final ValueChanged<Subject> onOpen;
+  final void Function(Subject subject, Episode episode) onPlay;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          // With the header's and rows' own inset, contents line
+          // up with the panel title.
+          padding: const EdgeInsets.fromLTRB(Gap.sm, Gap.sm, Gap.sm, Gap.lg),
+          child: SizedBox(
+            width: (constraints.maxWidth * .48).clamp(260.0, 344.0),
+            child: _Hero(
+              watch: hero,
+              playable: playable,
+              onOpen: onOpen,
+              onPlay: onPlay,
+            ),
+          ),
+        ),
+        // A hairline keeps the hero part of the panel rather than
+        // a block set into it.
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: Gap.lg),
+          child: VerticalDivider(
+            width: 1,
+            thickness: 1,
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
+        Expanded(
+          // Ends on the hero's bottom edge.
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: Gap.lg),
+            child: ScrollEdgeFade(
+              child: ListView.builder(
+                key: const PageStorageKey('continue-queue'),
+                padding: const EdgeInsets.fromLTRB(Gap.sm, Gap.sm, Gap.sm, 0),
+                itemCount:
+                    readyRest.length +
+                    (waitingRest.isEmpty ? 0 : waitingRest.length + 1),
+                itemBuilder: (context, index) {
+                  if (index < readyRest.length) {
+                    return row(readyRest[index], index);
+                  }
+                  if (index == readyRest.length) {
+                    return const _WaitingHeader();
+                  }
+                  return row(waitingRest[index - readyRest.length - 1], index);
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _WaitingHeader extends StatelessWidget {
+  const _WaitingHeader();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(Gap.sm, Gap.sm, Gap.sm, Gap.xs),
+    child: Row(
+      children: [
+        Text('等待更新', style: Theme.of(context).textTheme.bodySmall),
+        const SizedBox(width: Gap.sm),
+        Expanded(
+          child: Divider(
+            height: 1,
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The subject to watch next.
@@ -477,11 +513,7 @@ class _HeroHeaderState extends State<_HeroHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    final watch = widget.watch;
-    final item = watch.item;
-    const tabular = [FontFeature.tabularFigures()];
+    final item = widget.watch.item;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -508,71 +540,83 @@ class _HeroHeaderState extends State<_HeroHeader> {
                 ),
                 const SizedBox(width: Gap.lg),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (watch.seen case final seen?)
-                        Text('${_ago(seen)}看过', style: text.bodySmall),
-                      const SizedBox(height: Gap.xs),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              item.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: text.titleMedium,
-                            ),
-                          ),
-                          if (watch.subscription != null)
-                            const Padding(
-                              padding: EdgeInsets.only(
-                                left: Gap.xs,
-                                top: Gap.xs,
-                              ),
-                              child: _SubscribedMark(),
-                            ),
-                          AnimatedOpacity(
-                            opacity: hovered ? 1 : 0,
-                            duration: motionDuration(context, 120),
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 1),
-                              child: Icon(
-                                Icons.chevron_right_rounded,
-                                size: 20,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: Gap.xs),
-                      Text(
-                        '★ ${scoreLabel(item.score)}',
-                        style: TextStyle(
-                          fontSize: FontSize.small,
-                          fontFeatures: tabular,
-                          color: scheme.tertiary,
-                        ),
-                      ),
-                      const Spacer(),
-                      _Progress(
-                        watch,
-                        style: text.bodySmall!.copyWith(fontFeatures: tabular),
-                      ),
-                      if (watch.detail != null) ...[
-                        const SizedBox(height: Gap.sm),
-                        _EpisodeStrip(watch, height: 6),
-                      ],
-                    ],
-                  ),
+                  child: _HeroHeaderText(widget.watch, hovered: hovered),
                 ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _HeroHeaderText extends StatelessWidget {
+  const _HeroHeaderText(this.watch, {required this.hovered});
+  final _Watch watch;
+  final bool hovered;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final item = watch.item;
+    const tabular = [FontFeature.tabularFigures()];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (watch.seen case final seen?)
+          Text('${_ago(seen)}看过', style: text.bodySmall),
+        const SizedBox(height: Gap.xs),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Flexible(
+              child: Text(
+                item.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleMedium,
+              ),
+            ),
+            if (watch.subscription != null)
+              const Padding(
+                padding: EdgeInsets.only(left: Gap.xs, top: Gap.xs),
+                child: _SubscribedMark(),
+              ),
+            AnimatedOpacity(
+              opacity: hovered ? 1 : 0,
+              duration: motionDuration(context, 120),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: Gap.xs),
+        Text(
+          '★ ${scoreLabel(item.score)}',
+          style: TextStyle(
+            fontSize: FontSize.small,
+            fontFeatures: tabular,
+            color: scheme.tertiary,
+          ),
+        ),
+        const Spacer(),
+        _Progress(
+          watch,
+          style: text.bodySmall!.copyWith(fontFeatures: tabular),
+        ),
+        if (watch.detail != null) ...[
+          const SizedBox(height: Gap.sm),
+          _EpisodeStrip(watch, height: 6),
+        ],
+      ],
     );
   }
 }
@@ -669,21 +713,6 @@ class _HeroEpisode extends StatelessWidget {
     final watched = watch.watched[index] && !current;
     final resumed = current ? watch.resumed : null;
     final muted = aired && !watched ? null : scheme.onSurfaceVariant;
-    final subscription = watch.subscription;
-    final (note, noteColor) = switch (episode) {
-      _ when resumed != null => (watch.remaining, scheme.primary),
-      _ when subscription?.lateEpisode == episode.id => (
-        subscription!.late,
-        toneColor(context, NoticeTone.warning),
-      ),
-      _ when !aired => (
-        releaseWhen(episodeRelease(episode, watch.airings)!).trim(),
-        scheme.onSurfaceVariant,
-      ),
-      _ when watched => ('已看', scheme.onSurfaceVariant),
-      _ when cached => ('已缓存', scheme.primary),
-      _ => (null, null),
-    };
     return SizedBox(
       height: height,
       child: Material(
@@ -697,41 +726,15 @@ class _HeroEpisode extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 52,
-                      child: Text(
-                        episode.label,
-                        style: TextStyle(
-                          fontSize: FontSize.body,
-                          fontWeight: FontWeight.w400,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          color: muted,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        episode.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: FontSize.body, color: muted),
-                      ),
-                    ),
-                    if (note != null) ...[
-                      const SizedBox(width: Gap.sm),
-                      Text(
-                        note,
-                        style: TextStyle(
-                          fontSize: FontSize.small,
-                          color: noteColor,
-                        ),
-                      ),
-                    ],
-                  ],
+              _HeroEpisodeLine(
+                episode: episode,
+                muted: muted,
+                note: _note(
+                  context,
+                  episode: episode,
+                  resumed: resumed,
+                  aired: aired,
+                  watched: watched,
                 ),
               ),
               if (resumed != null)
@@ -754,6 +757,79 @@ class _HeroEpisode extends StatelessWidget {
       ),
     );
   }
+
+  ({String? text, Color? color}) _note(
+    BuildContext context, {
+    required Episode episode,
+    required double? resumed,
+    required bool aired,
+    required bool watched,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final subscription = watch.subscription;
+    final (text, color) = switch (episode) {
+      _ when resumed != null => (watch.remaining, scheme.primary),
+      _ when subscription?.lateEpisode == episode.id => (
+        subscription!.late,
+        toneColor(context, NoticeTone.warning),
+      ),
+      _ when !aired => (
+        releaseWhen(episodeRelease(episode, watch.airings)!).trim(),
+        scheme.onSurfaceVariant,
+      ),
+      _ when watched => ('已看', scheme.onSurfaceVariant),
+      _ when cached => ('已缓存', scheme.primary),
+      _ => (null, null),
+    };
+    return (text: text, color: color);
+  }
+}
+
+class _HeroEpisodeLine extends StatelessWidget {
+  const _HeroEpisodeLine({
+    required this.episode,
+    required this.muted,
+    required this.note,
+  });
+  final Episode episode;
+  final Color? muted;
+  final ({String? text, Color? color}) note;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 52,
+          child: Text(
+            episode.label,
+            style: TextStyle(
+              fontSize: FontSize.body,
+              fontWeight: FontWeight.w400,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: muted,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            episode.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: FontSize.body, color: muted),
+          ),
+        ),
+        if (note.text case final text?) ...[
+          const SizedBox(width: Gap.sm),
+          Text(
+            text,
+            style: TextStyle(fontSize: FontSize.small, color: note.color),
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
 /// The bell saying a subject is subscribed, shown once beside it.
@@ -800,10 +876,65 @@ class _QueueRowState extends State<_QueueRow> {
     final item = watch.item;
     final next = watch.next;
     final detail = watch.detail;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: controlBorderRadius,
+        onTap: () => widget.onOpen(item),
+        onHover: (value) => setState(() => hovered = value),
+        child: SizedBox(
+          height: 64,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+            child: Row(
+              children: [
+                CoverFrame(
+                  radius: badgeBorderRadius,
+                  child: SizedBox(
+                    width: 40,
+                    height: 56,
+                    child: Opacity(
+                      opacity: watch.ready ? 1 : .75,
+                      child: SubjectCover(
+                        url: item.coverUrl,
+                        title: item.title,
+                        id: item.id,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Gap.md),
+                Expanded(child: _QueueRowText(watch, status: _status(context))),
+                if (detail != null && next != null && watch.ready)
+                  IgnorePointer(
+                    ignoring: !hovered,
+                    child: AnimatedOpacity(
+                      opacity: hovered ? 1 : 0,
+                      duration: motionDuration(context, 120),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: Gap.sm),
+                        child: IconButton.filledTonal(
+                          tooltip: '播放${next.label}',
+                          onPressed: () => widget.onPlay(detail, next),
+                          icon: const Icon(Icons.play_arrow_rounded),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget? _status(BuildContext context) {
+    final watch = widget.watch;
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall!;
-    final status = switch (watch) {
-      _ when detail == null => null,
+    return switch (watch) {
+      _ when watch.detail == null => null,
       _Watch(subscription: (lateEpisode: final id?, late: final late?)) => Text(
         [
           ?watch.episodes.where((e) => e.id == id).firstOrNull?.label,
@@ -840,99 +971,53 @@ class _QueueRowState extends State<_QueueRow> {
       ),
       _ => Text('已看完', style: small),
     };
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        borderRadius: controlBorderRadius,
-        onTap: () => widget.onOpen(item),
-        onHover: (value) => setState(() => hovered = value),
-        child: SizedBox(
-          height: 64,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
-            child: Row(
-              children: [
-                CoverFrame(
-                  radius: badgeBorderRadius,
-                  child: SizedBox(
-                    width: 40,
-                    height: 56,
-                    child: Opacity(
-                      opacity: watch.ready ? 1 : .75,
-                      child: SubjectCover(
-                        url: item.coverUrl,
-                        title: item.title,
-                        id: item.id,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: Gap.md),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              item.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: FontSize.body),
-                            ),
-                          ),
-                          if (status != null) ...[
-                            const SizedBox(width: Gap.sm),
-                            status,
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: Gap.sm),
-                      Row(
-                        children: [
-                          if (detail != null) ...[
-                            SizedBox(width: 112, child: _EpisodeStrip(watch)),
-                            const SizedBox(width: Gap.sm),
-                          ],
-                          _Progress(
-                            watch,
-                            style: small.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                          const Spacer(),
-                          if (watch.seen case final seen?)
-                            Text(_ago(seen), style: small),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (detail != null && next != null && watch.ready)
-                  IgnorePointer(
-                    ignoring: !hovered,
-                    child: AnimatedOpacity(
-                      opacity: hovered ? 1 : 0,
-                      duration: motionDuration(context, 120),
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: Gap.sm),
-                        child: IconButton.filledTonal(
-                          tooltip: '播放${next.label}',
-                          onPressed: () => widget.onPlay(detail, next),
-                          icon: const Icon(Icons.play_arrow_rounded),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+  }
+}
+
+class _QueueRowText extends StatelessWidget {
+  const _QueueRowText(this.watch, {required this.status});
+  final _Watch watch;
+  final Widget? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall!;
+    final status = this.status;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                watch.item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: FontSize.body),
+              ),
             ),
-          ),
+            if (status != null) ...[const SizedBox(width: Gap.sm), status],
+          ],
         ),
-      ),
+        const SizedBox(height: Gap.sm),
+        Row(
+          children: [
+            if (watch.detail != null) ...[
+              SizedBox(width: 112, child: _EpisodeStrip(watch)),
+              const SizedBox(width: Gap.sm),
+            ],
+            _Progress(
+              watch,
+              style: small.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const Spacer(),
+            if (watch.seen case final seen?) Text(_ago(seen), style: small),
+          ],
+        ),
+      ],
     );
   }
 }

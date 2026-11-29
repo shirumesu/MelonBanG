@@ -10,11 +10,6 @@ analyzer:
     - macos/**
     - linux/**
   errors:
-    # Flutter 3.50 deprecates package:flutter/material.dart for the separate
-    # package:material_ui, which has its own Theme and localizations, so
-    # moving over waits until the packages whose widgets we use move too.
-    # Until then every import is flagged; drop this line after the move.
-    deprecated_member_use: ignore
     avoid_dynamic_calls: warning
     cancel_subscriptions: warning
     close_sinks: warning
@@ -23,22 +18,40 @@ analyzer:
     use_build_context_synchronously: warning
 
 linter:
+  # very_good_analysis, minus the rules that Flutter's own repository
+  # (flutter/analysis_options_common.yaml) turns off as style preferences or
+  # for false positives, plus a few it adds on top.
   rules:
+    always_put_required_named_parameters_first: false
     always_use_package_imports: false
+    avoid_multiple_declarations_per_line: false
     avoid_positional_boolean_parameters: false
+    avoid_returning_this: false
     cascade_invocations: false
-    close_sinks: true
-    document_ignores: false
-    flutter_style_todos: false
+    join_return_with_assignment: false
     lines_longer_than_80_chars: false
+    parameter_assignments: false
+    prefer_asserts_with_message: false
+    prefer_constructors_over_static_methods: false
     prefer_int_literals: false
+    prefer_null_aware_method_calls: false
     public_member_api_docs: false
-    sort_constructors_first: false
+    require_trailing_commas: false
     sort_pub_dependencies: false
+    unnecessary_lambdas: false
+    unnecessary_raw_strings: false
+    use_string_buffers: false
+    use_to_and_as_if_applicable: false
+    # Kept off by project choice.
+    sort_constructors_first: false
     sort_unnamed_constructors_first: false
     unnecessary_const_in_enum_constructor: false
     unnecessary_type_name_in_constructor: false
     use_declaring_parameters: false
+    # Added from Flutter's repository.
+    annotate_redeclares: true
+    close_sinks: true
+    prefer_void_to_null: true
 
 plugins:
   dart_code_linter:
@@ -72,7 +85,7 @@ dart_code_linter:
   metrics:
     cyclomatic-complexity: 20
     maximum-nesting-level: 5
-    number-of-parameters: 5
+    number-of-parameters: 6
     source-lines-of-code: 80
   unused-code:
     analyze-private-members: true

@@ -66,61 +66,16 @@ class _TodayTimelineState extends State<TodayTimeline> {
     final nowIndex = firstUpcoming < 0 ? items.length : firstUpcoming;
     if (!positioned && items.isNotEmpty) {
       positioned = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!scroll.hasClients) return;
-        scroll.jumpTo(
-          math.min(
-            math.max(0, (nowIndex - 2) * rowHeight),
-            scroll.position.maxScrollExtent,
-          ),
-        );
-      });
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollNear(nowIndex),
+      );
     }
     final waiting = items.isEmpty && widget.loading && widget.hidden == 0;
-    final Widget body;
-    if (waiting) {
-      body = const SizedBox.shrink();
-    } else if (items.isEmpty) {
-      body = EmptyState.compact(
-        text: widget.hidden > 0
-            ? '筛选后今日没有番剧'
-            : widget.error != null
-            ? '暂时无法加载今日放送'
-            : '今日没有番剧放送',
-        action: widget.hidden > 0
-            ? widget.onCalendar
-            : !widget.loading && widget.error != null
-            ? widget.onRetry
-            : null,
-        actionLabel: widget.hidden > 0 ? '到时间表调整筛选' : '重试',
-      );
-    } else {
-      body = ScrollEdgeFade(
-        child: ListView.builder(
-          controller: scroll,
-          padding: const EdgeInsets.only(bottom: Gap.sm),
-          itemCount: items.length + 1,
-          itemBuilder: (context, i) {
-            if (i == nowIndex) {
-              return _NowMarker(
-                label: shanghaiClock(now),
-                connectAbove: nowIndex > 0,
-                connectBelow: nowIndex < items.length,
-              );
-            }
-            final index = i > nowIndex ? i - 1 : i;
-            return _TimelineEntry(
-              item: items[index],
-              aired: aired[index],
-              first: index == 0 && nowIndex != 0,
-              last: index == items.length - 1 && nowIndex != items.length,
-              watching: widget.watchingIds.contains(items[index].id),
-              onOpen: widget.onOpen,
-            );
-          },
-        ),
-      );
-    }
+    final body = waiting
+        ? const SizedBox.shrink()
+        : items.isEmpty
+        ? _empty()
+        : _list(now, aired, nowIndex);
     final airedCount = aired.where((value) => value).length;
     return HeadedPanel(
       icon: Icons.calendar_today_outlined,
@@ -138,6 +93,60 @@ class _TodayTimelineState extends State<TodayTimeline> {
         immediate: widget.skeletonAtOnce,
         builder: (context, shown) =>
             shown ? const _TodayTimelineSkeleton() : body,
+      ),
+    );
+  }
+
+  /// Brings the row of [nowIndex] near the top, two rows below it.
+  void _scrollNear(int nowIndex) {
+    if (!scroll.hasClients) return;
+    scroll.jumpTo(
+      math.min(
+        math.max(0, (nowIndex - 2) * rowHeight),
+        scroll.position.maxScrollExtent,
+      ),
+    );
+  }
+
+  Widget _empty() => EmptyState.compact(
+    text: widget.hidden > 0
+        ? '筛选后今日没有番剧'
+        : widget.error != null
+        ? '暂时无法加载今日放送'
+        : '今日没有番剧放送',
+    action: widget.hidden > 0
+        ? widget.onCalendar
+        : !widget.loading && widget.error != null
+        ? widget.onRetry
+        : null,
+    actionLabel: widget.hidden > 0 ? '到时间表调整筛选' : '重试',
+  );
+
+  Widget _list(DateTime now, List<bool> aired, int nowIndex) {
+    final items = widget.items;
+    return ScrollEdgeFade(
+      child: ListView.builder(
+        controller: scroll,
+        padding: const EdgeInsets.only(bottom: Gap.sm),
+        itemCount: items.length + 1,
+        itemBuilder: (context, i) {
+          if (i == nowIndex) {
+            return _NowMarker(
+              label: shanghaiClock(now),
+              connectAbove: nowIndex > 0,
+              connectBelow: nowIndex < items.length,
+            );
+          }
+          final index = i > nowIndex ? i - 1 : i;
+          return _TimelineEntry(
+            item: items[index],
+            aired: aired[index],
+            first: index == 0 && nowIndex != 0,
+            last: index == items.length - 1 && nowIndex != items.length,
+            watching: widget.watchingIds.contains(items[index].id),
+            onOpen: widget.onOpen,
+          );
+        },
       ),
     );
   }

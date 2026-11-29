@@ -95,57 +95,10 @@ class _SubjectRelationsState extends State<SubjectRelations> {
                 padding: const EdgeInsets.only(top: Gap.sm, bottom: 2),
                 child: Text(_group(row), style: text.bodySmall),
               ),
-            InkWell(
-              borderRadius: controlBorderRadius,
+            _RelationRow(
+              row: row,
+              group: _group(row),
               onTap: () => widget.onOpenSubject(row),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 40,
-                      height: 54,
-                      child: CoverFrame(
-                        radius: badgeBorderRadius,
-                        child: SubjectCover(
-                          url: row.coverUrl,
-                          title: row.title,
-                          id: row.id,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: Gap.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            row.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: FontSize.body,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            [
-                              if (row.relation != _group(row)) ?row.relation,
-                              ?row.platform,
-                              ?row.season?.year,
-                            ].join('  '),
-                            style: text.bodySmall?.copyWith(
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
           ],
           if (ordered.length > 6)
@@ -154,6 +107,72 @@ class _SubjectRelationsState extends State<SubjectRelations> {
               child: Text(_expanded ? '收起' : '全部 ${ordered.length} 部'),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _RelationRow extends StatelessWidget {
+  const _RelationRow({
+    required this.row,
+    required this.group,
+    required this.onTap,
+  });
+  final Subject row;
+  final String group;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return InkWell(
+      borderRadius: controlBorderRadius,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 40,
+              height: 54,
+              child: CoverFrame(
+                radius: badgeBorderRadius,
+                child: SubjectCover(
+                  url: row.coverUrl,
+                  title: row.title,
+                  id: row.id,
+                ),
+              ),
+            ),
+            const SizedBox(width: Gap.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    row.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: FontSize.body,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    [
+                      if (row.relation != group) ?row.relation,
+                      ?row.platform,
+                      ?row.season?.year,
+                    ].join('  '),
+                    style: text.bodySmall?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

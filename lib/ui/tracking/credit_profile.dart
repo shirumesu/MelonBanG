@@ -175,36 +175,7 @@ class _CreditBrowserState extends State<_CreditBrowser> {
                   children: [
                     Padding(
                       padding: EdgeInsets.only(left: left),
-                      child: AnimatedSwitcher(
-                        duration: duration,
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        layoutBuilder: (shown, leaving) => Stack(
-                          alignment: Alignment.topLeft,
-                          children: [...leaving, ?shown],
-                        ),
-                        transitionBuilder: (child, animation) {
-                          final incoming = child.key == ObjectKey(current);
-                          final side = incoming == forward ? .06 : -.06;
-                          return FadeTransition(
-                            opacity: animation,
-                            child: SlideTransition(
-                              position: animation.drive(
-                                Tween(begin: Offset(side, 0), end: Offset.zero),
-                              ),
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: _ProfileView(
-                          key: ObjectKey(current),
-                          page: current,
-                          onOpenCredit: openCredit,
-                          onOpenSubject: openSubject,
-                          inAppLink: inAppLink,
-                          onRetry: () => setState(() => _load(current)),
-                        ),
-                      ),
+                      child: _pageSwitcher(current, duration),
                     ),
                     Positioned(
                       left: 0,
@@ -221,6 +192,35 @@ class _CreditBrowserState extends State<_CreditBrowser> {
       ),
     );
   }
+
+  Widget _pageSwitcher(_Page current, Duration duration) => AnimatedSwitcher(
+    duration: duration,
+    switchInCurve: Curves.easeOutCubic,
+    switchOutCurve: Curves.easeInCubic,
+    layoutBuilder: (shown, leaving) =>
+        Stack(alignment: Alignment.topLeft, children: [...leaving, ?shown]),
+    transitionBuilder: (child, animation) {
+      final incoming = child.key == ObjectKey(current);
+      final side = incoming == forward ? .06 : -.06;
+      return FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: animation.drive(
+            Tween(begin: Offset(side, 0), end: Offset.zero),
+          ),
+          child: child,
+        ),
+      );
+    },
+    child: _ProfileView(
+      key: ObjectKey(current),
+      page: current,
+      onOpenCredit: openCredit,
+      onOpenSubject: openSubject,
+      inAppLink: inAppLink,
+      onRetry: () => setState(() => _load(current)),
+    ),
+  );
 
   /// A page passed through, standing on its edge; a click goes back to it,
   /// and the [nearest] one carries the back chevron.
@@ -445,6 +445,72 @@ class _ProfileSkeleton extends StatelessWidget {
   }
 }
 
+class _FactSkeleton extends StatelessWidget {
+  const _FactSkeleton({required this.share});
+  final double share;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: DelayedBusy(
+        busy: true,
+        builder: (context, shown) => Row(
+          children: [
+            SizedBox(
+              width: 72,
+              child: SkeletonLine(style: small, width: 40, shown: shown),
+            ),
+            Expanded(
+              child: SkeletonLine(
+                style: small,
+                widthFactor: share,
+                shown: shown,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FactRow extends StatelessWidget {
+  const _FactRow(this.fact);
+  final ({String key, String value}) fact;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              fact.key,
+              style: small?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              fact.value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: small,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ProfileView extends StatelessWidget {
   const _ProfileView({
     super.key,
@@ -462,8 +528,6 @@ class _ProfileView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final character = page.character;
     return FutureBuilder(
       future: page.profile,
       // A page gone back to shows at once.
@@ -493,61 +557,63 @@ class _ProfileView extends StatelessWidget {
               )
             else if (data == null)
               const SliverToBoxAdapter(child: _ProfileSkeleton())
-            else ...[
-              if (data.summary case final summary?)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.lg, Gap.xl, 0),
-                  sliver: SliverToBoxAdapter(
-                    child: BBCode(
-                      summary,
-                      style: text.bodyMedium?.copyWith(height: 1.6),
-                      inAppLink: inAppLink,
-                    ),
-                  ),
-                ),
-              if (data.parts.isNotEmpty) ...[
-                _heading(context, character ? '配音' : '配音角色', data.parts.length),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-                  sliver: SliverToBoxAdapter(
-                    child: Wrap(
-                      spacing: Gap.sm,
-                      runSpacing: Gap.sm,
-                      children: [
-                        for (final part in data.parts) _part(context, part),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              _heading(context, character ? '出场动画' : '参与动画', data.works.length),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, 20),
-                sliver: data.works.isEmpty
-                    ? SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: Gap.sm,
-                          ),
-                          child: Text('Bangumi 上没有记录', style: text.bodySmall),
-                        ),
-                      )
-                    : SliverGrid.builder(
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 300,
-                              mainAxisExtent: 72,
-                            ),
-                        itemCount: data.works.length,
-                        itemBuilder: (context, index) =>
-                            _work(context, data.works[index]),
-                      ),
-              ),
-            ],
+            else
+              ..._loaded(context, data),
           ],
         );
       },
     );
+  }
+
+  List<Widget> _loaded(BuildContext context, CreditProfile data) {
+    final text = Theme.of(context).textTheme;
+    final character = page.character;
+    return [
+      if (data.summary case final summary?)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.lg, Gap.xl, 0),
+          sliver: SliverToBoxAdapter(
+            child: BBCode(
+              summary,
+              style: text.bodyMedium?.copyWith(height: 1.6),
+              inAppLink: inAppLink,
+            ),
+          ),
+        ),
+      if (data.parts.isNotEmpty) ...[
+        _heading(context, character ? '配音' : '配音角色', data.parts.length),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
+          sliver: SliverToBoxAdapter(
+            child: Wrap(
+              spacing: Gap.sm,
+              runSpacing: Gap.sm,
+              children: [for (final part in data.parts) _part(context, part)],
+            ),
+          ),
+        ),
+      ],
+      _heading(context, character ? '出场动画' : '参与动画', data.works.length),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, 20),
+        sliver: data.works.isEmpty
+            ? SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+                  child: Text('Bangumi 上没有记录', style: text.bodySmall),
+                ),
+              )
+            : SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 300,
+                  mainAxisExtent: 72,
+                ),
+                itemCount: data.works.length,
+                itemBuilder: (context, index) =>
+                    _work(context, data.works[index]),
+              ),
+      ),
+    ];
   }
 
   Widget _header(BuildContext context, CreditProfile? data) {
@@ -586,57 +652,8 @@ class _ProfileView extends StatelessWidget {
               const SizedBox(height: Gap.sm),
               if (data == null)
                 for (final share in const [.5, .7, .4])
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: DelayedBusy(
-                      busy: true,
-                      builder: (context, shown) => Row(
-                        children: [
-                          SizedBox(
-                            width: 72,
-                            child: SkeletonLine(
-                              style: text.bodySmall,
-                              width: 40,
-                              shown: shown,
-                            ),
-                          ),
-                          Expanded(
-                            child: SkeletonLine(
-                              style: text.bodySmall,
-                              widthFactor: share,
-                              shown: shown,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              for (final fact in [...?data?.facts.take(6)])
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 72,
-                        child: Text(
-                          fact.key,
-                          style: text.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          fact.value,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                  _FactSkeleton(share: share),
+              for (final fact in [...?data?.facts.take(6)]) _FactRow(fact),
             ],
           ),
         ),

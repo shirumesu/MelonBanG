@@ -81,18 +81,10 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
     final session = playback.session;
     final details = this.details;
     final source = widget.source;
-    String? join(List<String?> parts) {
-      final shown = parts.whereType<String>().where((e) => e.isNotEmpty);
-      return shown.isEmpty ? null : shown.join('  ');
-    }
-
     final task = switch (session?.downloadId) {
       final id? => widget.downloads.value.task(id),
       null => null,
     };
-    final upscale = playback.upscale;
-    final chain = playback.settings.superResolution;
-    final danmaku = playback.danmaku;
     final row = <(String, String?)>[
       (
         '来源',
@@ -109,91 +101,21 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
           null => null,
         },
       ),
-      ('封装', details?.container),
-      (
-        '视频',
-        join([
-          details?.videoCodec?.toUpperCase(),
-          if (details?.width case final width?) '$width×${details!.height}',
-          if (details?.fps case final fps?) '${_trim(fps, 3)} fps',
-          _depth(details?.pixelFormat),
-        ]),
-      ),
-      ('色彩', join([details?.primaries, details?.gamma])),
-      ('视频码率', _bits(details?.videoBitrate)),
-      (
-        '解码',
-        details == null
-            ? null
-            : details.hwdec == null || details.hwdec == 'no'
-            ? '软件解码'
-            : '硬件解码  ${details.hwdec}',
-      ),
-      (
-        '超分',
-        chain == 'off'
-            ? '关闭'
-            : join([
-                if (chain == 'quality') '质量' else '效率',
-                if (upscale case (:final source, :final output?))
-                  '${_size(source)} → ${_size(output)}'
-                else if (upscale != null)
-                  '只修复线条',
-              ]),
-      ),
-      (
-        '音频',
-        join([
-          details?.audioCodec?.toUpperCase(),
-          if (details?.sampleRate case final rate?)
-            '${_trim(rate / 1000, 1)} kHz',
-          if (details?.channels case final channels?) '$channels 声道',
-          _bits(details?.audioBitrate),
-        ]),
-      ),
-      (
-        '音画差',
-        switch (details?.avsync) {
-          final avsync? => '${(avsync * 1000).round()} ms',
-          null => null,
-        },
-      ),
-      (
-        '丢帧',
-        details?.droppedFrames == null
-            ? null
-            : '画面 ${details!.droppedFrames}  解码 ${details.decoderDroppedFrames ?? 0}',
-      ),
-      (
-        '缓冲',
-        join([
-          if (details?.cacheSeconds case final seconds?)
-            '已缓冲 ${seconds.toStringAsFixed(1)} 秒',
-          if (details?.cacheSpeed case final speed? when speed > 0)
-            '读取 ${units.rate(speed)}',
-        ]),
-      ),
+      ..._videoRows(details),
+      ('超分', _superResolution(playback)),
+      ..._audioRows(details),
+      ..._streamRows(details, units),
       if (task != null && !task.complete)
         (
           '下载',
-          join([
+          _join([
             '${(task.progress * 100).toStringAsFixed(1)}%',
             units.rate(task.downloadSpeed),
             if (task.method == CacheMethod.bt) '${task.swarm.peers} 个节点',
           ]),
         ),
-      (
-        '弹幕',
-        danmaku.comments.isEmpty
-            ? '没有弹幕'
-            : join([
-                '显示 ${danmaku.visible.length} / ${danmaku.comments.length} 条',
-                for (final source in danmaku.sources)
-                  if (source.enabled && source.count > 0)
-                    '${source.label} ${source.count}',
-              ]),
-      ),
-      ('内核', join([details?.mpv, ?_ffmpeg(details?.ffmpeg)])),
+      ('弹幕', _danmakuSummary(playback)),
+      ('内核', _join([details?.mpv, ?_ffmpeg(details?.ffmpeg)])),
     ];
     return [
       for (final (label, value) in row)
@@ -224,12 +146,6 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
   @override
   Widget build(BuildContext context) {
     final rows = this.rows(ByteUnitsScope.of(context));
-    const label = TextStyle(fontSize: FontSize.small, color: overlayMuted);
-    const value = TextStyle(
-      fontSize: FontSize.small,
-      color: Colors.white,
-      fontFeatures: [FontFeature.tabularFigures()],
-    );
     return OverlayGlass(
       borderRadius: panelBorderRadius,
       child: ConstrainedBox(
@@ -240,70 +156,18 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      '详细参数',
-                      style: TextStyle(
-                        fontSize: FontSize.body,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      overlayColor: Colors.white,
-                      textStyle: appFont.copyWith(fontSize: FontSize.small),
-                    ).merge(compactTextButtonStyle),
-                    onPressed: () => unawaited(copy(rows)),
-                    child: MotionSwap(
-                      value: copied,
-                      child: Text(copied ? '已复制' : '复制'),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '关闭',
-                    onPressed: widget.onClose,
-                    iconSize: 16,
-                    visualDensity: VisualDensity.compact,
-                    color: overlayMuted,
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
+              _StatsHeader(
+                copied: copied,
+                onCopy: () => unawaited(copy(rows)),
+                onClose: widget.onClose,
               ),
               const SizedBox(height: Gap.xs),
               if (error case final error?)
-                Text('读取失败：$error', style: label)
+                Text('读取失败：$error', style: _labelStyle)
               else
                 Padding(
                   padding: const EdgeInsets.only(right: Gap.md),
-                  child: Table(
-                    columnWidths: const {
-                      0: IntrinsicColumnWidth(),
-                      1: FlexColumnWidth(),
-                    },
-                    children: [
-                      for (final (name, text) in rows)
-                        TableRow(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                right: Gap.md,
-                                bottom: 3,
-                              ),
-                              child: Text(name, style: label),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 3),
-                              child: Text(text, style: value),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
+                  child: _StatsTable(rows),
                 ),
             ],
           ),
@@ -311,6 +175,177 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
       ),
     );
   }
+}
+
+const _labelStyle = TextStyle(fontSize: FontSize.small, color: overlayMuted);
+const _valueStyle = TextStyle(
+  fontSize: FontSize.small,
+  color: Colors.white,
+  fontFeatures: [FontFeature.tabularFigures()],
+);
+
+class _StatsHeader extends StatelessWidget {
+  const _StatsHeader({
+    required this.copied,
+    required this.onCopy,
+    required this.onClose,
+  });
+  final bool copied;
+  final VoidCallback onCopy;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Expanded(
+        child: Text(
+          '详细参数',
+          style: TextStyle(
+            fontSize: FontSize.body,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ),
+      TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: Colors.white,
+          overlayColor: Colors.white,
+          textStyle: appFont.copyWith(fontSize: FontSize.small),
+        ).merge(compactTextButtonStyle),
+        onPressed: onCopy,
+        child: MotionSwap(value: copied, child: Text(copied ? '已复制' : '复制')),
+      ),
+      IconButton(
+        tooltip: '关闭',
+        onPressed: onClose,
+        iconSize: 16,
+        visualDensity: VisualDensity.compact,
+        color: overlayMuted,
+        icon: const Icon(Icons.close_rounded),
+      ),
+    ],
+  );
+}
+
+class _StatsTable extends StatelessWidget {
+  const _StatsTable(this.rows);
+  final List<(String, String)> rows;
+
+  @override
+  Widget build(BuildContext context) => Table(
+    columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
+    children: [
+      for (final (name, text) in rows)
+        TableRow(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: Gap.md, bottom: 3),
+              child: Text(name, style: _labelStyle),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(text, style: _valueStyle),
+            ),
+          ],
+        ),
+    ],
+  );
+}
+
+/// The non-empty [parts], spaced apart; null when none is left.
+String? _join(List<String?> parts) {
+  final shown = parts.whereType<String>().where((e) => e.isNotEmpty);
+  return shown.isEmpty ? null : shown.join('  ');
+}
+
+List<(String, String?)> _videoRows(PlaybackDetails? details) => [
+  ('封装', details?.container),
+  (
+    '视频',
+    _join([
+      details?.videoCodec?.toUpperCase(),
+      if (details?.width case final width?) '$width×${details!.height}',
+      if (details?.fps case final fps?) '${_trim(fps, 3)} fps',
+      _depth(details?.pixelFormat),
+    ]),
+  ),
+  ('色彩', _join([details?.primaries, details?.gamma])),
+  ('视频码率', _bits(details?.videoBitrate)),
+  (
+    '解码',
+    details == null
+        ? null
+        : details.hwdec == null || details.hwdec == 'no'
+        ? '软件解码'
+        : '硬件解码  ${details.hwdec}',
+  ),
+];
+
+String? _superResolution(Playback playback) {
+  final upscale = playback.upscale;
+  final chain = playback.settings.superResolution;
+  return chain == 'off'
+      ? '关闭'
+      : _join([
+          if (chain == 'quality') '质量' else '效率',
+          if (upscale case (:final source, :final output?))
+            '${_size(source)} → ${_size(output)}'
+          else if (upscale != null)
+            '只修复线条',
+        ]);
+}
+
+List<(String, String?)> _audioRows(PlaybackDetails? details) => [
+  (
+    '音频',
+    _join([
+      details?.audioCodec?.toUpperCase(),
+      if (details?.sampleRate case final rate?) '${_trim(rate / 1000, 1)} kHz',
+      if (details?.channels case final channels?) '$channels 声道',
+      _bits(details?.audioBitrate),
+    ]),
+  ),
+  (
+    '音画差',
+    switch (details?.avsync) {
+      final avsync? => '${(avsync * 1000).round()} ms',
+      null => null,
+    },
+  ),
+];
+
+List<(String, String?)> _streamRows(
+  PlaybackDetails? details,
+  ByteUnits units,
+) => [
+  (
+    '丢帧',
+    details?.droppedFrames == null
+        ? null
+        : '画面 ${details!.droppedFrames}  解码 ${details.decoderDroppedFrames ?? 0}',
+  ),
+  (
+    '缓冲',
+    _join([
+      if (details?.cacheSeconds case final seconds?)
+        '已缓冲 ${seconds.toStringAsFixed(1)} 秒',
+      if (details?.cacheSpeed case final speed? when speed > 0)
+        '读取 ${units.rate(speed)}',
+    ]),
+  ),
+];
+
+String? _danmakuSummary(Playback playback) {
+  final danmaku = playback.danmaku;
+  return danmaku.comments.isEmpty
+      ? '没有弹幕'
+      : _join([
+          '显示 ${danmaku.visible.length} / ${danmaku.comments.length} 条',
+          for (final source in danmaku.sources)
+            if (source.enabled && source.count > 0)
+              '${source.label} ${source.count}',
+        ]);
 }
 
 /// [value] with at most [digits] decimals and no trailing zeros.

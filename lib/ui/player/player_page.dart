@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/error_message.dart';
@@ -14,9 +13,7 @@ import '../../core/system_settings.dart';
 import '../../domain/catalog.dart';
 import '../../domain/community.dart';
 import '../../domain/play_candidate.dart';
-import '../../domain/playback_session.dart';
 import '../../features/downloads/downloads_controller.dart';
-import '../../features/playback/opening_ending.dart';
 import '../../features/playback/play_ranking.dart';
 import '../../features/playback/playback.dart';
 import '../../features/playback/playback_coordinator.dart';
@@ -28,8 +25,6 @@ import '../core/overlay_glass.dart';
 import '../core/theme.dart';
 import 'danmaku.dart';
 import 'player_controls.dart';
-import 'player_corner_cards.dart';
-import 'player_episodes_pane.dart';
 import 'player_preparing.dart';
 import 'player_progress_bar.dart';
 import 'player_resource_sheet.dart';
@@ -37,6 +32,7 @@ import 'player_settings.dart';
 import 'player_side_panel.dart';
 import 'player_stats.dart';
 import 'player_theme.dart';
+import 'player_video_overlays.dart';
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({
@@ -336,14 +332,7 @@ class PlayerPageState extends State<PlayerPage>
       }
       return KeyEventResult.handled;
     }
-    final keyboard = HardwareKeyboard.instance;
-    if (danmakuMenu ||
-        keyboard.isControlPressed ||
-        keyboard.isMetaPressed ||
-        keyboard.isAltPressed ||
-        keyboard.isShiftPressed) {
-      return KeyEventResult.ignored;
-    }
+    if (danmakuMenu || _modifierHeld) return KeyEventResult.ignored;
     if (event is KeyDownEvent) {
       boostTimer?.cancel();
       boostTimer = Timer(_boostDelay, startBoost);
@@ -496,98 +485,98 @@ class PlayerPageState extends State<PlayerPage>
   }
 
   KeyEventResult handleKey(FocusNode _, KeyEvent event) {
-    // Typing a comment: keys edit the text, and Escape returns to the video.
-    if (danmakuInput.hasFocus) {
-      if (event is KeyDownEvent &&
-          event.logicalKey == LogicalKeyboardKey.escape) {
-        focus.requestFocus();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-      return handleRight(event);
-    }
+    if (danmakuInput.hasFocus) return handleCommentKey(event);
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowRight) return handleRight(event);
     // Held arrows repeat seeks and volume steps like other players.
-    if (event is! KeyDownEvent &&
-        !(event is KeyRepeatEvent &&
-            const [
-              LogicalKeyboardKey.arrowLeft,
-              LogicalKeyboardKey.arrowUp,
-              LogicalKeyboardKey.arrowDown,
-            ].contains(event.logicalKey))) {
+    final pressed =
+        event is KeyDownEvent ||
+        (event is KeyRepeatEvent && _repeatingKeys.contains(key));
+    if (!pressed || _modifierHeld) return KeyEventResult.ignored;
+    if (handleLayerKey(key) case final result?) return result;
+    // A focused control takes Space and Enter as a press.
+    if (_pressKeys.contains(key) &&
+        FocusManager.instance.primaryFocus != focus) {
       return KeyEventResult.ignored;
     }
-    final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isControlPressed ||
-        keyboard.isMetaPressed ||
-        keyboard.isAltPressed ||
-        keyboard.isShiftPressed) {
-      return KeyEventResult.ignored;
+    final shortcut = shortcutFor(key);
+    if (shortcut == null) return KeyEventResult.ignored;
+    shortcut();
+    reveal();
+    return KeyEventResult.handled;
+  }
+
+  /// Typing a comment: keys edit the text, and Escape returns to the video.
+  KeyEventResult handleCommentKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      focus.requestFocus();
+      return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.escape &&
-        playback.autoplayTarget != null) {
+    return KeyEventResult.ignored;
+  }
+
+  /// Escape first calls off autoplay, then closes the resource sheet; the
+  /// open danmaku settings hold every other key. Null lets the key through
+  /// to the video's shortcuts.
+  KeyEventResult? handleLayerKey(LogicalKeyboardKey key) {
+    final escape = key == LogicalKeyboardKey.escape;
+    if (escape && playback.autoplayTarget != null) {
       playback.cancelAutoplay();
       return KeyEventResult.handled;
     }
-    if (resourcesOpen && event.logicalKey == LogicalKeyboardKey.escape) {
+    if (escape && resourcesOpen) {
       closeResources();
       return KeyEventResult.handled;
     }
-    if (danmakuMenu) {
-      if (event.logicalKey == LogicalKeyboardKey.escape) {
-        closeMenu();
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-    if (event.logicalKey == LogicalKeyboardKey.period ||
-        event.logicalKey == LogicalKeyboardKey.comma) {
-      unawaited(stepFrame(event.logicalKey == LogicalKeyboardKey.period));
-    } else if ((event.logicalKey == LogicalKeyboardKey.space ||
-            event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
-        FocusManager.instance.primaryFocus != focus) {
-      // A focused control takes Space and Enter as a press.
-      return KeyEventResult.ignored;
-    } else if (event.logicalKey == LogicalKeyboardKey.space ||
-        event.logicalKey == LogicalKeyboardKey.keyK) {
-      playback.cancelAutoplay();
-      unawaited(playback.playOrPause());
-    } else if (event.logicalKey == LogicalKeyboardKey.home) {
-      unawaited(seekTo(0));
-    } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-      unawaited(seekRelative(-5));
-    } else if (event.logicalKey == LogicalKeyboardKey.keyF ||
-        event.logicalKey == LogicalKeyboardKey.f11) {
-      unawaited(fullscreen());
-    } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-      if (immersive) {
-        unawaited(exitImmersive());
-      } else if (stats) {
-        setState(() => stats = false);
-      }
-    } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
-      final muting = player.state.volume > 0;
-      unawaited(playback.toggleMute());
-      showFeedback(muting ? '已静音' : '已取消静音');
-    } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      unawaited(changeVolume(5));
-    } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      unawaited(changeVolume(-5));
-    } else if (event.logicalKey == LogicalKeyboardKey.keyD) {
-      playback.toggleDanmaku();
-      showFeedback(playback.danmakuEnabled ? '弹幕已开启' : '弹幕已关闭');
-    } else if ((event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
-        playback.danmaku.sendBlocked == null &&
-        danmakuInput.context != null) {
-      danmakuInput.requestFocus();
-    } else {
-      return KeyEventResult.ignored;
-    }
-    reveal();
+    if (!danmakuMenu) return null;
+    if (!escape) return KeyEventResult.ignored;
+    closeMenu();
     return KeyEventResult.handled;
+  }
+
+  VoidCallback? shortcutFor(LogicalKeyboardKey key) => switch (key) {
+    LogicalKeyboardKey.period => () => unawaited(stepFrame(true)),
+    LogicalKeyboardKey.comma => () => unawaited(stepFrame(false)),
+    LogicalKeyboardKey.space || LogicalKeyboardKey.keyK => togglePlay,
+    LogicalKeyboardKey.home => () => unawaited(seekTo(0)),
+    LogicalKeyboardKey.arrowLeft => () => unawaited(seekRelative(-5)),
+    LogicalKeyboardKey.keyF ||
+    LogicalKeyboardKey.f11 => () => unawaited(fullscreen()),
+    LogicalKeyboardKey.escape => leaveImmersiveOrStats,
+    LogicalKeyboardKey.keyM => toggleMute,
+    LogicalKeyboardKey.arrowUp => () => unawaited(changeVolume(5)),
+    LogicalKeyboardKey.arrowDown => () => unawaited(changeVolume(-5)),
+    LogicalKeyboardKey.keyD => toggleDanmaku,
+    LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter
+        when playback.danmaku.sendBlocked == null &&
+            danmakuInput.context != null =>
+      danmakuInput.requestFocus,
+    _ => null,
+  };
+
+  void togglePlay() {
+    playback.cancelAutoplay();
+    unawaited(playback.playOrPause());
+  }
+
+  void leaveImmersiveOrStats() {
+    if (immersive) {
+      unawaited(exitImmersive());
+    } else if (stats) {
+      setState(() => stats = false);
+    }
+  }
+
+  void toggleMute() {
+    final muting = player.state.volume > 0;
+    unawaited(playback.toggleMute());
+    showFeedback(muting ? '已静音' : '已取消静音');
+  }
+
+  void toggleDanmaku() {
+    playback.toggleDanmaku();
+    showFeedback(playback.danmakuEnabled ? '弹幕已开启' : '弹幕已关闭');
   }
 
   Future<void> stepFrame(bool forward) async {
@@ -749,178 +738,155 @@ class PlayerPageState extends State<PlayerPage>
 
   Widget body(BuildContext _) {
     if (widget.preparing case final preparing?) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Focus(
-            focusNode: preparingFocus,
-            autofocus: true,
-            onKeyEvent: handlePreparingKey,
-            child: ValueListenableBuilder(
-              valueListenable: widget.downloads.snapshot,
-              builder: (context, snapshot, _) => PreparingView(
-                preparing: preparing,
-                task: switch (preparing.downloadId) {
-                  final id? => snapshot.task(id),
-                  null => null,
-                },
-                onRetry: widget.onRetryPreparing,
-                onChoose: widget.onChoosePreparing,
-                onExitFullScreen: immersive
-                    ? () => unawaited(exitImmersive())
-                    : null,
-                exitLabel: widget.mini ? '回到窗口 (Esc)' : '退出全屏 (Esc)',
-              ),
-            ),
-          ),
-          notices(),
-        ],
-      );
+      return preparingBody(preparing);
     }
-    if (playback.uri == null) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.play_circle_outline, size: 48),
-                const SizedBox(height: Gap.lg),
-                Text(playback.error ?? '选一部作品，开始观看'),
-                TextButton(onPressed: widget.onBack, child: const Text('返回')),
-              ],
-            ),
+    if (playback.uri == null) return emptyBody();
+    return LayoutBuilder(builder: playerLayout);
+  }
+
+  /// Leaving fullscreen or the small window, offered where the controls are
+  /// missing; null when the player shows in the window.
+  VoidCallback? get exitImmersiveAction =>
+      immersive ? () => unawaited(exitImmersive()) : null;
+
+  String get exitImmersiveLabel => widget.mini ? '回到窗口 (Esc)' : '退出全屏 (Esc)';
+
+  Widget preparingBody(PreparingPlayback preparing) => Stack(
+    fit: StackFit.expand,
+    children: [
+      Focus(
+        focusNode: preparingFocus,
+        autofocus: true,
+        onKeyEvent: handlePreparingKey,
+        child: ValueListenableBuilder(
+          valueListenable: widget.downloads.snapshot,
+          builder: (context, snapshot, _) => PreparingView(
+            preparing: preparing,
+            task: switch (preparing.downloadId) {
+              final id? => snapshot.task(id),
+              null => null,
+            },
+            onRetry: widget.onRetryPreparing,
+            onChoose: widget.onChoosePreparing,
+            onExitFullScreen: exitImmersiveAction,
+            exitLabel: exitImmersiveLabel,
           ),
-          notices(),
-        ],
-      );
-    }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Open the panel by default only when the video keeps room; it stays
-        // out of the way in immersive modes and returns after them.
-        final wide = constraints.maxWidth >= 1080;
-        if (widget.panelOpen.value == null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            widget.panelOpen.value ??= wide;
-          });
-        }
-        final showPanel = !immersive && (widget.panelOpen.value ?? wide);
-        final libraryWidth = sidePanelWidth(constraints.maxWidth);
-        return Stack(
+        ),
+      ),
+      notices(),
+    ],
+  );
+
+  Widget emptyBody() => Stack(
+    fit: StackFit.expand,
+    children: [
+      Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Expanded(child: video(context, panel: showPanel)),
-                ExcludeFocus(
-                  excluding: !showPanel,
-                  child: IgnorePointer(
-                    ignoring: !showPanel,
-                    child: TweenAnimationBuilder<double>(
-                      tween: Tween(end: showPanel ? 1 : 0),
-                      duration: motionDuration(context, 220),
-                      curve: Curves.easeOutCubic,
-                      builder: (_, value, child) => Offstage(
-                        offstage: value == 0,
-                        child: ClipRect(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: value,
-                            child: child,
-                          ),
-                        ),
-                      ),
-                      child: SizedBox(
-                        width: libraryWidth,
-                        child: PlayerSidePanel(
-                          playback: playback,
-                          community: widget.community,
-                          subject: widget.subject,
-                          session: playback.session,
-                          source: widget.source,
-                          remembered: widget.remembered,
-                          onForgetSource: widget.onForgetSource,
-                          downloads: widget.downloads.snapshot,
-                          tab: panelTab,
-                          onTab: (tab) => setState(() => panelTab = tab),
-                          onEpisode: widget.onEpisode,
-                          onFindResources: findResources,
-                          onPlayFile: widget.onPlayFile,
-                          onToggleTask: widget.downloads.toggle,
-                          onMarkEpisode: widget.onMarkEpisode,
-                          onOpenSubject: widget.onOpenSubject,
-                          onError: widget.onError,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+            const Icon(Icons.play_circle_outline, size: 48),
+            const SizedBox(height: Gap.lg),
+            Text(playback.error ?? '选一部作品，开始观看'),
+            TextButton(onPressed: widget.onBack, child: const Text('返回')),
+          ],
+        ),
+      ),
+      notices(),
+    ],
+  );
+
+  Widget playerLayout(BuildContext context, BoxConstraints constraints) {
+    // Open the panel by default only when the video keeps room; it stays
+    // out of the way in immersive modes and returns after them.
+    final wide = constraints.maxWidth >= 1080;
+    if (widget.panelOpen.value == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.panelOpen.value ??= wide;
+      });
+    }
+    final panelShown = !immersive && (widget.panelOpen.value ?? wide);
+    return Stack(
+      children: [
+        Row(
+          children: [
+            Expanded(child: video(context, panel: panelShown)),
+            _FoldOut(
+              open: panelShown,
+              child: SizedBox(
+                width: sidePanelWidth(constraints.maxWidth),
+                child: sidePanel(),
+              ),
             ),
-            if (widget.subject != null)
-              Positioned(
-                key: const ValueKey('player-resource-overlay'),
-                left: 16,
-                right: 16,
-                bottom: _transportInset,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: ExcludeFocus(
-                    excluding: !resourcesOpen,
-                    child: IgnorePointer(
-                      ignoring: !resourcesOpen,
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween(end: resourcesOpen ? 1 : 0),
-                        duration: motionDuration(context, 220),
-                        curve: Curves.easeOutCubic,
-                        builder: (_, value, child) => Offstage(
-                          offstage: value == 0,
-                          child: Opacity(
-                            opacity: value,
-                            child: Transform.translate(
-                              offset: Offset(0, 32 * (1 - value)),
-                              child: child,
-                            ),
-                          ),
-                        ),
-                        child: SizedBox(
-                          width: 1000,
-                          height: math.max(
-                            0,
-                            math.min(
-                              560,
-                              constraints.maxHeight - _transportInset - 24,
-                            ),
-                          ),
-                          child: PlayerResourceSheet(
-                            key: ValueKey(
-                              'resource-sheet:${widget.subject!.id}',
-                            ),
-                            newSearch: widget.newResourceSearch,
-                            playback: playback,
-                            onPlay: widget.onPlayCandidate,
-                            onOpenPage: widget.onOpenResources,
-                            subject: widget.subject!,
-                            episodeId: resourceEpisode,
-                            visible: resourcesOpen,
-                            onClose: closeResources,
-                          ),
-                        ),
-                      ),
-                    ),
+          ],
+        ),
+        if (widget.subject case final subject?)
+          Positioned(
+            key: const ValueKey('player-resource-overlay'),
+            left: 16,
+            right: 16,
+            bottom: _transportInset,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: _RiseIn(
+                open: resourcesOpen,
+                child: SizedBox(
+                  width: 1000,
+                  height: math.max(
+                    0,
+                    math.min(560, constraints.maxHeight - _transportInset - 24),
                   ),
+                  child: resourceSheet(subject),
                 ),
               ),
-          ],
-        );
-      },
+            ),
+          ),
+      ],
     );
+  }
+
+  Widget sidePanel() => PlayerSidePanel(
+    playback: playback,
+    community: widget.community,
+    subject: widget.subject,
+    session: playback.session,
+    source: widget.source,
+    remembered: widget.remembered,
+    onForgetSource: widget.onForgetSource,
+    downloads: widget.downloads.snapshot,
+    tab: panelTab,
+    onTab: (tab) => setState(() => panelTab = tab),
+    onEpisode: widget.onEpisode,
+    onFindResources: findResources,
+    onPlayFile: widget.onPlayFile,
+    onToggleTask: widget.downloads.toggle,
+    onMarkEpisode: widget.onMarkEpisode,
+    onOpenSubject: widget.onOpenSubject,
+    onError: widget.onError,
+  );
+
+  Widget resourceSheet(Subject subject) => PlayerResourceSheet(
+    key: ValueKey('resource-sheet:${subject.id}'),
+    newSearch: widget.newResourceSearch,
+    playback: playback,
+    onPlay: widget.onPlayCandidate,
+    onOpenPage: widget.onOpenResources,
+    subject: subject,
+    episodeId: resourceEpisode,
+    visible: resourcesOpen,
+    onClose: closeResources,
+  );
+
+  /// The controls and the title show while either is wanted.
+  bool get controlsShown => controls || danmakuMenu;
+
+  /// The pointer over a control holds the controls up.
+  void hoverControls({required bool hovered}) {
+    controlsHovered = hovered;
+    reveal();
   }
 
   Widget video(BuildContext _, {required bool panel}) => LayoutBuilder(
     builder: (context, constraints) {
-      final failure = widget.failure?.reason ?? playback.error;
       final toast = feedback != null || boosting;
       if (toast) {
         shownBoost = boosting;
@@ -943,644 +909,358 @@ class PlayerPageState extends State<PlayerPage>
             },
             child: MouseRegion(
               onHover: (_) => reveal(),
-              cursor: controls || danmakuMenu
+              cursor: controlsShown
                   ? SystemMouseCursors.basic
                   : SystemMouseCursors.none,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  GestureDetector(
-                    onTap: () {
-                      playback.cancelAutoplay();
-                      if (danmakuMenu) {
-                        closeMenu();
-                        return;
-                      }
-                      focus.requestFocus();
-                      if (playback.uri != null &&
-                          !playback.opening &&
-                          widget.failure == null) {
-                        showFeedback(player.state.playing ? '暂停' : '播放');
-                        unawaited(playback.playOrPause());
-                      }
-                      reveal();
-                    },
-                    onSecondaryTapUp: (details) =>
-                        unawaited(openMenu(details.globalPosition)),
-                    // The small window has no title bar: the video moves
-                    // it, and a double click brings the window back.
-                    onPanStart: widget.mini
-                        ? (_) => widget.onDragWindow()
-                        : null,
-                    onDoubleTap: widget.mini
-                        ? () => unawaited(widget.onMiniChanged(false))
-                        : fullscreen,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        // Super-resolution renders at the shown size.
-                        final ratio = MediaQuery.devicePixelRatioOf(context);
-                        playback.showAt(
-                          Size(
-                            constraints.maxWidth * ratio,
-                            constraints.maxHeight * ratio,
-                          ),
-                        );
-                        return Video(
-                          controller: playback.video,
-                          controls: null,
-                          fit: playback.aspect == 'fill'
-                              ? BoxFit.fill
-                              : BoxFit.contain,
-                          aspectRatio: switch (playback.aspect.split(':')) {
-                            [final width, final height] =>
-                              double.parse(width) / double.parse(height),
-                            _ => null,
-                          },
-                          subtitleViewConfiguration:
-                              const SubtitleViewConfiguration(visible: false),
-                        );
-                      },
-                    ),
-                  ),
-                  DanmakuLayer(
-                    playback: playback,
-                    onJump: (seconds) {
-                      focus.requestFocus();
-                      showFeedback('跳到 ${formatTime(seconds)}');
-                      unawaited(seekTo(seconds));
-                    },
-                  ),
-                  StreamBuilder<bool>(
-                    stream: player.stream.buffering,
-                    initialData: player.state.buffering,
-                    builder: (_, snapshot) =>
-                        (playback.opening || snapshot.data == true) &&
-                            failure == null
-                        // Fades in after a moment, so a brief stall does not
-                        // flash the spinner.
-                        ? MotionAppear(
-                            offset: 0,
-                            delay: 250,
-                            child: ValueListenableBuilder(
-                              valueListenable: widget.downloads.snapshot,
-                              builder: (context, downloads, _) =>
-                                  BufferingStatus(
-                                    opening: playback.opening,
-                                    task: switch (playback.session) {
-                                      PlaybackSession(
-                                        :final downloadId?,
-                                        streamId: _?,
-                                      ) =>
-                                        downloads.task(downloadId),
-                                      _ => null,
-                                    },
-                                  ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                  if (failure != null)
-                    Center(
-                      child: MotionAppear(
-                        offset: 10,
-                        milliseconds: 280,
-                        child: FailureCard(
-                          reason: failure,
-                          onRetry: widget.failure == null
-                              ? null
-                              : widget.onRetryFailure,
-                          onChoose: widget.subject == null
-                              ? null
-                              : () => findResources(
-                                  widget.failure?.episode ?? episode,
-                                ),
-                          onBack: widget.onBack,
-                          onExitFullScreen: immersive
-                              ? () => unawaited(exitImmersive())
-                              : null,
-                          exitLabel: widget.mini ? '回到窗口 (Esc)' : '退出全屏 (Esc)',
-                        ),
-                      ),
-                    ),
-                  StreamBuilder<bool>(
-                    stream: player.stream.playing,
-                    initialData: player.state.playing,
-                    builder: (_, playing) => StreamBuilder<bool>(
-                      stream: player.stream.buffering,
-                      initialData: player.state.buffering,
-                      builder: (_, buffering) {
-                        final paused =
-                            playing.data == false &&
-                            buffering.data != true &&
-                            !playback.opening &&
-                            failure == null &&
-                            !playback.frameStepping &&
-                            !danmakuMenu;
-                        return Center(
-                          child: IgnorePointer(
-                            ignoring: !paused,
-                            child: AnimatedOpacity(
-                              opacity: paused ? 1 : 0,
-                              duration: motionDuration(context, 150),
-                              child: AnimatedScale(
-                                scale: paused ? 1 : .85,
-                                duration: motionDuration(context, 150),
-                                child: Material(
-                                  color: Colors.black45,
-                                  shape: const CircleBorder(),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: IconButton(
-                                    tooltip: '播放 (Space)',
-                                    iconSize: 40,
-                                    padding: const EdgeInsets.all(Gap.md),
-                                    color: Colors.white,
-                                    onPressed: () {
-                                      playback.cancelAutoplay();
-                                      unawaited(playback.resume());
-                                    },
-                                    icon: const Icon(Icons.play_arrow_rounded),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  // In the middle, just above the paused play button.
-                  Positioned.fill(
-                    key: const ValueKey('player-feedback'),
-                    bottom: 144,
-                    child: IgnorePointer(
-                      child: Center(
-                        // The glass fades itself: an Opacity around its blur
-                        // would blur nothing on some renderers. Faded out it
-                        // is not painted, so no blur runs under the video.
-                        child: TweenAnimationBuilder<double>(
-                          tween: Tween(end: toast ? 1 : 0),
-                          duration: motionDuration(context, toast ? 150 : 200),
-                          builder: (context, visibility, child) => Offstage(
-                            offstage: visibility == 0 && !toast,
-                            child: AnimatedScale(
-                              scale: toast ? 1 : .94,
-                              duration: motionDuration(context, 220),
-                              curve: Curves.easeOutCubic,
-                              child: OverlayGlass(
-                                visibility: visibility,
-                                child: child!,
-                              ),
-                            ),
-                          ),
-                          child: AnimatedSize(
-                            duration: motionDuration(context),
-                            curve: Curves.easeOutCubic,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: Gap.lg,
-                                vertical: Gap.sm,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (shownBoost) ...[
-                                    const Icon(
-                                      Icons.fast_forward_rounded,
-                                      size: 18,
-                                      color: Colors.white,
-                                    ),
-                                    const SizedBox(width: Gap.sm),
-                                  ],
-                                  Text(
-                                    shownFeedback,
-                                    style: const TextStyle(
-                                      fontSize: FontSize.body,
-                                      color: Colors.white,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    key: const ValueKey('player-title'),
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: IgnorePointer(
-                      child: AnimatedOpacity(
-                        opacity: controls || danmakuMenu ? 1 : 0,
-                        duration: motionDuration(context),
-                        curve: Curves.easeOutCubic,
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(
-                            pageGutter,
-                            Gap.lg,
-                            pageGutter,
-                            Gap.xxl,
-                          ),
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [overlayScrim, Colors.transparent],
-                            ),
-                          ),
-                          child: _Title(
-                            title:
-                                widget.subject?.title ??
-                                playback.session?.title ??
-                                '播放器',
-                            episode: episode,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (!immersive)
-                    Positioned(
-                      key: const ValueKey('player-panel-handle'),
-                      top: 0,
-                      right: 0,
-                      bottom: 0,
-                      // Folded, it stays out of sight until the pointer comes
-                      // near the right edge, anywhere along its height; clicks
-                      // there still reach the video.
-                      child: MouseRegion(
-                        opaque: false,
-                        onEnter: (_) => setState(() => handleHovered = true),
-                        onExit: (_) => setState(() => handleHovered = false),
-                        child: SizedBox(
-                          width: panel ? null : _handleReach,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: IgnorePointer(
-                              ignoring: panel && !controls && !danmakuMenu,
-                              child: AnimatedOpacity(
-                                opacity:
-                                    (panel
-                                        ? controls || danmakuMenu
-                                        : handleHovered)
-                                    ? 1
-                                    : 0,
-                                duration: motionDuration(context),
-                                curve: Curves.easeOutCubic,
-                                child: MouseRegion(
-                                  onEnter: (_) {
-                                    controlsHovered = true;
-                                    reveal();
-                                  },
-                                  onExit: (_) {
-                                    controlsHovered = false;
-                                    reveal();
-                                  },
-                                  child: _PanelHandle(
-                                    open: panel,
-                                    onPressed: () =>
-                                        widget.panelOpen.value = !panel,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    key: const ValueKey('player-controls'),
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: ExcludeFocus(
-                      excluding: !controls && !danmakuMenu,
-                      child: IgnorePointer(
-                        ignoring: !controls && !danmakuMenu,
-                        child: AnimatedOpacity(
-                          opacity: controls || danmakuMenu ? 1 : 0,
-                          duration: motionDuration(context),
-                          curve: Curves.easeOutCubic,
-                          child: MouseRegion(
-                            onEnter: (_) {
-                              controlsHovered = true;
-                              reveal();
-                            },
-                            onExit: (_) {
-                              controlsHovered = false;
-                              reveal();
-                            },
-                            child: Focus(
-                              canRequestFocus: false,
-                              onFocusChange: (value) {
-                                controlsFocused = value;
-                                reveal();
-                              },
-                              child: PlayerControls(
-                                playback: playback,
-                                fullScreen: widget.fullScreen,
-                                windowFullScreen: widget.windowFullScreen,
-                                danmakuMenuOpen: danmakuMenu,
-                                danmakuMenuFocus: danmakuMenuFocus,
-                                danmakuMenuGroup: menuTapGroup,
-                                onDanmakuMenuOutside: () =>
-                                    closeMenu(refocus: false),
-                                onDanmakuMenu: toggleMenu,
-                                dragging: dragging,
-                                onDragStart: (value) {
-                                  playback.cancelAutoplay();
-                                  seekTicket++;
-                                  setState(() => dragging = value);
-                                  hideTimer?.cancel();
-                                },
-                                onDragChanged: (value) =>
-                                    setState(() => dragging = value),
-                                onDragEnd: (value) => unawaited(seekTo(value)),
-                                onFeedback: showFeedback,
-                                onStepFrame: (forward) =>
-                                    unawaited(stepFrame(forward)),
-                                danmakuDraft: danmakuDraft,
-                                danmakuHint: danmakuHint,
-                                danmakuInput: danmakuInput,
-                                onDanmakuInputDone: () {
-                                  focus.requestFocus();
-                                  reveal();
-                                },
-                                danmakuMenu: (visibility) => ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxHeight: math.max(
-                                      120,
-                                      constraints.maxHeight - 160,
-                                    ),
-                                  ),
-                                  child: DanmakuQuickSettings(
-                                    visibility: visibility,
-                                    closeFocusNode: menuCloseFocus,
-                                    preferences: playback.danmaku.preferences,
-                                    onClose: closeMenu,
-                                    // The panel is hidden in immersive modes.
-                                    onOpenSources: immersive
-                                        ? null
-                                        : () =>
-                                              showPanel(PlayerPanelTab.danmaku),
-                                  ),
-                                ),
-                                mini: widget.mini,
-                                onMini: () => unawaited(
-                                  widget.onMiniChanged(!widget.mini),
-                                ),
-                                onPopupChanged: (value) {
-                                  controlsPopup = value;
-                                  reveal();
-                                },
-                                onReveal: reveal,
-                                onFullscreen: () => unawaited(fullscreen()),
-                                onWindowFullScreen: () =>
-                                    unawaited(windowFullscreen()),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (playback.overloaded case final mode? when failure == null)
-                    AnimatedPositioned(
-                      duration: motionDuration(context),
-                      curve: Curves.easeOutCubic,
-                      left: pageGutter,
-                      right: pageGutter,
-                      bottom: controls ? _transportInset : pageGutter,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: MotionAppear(
-                          offset: 8,
-                          milliseconds: 260,
-                          child: MouseRegion(
-                            onEnter: (_) => overloadLeft.stop(),
-                            onExit: (_) {
-                              if (overload != null) {
-                                overloadLeft.reverse();
-                              }
-                            },
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                maxWidth: NoticeStack.width,
-                              ),
-                              child: NoticeCard(
-                                title: mode == 'quality'
-                                    ? '画面卡顿，可改用效率档'
-                                    : '画面卡顿，可关闭超分',
-                                tone: NoticeTone.warning,
-                                actions: [
-                                  if (mode == 'quality')
-                                    NoticeAction(
-                                      '改用效率档',
-                                      () => unawaited(
-                                        playback.setSuperResolution('fast'),
-                                      ),
-                                    ),
-                                  NoticeAction(
-                                    '关闭超分',
-                                    () => unawaited(
-                                      playback.setSuperResolution('off'),
-                                    ),
-                                  ),
-                                ],
-                                onClose: playback.dismissOverload,
-                                remaining: overloadLeft,
-                                glass: true,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (stats && !widget.mini)
-                    Positioned(
-                      key: const ValueKey('player-stats'),
-                      top: 56,
-                      left: pageGutter,
-                      child: MotionAppear(
-                        offset: 6,
-                        milliseconds: 200,
-                        child: PlayerStatsPanel(
-                          playback: playback,
-                          source: widget.source,
-                          downloads: widget.downloads.snapshot,
-                          onClose: () {
-                            setState(() => stats = false);
-                            focus.requestFocus();
-                          },
-                        ),
-                      ),
-                    ),
-                  // Above the controls, whose gradient would catch its clicks:
-                  // the window's notices, then the player's prompts nearest the
-                  // corner, over the transport bar while it shows and while
-                  // autoplay counts down, so its buttons stay put.
-                  AnimatedPositioned(
-                    key: const ValueKey('player-corner'),
-                    duration: motionDuration(context),
-                    curve: Curves.easeOutCubic,
-                    right: pageGutter,
-                    bottom: controls || autoplayShown
-                        ? _transportInset
-                        : pageGutter,
-                    // Holds the controls, and so the corner's place, while
-                    // the pointer is in it. It stays when its cards go, so
-                    // leaving is always heard, and lets the pointer through
-                    // where nothing is drawn.
-                    child: MouseRegion(
-                      opaque: false,
-                      onEnter: (_) {
-                        controlsHovered = true;
-                        reveal();
-                      },
-                      onExit: (_) {
-                        controlsHovered = false;
-                        reveal();
-                      },
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          // The small window has no room for them.
-                          if (!widget.mini)
-                            NoticeStack(
-                              notices: NoticesScope.of(context),
-                              glass: true,
-                            ),
-                          if (playback.openingEnding case final marks?)
-                            StreamBuilder<Duration>(
-                              stream: player.stream.position,
-                              initialData: player.state.position,
-                              builder: (_, position) {
-                                final now =
-                                    position.data!.inMilliseconds / 1000;
-                                // Offered until 3 s before the song ends.
-                                bool inside(ChapterSpan? span) =>
-                                    span != null &&
-                                    now >= span.start &&
-                                    now < span.end - 3;
-                                final (label, target) = inside(marks.opening)
-                                    ? ('跳过 OP', marks.opening!.end)
-                                    : inside(marks.ending)
-                                    ? ('跳过 ED', marks.ending!.end)
-                                    : (null, 0.0);
-                                final upcoming = playback.upcomingSkip;
-                                if ((label == null && upcoming == null) ||
-                                    failure != null) {
-                                  return const SizedBox.shrink();
-                                }
-                                return Padding(
-                                  padding: const EdgeInsets.only(top: Gap.sm),
-                                  child: MotionAppear(
-                                    key: ValueKey(upcoming ?? label),
-                                    offset: 8,
-                                    milliseconds: 260,
-                                    child: upcoming != null
-                                        ? ValueListenableBuilder<int>(
-                                            valueListenable:
-                                                playback.skipSeconds,
-                                            builder: (_, seconds, _) =>
-                                                CountdownCard(
-                                                  title: '即将跳过 $upcoming',
-                                                  detail:
-                                                      '跳到 ${formatTime(playback.skipTarget!)}',
-                                                  seconds: seconds,
-                                                  // Five seconds of the media
-                                                  // count down.
-                                                  remaining:
-                                                      ((playback.skipAt - now) /
-                                                              5)
-                                                          .clamp(0, 1),
-                                                  confirm: '立即跳过',
-                                                  onConfirm: () {
-                                                    playback.skipNow();
-                                                    focus.requestFocus();
-                                                  },
-                                                  onCancel: () {
-                                                    playback.cancelSkip();
-                                                    focus.requestFocus();
-                                                  },
-                                                ),
-                                          )
-                                        : SkipButton(
-                                            label: label!,
-                                            onPressed: () {
-                                              showFeedback(label);
-                                              unawaited(seekTo(target));
-                                            },
-                                          ),
-                                  ),
-                                );
-                              },
-                            ),
-                          if (autoplayShown)
-                            Padding(
-                              padding: const EdgeInsets.only(top: Gap.sm),
-                              child: MotionAppear(
-                                offset: 8,
-                                milliseconds: 260,
-                                child: switch (playback.autoplayTarget) {
-                                  final target? => ValueListenableBuilder<int>(
-                                    valueListenable: playback.autoplayCountdown,
-                                    builder: (_, seconds, _) => CountdownCard(
-                                      title: '即将播放${target.episode.label}',
-                                      detail: target.sourceLabel,
-                                      seconds: seconds,
-                                      // Five seconds tick one at a time; the ring
-                                      // runs through each toward the next.
-                                      remaining: (seconds - 1) / 5,
-                                      ease: 1000,
-                                      confirm: '立即播放',
-                                      onConfirm: () =>
-                                          unawaited(playback.playAutoplay()),
-                                      onCancel: playback.cancelAutoplay,
-                                    ),
-                                  ),
-                                  // As wide as the notices above it, and no
-                                  // wider than the small window.
-                                  null => SizedBox(
-                                    width: math.min(
-                                      NoticeStack.width,
-                                      constraints.maxWidth - 2 * pageGutter,
-                                    ),
-                                    child: NoticeCard(
-                                      title: playback.autoplayMessage!,
-                                      tone: playback.autoplayTone,
-                                      actions: [
-                                        if (playback.autoplayEndEpisode
-                                            case final episode?)
-                                          NoticeAction(
-                                            '查找资源',
-                                            () => findResources(episode),
-                                          ),
-                                      ],
-                                      onClose: playback.dismissAutoplayMessage,
-                                      glass: true,
-                                    ),
-                                  ),
-                                },
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+              child: videoLayers(
+                context,
+                constraints,
+                panel: panel,
+                toast: toast,
               ),
             ),
           ),
         ),
       );
     },
+  );
+
+  Widget videoLayers(
+    BuildContext context,
+    BoxConstraints constraints, {
+    required bool panel,
+    required bool toast,
+  }) {
+    final failure = widget.failure?.reason ?? playback.error;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        videoSurface(),
+        DanmakuLayer(playback: playback, onJump: jumpTo),
+        PlayerBufferingIndicator(
+          playback: playback,
+          downloads: widget.downloads.snapshot,
+          failed: failure != null,
+        ),
+        if (failure != null) failureCard(failure),
+        PausedPlayButton(
+          playback: playback,
+          failed: failure != null,
+          menuOpen: danmakuMenu,
+        ),
+        // In the middle, just above the paused play button.
+        Positioned.fill(
+          key: const ValueKey('player-feedback'),
+          bottom: 144,
+          child: PlayerFeedbackToast(
+            visible: toast,
+            boost: shownBoost,
+            text: shownFeedback,
+          ),
+        ),
+        Positioned(
+          key: const ValueKey('player-title'),
+          top: 0,
+          left: 0,
+          right: 0,
+          child: PlayerTitleBar(
+            visible: controlsShown,
+            title: widget.subject?.title ?? playback.session?.title ?? '播放器',
+            episode: episode,
+          ),
+        ),
+        if (!immersive) panelHandle(context, panel: panel),
+        Positioned(
+          key: const ValueKey('player-controls'),
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: controlsLayer(context, constraints),
+        ),
+        if (playback.overloaded case final mode? when failure == null)
+          overloadCard(context, mode),
+        if (stats && !widget.mini) statsPanel(),
+        // Above the controls, whose gradient would catch its clicks:
+        // the window's notices, then the player's prompts nearest the
+        // corner, over the transport bar while it shows and while
+        // autoplay counts down, so its buttons stay put.
+        cornerPrompts(context, constraints, failed: failure != null),
+      ],
+    );
+  }
+
+  void jumpTo(double seconds) {
+    focus.requestFocus();
+    showFeedback('跳到 ${formatTime(seconds)}');
+    unawaited(seekTo(seconds));
+  }
+
+  Widget videoSurface() => GestureDetector(
+    onTap: tapVideo,
+    onSecondaryTapUp: (details) => unawaited(openMenu(details.globalPosition)),
+    // The small window has no title bar: the video moves
+    // it, and a double click brings the window back.
+    onPanStart: widget.mini ? (_) => widget.onDragWindow() : null,
+    onDoubleTap: widget.mini
+        ? () => unawaited(widget.onMiniChanged(false))
+        : fullscreen,
+    child: PlayerVideoView(playback: playback),
+  );
+
+  void tapVideo() {
+    playback.cancelAutoplay();
+    if (danmakuMenu) {
+      closeMenu();
+      return;
+    }
+    focus.requestFocus();
+    if (playback.uri != null && !playback.opening && widget.failure == null) {
+      showFeedback(player.state.playing ? '暂停' : '播放');
+      unawaited(playback.playOrPause());
+    }
+    reveal();
+  }
+
+  Widget failureCard(String failure) => Center(
+    child: MotionAppear(
+      offset: 10,
+      milliseconds: 280,
+      child: FailureCard(
+        reason: failure,
+        onRetry: widget.failure == null ? null : widget.onRetryFailure,
+        onChoose: widget.subject == null
+            ? null
+            : () => findResources(widget.failure?.episode ?? episode),
+        onBack: widget.onBack,
+        onExitFullScreen: exitImmersiveAction,
+        exitLabel: exitImmersiveLabel,
+      ),
+    ),
+  );
+
+  Widget panelHandle(BuildContext context, {required bool panel}) => Positioned(
+    key: const ValueKey('player-panel-handle'),
+    top: 0,
+    right: 0,
+    bottom: 0,
+    // Folded, it stays out of sight until the pointer comes
+    // near the right edge, anywhere along its height; clicks
+    // there still reach the video.
+    child: MouseRegion(
+      opaque: false,
+      onEnter: (_) => setState(() => handleHovered = true),
+      onExit: (_) => setState(() => handleHovered = false),
+      child: SizedBox(
+        width: panel ? null : _handleReach,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: IgnorePointer(
+            ignoring: panel && !controlsShown,
+            child: AnimatedOpacity(
+              opacity: (panel ? controlsShown : handleHovered) ? 1 : 0,
+              duration: motionDuration(context),
+              curve: Curves.easeOutCubic,
+              child: MouseRegion(
+                onEnter: (_) => hoverControls(hovered: true),
+                onExit: (_) => hoverControls(hovered: false),
+                child: _PanelHandle(
+                  open: panel,
+                  onPressed: () => widget.panelOpen.value = !panel,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget controlsLayer(BuildContext context, BoxConstraints constraints) =>
+      ExcludeFocus(
+        excluding: !controlsShown,
+        child: IgnorePointer(
+          ignoring: !controlsShown,
+          child: AnimatedOpacity(
+            opacity: controlsShown ? 1 : 0,
+            duration: motionDuration(context),
+            curve: Curves.easeOutCubic,
+            child: MouseRegion(
+              onEnter: (_) => hoverControls(hovered: true),
+              onExit: (_) => hoverControls(hovered: false),
+              child: Focus(
+                canRequestFocus: false,
+                onFocusChange: (value) {
+                  controlsFocused = value;
+                  reveal();
+                },
+                child: playerControls(constraints),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget playerControls(BoxConstraints constraints) => PlayerControls(
+    playback: playback,
+    fullScreen: widget.fullScreen,
+    windowFullScreen: widget.windowFullScreen,
+    danmakuMenuOpen: danmakuMenu,
+    danmakuMenuFocus: danmakuMenuFocus,
+    danmakuMenuGroup: menuTapGroup,
+    onDanmakuMenuOutside: () => closeMenu(refocus: false),
+    onDanmakuMenu: toggleMenu,
+    dragging: dragging,
+    onDragStart: (value) {
+      playback.cancelAutoplay();
+      seekTicket++;
+      setState(() => dragging = value);
+      hideTimer?.cancel();
+    },
+    onDragChanged: (value) => setState(() => dragging = value),
+    onDragEnd: (value) => unawaited(seekTo(value)),
+    onFeedback: showFeedback,
+    onStepFrame: (forward) => unawaited(stepFrame(forward)),
+    danmakuDraft: danmakuDraft,
+    danmakuHint: danmakuHint,
+    danmakuInput: danmakuInput,
+    onDanmakuInputDone: () {
+      focus.requestFocus();
+      reveal();
+    },
+    danmakuMenu: (visibility) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: math.max(120, constraints.maxHeight - 160),
+      ),
+      child: DanmakuQuickSettings(
+        visibility: visibility,
+        closeFocusNode: menuCloseFocus,
+        preferences: playback.danmaku.preferences,
+        onClose: closeMenu,
+        // The panel is hidden in immersive modes.
+        onOpenSources: immersive
+            ? null
+            : () => showPanel(PlayerPanelTab.danmaku),
+      ),
+    ),
+    mini: widget.mini,
+    onMini: () => unawaited(widget.onMiniChanged(!widget.mini)),
+    onPopupChanged: (value) {
+      controlsPopup = value;
+      reveal();
+    },
+    onReveal: reveal,
+    onFullscreen: () => unawaited(fullscreen()),
+    onWindowFullScreen: () => unawaited(windowFullscreen()),
+  );
+
+  Widget overloadCard(BuildContext context, String mode) => AnimatedPositioned(
+    duration: motionDuration(context),
+    curve: Curves.easeOutCubic,
+    left: pageGutter,
+    right: pageGutter,
+    bottom: controls ? _transportInset : pageGutter,
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: MotionAppear(
+        offset: 8,
+        milliseconds: 260,
+        child: MouseRegion(
+          onEnter: (_) => overloadLeft.stop(),
+          onExit: (_) {
+            if (overload != null) {
+              overloadLeft.reverse();
+            }
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: NoticeStack.width),
+            child: NoticeCard(
+              title: mode == 'quality' ? '画面卡顿，可改用效率档' : '画面卡顿，可关闭超分',
+              tone: NoticeTone.warning,
+              actions: [
+                if (mode == 'quality')
+                  NoticeAction(
+                    '改用效率档',
+                    () => unawaited(playback.setSuperResolution('fast')),
+                  ),
+                NoticeAction(
+                  '关闭超分',
+                  () => unawaited(playback.setSuperResolution('off')),
+                ),
+              ],
+              onClose: playback.dismissOverload,
+              remaining: overloadLeft,
+              glass: true,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget statsPanel() => Positioned(
+    key: const ValueKey('player-stats'),
+    top: 56,
+    left: pageGutter,
+    child: MotionAppear(
+      offset: 6,
+      milliseconds: 200,
+      child: PlayerStatsPanel(
+        playback: playback,
+        source: widget.source,
+        downloads: widget.downloads.snapshot,
+        onClose: () {
+          setState(() => stats = false);
+          focus.requestFocus();
+        },
+      ),
+    ),
+  );
+
+  Widget cornerPrompts(
+    BuildContext context,
+    BoxConstraints constraints, {
+    required bool failed,
+  }) => AnimatedPositioned(
+    key: const ValueKey('player-corner'),
+    duration: motionDuration(context),
+    curve: Curves.easeOutCubic,
+    right: pageGutter,
+    bottom: controls || autoplayShown ? _transportInset : pageGutter,
+    // Holds the controls, and so the corner's place, while
+    // the pointer is in it. It stays when its cards go, so
+    // leaving is always heard, and lets the pointer through
+    // where nothing is drawn.
+    child: MouseRegion(
+      opaque: false,
+      onEnter: (_) => hoverControls(hovered: true),
+      onExit: (_) => hoverControls(hovered: false),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          // The small window has no room for them.
+          if (!widget.mini)
+            NoticeStack(notices: NoticesScope.of(context), glass: true),
+          if (playback.openingEnding case final marks?)
+            SkipPrompt(
+              playback: playback,
+              marks: marks,
+              failed: failed,
+              onSkip: (label, target) {
+                showFeedback(label);
+                unawaited(seekTo(target));
+              },
+              onSettled: focus.requestFocus,
+            ),
+          if (autoplayShown)
+            AutoplayPrompt(
+              playback: playback,
+              videoWidth: constraints.maxWidth,
+              onFindResources: findResources,
+            ),
+        ],
+      ),
+    ),
   );
 }
 
@@ -1596,39 +1276,86 @@ const _danmakuHints = ['发个友善的弹幕见证当下', '请输入文本', '
 String _danmakuHint() =>
     _danmakuHints[math.Random().nextInt(_danmakuHints.length)];
 
-class _Title extends StatelessWidget {
-  const _Title({required this.title, this.episode});
-  final String title;
-  final Episode? episode;
+const List<LogicalKeyboardKey> _repeatingKeys = [
+  LogicalKeyboardKey.arrowLeft,
+  LogicalKeyboardKey.arrowUp,
+  LogicalKeyboardKey.arrowDown,
+];
+
+const List<LogicalKeyboardKey> _pressKeys = [
+  LogicalKeyboardKey.space,
+  LogicalKeyboardKey.enter,
+  LogicalKeyboardKey.numpadEnter,
+];
+
+bool get _modifierHeld {
+  final keyboard = HardwareKeyboard.instance;
+  return keyboard.isControlPressed ||
+      keyboard.isMetaPressed ||
+      keyboard.isAltPressed ||
+      keyboard.isShiftPressed;
+}
+
+/// The side panel folding out from the video's right edge.
+class _FoldOut extends StatelessWidget {
+  const _FoldOut({required this.open, required this.child});
+  final bool open;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    const shadow = [Shadow(color: Colors.black54, blurRadius: 6)];
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: title,
-            style: const TextStyle(
-              fontSize: FontSize.emphasis,
-              fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => ExcludeFocus(
+    excluding: !open,
+    child: IgnorePointer(
+      ignoring: !open,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: open ? 1 : 0),
+        duration: motionDuration(context, 220),
+        curve: Curves.easeOutCubic,
+        builder: (_, value, child) => Offstage(
+          offstage: value == 0,
+          child: ClipRect(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: value,
+              child: child,
             ),
           ),
-          if (episode case final episode?)
-            TextSpan(
-              text: '   ${episodeLabel(episode)}',
-              style: const TextStyle(
-                fontSize: FontSize.body,
-                color: overlayMuted,
-              ),
-            ),
-        ],
+        ),
+        child: child,
       ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(color: Colors.white, shadows: shadow),
-    );
-  }
+    ),
+  );
+}
+
+/// The resource sheet rising and fading in over the video.
+class _RiseIn extends StatelessWidget {
+  const _RiseIn({required this.open, required this.child});
+  final bool open;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ExcludeFocus(
+    excluding: !open,
+    child: IgnorePointer(
+      ignoring: !open,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: open ? 1 : 0),
+        duration: motionDuration(context, 220),
+        curve: Curves.easeOutCubic,
+        builder: (_, value, child) => Offstage(
+          offstage: value == 0,
+          child: Opacity(
+            opacity: value,
+            child: Transform.translate(
+              offset: Offset(0, 32 * (1 - value)),
+              child: child,
+            ),
+          ),
+        ),
+        child: child,
+      ),
+    ),
+  );
 }
 
 /// Sits on the video's edge beside the side panel, so folding or unfolding

@@ -210,8 +210,11 @@ class Installer {
       final probe = File(p.join(location, '.melonbang-write-test'));
       await probe.writeAsString('');
       await probe.delete();
-    } on FileSystemException {
-      throw const InstallError('无法写入这个位置，请选择其他文件夹');
+    } on FileSystemException catch (_, stackTrace) {
+      Error.throwWithStackTrace(
+        const InstallError('无法写入这个位置，请选择其他文件夹'),
+        stackTrace,
+      );
     }
     if (media != null) await _recordMedia(media);
     // An update the previous version had prepared would replace this one.
@@ -272,8 +275,11 @@ class Installer {
       final probe = File(p.join(media, '.melonbang-write-check'));
       await probe.writeAsString('');
       await probe.delete();
-    } on FileSystemException {
-      throw const InstallError('无法写入下载位置，请选择其他文件夹');
+    } on FileSystemException catch (_, stackTrace) {
+      Error.throwWithStackTrace(
+        const InstallError('无法写入下载位置，请选择其他文件夹'),
+        stackTrace,
+      );
     }
     final bootstrap = File(p.join(support, 'storage.json'));
     await bootstrap.parent.create(recursive: true);

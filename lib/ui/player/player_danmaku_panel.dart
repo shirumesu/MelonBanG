@@ -224,37 +224,9 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
 
   Widget sourceRow(DanmakuSourceState source) {
     final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
     // A source matched by the playing chapters has nothing to choose.
     final searchable = danmaku.searchable(source.id);
     final open = editing == source.id && searchable;
-    final status = !source.enabled
-        ? ''
-        : switch (source.status) {
-            DanmakuStatus.idle => searchable ? '等待匹配' : '自动匹配',
-            DanmakuStatus.loading => '匹配中',
-            DanmakuStatus.ready => switch (source.followed) {
-              final title? => '${source.count} 条  来自 $title',
-              null when !searchable => '${source.count} 条  自动匹配',
-              null => '${source.count} 条',
-            },
-            DanmakuStatus.unmatched =>
-              source.candidates.isEmpty
-                  ? source.message ?? '未匹配'
-                  : '有 ${source.candidates.length} 个可能的匹配',
-            DanmakuStatus.error => source.error ?? '加载失败',
-          };
-    final statusColor = switch (source.status) {
-      DanmakuStatus.error => toneColor(context, NoticeTone.failed),
-      DanmakuStatus.unmatched => toneColor(context, NoticeTone.warning),
-      _ => null,
-    };
-    final statusText = Text(
-      status,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: small?.copyWith(color: statusColor),
-    );
     return Container(
       margin: const EdgeInsets.only(top: Gap.xs),
       decoration: BoxDecoration(
@@ -269,30 +241,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
             child: Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        source.label,
-                        style: TextStyle(
-                          fontSize: FontSize.body,
-                          color: source.enabled
-                              ? null
-                              : scheme.onSurfaceVariant,
-                        ),
-                      ),
-                      if (status.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        if (searchable)
-                          statusText
-                        else
-                          Tooltip(
-                            message: '随播放的章节自动匹配，无需手动选择',
-                            child: statusText,
-                          ),
-                      ],
-                    ],
-                  ),
+                  child: _SourceLabel(source: source, searchable: searchable),
                 ),
                 if (searchable)
                   TextButton(
@@ -322,9 +271,32 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     );
   }
 
+  /// The opened group's [title], with a way back while one is open.
+  Widget levelHeader(String title) => Padding(
+    padding: const EdgeInsets.only(top: Gap.sm),
+    child: Row(
+      children: [
+        if (levels.length > 1)
+          IconButton(
+            tooltip: '返回',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.arrow_back, size: 18),
+            onPressed: busy ? null : () => setState(() => levels.removeLast()),
+          ),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      ],
+    ),
+  );
+
   /// Suggested episodes and a manual search, for one source.
   Widget matching(DanmakuSourceState source) {
-    final small = Theme.of(context).textTheme.bodySmall;
     Widget choice(DanmakuCandidate match) => ListTile(
       dense: true,
       shape: const RoundedRectangleBorder(borderRadius: badgeBorderRadius),
@@ -349,31 +321,10 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
         children: [
           for (final match in source.candidates) choice(match),
           const SizedBox(height: Gap.xs),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 36,
-                  child: TextField(
-                    controller: query,
-                    style: const TextStyle(fontSize: FontSize.body),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      hintText: '搜索番剧名称或粘贴链接',
-                    ),
-                    onSubmitted: (_) => search(source.id),
-                  ),
-                ),
-              ),
-              const SizedBox(width: Gap.sm),
-              SizedBox(
-                height: 36,
-                child: FilledButton.tonal(
-                  onPressed: busy ? null : () => search(source.id),
-                  child: const Text('搜索'),
-                ),
-              ),
-            ],
+          _SearchBar(
+            query: query,
+            onSubmitted: () => search(source.id),
+            onSearch: busy ? null : () => search(source.id),
           ),
           if (searching)
             const Padding(
@@ -386,30 +337,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
               child: InlineIssue(searchError!),
             ),
           if (level != null && (levels.length > 1 || level.$1.isNotEmpty))
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.sm),
-              child: Row(
-                children: [
-                  if (levels.length > 1)
-                    IconButton(
-                      tooltip: '返回',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.arrow_back, size: 18),
-                      onPressed: busy
-                          ? null
-                          : () => setState(() => levels.removeLast()),
-                    ),
-                  Expanded(
-                    child: Text(
-                      level.$1,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: small,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            levelHeader(level.$1),
           if (level != null && level.$2.isEmpty)
             EmptyState.compact(
               text: levels.length == 1 && level.$1.isEmpty
@@ -423,4 +351,101 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
       ),
     );
   }
+}
+
+/// A source's name over how its match stands.
+class _SourceLabel extends StatelessWidget {
+  const _SourceLabel({required this.source, required this.searchable});
+  final DanmakuSourceState source;
+  final bool searchable;
+
+  String get _status => !source.enabled
+      ? ''
+      : switch (source.status) {
+          DanmakuStatus.idle => searchable ? '等待匹配' : '自动匹配',
+          DanmakuStatus.loading => '匹配中',
+          DanmakuStatus.ready => switch (source.followed) {
+            final title? => '${source.count} 条  来自 $title',
+            null when !searchable => '${source.count} 条  自动匹配',
+            null => '${source.count} 条',
+          },
+          DanmakuStatus.unmatched =>
+            source.candidates.isEmpty
+                ? source.message ?? '未匹配'
+                : '有 ${source.candidates.length} 个可能的匹配',
+          DanmakuStatus.error => source.error ?? '加载失败',
+        };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final status = _status;
+    final statusColor = switch (source.status) {
+      DanmakuStatus.error => toneColor(context, NoticeTone.failed),
+      DanmakuStatus.unmatched => toneColor(context, NoticeTone.warning),
+      _ => null,
+    };
+    final statusText = Text(
+      status,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: small?.copyWith(color: statusColor),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          source.label,
+          style: TextStyle(
+            fontSize: FontSize.body,
+            color: source.enabled ? null : scheme.onSurfaceVariant,
+          ),
+        ),
+        if (status.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          if (searchable)
+            statusText
+          else
+            Tooltip(message: '随播放的章节自动匹配，无需手动选择', child: statusText),
+        ],
+      ],
+    );
+  }
+}
+
+class _SearchBar extends StatelessWidget {
+  const _SearchBar({
+    required this.query,
+    required this.onSubmitted,
+    required this.onSearch,
+  });
+  final TextEditingController query;
+  final VoidCallback onSubmitted;
+  final VoidCallback? onSearch;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: SizedBox(
+          height: 36,
+          child: TextField(
+            controller: query,
+            style: const TextStyle(fontSize: FontSize.body),
+            decoration: const InputDecoration(
+              isDense: true,
+              hintText: '搜索番剧名称或粘贴链接',
+            ),
+            onSubmitted: (_) => onSubmitted(),
+          ),
+        ),
+      ),
+      const SizedBox(width: Gap.sm),
+      SizedBox(
+        height: 36,
+        child: FilledButton.tonal(onPressed: onSearch, child: const Text('搜索')),
+      ),
+    ],
+  );
 }

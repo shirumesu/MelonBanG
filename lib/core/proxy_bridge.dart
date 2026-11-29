@@ -66,12 +66,11 @@ class ProxyBridge {
           await _replyError(client, 400, 'Bad Request');
           return;
         }
-        final (
-          upstreamSocket,
-          upstreamReader,
-        ) = upstream.scheme == ProxyScheme.socks5
-            ? await _dialSocks5(upstream, host, port)
-            : await _dialHttpsConnect(upstream, host, port);
+        final (upstreamSocket, upstreamReader) = await _dialTunnel(
+          upstream,
+          host,
+          port,
+        );
         remote = upstreamSocket;
         client.add(ascii.encode('HTTP/1.1 200 Connection Established\r\n\r\n'));
         await _pipe(client, reader, remote, upstreamReader);
@@ -92,52 +91,23 @@ class ProxyBridge {
 
       // Plain HTTP request over SOCKS5: connect to target host directly through
       // SOCKS5 and rewrite absolute-form request target to origin-form.
-      final uri = Uri.tryParse(target);
-      final hostHeader = _headerValue(lines, 'host');
-      final String host;
-      final int port;
-      final String originPath;
-      if (uri != null && uri.host.isNotEmpty) {
-        host = uri.host;
-        port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
-        final path = uri.path.isEmpty ? '/' : uri.path;
-        originPath = uri.hasQuery ? '$path?${uri.query}' : path;
-      } else if (hostHeader != null) {
-        final parsed = _splitHostPort(hostHeader, 80);
-        host = parsed.$1;
-        port = parsed.$2;
-        originPath = target.startsWith('/') ? target : '/$target';
-      } else {
+      final origin = _origin(target, lines);
+      if (origin == null) {
         await _replyError(client, 400, 'Bad Request');
         return;
       }
       final (upstreamSocket, upstreamReader) = await _dialSocks5(
         upstream,
-        host,
-        port,
+        origin.host,
+        origin.port,
       );
       remote = upstreamSocket;
-      final buffer = StringBuffer('$method $originPath $version\r\n');
-      var hasHost = false;
-      for (var i = 1; i < lines.length; i++) {
-        final line = lines[i];
-        if (line.isEmpty) continue;
-        final lower = line.toLowerCase();
-        if (lower.startsWith('proxy-connection:') ||
-            lower.startsWith('proxy-authorization:')) {
-          continue;
-        }
-        if (lower.startsWith('host:')) hasHost = true;
-        buffer.write('$line\r\n');
-      }
-      if (!hasHost) {
-        final hostValue = host.contains(':') ? '[$host]' : host;
-        buffer.write(
-          'Host: ${port == 80 ? hostValue : '$hostValue:$port'}\r\n',
-        );
-      }
-      buffer.write('\r\n');
-      remote.add(latin1.encode(buffer.toString()));
+      final request = _originRequest(
+        lines,
+        '$method ${origin.path} $version',
+        origin,
+      );
+      remote.add(latin1.encode(request));
       await _pipe(client, reader, remote, upstreamReader);
     } on Object catch (_) {
       try {
@@ -165,6 +135,65 @@ class ProxyBridge {
     );
     await client.flush();
     client.destroy();
+  }
+
+  static Future<(Socket, _SocketReader)> _dialTunnel(
+    ProxyServer upstream,
+    String host,
+    int port,
+  ) => upstream.scheme == ProxyScheme.socks5
+      ? _dialSocks5(upstream, host, port)
+      : _dialHttpsConnect(upstream, host, port);
+
+  /// Where an absolute-form [target] points, else the Host header; null when
+  /// neither says.
+  static _Origin? _origin(String target, List<String> lines) {
+    final uri = Uri.tryParse(target);
+    if (uri != null && uri.host.isNotEmpty) {
+      final path = uri.path.isEmpty ? '/' : uri.path;
+      return (
+        host: uri.host,
+        port: uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80),
+        path: uri.hasQuery ? '$path?${uri.query}' : path,
+      );
+    }
+    final hostHeader = _headerValue(lines, 'host');
+    if (hostHeader == null) return null;
+    final (host, port) = _splitHostPort(hostHeader, 80);
+    return (
+      host: host,
+      port: port,
+      path: target.startsWith('/') ? target : '/$target',
+    );
+  }
+
+  /// The request head with [requestLine] in origin-form, without the proxy's
+  /// own headers, and a Host header for [origin] when it had none.
+  static String _originRequest(
+    List<String> lines,
+    String requestLine,
+    _Origin origin,
+  ) {
+    final buffer = StringBuffer('$requestLine\r\n');
+    var hasHost = false;
+    for (var i = 1; i < lines.length; i++) {
+      final line = lines[i];
+      if (line.isEmpty) continue;
+      final lower = line.toLowerCase();
+      if (lower.startsWith('proxy-connection:') ||
+          lower.startsWith('proxy-authorization:')) {
+        continue;
+      }
+      if (lower.startsWith('host:')) hasHost = true;
+      buffer.write('$line\r\n');
+    }
+    if (!hasHost) {
+      final (:host, :port, path: _) = origin;
+      final hostValue = host.contains(':') ? '[$host]' : host;
+      buffer.write('Host: ${port == 80 ? hostValue : '$hostValue:$port'}\r\n');
+    }
+    buffer.write('\r\n');
+    return buffer.toString();
   }
 
   static Future<(Socket, _SocketReader)> _dialHttpsConnect(
@@ -215,65 +244,8 @@ class ProxyBridge {
     );
     try {
       final reader = _SocketReader(socket);
-      final hasAuth = upstream.userInfo.isNotEmpty;
-      socket.add(
-        hasAuth ? const [0x05, 0x02, 0x00, 0x02] : const [0x05, 0x01, 0x00],
-      );
-      final greeting = await reader.readExact(2).timeout(_connectTimeout);
-      if (greeting[0] != 0x05) {
-        throw const SocketException('Invalid SOCKS5 proxy response');
-      }
-      final method = greeting[1];
-      if (method == 0x02) {
-        if (!hasAuth) {
-          throw const SocketException('SOCKS5 proxy requires authentication');
-        }
-        final (user, pass) = upstream.decodedCredentials;
-        final userBytes = utf8.encode(user);
-        final passBytes = utf8.encode(pass);
-        if (userBytes.length > 255 || passBytes.length > 255) {
-          throw const SocketException('SOCKS5 credentials too long');
-        }
-        socket.add([
-          0x01,
-          userBytes.length,
-          ...userBytes,
-          passBytes.length,
-          ...passBytes,
-        ]);
-        final authReply = await reader.readExact(2).timeout(_connectTimeout);
-        if (authReply[1] != 0x00) {
-          throw const SocketException('SOCKS5 authentication failed');
-        }
-      } else if (method != 0x00) {
-        throw SocketException('Unsupported SOCKS5 auth method: $method');
-      }
-
-      final addr = InternetAddress.tryParse(host);
-      final request = BytesBuilder(copy: false)
-        ..add(const [0x05, 0x01, 0x00]); // VER=5, CMD=CONNECT, RSV=0
-      if (addr != null && addr.type == InternetAddressType.IPv4) {
-        request
-          ..addByte(0x01)
-          ..add(addr.rawAddress);
-      } else if (addr != null && addr.type == InternetAddressType.IPv6) {
-        request
-          ..addByte(0x04)
-          ..add(addr.rawAddress);
-      } else {
-        final hostBytes = utf8.encode(host);
-        if (hostBytes.length > 255) {
-          throw const SocketException('Hostname too long for SOCKS5');
-        }
-        request
-          ..addByte(0x03)
-          ..addByte(hostBytes.length)
-          ..add(hostBytes);
-      }
-      request
-        ..addByte((port >> 8) & 0xff)
-        ..addByte(port & 0xff);
-      socket.add(request.takeBytes());
+      await _socks5Greet(socket, reader, upstream);
+      socket.add(_socks5Connect(host, port));
 
       final reply = await reader.readExact(4).timeout(_connectTimeout);
       if (reply[0] != 0x05 || reply[1] != 0x00) {
@@ -291,6 +263,74 @@ class ProxyBridge {
       socket.destroy();
       rethrow;
     }
+  }
+
+  static Future<void> _socks5Greet(
+    Socket socket,
+    _SocketReader reader,
+    ProxyServer upstream,
+  ) async {
+    final hasAuth = upstream.userInfo.isNotEmpty;
+    socket.add(
+      hasAuth ? const [0x05, 0x02, 0x00, 0x02] : const [0x05, 0x01, 0x00],
+    );
+    final greeting = await reader.readExact(2).timeout(_connectTimeout);
+    if (greeting[0] != 0x05) {
+      throw const SocketException('Invalid SOCKS5 proxy response');
+    }
+    final method = greeting[1];
+    if (method == 0x02) {
+      if (!hasAuth) {
+        throw const SocketException('SOCKS5 proxy requires authentication');
+      }
+      final (user, pass) = upstream.decodedCredentials;
+      final userBytes = utf8.encode(user);
+      final passBytes = utf8.encode(pass);
+      if (userBytes.length > 255 || passBytes.length > 255) {
+        throw const SocketException('SOCKS5 credentials too long');
+      }
+      socket.add([
+        0x01,
+        userBytes.length,
+        ...userBytes,
+        passBytes.length,
+        ...passBytes,
+      ]);
+      final authReply = await reader.readExact(2).timeout(_connectTimeout);
+      if (authReply[1] != 0x00) {
+        throw const SocketException('SOCKS5 authentication failed');
+      }
+    } else if (method != 0x00) {
+      throw SocketException('Unsupported SOCKS5 auth method: $method');
+    }
+  }
+
+  static Uint8List _socks5Connect(String host, int port) {
+    final addr = InternetAddress.tryParse(host);
+    final request = BytesBuilder(copy: false)
+      ..add(const [0x05, 0x01, 0x00]); // VER=5, CMD=CONNECT, RSV=0
+    if (addr != null && addr.type == InternetAddressType.IPv4) {
+      request
+        ..addByte(0x01)
+        ..add(addr.rawAddress);
+    } else if (addr != null && addr.type == InternetAddressType.IPv6) {
+      request
+        ..addByte(0x04)
+        ..add(addr.rawAddress);
+    } else {
+      final hostBytes = utf8.encode(host);
+      if (hostBytes.length > 255) {
+        throw const SocketException('Hostname too long for SOCKS5');
+      }
+      request
+        ..addByte(0x03)
+        ..addByte(hostBytes.length)
+        ..add(hostBytes);
+    }
+    request
+      ..addByte((port >> 8) & 0xff)
+      ..addByte(port & 0xff);
+    return request.takeBytes();
   }
 
   static Future<void> _pipe(
@@ -391,6 +431,8 @@ class ProxyBridge {
     );
   }
 }
+
+typedef _Origin = ({String host, int port, String path});
 
 /// Incremental byte reader over a [Socket] that preserves unread bytes for
 /// handoff into raw stream piping.

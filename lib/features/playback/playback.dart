@@ -83,6 +83,21 @@ class Playback extends ChangeNotifier {
       configuration: VideoControllerConfiguration(hwdec: _mpvHwdec(_hwdec)),
     );
     unawaited(_applyShaders());
+    _listenToPlayback(player);
+    if (preferences.get(mutedSetting)) {
+      unawaited(player.setVolume(0));
+    } else {
+      unawaited(player.setVolume(_lastAudibleVolume));
+    }
+    _listenToChoices(player);
+    _timer = Timer.periodic(const Duration(seconds: 10), (_) {
+      unawaited(saveProgress());
+    });
+    _hookLoads(player);
+    return player;
+  }
+
+  void _listenToPlayback(Player player) {
     _subscriptions.add(
       player.stream.videoParams.listen((_) => _scheduleOutputSize()),
     );
@@ -111,11 +126,10 @@ class Playback extends ChangeNotifier {
         _playing.add(playing);
       }),
     );
-    if (preferences.get(mutedSetting)) {
-      unawaited(player.setVolume(0));
-    } else {
-      unawaited(player.setVolume(_lastAudibleVolume));
-    }
+  }
+
+  /// Keeps the volume and rate the viewer sets, and their track choices.
+  void _listenToChoices(Player player) {
     _subscriptions.add(
       player.stream.volume.listen((volume) {
         if (volume > 0) _lastAudibleVolume = volume;
@@ -145,9 +159,9 @@ class Playback extends ChangeNotifier {
         if (!opening) unawaited(_preferTracks(tracks));
       }),
     );
-    _timer = Timer.periodic(const Duration(seconds: 10), (_) {
-      unawaited(saveProgress());
-    });
+  }
+
+  void _hookLoads(Player player) {
     // A forced demuxer must not outlive its file: setting the option back to
     // '' leaves lavf forcing a format named '', so every later file fails
     // with "Failed to recognize file format". File-local options set while
@@ -168,7 +182,6 @@ class Playback extends ChangeNotifier {
         );
       });
     }
-    return player;
   }
 
   final PlaybackLibrary library;
@@ -495,27 +508,7 @@ class Playback extends ChangeNotifier {
   Future<void> _open(PlaybackSession next) async {
     if (_closed) return;
     await saveProgress();
-    _watched
-      ..stop()
-      ..reset();
-    cancelAutoplay();
-    _completedSession = null;
-    autoplayEndEpisode = null;
-    autoplayMessage = null;
-    frameStepping = false;
-    _manualSubtitle = _scoredSubtitle = _scoredAudio = false;
-    openingEnding = null;
-    _skippedOpening = _skippedEnding = false;
-    _upcoming = upcomingSkip = null;
-    _lastPosition = null;
-    // The previous file's overload says nothing about this one.
-    overloaded = null;
-    _dropSeconds.clear();
-    _errorCheck?.cancel();
-    _errorCheck = null;
-    opening = true;
-    error = null;
-    notifyListeners();
+    _resetForOpen();
     try {
       await library.activate(next);
       session = next;
@@ -533,60 +526,9 @@ class Playback extends ChangeNotifier {
       final playlist = next.playlist;
       final platform = player.platform;
       if (platform is NativePlayer) {
-        // media_kit's 5 s timeout breaks a transfer stream mid-response while
-        // the next piece arrives; its local server ends responses itself.
-        // 0 leaves FFmpeg's unbounded read.
-        await platform.setProperty(
-          'network-timeout',
-          next.streamId != null ? '0' : '5',
-        );
-        _cacheWaitDecay?.cancel();
-        _cacheWaitFloor = next.streamId != null ? 1 : 0;
-        await _setCacheWait(_cacheWaitFloor);
-        _lavfFormat = playlist != null ? 'hls' : null;
-        final address = Uri.tryParse(next.url);
-        _httpProxy =
-            next.streamId == null &&
-                address != null &&
-                address.isScheme('http') | address.isScheme('https')
-            ? proxy.serverFor(address)?.url
-            : null;
-        // A separate audio track opens as an external file so its requests
-        // carry the stream headers; a local manifest's segments would not.
-        await platform.command(['change-list', 'audio-files', 'clr', '']);
-        if (next.audioUrl case final audio?) {
-          await platform.command([
-            'change-list',
-            'audio-files',
-            'append',
-            audio,
-          ]);
-        }
-        await platform.setProperty('sub-auto', 'fuzzy');
-        await platform.setProperty('sub-ass-override', 'no');
-        await platform.setProperty(
-          'slang',
-          languageCodes(settings.subtitleLanguage),
-        );
-        await platform.setProperty(
-          'alang',
-          languageCodes(settings.audioLanguage),
-        );
+        await _configureNative(platform, next);
       }
-      // An episode's place is read from the library, where [saveProgress]
-      // keeps it; a progress key older builds left for it would be stale.
-      double? resume;
-      if ((next.subjectId, next.episodeId) case (
-        final subjectId?,
-        final episodeId?,
-      )) {
-        final saved = await library.progress(subjectId, episodeId);
-        if (saved != null) resume = saved.completed ? 0 : saved.position;
-      } else {
-        final key = progressFamily.of(next.progressKey);
-        resume = preferences.isSet(key) ? preferences.get(key) : null;
-      }
-      if (next.startSeconds != null) resume = next.startSeconds;
+      final resume = await _resumeAt(next);
       // The place resumes as the media's start: open() can return before a
       // native seek would take.
       _manifest = playlist != null
@@ -629,6 +571,85 @@ class Playback extends ChangeNotifier {
       opening = false;
       notifyListeners();
     }
+  }
+
+  void _resetForOpen() {
+    _watched
+      ..stop()
+      ..reset();
+    cancelAutoplay();
+    _completedSession = null;
+    autoplayEndEpisode = null;
+    autoplayMessage = null;
+    frameStepping = false;
+    _manualSubtitle = _scoredSubtitle = _scoredAudio = false;
+    openingEnding = null;
+    _skippedOpening = _skippedEnding = false;
+    _upcoming = upcomingSkip = null;
+    _lastPosition = null;
+    // The previous file's overload says nothing about this one.
+    overloaded = null;
+    _dropSeconds.clear();
+    _errorCheck?.cancel();
+    _errorCheck = null;
+    opening = true;
+    error = null;
+    notifyListeners();
+  }
+
+  Future<void> _configureNative(
+    NativePlayer platform,
+    PlaybackSession next,
+  ) async {
+    // media_kit's 5 s timeout breaks a transfer stream mid-response while
+    // the next piece arrives; its local server ends responses itself.
+    // 0 leaves FFmpeg's unbounded read.
+    await platform.setProperty(
+      'network-timeout',
+      next.streamId != null ? '0' : '5',
+    );
+    _cacheWaitDecay?.cancel();
+    _cacheWaitFloor = next.streamId != null ? 1 : 0;
+    await _setCacheWait(_cacheWaitFloor);
+    _lavfFormat = next.playlist != null ? 'hls' : null;
+    final address = Uri.tryParse(next.url);
+    _httpProxy =
+        next.streamId == null &&
+            address != null &&
+            address.isScheme('http') | address.isScheme('https')
+        ? proxy.serverFor(address)?.url
+        : null;
+    // A separate audio track opens as an external file so its requests
+    // carry the stream headers; a local manifest's segments would not.
+    await platform.command(['change-list', 'audio-files', 'clr', '']);
+    if (next.audioUrl case final audio?) {
+      await platform.command(['change-list', 'audio-files', 'append', audio]);
+    }
+    await platform.setProperty('sub-auto', 'fuzzy');
+    await platform.setProperty('sub-ass-override', 'no');
+    await platform.setProperty(
+      'slang',
+      languageCodes(settings.subtitleLanguage),
+    );
+    await platform.setProperty('alang', languageCodes(settings.audioLanguage));
+  }
+
+  Future<double?> _resumeAt(PlaybackSession next) async {
+    // An episode's place is read from the library, where [saveProgress]
+    // keeps it; a progress key older builds left for it would be stale.
+    double? resume;
+    if ((next.subjectId, next.episodeId) case (
+      final subjectId?,
+      final episodeId?,
+    )) {
+      final saved = await library.progress(subjectId, episodeId);
+      if (saved != null) resume = saved.completed ? 0 : saved.position;
+    } else {
+      final key = progressFamily.of(next.progressKey);
+      resume = preferences.isSet(key) ? preferences.get(key) : null;
+    }
+    if (next.startSeconds != null) resume = next.startSeconds;
+    return resume;
   }
 
   (Object, Object?, double, double, bool)? _lastProgress;
@@ -875,18 +896,7 @@ class Playback extends ChangeNotifier {
       return;
     }
     if (_upcoming case final span?) {
-      final enabled = span == marks.opening
-          ? settings.skipOpening
-          : settings.skipEnding;
-      // Seeking out of the song or the lead-in to it drops the countdown.
-      if (!enabled || position < span.start - 5 || position >= span.end - 3) {
-        _upcoming = upcomingSkip = null;
-        notifyListeners();
-      } else if (position >= _skipAt) {
-        _skipUpcoming('已自动跳过');
-      } else {
-        _count(position);
-      }
+      _approach(span, marks, position);
       return;
     }
     bool nearing(ChapterSpan? span) =>
@@ -912,6 +922,22 @@ class Playback extends ChangeNotifier {
     _skipAt = math.max(span.start, position + 5);
     skipCountdown = ((_skipAt - position) / player.state.rate).ceil();
     notifyListeners();
+  }
+
+  /// Counts down to skipping the [span] coming up, or drops it.
+  void _approach(ChapterSpan span, OpeningEnding marks, double position) {
+    final enabled = span == marks.opening
+        ? settings.skipOpening
+        : settings.skipEnding;
+    // Seeking out of the song or the lead-in to it drops the countdown.
+    if (!enabled || position < span.start - 5 || position >= span.end - 3) {
+      _upcoming = upcomingSkip = null;
+      notifyListeners();
+    } else if (position >= _skipAt) {
+      _skipUpcoming('已自动跳过');
+    } else {
+      _count(position);
+    }
   }
 
   /// Updates [skipCountdown] in real seconds without rebuilding the full page.
@@ -1177,15 +1203,7 @@ class Playback extends ChangeNotifier {
 
   Future<void> _prepareAutoplay() async {
     final current = session;
-    if (!settings.autoplay ||
-        current == null ||
-        current.subjectId == null ||
-        current.episodeId == null ||
-        current.standalone ||
-        _completedSession == current.id ||
-        resolveNext == null) {
-      return;
-    }
+    if (current == null || !_autoplaysAfter(current)) return;
     _completedSession = current.id;
     final ticket = ++_autoplayTicket;
     final lookup = _autoplayLookup = RequestCancellation();
@@ -1194,28 +1212,7 @@ class Playback extends ChangeNotifier {
       if (_closed || ticket != _autoplayTicket || session?.id != current.id) {
         return;
       }
-      if (target == null) {
-        autoplayMessage = '播放已结束';
-        autoplayTone = NoticeTone.info;
-        notifyListeners();
-        return;
-      }
-      if (target.unavailable) {
-        autoplayEndEpisode = target.episode;
-        autoplayMessage = '${target.episode.label}暂无可直接播放的资源';
-        autoplayTone = NoticeTone.warning;
-        notifyListeners();
-        return;
-      }
-      autoplayTarget = target;
-      autoplaySeconds = 5;
-      notifyListeners();
-      _autoplayTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        autoplaySeconds--;
-        if (autoplaySeconds <= 0) {
-          unawaited(playAutoplay());
-        }
-      });
+      _offerNext(target);
     } on Object catch (e) {
       // Another episode opening cancels the lookup; that is no failure.
       if (_closed ||
@@ -1230,6 +1227,40 @@ class Playback extends ChangeNotifier {
     } finally {
       if (_autoplayLookup == lookup) _autoplayLookup = null;
     }
+  }
+
+  bool _autoplaysAfter(PlaybackSession current) =>
+      settings.autoplay &&
+      current.subjectId != null &&
+      current.episodeId != null &&
+      !current.standalone &&
+      _completedSession != current.id &&
+      resolveNext != null;
+
+  /// Counts down to [target], or says why nothing plays next.
+  void _offerNext(AutoplayTarget? target) {
+    if (target == null) {
+      autoplayMessage = '播放已结束';
+      autoplayTone = NoticeTone.info;
+      notifyListeners();
+      return;
+    }
+    if (target.unavailable) {
+      autoplayEndEpisode = target.episode;
+      autoplayMessage = '${target.episode.label}暂无可直接播放的资源';
+      autoplayTone = NoticeTone.warning;
+      notifyListeners();
+      return;
+    }
+    autoplayTarget = target;
+    autoplaySeconds = 5;
+    notifyListeners();
+    _autoplayTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      autoplaySeconds--;
+      if (autoplaySeconds <= 0) {
+        unawaited(playAutoplay());
+      }
+    });
   }
 
   void cancelAutoplay({bool notify = true}) {

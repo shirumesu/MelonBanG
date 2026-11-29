@@ -87,284 +87,30 @@ class PlaySelectionRepository {
   }
 
   /// Cached files, online entries and torrents for [episode], or for the
-  /// whole subject without one, ranked for playback; with [includeCloud],
-  /// torrents PikPak's index holds are PikPak candidates too. [terms] default
-  /// to the catalogue names and chapter number. [onUpdate] gets the ranking
-  /// of what is found so far, worked out when shown. [automatic] playback
-  /// leaves out sources needing a manual choice and optional site pages, and
-  /// with [settleOn] stops waiting [settleGrace] after a result it accepts.
+  /// whole subject without one, ranked for playback by the [search].
+  /// [onUpdate] gets the ranking of what is found so far, worked out when
+  /// shown.
   Future<List<PlayCandidate>> candidates(
     Subject subject,
     Episode? episode, {
-    ResourceTerms? terms,
-    bool includeDownloads = true,
-    bool includeOnline = true,
-    bool includeTorrents = true,
-    bool includeCloud = true,
-    bool onlineFirst = false,
-    bool automatic = false,
-    String language = 'auto',
-    bool useContinuity = false,
-    bool Function(PlayCandidate)? settleOn,
+    CandidateSearch search = const CandidateSearch(),
     void Function(List<PlayCandidate> Function() ranked)? onUpdate,
     void Function(SourceProgress)? onProgress,
     RequestCancellation? cancel,
   }) async {
     cancel?.throwIfCancelled();
-    final subjectId = subject.id;
-    final episodeId = episode?.id;
-    final search = terms ?? ResourceTerms.of(subject, episode);
-    final found = <String, PlayCandidate>{};
     // The subject's own last choice outranks the global priority.
-    final preferred = await remembered(subjectId);
+    final preferred = await remembered(subject.id);
     cancel?.throwIfCancelled();
-    final preferOnline = preferred != null
-        ? preferred.family == 'online'
-        : onlineFirst;
-    // The taste is read on each ranking: the resource page ranks again as
-    // the preferred groups are dragged in its group filter.
-    List<PlayCandidate> ranked() => rankPlayCandidates(
-      found.values,
-      onlineFirst: preferOnline,
-      language: language,
-      remembered: preferred,
-      continuity: useContinuity ? continuity[subjectId] : null,
-      singleEpisode: episode != null,
-      taste: taste(subjectId),
-    );
-    // Searches still running once the result is settled are dropped.
-    final searches = RequestCancellation();
-    final settled = Completer<void>();
-    // Cancelling stops waiting at once, PikPak lookups included.
-    final unlink = cancel?.listen(() {
-      searches.cancel();
-      if (!settled.isCompleted) settled.complete();
-    });
-    Timer? grace;
-    void add(Iterable<PlayCandidate> values) {
-      if (searches.isCancelled) return;
-      for (final candidate in values) {
-        candidate.health = -(_failures[candidate.id] ?? 0);
-        found[candidate.id] = candidate;
-      }
-      if (settleOn != null && grace == null && values.any(settleOn)) {
-        grace = Timer(settleGrace, () {
-          if (!settled.isCompleted) settled.complete();
-        });
-      }
-      onUpdate?.call(ranked);
-    }
-
-    final binding = episodeId == null || !includeDownloads
-        ? null
-        : await store.get('episode_files', '$subjectId:$episodeId');
-    final snapshot = downloads.snapshot();
-    final tasks = includeDownloads
-        ? [
-            ...snapshot.forSubject(subjectId),
-            // A torrent added before without this subject, as by hand, that
-            // [load] played as the episode.
-            if (binding?['downloadId'] case final String id)
-              if (snapshot.task(id) case final task?
-                  when task.subjectId != subjectId)
-                task,
-          ]
-        : const <DownloadTask>[];
-    for (final task in tasks) {
-      final bound = binding?['downloadId'] == task.id;
-      final file = episode == null
-          ? null
-          : episodeFiles(subject, task)[episode.id];
-      if (episodeId != null &&
-          !bound &&
-          file == null &&
-          task.episodeId != episodeId) {
-        continue;
-      }
-      try {
-        final media = downloads.media(
-          task.id,
-          fileId: bound ? binding!['fileId'] as String? : file?.id,
-        );
-        if (media.incomplete && task.cloud && !registry.isEnabled('pikpak')) {
-          continue;
-        }
-        if (!media.incomplete && !File(media.file.path).existsSync()) {
-          continue;
-        }
-        final info = describeResource(
-          task.title,
-          releaseGroups: task.releaseGroups,
-        );
-        add([
-          PlayCandidate(
-            kind: !media.incomplete
-                ? PlayKind.local
-                : switch (task.method) {
-                    CacheMethod.bt => PlayKind.bt,
-                    CacheMethod.pikpak => PlayKind.pikpak,
-                    CacheMethod.online => PlayKind.online,
-                  },
-            provider: task.method.name,
-            providerLabel: switch (task.method) {
-              CacheMethod.bt => 'BT 缓存',
-              CacheMethod.pikpak => 'PikPak',
-              CacheMethod.online => task.source ?? '在线缓存',
-            },
-            title: task.title,
-            line: info.groups.join(' & '),
-            quality: info.quality,
-            languages: info.languages,
-            target: DownloadTarget(task.id, media.file.id, task),
-            instant: true,
-          ),
-        ]);
-      } on Object catch (e) {
-        if (e is! StateError) rethrow;
-        // A task awaiting metadata cannot supply a playable file yet.
-      }
-    }
-    final onlineRequest = includeOnline
-        ? onlineCandidates(
-            registry,
-            subject,
-            episode,
-            names: search.searchNames,
-            onProgress: onProgress,
-            onUpdate: add,
-            cancel: searches,
-            includeManual: !automatic,
-          )
-        : Future<void>.value();
-    final searchCloud =
-        includeTorrents &&
-        includeCloud &&
-        cloud.available &&
-        registry.isEnabled('pikpak');
-    // Torrents by info hash: checked against the index, and held there.
-    final checked = <String>{};
-    final held = <String>{};
-    final cloudChecks = <Future<void>>[];
-    // Lookups at a time; a page of results at once would flood the API.
-    var cloudDone = 0;
-    var cloudFailed = 0;
-    var cloudSlots = 8;
-    String? cloudIssue;
-    final cloudTurns = <Completer<void>>[];
-    var sourcesDone = false;
-    void reportCloud() => onProgress?.call(
-      SourceProgress(
-        sourceId: 'pikpak',
-        sourceName: 'PikPak',
-        total: checked.length,
-        completed: cloudDone,
-        failed: cloudFailed,
-        resultCount: held.length,
-        message: cloudIssue,
-        status: cloudDone < checked.length || !sourcesDone
-            ? SearchStatus.loading
-            : cloudFailed == 0
-            ? SearchStatus.ready
-            : cloudFailed == cloudDone
-            ? SearchStatus.error
-            : SearchStatus.partial,
-      ),
-    );
-    Future<void> checkCloud(
-      ReleaseCandidate release,
-      String hash,
-      int order,
-    ) async {
-      // A finished lookup hands its slot to the next waiting one.
-      if (cloudSlots == 0) {
-        final turn = Completer<void>();
-        cloudTurns.add(turn);
-        await turn.future;
-      } else {
-        cloudSlots--;
-      }
-      try {
-        if (!searches.isCancelled && await cloud.holds(hash)) {
-          held.add(hash);
-          add([_releaseCandidate(release, order, kind: PlayKind.pikpak)]);
-        }
-      } on Object catch (error) {
-        cloudFailed++;
-        cloudIssue = errorMessage(error);
-      } finally {
-        if (cloudTurns.isNotEmpty) {
-          cloudTurns.removeAt(0).complete();
-        } else {
-          cloudSlots++;
-        }
-        cloudDone++;
-        reportCloud();
-      }
-    }
-
-    // For one episode, releases stating other episodes are left out.
-    bool holds(ReleaseCandidate candidate) =>
-        episode == null ||
-        releaseMayHold(
-          subject,
-          episode,
-          describeResource(candidate.release.title),
-        );
-    void addReleases(ReleaseSearchResult result) {
-      if (searches.isCancelled) return;
-      if (onProgress != null) result.sources.forEach(onProgress);
-      add([
-        for (final (index, candidate) in result.candidates.indexed)
-          if (holds(candidate)) ...[
-            _releaseCandidate(candidate, index),
-            if (held.contains(torrentIdentity(candidate.release.locator)))
-              _releaseCandidate(candidate, index, kind: PlayKind.pikpak),
-          ],
-      ]);
-      if (!searchCloud) return;
-      for (final (index, candidate) in result.candidates.indexed) {
-        final hash = torrentIdentity(candidate.release.locator);
-        if (holds(candidate) && _infoHash.hasMatch(hash) && checked.add(hash)) {
-          cloudChecks.add(checkCloud(candidate, hash, index));
-        }
-      }
-      reportCloud();
-    }
-
-    final sourceRequest = includeTorrents
-        ? releases
-              .search(
-                subjectId,
-                search,
-                episodeId: episodeId,
-                coverUrl: subject.coverUrl,
-                cancel: searches,
-                includeMetadata: !automatic,
-                onUpdate: addReleases,
-              )
-              .then(addReleases)
-        : Future<void>.value();
-    Future<void> everything() async {
-      await Future.wait([onlineRequest, sourceRequest]);
-      sourcesDone = true;
-      if (searchCloud) {
-        reportCloud();
-        await Future.wait(cloudChecks);
-      }
-    }
-
-    try {
-      await Future.any([everything(), settled.future]);
-    } on RequestCancelled {
-      cancel?.throwIfCancelled();
-      // A settled search cancelled the sources still running.
-    } finally {
-      grace?.cancel();
-      unlink?.call();
-      searches.cancel();
-    }
-    cancel?.throwIfCancelled();
-    return ranked();
+    return await _CandidateRun(
+      this,
+      subject,
+      episode,
+      search,
+      preferred: preferred,
+      onUpdate: onUpdate,
+      onProgress: onProgress,
+    ).run(cancel);
   }
 
   /// How long automatic playback still waits for slower sources once one
@@ -373,7 +119,7 @@ class PlaySelectionRepository {
   static const settleGrace = Duration(seconds: 4);
 
   /// What automatic playback opens for [episode] without a cache, by the
-  /// subject's remembered source family, else [onlineFirst]: online first
+  /// subject's remembered source family, else the [order]: online first
   /// searches only online entries; BT first takes the best torrent by the
   /// subject's [taste] and plays online only when no torrent has the episode.
   /// A forced [family] (caching the next episode) searches that family alone.
@@ -382,36 +128,37 @@ class PlaySelectionRepository {
   Future<({PlayCandidate? chosen, bool uncertain, bool online})> pick(
     Subject subject,
     Episode episode, {
-    required bool onlineFirst,
-    String language = 'auto',
+    required PlayOrder order,
     String? family,
     void Function(SourceProgress)? onProgress,
     RequestCancellation? cancel,
   }) async {
     final preferred = family == null ? await remembered(subject.id) : null;
-    final want = family ?? preferred?.family ?? (onlineFirst ? 'online' : 'bt');
+    final want =
+        family ?? preferred?.family ?? (order.onlineFirst ? 'online' : 'bt');
     final online = want == 'online';
     bool allowed(PlayCandidate c) => family == null || c.family == family;
     final ranked = await candidates(
       subject,
       episode,
-      includeDownloads: false,
-      includeOnline: online || family == null,
-      includeTorrents: !online,
-      // PikPak's index is looked up only for a subject played through it.
-      includeCloud: want == 'pikpak',
-      onlineFirst: online,
-      automatic: true,
-      language: language,
-      useContinuity: true,
-      settleOn: (c) =>
-          c.family == want &&
-          !c.possibleMatch &&
-          !describeCandidate(c).batch &&
-          switch (c.target) {
-            OnlineTarget(:final ref) => ref != null,
-            DownloadTarget() || ReleaseTarget() => true,
-          },
+      search: CandidateSearch(
+        includeDownloads: false,
+        includeOnline: online || family == null,
+        includeTorrents: !online,
+        // PikPak's index is looked up only for a subject played through it.
+        includeCloud: want == 'pikpak',
+        order: PlayOrder(onlineFirst: online, language: order.language),
+        automatic: true,
+        useContinuity: true,
+        settleOn: (c) =>
+            c.family == want &&
+            !c.possibleMatch &&
+            !describeCandidate(c).batch &&
+            switch (c.target) {
+              OnlineTarget(:final ref) => ref != null,
+              DownloadTarget() || ReleaseTarget() => true,
+            },
+      ),
       onProgress: onProgress,
       cancel: cancel,
     );
@@ -555,5 +302,362 @@ PlayCandidate _releaseCandidate(
     target: ReleaseTarget(candidate),
     instant: false,
     order: order,
+  );
+}
+
+/// What [PlaySelectionRepository.candidates] searches and how it ranks.
+/// [terms] default to the catalogue names and chapter number. With
+/// [includeCloud], torrents PikPak's index holds are PikPak candidates too.
+/// [automatic] playback leaves out sources needing a manual choice and
+/// optional site pages, and with [settleOn] stops waiting
+/// [PlaySelectionRepository.settleGrace] after a result it accepts.
+class CandidateSearch {
+  const CandidateSearch({
+    this.terms,
+    this.includeDownloads = true,
+    this.includeOnline = true,
+    this.includeTorrents = true,
+    this.includeCloud = true,
+    this.order = const PlayOrder(),
+    this.automatic = false,
+    this.useContinuity = false,
+    this.settleOn,
+  });
+  final ResourceTerms? terms;
+  final bool includeDownloads;
+  final bool includeOnline;
+  final bool includeTorrents;
+  final bool includeCloud;
+  final PlayOrder order;
+  final bool automatic;
+  final bool useContinuity;
+  final bool Function(PlayCandidate)? settleOn;
+}
+
+/// One [PlaySelectionRepository.candidates] search: what it found so far,
+/// and when it settles.
+class _CandidateRun {
+  _CandidateRun(
+    this.repository,
+    this.subject,
+    this.episode,
+    this.search, {
+    required this.preferred,
+    required this.onUpdate,
+    required this.onProgress,
+  }) : terms = search.terms ?? ResourceTerms.of(subject, episode),
+       order = PlayOrder(
+         onlineFirst: preferred != null
+             ? preferred.family == 'online'
+             : search.order.onlineFirst,
+         language: search.order.language,
+       ),
+       cloud = _CloudLookups(repository.cloud, onProgress);
+
+  final PlaySelectionRepository repository;
+  final Subject subject;
+  final Episode? episode;
+  final CandidateSearch search;
+  final ResourceTerms terms;
+  final RememberedSource? preferred;
+
+  /// The [search]'s order, unless the subject's own last choice outranks it.
+  final PlayOrder order;
+  final void Function(List<PlayCandidate> Function() ranked)? onUpdate;
+  final void Function(SourceProgress)? onProgress;
+  final _CloudLookups cloud;
+  final found = <String, PlayCandidate>{};
+
+  // Searches still running once the result is settled are dropped.
+  final searches = RequestCancellation();
+  final settled = Completer<void>();
+  Timer? grace;
+  late final bool searchCloud;
+
+  int get subjectId => subject.id;
+
+  // The taste is read on each ranking: the resource page ranks again as
+  // the preferred groups are dragged in its group filter.
+  List<PlayCandidate> ranked() => rankPlayCandidates(
+    found.values,
+    order: order,
+    remembered: preferred,
+    continuity: search.useContinuity ? repository.continuity[subjectId] : null,
+    singleEpisode: episode != null,
+    taste: repository.taste(subjectId),
+  );
+
+  void add(Iterable<PlayCandidate> values) {
+    if (searches.isCancelled) return;
+    for (final candidate in values) {
+      candidate.health = -(repository._failures[candidate.id] ?? 0);
+      found[candidate.id] = candidate;
+    }
+    final settleOn = search.settleOn;
+    if (settleOn != null && grace == null && values.any(settleOn)) {
+      grace = Timer(PlaySelectionRepository.settleGrace, () {
+        if (!settled.isCompleted) settled.complete();
+      });
+    }
+    onUpdate?.call(ranked);
+  }
+
+  Future<List<PlayCandidate>> run(RequestCancellation? cancel) async {
+    // Cancelling stops waiting at once, PikPak lookups included.
+    final unlink = cancel?.listen(() {
+      searches.cancel();
+      if (!settled.isCompleted) settled.complete();
+    });
+    try {
+      await _addDownloads();
+    } on Object {
+      unlink?.call();
+      rethrow;
+    }
+    final onlineRequest = search.includeOnline
+        ? OnlineCandidateSearch(
+            repository.registry,
+            subject,
+            episode,
+            names: terms.searchNames,
+            onProgress: onProgress,
+            onUpdate: add,
+            cancel: searches,
+            includeManual: !search.automatic,
+          ).run()
+        : Future<void>.value();
+    searchCloud =
+        search.includeTorrents &&
+        search.includeCloud &&
+        repository.cloud.available &&
+        repository.registry.isEnabled('pikpak');
+    final sourceRequest = search.includeTorrents
+        ? repository.releases
+              .search(
+                subject,
+                terms,
+                episodeId: episode?.id,
+                cancel: searches,
+                includeMetadata: !search.automatic,
+                onUpdate: _addReleases,
+              )
+              .then(_addReleases)
+        : Future<void>.value();
+    try {
+      await Future.any([
+        _everything(onlineRequest, sourceRequest),
+        settled.future,
+      ]);
+    } on RequestCancelled {
+      cancel?.throwIfCancelled();
+      // A settled search cancelled the sources still running.
+    } finally {
+      grace?.cancel();
+      unlink?.call();
+      searches.cancel();
+    }
+    cancel?.throwIfCancelled();
+    return ranked();
+  }
+
+  Future<void> _everything(
+    Future<void> onlineRequest,
+    Future<void> sourceRequest,
+  ) async {
+    await Future.wait([onlineRequest, sourceRequest]);
+    cloud.sourcesDone = true;
+    if (searchCloud) {
+      cloud.report();
+      await Future.wait(cloud.checks);
+    }
+  }
+
+  Future<void> _addDownloads() async {
+    final episode = this.episode;
+    final episodeId = episode?.id;
+    final store = repository.store;
+    final downloads = repository.downloads;
+    final binding = episodeId == null || !search.includeDownloads
+        ? null
+        : await store.get('episode_files', '$subjectId:$episodeId');
+    final snapshot = downloads.snapshot();
+    final tasks = search.includeDownloads
+        ? [
+            ...snapshot.forSubject(subjectId),
+            // A torrent added before without this subject, as by hand, that
+            // [load] played as the episode.
+            if (binding?['downloadId'] case final String id)
+              if (snapshot.task(id) case final task?
+                  when task.subjectId != subjectId)
+                task,
+          ]
+        : const <DownloadTask>[];
+    for (final task in tasks) {
+      final bound = binding?['downloadId'] == task.id;
+      final file = episode == null
+          ? null
+          : episodeFiles(subject, task)[episode.id];
+      if (episodeId != null &&
+          !bound &&
+          file == null &&
+          task.episodeId != episodeId) {
+        continue;
+      }
+      try {
+        final media = downloads.media(
+          task.id,
+          fileId: bound ? binding!['fileId'] as String? : file?.id,
+        );
+        if (_unplayable(task, media)) continue;
+        add([_downloadCandidate(task, media)]);
+      } on Object catch (e) {
+        if (e is! StateError) rethrow;
+        // A task awaiting metadata cannot supply a playable file yet.
+      }
+    }
+  }
+
+  bool _unplayable(DownloadTask task, TransferMedia media) =>
+      (media.incomplete &&
+          task.cloud &&
+          !repository.registry.isEnabled('pikpak')) ||
+      (!media.incomplete && !File(media.file.path).existsSync());
+
+  // For one episode, releases stating other episodes are left out.
+  bool _holds(ReleaseCandidate candidate) {
+    final episode = this.episode;
+    return episode == null ||
+        releaseMayHold(
+          subject,
+          episode,
+          describeResource(candidate.release.title),
+        );
+  }
+
+  void _addReleases(ReleaseSearchResult result) {
+    if (searches.isCancelled) return;
+    final onProgress = this.onProgress;
+    if (onProgress != null) result.sources.forEach(onProgress);
+    add([
+      for (final (index, candidate) in result.candidates.indexed)
+        if (_holds(candidate)) ...[
+          _releaseCandidate(candidate, index),
+          if (cloud.held.contains(torrentIdentity(candidate.release.locator)))
+            _releaseCandidate(candidate, index, kind: PlayKind.pikpak),
+        ],
+    ]);
+    if (!searchCloud) return;
+    for (final (index, candidate) in result.candidates.indexed) {
+      final hash = torrentIdentity(candidate.release.locator);
+      if (_holds(candidate) &&
+          _infoHash.hasMatch(hash) &&
+          cloud.checked.add(hash)) {
+        cloud.checks.add(
+          cloud.check(
+            hash,
+            searches,
+            onHeld: () => add([
+              _releaseCandidate(candidate, index, kind: PlayKind.pikpak),
+            ]),
+          ),
+        );
+      }
+    }
+    cloud.report();
+  }
+}
+
+/// PikPak index lookups of a search's torrents, a few at a time: a page of
+/// results at once would flood the API.
+class _CloudLookups {
+  _CloudLookups(this.cloud, this.onProgress);
+  final CloudIndex cloud;
+  final void Function(SourceProgress)? onProgress;
+
+  // Torrents by info hash: checked against the index, and held there.
+  final checked = <String>{};
+  final held = <String>{};
+  final checks = <Future<void>>[];
+  bool sourcesDone = false;
+  var _done = 0;
+  var _failed = 0;
+  var _slots = 8;
+  String? _issue;
+  final _turns = <Completer<void>>[];
+
+  void report() => onProgress?.call(
+    SourceProgress(
+      sourceId: 'pikpak',
+      sourceName: 'PikPak',
+      total: checked.length,
+      completed: _done,
+      failed: _failed,
+      resultCount: held.length,
+      message: _issue,
+      status: _done < checked.length || !sourcesDone
+          ? SearchStatus.loading
+          : _failed == 0
+          ? SearchStatus.ready
+          : _failed == _done
+          ? SearchStatus.error
+          : SearchStatus.partial,
+    ),
+  );
+
+  Future<void> check(
+    String hash,
+    RequestCancellation searches, {
+    required void Function() onHeld,
+  }) async {
+    // A finished lookup hands its slot to the next waiting one.
+    if (_slots == 0) {
+      final turn = Completer<void>();
+      _turns.add(turn);
+      await turn.future;
+    } else {
+      _slots--;
+    }
+    try {
+      if (!searches.isCancelled && await cloud.holds(hash)) {
+        held.add(hash);
+        onHeld();
+      }
+    } on Object catch (error) {
+      _failed++;
+      _issue = errorMessage(error);
+    } finally {
+      if (_turns.isNotEmpty) {
+        _turns.removeAt(0).complete();
+      } else {
+        _slots++;
+      }
+      _done++;
+      report();
+    }
+  }
+}
+
+PlayCandidate _downloadCandidate(DownloadTask task, TransferMedia media) {
+  final info = describeResource(task.title, releaseGroups: task.releaseGroups);
+  return PlayCandidate(
+    kind: !media.incomplete
+        ? PlayKind.local
+        : switch (task.method) {
+            CacheMethod.bt => PlayKind.bt,
+            CacheMethod.pikpak => PlayKind.pikpak,
+            CacheMethod.online => PlayKind.online,
+          },
+    provider: task.method.name,
+    providerLabel: switch (task.method) {
+      CacheMethod.bt => 'BT 缓存',
+      CacheMethod.pikpak => 'PikPak',
+      CacheMethod.online => task.source ?? '在线缓存',
+    },
+    title: task.title,
+    line: info.groups.join(' & '),
+    quality: info.quality,
+    languages: info.languages,
+    target: DownloadTarget(task.id, media.file.id, task),
+    instant: true,
   );
 }

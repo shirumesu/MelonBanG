@@ -378,11 +378,11 @@ class ResourceResultRow extends StatelessWidget {
   final VoidCallback? onPlay;
   final String? error;
 
-  @override
-  Widget build(BuildContext context) {
+  /// The group, size and date columns.
+  (String, String, String) _columns(BuildContext context) {
     final units = ByteUnitsScope.of(context);
     final groups = resourceGroupLabel(info);
-    final (group, size, date) = switch (candidate.target) {
+    return switch (candidate.target) {
       ReleaseTarget(candidate: ReleaseCandidate(:final release)) => (
         groups,
         resourceSizeLabel(release, units),
@@ -395,6 +395,41 @@ class ResourceResultRow extends StatelessWidget {
       ),
       OnlineTarget() => (candidate.line, '—', '—'),
     };
+  }
+
+  String get _kind => switch (candidate.target) {
+    DownloadTarget() =>
+      candidate.kind == PlayKind.local
+          ? '本地'
+          : '${candidate.providerLabel} 缓存中',
+    OnlineTarget() => '在线',
+    ReleaseTarget() => candidate.kind.label,
+  };
+
+  Widget _actions(bool wide) => Row(
+    children: [
+      SizedBox(
+        width: _downloadWidth(labelled: wide),
+        child: download?.call(wide),
+      ),
+      const SizedBox(width: _actionGap),
+      SizedBox(
+        width: _playWidth(labelled: wide),
+        child: playing || onPlay != null
+            ? ResourcePlayButton(
+                onPressed: onPlay,
+                instant: candidate.instant,
+                playing: playing,
+                showLabel: wide,
+              )
+            : null,
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final (group, size, date) = _columns(context);
     final detailUrl = switch (candidate.target) {
       ReleaseTarget(candidate: ReleaseCandidate(:final release)) =>
         release.detailUrl,
@@ -408,14 +443,7 @@ class ResourceResultRow extends StatelessWidget {
       expandTooltip: '显示原标题',
       onExpand: onExpand,
       recommended: recommended,
-      kind: switch (candidate.target) {
-        DownloadTarget() =>
-          candidate.kind == PlayKind.local
-              ? '本地'
-              : '${candidate.providerLabel} 缓存中',
-        OnlineTarget() => '在线',
-        ReleaseTarget() => candidate.kind.label,
-      },
+      kind: _kind,
       span: episodeLabel == null
           ? null
           : info.batch
@@ -444,26 +472,7 @@ class ResourceResultRow extends StatelessWidget {
             child: InlineIssue(error!),
           ),
       ],
-      actions: (wide) => Row(
-        children: [
-          SizedBox(
-            width: _downloadWidth(labelled: wide),
-            child: download?.call(wide),
-          ),
-          const SizedBox(width: _actionGap),
-          SizedBox(
-            width: _playWidth(labelled: wide),
-            child: playing || onPlay != null
-                ? ResourcePlayButton(
-                    onPressed: onPlay,
-                    instant: candidate.instant,
-                    playing: playing,
-                    showLabel: wide,
-                  )
-                : null,
-          ),
-        ],
-      ),
+      actions: _actions,
     );
   }
 }
@@ -521,11 +530,7 @@ class _ResourceRowFrame extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= resourceTableWidth;
-      final scheme = Theme.of(context).colorScheme;
       final small = Theme.of(context).textTheme.bodySmall;
-      final figures = small?.copyWith(
-        fontFeatures: const [FontFeature.tabularFigures()],
-      );
       return InkWell(
         onTap: onExpand,
         child: Padding(
@@ -539,75 +544,18 @@ class _ResourceRowFrame extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 1, right: 2),
-                          child: _RowChevron(
-                            expanded: expanded,
-                            tooltip: expandTooltip,
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: wrapTitle ? null : 1,
-                            overflow: wrapTitle ? null : TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: FontSize.body,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    _titleRow(),
                     const SizedBox(height: Gap.xs),
                     Padding(
                       padding: const EdgeInsets.only(left: 18),
-                      child: Wrap(
-                        spacing: Gap.xs,
-                        runSpacing: Gap.xs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (recommended)
-                            Tooltip(
-                              message: '综合画质、字幕和大小推荐',
-                              child: _tag(
-                                context,
-                                '推荐',
-                                background: scheme.primary,
-                                foreground: scheme.onPrimary,
-                                bold: true,
-                              ),
-                            ),
-                          _tag(
-                            context,
-                            kind,
-                            background: scheme.secondaryContainer,
-                          ),
-                          if (span case final span?)
-                            _tag(
-                              context,
-                              span,
-                              background: spanConflict
-                                  ? scheme.errorContainer
-                                  : scheme.primaryContainer,
-                              foreground: spanConflict
-                                  ? scheme.onErrorContainer
-                                  : scheme.onPrimaryContainer,
-                            ),
-                          for (final label in labels) _tag(context, label),
-                          for (final note in notes)
-                            _tag(context, note, background: Colors.transparent),
-                          for (final warning in warnings)
-                            _tag(
-                              context,
-                              warning,
-                              background: scheme.tertiaryContainer,
-                              foreground: scheme.onTertiaryContainer,
-                            ),
-                        ],
+                      child: _RowTags(
+                        recommended: recommended,
+                        kind: kind,
+                        span: span,
+                        spanConflict: spanConflict,
+                        labels: labels,
+                        notes: notes,
+                        warnings: warnings,
                       ),
                     ),
                     if (!wide)
@@ -627,40 +575,7 @@ class _ResourceRowFrame extends StatelessWidget {
                   ],
                 ),
               ),
-              if (wide) ...[
-                const SizedBox(width: Gap.md),
-                SizedBox(
-                  width: resourceGroupColumnWidth,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        group.isEmpty ? '—' : group,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: small?.copyWith(color: scheme.onSurface),
-                      ),
-                      Text(
-                        source,
-                        style: small?.copyWith(fontSize: FontSize.caption),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: Gap.md),
-                SizedBox(
-                  width: resourceSizeColumnWidth,
-                  child: Text(size, style: figures),
-                ),
-                const SizedBox(width: Gap.md),
-                SizedBox(
-                  width: resourceDateColumnWidth,
-                  child: Text(
-                    date,
-                    style: figures?.copyWith(fontSize: FontSize.small),
-                  ),
-                ),
-              ],
+              if (wide) ..._columns(context),
               const SizedBox(width: Gap.sm),
               SizedBox(
                 width: resourceActionsWidth(wide: wide),
@@ -672,6 +587,130 @@ class _ResourceRowFrame extends StatelessWidget {
       );
     },
   );
+
+  Widget _titleRow() => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 1, right: 2),
+        child: _RowChevron(expanded: expanded, tooltip: expandTooltip),
+      ),
+      Expanded(
+        child: Text(
+          title,
+          maxLines: wrapTitle ? null : 1,
+          overflow: wrapTitle ? null : TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: FontSize.body,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  /// The group, size and date columns of a wide row.
+  List<Widget> _columns(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final figures = small?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return [
+      const SizedBox(width: Gap.md),
+      SizedBox(
+        width: resourceGroupColumnWidth,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              group.isEmpty ? '—' : group,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: small?.copyWith(color: scheme.onSurface),
+            ),
+            Text(source, style: small?.copyWith(fontSize: FontSize.caption)),
+          ],
+        ),
+      ),
+      const SizedBox(width: Gap.md),
+      SizedBox(
+        width: resourceSizeColumnWidth,
+        child: Text(size, style: figures),
+      ),
+      const SizedBox(width: Gap.md),
+      SizedBox(
+        width: resourceDateColumnWidth,
+        child: Text(date, style: figures?.copyWith(fontSize: FontSize.small)),
+      ),
+    ];
+  }
+}
+
+/// The tags of a resource row: whether it is recommended, its kind and
+/// episodes, then its labels, notes and warnings.
+class _RowTags extends StatelessWidget {
+  const _RowTags({
+    required this.recommended,
+    required this.kind,
+    required this.span,
+    required this.spanConflict,
+    required this.labels,
+    required this.notes,
+    required this.warnings,
+  });
+  final bool recommended;
+  final String kind;
+  final String? span;
+  final bool spanConflict;
+  final List<String> labels;
+  final List<String> notes;
+  final List<String> warnings;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: Gap.xs,
+      runSpacing: Gap.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (recommended)
+          Tooltip(
+            message: '综合画质、字幕和大小推荐',
+            child: _tag(
+              context,
+              '推荐',
+              background: scheme.primary,
+              foreground: scheme.onPrimary,
+              bold: true,
+            ),
+          ),
+        _tag(context, kind, background: scheme.secondaryContainer),
+        if (span case final span?)
+          _tag(
+            context,
+            span,
+            background: spanConflict
+                ? scheme.errorContainer
+                : scheme.primaryContainer,
+            foreground: spanConflict
+                ? scheme.onErrorContainer
+                : scheme.onPrimaryContainer,
+          ),
+        for (final label in labels) _tag(context, label),
+        for (final note in notes)
+          _tag(context, note, background: Colors.transparent),
+        for (final warning in warnings)
+          _tag(
+            context,
+            warning,
+            background: scheme.tertiaryContainer,
+            foreground: scheme.onTertiaryContainer,
+          ),
+      ],
+    );
+  }
 }
 
 /// A release's original [title] and a link to its page, unfolding when the
@@ -892,127 +931,130 @@ class ResourceEpisodeRow extends StatelessWidget {
   final String? error;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
-    final meta = [size, date].where((e) => e.isNotEmpty && e != '—');
-    Widget cell(double width, String text) => SizedBox(
-      width: width,
-      height: 34,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          text,
-          style: small?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ),
-    );
-    return InkWell(
-      onTap: title == null ? null : onExpand,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: Gap.sm,
-          vertical: Gap.xs,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 34),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 18,
-                          child: onExpand == null || title == null
-                              ? null
-                              : _RowChevron(
-                                  expanded: expanded,
-                                  tooltip: '显示原标题',
-                                ),
-                        ),
-                        // An upload's part names run long.
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 280),
-                          child: Tooltip(
-                            message: label.length > 16 ? label : '',
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: FontSize.body,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: Gap.md),
-                        Expanded(
-                          child: Wrap(
-                            spacing: Gap.xs,
-                            runSpacing: Gap.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              for (final note in notes)
-                                _tag(
-                                  context,
-                                  note,
-                                  background: Colors.transparent,
-                                ),
-                              for (final warning in warnings)
-                                _tag(
-                                  context,
-                                  warning,
-                                  background: scheme.tertiaryContainer,
-                                  foreground: scheme.onTertiaryContainer,
-                                ),
-                              if (!wide && meta.isNotEmpty)
-                                Text(meta.join('  '), style: small),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _OriginalTitle(
-                    title: expanded ? title : null,
-                    detailUrl: detailUrl,
+  Widget build(BuildContext context) => InkWell(
+    onTap: title == null ? null : onExpand,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.sm, vertical: Gap.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 34),
+                  child: _heading(context),
+                ),
+                _OriginalTitle(
+                  title: expanded ? title : null,
+                  detailUrl: detailUrl,
+                  padding: const EdgeInsets.only(left: 18, bottom: Gap.xs),
+                ),
+                if (error != null)
+                  Padding(
                     padding: const EdgeInsets.only(left: 18, bottom: Gap.xs),
+                    child: InlineIssue(error!),
                   ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 18, bottom: Gap.xs),
-                      child: InlineIssue(error!),
-                    ),
-                ],
+              ],
+            ),
+          ),
+          if (wide) ...[
+            const SizedBox(width: Gap.md + resourceGroupColumnWidth + Gap.md),
+            _FigureCell(width: resourceSizeColumnWidth, text: size),
+            const SizedBox(width: Gap.md),
+            _FigureCell(width: resourceDateColumnWidth, text: date),
+          ],
+          const SizedBox(width: Gap.sm),
+          SizedBox(
+            width: _downloadWidth(labelled: wide),
+            child: download,
+          ),
+          const SizedBox(width: _actionGap),
+          SizedBox(
+            width: _playWidth(labelled: wide),
+            child: play,
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// The episode's label and tags, with its size and date when narrow.
+  Widget _heading(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final meta = [size, date].where((e) => e.isNotEmpty && e != '—');
+    return Row(
+      children: [
+        SizedBox(
+          width: 18,
+          child: onExpand == null || title == null
+              ? null
+              : _RowChevron(expanded: expanded, tooltip: '显示原标题'),
+        ),
+        // An upload's part names run long.
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 280),
+          child: Tooltip(
+            message: label.length > 16 ? label : '',
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: FontSize.body,
+                fontWeight: FontWeight.w700,
+                fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
-            if (wide) ...[
-              const SizedBox(width: Gap.md + resourceGroupColumnWidth + Gap.md),
-              cell(resourceSizeColumnWidth, size),
-              const SizedBox(width: Gap.md),
-              cell(resourceDateColumnWidth, date),
-            ],
-            const SizedBox(width: Gap.sm),
-            SizedBox(
-              width: _downloadWidth(labelled: wide),
-              child: download,
-            ),
-            const SizedBox(width: _actionGap),
-            SizedBox(
-              width: _playWidth(labelled: wide),
-              child: play,
-            ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(width: Gap.md),
+        Expanded(
+          child: Wrap(
+            spacing: Gap.xs,
+            runSpacing: Gap.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final note in notes)
+                _tag(context, note, background: Colors.transparent),
+              for (final warning in warnings)
+                _tag(
+                  context,
+                  warning,
+                  background: scheme.tertiaryContainer,
+                  foreground: scheme.onTertiaryContainer,
+                ),
+              if (!wide && meta.isNotEmpty)
+                Text(
+                  meta.join('  '),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
+}
+
+/// A size or date in its table column, beside the episode's label.
+class _FigureCell extends StatelessWidget {
+  const _FigureCell({required this.width, required this.text});
+  final double width;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: 34,
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+      ),
+    ),
+  );
 }

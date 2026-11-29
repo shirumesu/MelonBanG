@@ -190,53 +190,13 @@ class _Spotlight extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final id = item.id;
-    final title = item.title;
-    final original = item.name ?? '';
-    final summary = (item.summary ?? '').replaceAll(RegExp(r'\s+'), ' ');
-    final tags = <String>[
-      ?item.season?.label,
-      ?item.platform,
-      if (item.episodeTotal != null) '全 ${item.episodeTotal} 话',
-      ...item.metaTags.where((tag) => tag != item.platform && tag != '日本'),
-    ].take(5);
-    const white = Colors.white;
-    final muted = white.withValues(alpha: .72);
     return ClipRRect(
       borderRadius: panelBorderRadius,
       child: Stack(
         fit: StackFit.expand,
         children: [
           const ColoredBox(color: Color(0xff1d2a30)),
-          // A tiny decode stretched over the panel is already soft, so a
-          // light blur finishes it; the old and new backdrops cross-fade
-          // under one blur.
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-            child: Transform.scale(
-              scale: 1.4,
-              child: AnimatedSwitcher(
-                duration: motionDuration(context, 400),
-                layoutBuilder: (current, previous) => Stack(
-                  fit: StackFit.expand,
-                  children: [...previous, ?current],
-                ),
-                child: FittedBox(
-                  key: ValueKey(id),
-                  fit: BoxFit.cover,
-                  clipBehavior: Clip.hardEdge,
-                  child: SizedBox(
-                    width: 36,
-                    height: 50,
-                    child: SubjectCover(
-                      url: item.coverUrl,
-                      title: title,
-                      id: id,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          _SpotlightBackdrop(item),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -272,174 +232,13 @@ class _Spotlight extends StatelessWidget {
                       child: child,
                     ),
                   ),
-                  child: Row(
+                  child: _SpotlightBody(
                     key: ValueKey(id),
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      AspectRatio(
-                        aspectRatio: .72,
-                        child: DecoratedBox(
-                          decoration: const BoxDecoration(
-                            borderRadius: posterBorderRadius,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Color(0x66000000),
-                                blurRadius: 2,
-                                offset: Offset(0, 1),
-                              ),
-                              BoxShadow(
-                                color: Color(0x59000000),
-                                blurRadius: 24,
-                                offset: Offset(0, 10),
-                              ),
-                            ],
-                          ),
-                          child: CoverFrame(
-                            child: SubjectCover(
-                              url: item.coverUrl,
-                              title: title,
-                              id: id,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: Gap.xl),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '#$rank',
-                              style: TextStyle(
-                                color: rank <= 3 ? gold : muted,
-                                fontSize: FontSize.body,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: Gap.sm),
-                            Text(
-                              title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: white,
-                                fontSize: FontSize.headline,
-                                height: 1.25,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (original.isNotEmpty && original != title)
-                              Text(
-                                original,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: muted,
-                                  fontSize: FontSize.small,
-                                ),
-                              ),
-                            const SizedBox(height: Gap.lg),
-                            Wrap(
-                              spacing: Gap.sm,
-                              runSpacing: Gap.sm,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '★ ${scoreLabel(item.score)}',
-                                  style: const TextStyle(
-                                    color: gold,
-                                    fontSize: FontSize.title,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                                for (final tag in tags)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: Gap.sm,
-                                      vertical: Gap.xs,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: white.withValues(alpha: .14),
-                                      borderRadius: badgeBorderRadius,
-                                    ),
-                                    child: Text(
-                                      tag,
-                                      style: const TextStyle(
-                                        color: white,
-                                        fontSize: FontSize.small,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: Gap.lg),
-                            Expanded(
-                              child: ClipRect(
-                                child: Align(
-                                  alignment: Alignment.topLeft,
-                                  child: Text(
-                                    summary,
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: muted,
-                                      fontSize: FontSize.body,
-                                      height: 1.6,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: white,
-                                    // The button stays white in both themes,
-                                    // so its text takes the accent's ink
-                                    // from the light theme.
-                                    foregroundColor: appTheme(
-                                      false,
-                                      accent: accentOf(context).accent,
-                                    ).colorScheme.onPrimaryContainer,
-                                  ),
-                                  onPressed: () => onOpen(item),
-                                  child: const Text('查看详情'),
-                                ),
-                                const Spacer(),
-                                for (final (icon, tooltip, action) in [
-                                  (Icons.chevron_left, '上一部', onPrevious),
-                                  (Icons.chevron_right, '下一部', onNext),
-                                ])
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      left: Gap.sm,
-                                    ),
-                                    child: IconButton(
-                                      tooltip: tooltip,
-                                      onPressed: action,
-                                      style: IconButton.styleFrom(
-                                        backgroundColor: white.withValues(
-                                          alpha: .16,
-                                        ),
-                                        foregroundColor: white,
-                                        hoverColor: white.withValues(
-                                          alpha: .12,
-                                        ),
-                                      ),
-                                      icon: Icon(icon),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                    item: item,
+                    rank: rank,
+                    onOpen: onOpen,
+                    onPrevious: onPrevious,
+                    onNext: onNext,
                   ),
                 ),
               ),
@@ -447,6 +246,265 @@ class _Spotlight extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+final Color _spotlightMuted = Colors.white.withValues(alpha: .72);
+
+/// A tiny decode stretched over the panel is already soft, so a light blur
+/// finishes it; the old and new backdrops cross-fade under one blur.
+class _SpotlightBackdrop extends StatelessWidget {
+  const _SpotlightBackdrop(this.item);
+  final Subject item;
+
+  @override
+  Widget build(BuildContext context) => ImageFiltered(
+    imageFilter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+    child: Transform.scale(
+      scale: 1.4,
+      child: AnimatedSwitcher(
+        duration: motionDuration(context, 400),
+        layoutBuilder: (current, previous) =>
+            Stack(fit: StackFit.expand, children: [...previous, ?current]),
+        child: FittedBox(
+          key: ValueKey(item.id),
+          fit: BoxFit.cover,
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox(
+            width: 36,
+            height: 50,
+            child: SubjectCover(
+              url: item.coverUrl,
+              title: item.title,
+              id: item.id,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SpotlightBody extends StatelessWidget {
+  const _SpotlightBody({
+    super.key,
+    required this.item,
+    required this.rank,
+    required this.onOpen,
+    required this.onPrevious,
+    required this.onNext,
+  });
+  final Subject item;
+  final int rank;
+  final ValueChanged<Subject> onOpen;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = item.title;
+    final original = item.name ?? '';
+    final summary = (item.summary ?? '').replaceAll(RegExp(r'\s+'), ' ');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SpotlightPoster(item),
+        const SizedBox(width: Gap.xl),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '#$rank',
+                style: TextStyle(
+                  color: rank <= 3 ? gold : _spotlightMuted,
+                  fontSize: FontSize.body,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: Gap.sm),
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: FontSize.headline,
+                  height: 1.25,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (original.isNotEmpty && original != title)
+                Text(
+                  original,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _spotlightMuted,
+                    fontSize: FontSize.small,
+                  ),
+                ),
+              const SizedBox(height: Gap.lg),
+              _SpotlightTags(item),
+              const SizedBox(height: Gap.lg),
+              Expanded(
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Text(
+                      summary,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _spotlightMuted,
+                        fontSize: FontSize.body,
+                        height: 1.6,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _SpotlightActions(
+                onOpen: () => onOpen(item),
+                onPrevious: onPrevious,
+                onNext: onNext,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SpotlightPoster extends StatelessWidget {
+  const _SpotlightPoster(this.item);
+  final Subject item;
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: .72,
+    child: DecoratedBox(
+      decoration: const BoxDecoration(
+        borderRadius: posterBorderRadius,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 2,
+            offset: Offset(0, 1),
+          ),
+          BoxShadow(
+            color: Color(0x59000000),
+            blurRadius: 24,
+            offset: Offset(0, 10),
+          ),
+        ],
+      ),
+      child: CoverFrame(
+        child: SubjectCover(url: item.coverUrl, title: item.title, id: item.id),
+      ),
+    ),
+  );
+}
+
+/// The score, then up to five tags.
+class _SpotlightTags extends StatelessWidget {
+  const _SpotlightTags(this.item);
+  final Subject item;
+
+  @override
+  Widget build(BuildContext context) {
+    final tags = <String>[
+      ?item.season?.label,
+      ?item.platform,
+      if (item.episodeTotal != null) '全 ${item.episodeTotal} 话',
+      ...item.metaTags.where((tag) => tag != item.platform && tag != '日本'),
+    ].take(5);
+    return Wrap(
+      spacing: Gap.sm,
+      runSpacing: Gap.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          '★ ${scoreLabel(item.score)}',
+          style: const TextStyle(
+            color: gold,
+            fontSize: FontSize.title,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+        for (final tag in tags)
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Gap.sm,
+              vertical: Gap.xs,
+            ),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: .14),
+              borderRadius: badgeBorderRadius,
+            ),
+            child: Text(
+              tag,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: FontSize.small,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SpotlightActions extends StatelessWidget {
+  const _SpotlightActions({
+    required this.onOpen,
+    required this.onPrevious,
+    required this.onNext,
+  });
+  final VoidCallback onOpen;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    const white = Colors.white;
+    return Row(
+      children: [
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: white,
+            // The button stays white in both themes,
+            // so its text takes the accent's ink
+            // from the light theme.
+            foregroundColor: appTheme(
+              false,
+              accent: accentOf(context).accent,
+            ).colorScheme.onPrimaryContainer,
+          ),
+          onPressed: onOpen,
+          child: const Text('查看详情'),
+        ),
+        const Spacer(),
+        for (final (icon, tooltip, action) in [
+          (Icons.chevron_left, '上一部', onPrevious),
+          (Icons.chevron_right, '下一部', onNext),
+        ])
+          Padding(
+            padding: const EdgeInsets.only(left: Gap.sm),
+            child: IconButton(
+              tooltip: tooltip,
+              onPressed: action,
+              style: IconButton.styleFrom(
+                backgroundColor: white.withValues(alpha: .16),
+                foregroundColor: white,
+                hoverColor: white.withValues(alpha: .12),
+              ),
+              icon: Icon(icon),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -499,58 +557,74 @@ class _RankList extends StatelessWidget {
                   child: InkWell(
                     borderRadius: insetRadius(panelBorderRadius, Gap.sm),
                     onTap: () => onSelect(i),
-                    child: Semantics(
+                    child: _RankRow(
+                      rank: i + 1,
+                      item: items[i],
                       selected: i == selected,
-                      button: true,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 24,
-                              child: Text(
-                                '${i + 1}',
-                                style: TextStyle(
-                                  fontSize: FontSize.body,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                  color: i < 3
-                                      ? badgeInk(
-                                          gold,
-                                          Theme.of(context).brightness ==
-                                              Brightness.dark,
-                                        )
-                                      : scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                items[i].title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: FontSize.body),
-                              ),
-                            ),
-                            const SizedBox(width: Gap.sm),
-                            Text(
-                              '★ ${scoreLabel(items[i].score)}',
-                              style: TextStyle(
-                                fontSize: FontSize.small,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                                color: scheme.tertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                     ),
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RankRow extends StatelessWidget {
+  const _RankRow({
+    required this.rank,
+    required this.item,
+    required this.selected,
+  });
+  final int rank;
+  final Subject item;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 24,
+              child: Text(
+                '$rank',
+                style: TextStyle(
+                  fontSize: FontSize.body,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: rank <= 3
+                      ? badgeInk(
+                          gold,
+                          Theme.of(context).brightness == Brightness.dark,
+                        )
+                      : scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: FontSize.body),
+              ),
+            ),
+            const SizedBox(width: Gap.sm),
+            Text(
+              '★ ${scoreLabel(item.score)}',
+              style: TextStyle(
+                fontSize: FontSize.small,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: scheme.tertiary,
+              ),
+            ),
           ],
         ),
       ),

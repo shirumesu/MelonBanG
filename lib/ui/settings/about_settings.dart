@@ -102,30 +102,8 @@ class _AboutCard extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: update,
     builder: (context, _) {
-      final small = Theme.of(context).textTheme.bodySmall;
-      const version = AppUpdate.version;
       // A development build neither updates nor has notes of its own.
-      final development = version.isEmpty;
-      final status = development ? null : _status();
-      Widget link(
-        String label,
-        IconData icon,
-        VoidCallback onPressed, {
-        bool external = false,
-      }) => TextButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon, size: 16),
-        label: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label),
-            if (external) ...[
-              const SizedBox(width: Gap.xs),
-              const Icon(Icons.open_in_new_rounded, size: 12),
-            ],
-          ],
-        ),
-      );
+      final development = AppUpdate.version.isEmpty;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -150,37 +128,9 @@ class _AboutCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: Gap.sm),
-                      // One paragraph, so the version and the smaller status
-                      // share a baseline.
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: development ? '开发版本' : version,
-                              style: const TextStyle(
-                                fontSize: FontSize.emphasis,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                            if (SemanticVersion.tryParse(version)?.prerelease ??
-                                false) ...[
-                              const TextSpan(text: '  '),
-                              const WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: MelonBadge('测试版', color: coral),
-                              ),
-                            ],
-                            if (status != null)
-                              TextSpan(
-                                text: '   $status',
-                                style: small?.copyWith(
-                                  color: update.phase == UpdatePhase.failed
-                                      ? toneColor(context, NoticeTone.failed)
-                                      : null,
-                                ),
-                              ),
-                          ],
-                        ),
+                      _VersionLine(
+                        status: development ? null : _status(),
+                        failed: update.phase == UpdatePhase.failed,
                       ),
                     ],
                   ),
@@ -212,36 +162,7 @@ class _AboutCard extends StatelessWidget {
               horizontal: Gap.sm,
               vertical: Gap.xs,
             ),
-            child: Wrap(
-              spacing: Gap.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (!development)
-                  link(
-                    '更新日志',
-                    Icons.article_outlined,
-                    () => _showChangelog(context),
-                  ),
-                link(
-                  '源代码',
-                  Icons.code_rounded,
-                  () => openExternal(
-                    context,
-                    'https://github.com/$releaseRepository',
-                  ),
-                  external: true,
-                ),
-                link(
-                  '反馈问题',
-                  Icons.chat_bubble_outline_rounded,
-                  () => openExternal(
-                    context,
-                    'https://github.com/$releaseRepository/issues',
-                  ),
-                  external: true,
-                ),
-              ],
-            ),
+            child: _AboutLinks(development: development),
           ),
         ],
       );
@@ -297,6 +218,110 @@ class _AboutCard extends StatelessWidget {
       ),
     };
   }
+}
+
+/// The version, a beta badge and the update status as one paragraph, so the
+/// version and the smaller status share a baseline.
+class _VersionLine extends StatelessWidget {
+  const _VersionLine({required this.status, required this.failed});
+  final String? status;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    const version = AppUpdate.version;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: version.isEmpty ? '开发版本' : version,
+            style: const TextStyle(
+              fontSize: FontSize.emphasis,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          if (SemanticVersion.tryParse(version)?.prerelease ?? false) ...[
+            const TextSpan(text: '  '),
+            const WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: MelonBadge('测试版', color: coral),
+            ),
+          ],
+          if (status != null)
+            TextSpan(
+              text: '   $status',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: failed ? toneColor(context, NoticeTone.failed) : null,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AboutLinks extends StatelessWidget {
+  const _AboutLinks({required this.development});
+  final bool development;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: Gap.xs,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      if (!development)
+        _AboutLink(
+          label: '更新日志',
+          icon: Icons.article_outlined,
+          onPressed: () => _showChangelog(context),
+        ),
+      _AboutLink(
+        label: '源代码',
+        icon: Icons.code_rounded,
+        onPressed: () =>
+            openExternal(context, 'https://github.com/$releaseRepository'),
+        external: true,
+      ),
+      _AboutLink(
+        label: '反馈问题',
+        icon: Icons.chat_bubble_outline_rounded,
+        onPressed: () => openExternal(
+          context,
+          'https://github.com/$releaseRepository/issues',
+        ),
+        external: true,
+      ),
+    ],
+  );
+}
+
+class _AboutLink extends StatelessWidget {
+  const _AboutLink({
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    this.external = false,
+  });
+  final String label;
+  final IconData icon;
+  final VoidCallback onPressed;
+  final bool external;
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    onPressed: onPressed,
+    icon: Icon(icon, size: 16),
+    label: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label),
+        if (external) ...[
+          const SizedBox(width: Gap.xs),
+          const Icon(Icons.open_in_new_rounded, size: 12),
+        ],
+      ],
+    ),
+  );
 }
 
 /// This version's notes: the CHANGELOG.md its release shows, bundled.
@@ -458,14 +483,13 @@ class _UninstallRow extends StatelessWidget {
   }
 
   Future<void> _confirmWindows(BuildContext context) async {
-    final confirmed = await showConfirmDialog(
-      context,
+    final confirmed = await const ConfirmDialog(
       title: '卸载 MelonBanG？',
       message:
           'MelonBanG 会先关闭，正在进行的播放和下载会停止。随后打开的卸载程序里可以选择保留或删除追番和订阅记录、设置和已下载的番剧。',
       confirmLabel: '关闭并卸载',
       destructive: true,
-    );
+    ).show(context);
     if (confirmed) await onUninstall(false);
   }
 

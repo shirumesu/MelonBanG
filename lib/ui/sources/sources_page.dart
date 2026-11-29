@@ -294,100 +294,102 @@ class _SourcesPageState extends State<SourcesPage> {
           .where((entry) => entry.id == (_selected ?? all.first.id))
           .firstOrNull;
       return LayoutBuilder(
-        builder: (context, constraints) {
-          final narrow = constraints.maxWidth < 820;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  pageGutter,
-                  Gap.lg,
-                  pageGutter,
-                  Gap.md,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '数据源',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                        FeedbackButton(
-                          feedback: _update,
-                          label: '更新规则',
-                          runningLabel: '检查中',
-                          successLabel: '已更新',
-                          icon: Icons.refresh,
-                          onPressed: () => _update.run(() async {
-                            await registry.refreshRules();
-                            return null;
-                          }),
-                        ),
-                      ],
-                    ),
-                    Tooltip(
-                      message: '在线源与 BT 索引规则 ${registry.version}',
-                      child: Text(
-                        '规则更新于 ${_snapshotDate(registry.snapshot.updatedAt)}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                    FeedbackIssue(
-                      feedback: _update,
-                      onRetry: () => _update.run(() async {
-                        await registry.refreshRules();
-                        return null;
-                      }),
-                    ),
-                    if (registry.updateIssue != null && _update.issue == null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: Gap.sm),
-                        child: InlineIssue(registry.updateIssue!),
-                      ),
-                    IssueBanner(
-                      issue: registry.needsUpdate ? '部分来源需要更新应用后才能使用' : null,
-                      tone: NoticeTone.warning,
-                      actions: [NoticeAction('检查更新', widget.onOpenUpdates)],
-                    ),
-                  ],
-                ),
+        builder: (context, constraints) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                pageGutter,
+                Gap.lg,
+                pageGutter,
+                Gap.md,
               ),
-              Expanded(
-                child: narrow
-                    ? _narrowDetail && selected != null
-                          ? _details(selected, narrow: true)
-                          : _list(all, selected)
-                    : Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(width: 296, child: _list(all, selected)),
-                          Expanded(
-                            child: MotionSwap(
-                              value: selected?.id,
-                              scale: 1,
-                              milliseconds: 160,
-                              alignment: Alignment.topLeft,
-                              child: SizedBox.expand(
-                                child: selected == null
-                                    ? null
-                                    : _details(selected),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-            ],
-          );
-        },
+              child: _heading(context),
+            ),
+            Expanded(
+              child: _body(all, selected, narrow: constraints.maxWidth < 820),
+            ),
+          ],
+        ),
       );
     },
   );
+
+  /// The title with the rule update and what it last found.
+  Widget _heading(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: Text('数据源', style: Theme.of(context).textTheme.titleLarge),
+          ),
+          FeedbackButton(
+            feedback: _update,
+            label: '更新规则',
+            runningLabel: '检查中',
+            successLabel: '已更新',
+            icon: Icons.refresh,
+            onPressed: () => _update.run(() async {
+              await registry.refreshRules();
+              return null;
+            }),
+          ),
+        ],
+      ),
+      Tooltip(
+        message: '在线源与 BT 索引规则 ${registry.version}',
+        child: Text(
+          '规则更新于 ${_snapshotDate(registry.snapshot.updatedAt)}',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
+      FeedbackIssue(
+        feedback: _update,
+        onRetry: () => _update.run(() async {
+          await registry.refreshRules();
+          return null;
+        }),
+      ),
+      if (registry.updateIssue != null && _update.issue == null)
+        Padding(
+          padding: const EdgeInsets.only(top: Gap.sm),
+          child: InlineIssue(registry.updateIssue!),
+        ),
+      IssueBanner(
+        issue: registry.needsUpdate ? '部分来源需要更新应用后才能使用' : null,
+        tone: NoticeTone.warning,
+        actions: [NoticeAction('检查更新', widget.onOpenUpdates)],
+      ),
+    ],
+  );
+
+  /// The list beside the selected source's details, or, when narrow, one
+  /// of them.
+  Widget _body(List<_Entry> all, _Entry? selected, {required bool narrow}) {
+    if (narrow) {
+      return _narrowDetail && selected != null
+          ? _details(selected, narrow: true)
+          : _list(all, selected);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 296, child: _list(all, selected)),
+        Expanded(
+          child: MotionSwap(
+            value: selected?.id,
+            scale: 1,
+            milliseconds: 160,
+            alignment: Alignment.topLeft,
+            child: SizedBox.expand(
+              child: selected == null ? null : _details(selected),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   /// Search, kind and problem filters over the folding groups.
   Widget _list(List<_Entry> all, _Entry? selected) => ListenableBuilder(
@@ -396,7 +398,6 @@ class _SourcesPageState extends State<SourcesPage> {
   );
 
   Widget _filteredList(List<_Entry> all, _Entry? selected) {
-    final theme = Theme.of(context);
     final query = _filter.text.trim().toLowerCase();
     final problems = all.where((entry) => entry.problem).length;
     if (problems == 0) _problemsOnly = false;
@@ -411,110 +412,18 @@ class _SourcesPageState extends State<SourcesPage> {
     ];
     // Searching or filtering shows every match, folded or not.
     final filtering = query.isNotEmpty || _problemsOnly;
-    final rows = <Widget>[];
-    for (final kind in _Kind.values) {
-      final members = shown.where((entry) => entry.kind == kind).toList();
-      if (members.isEmpty) continue;
-      final folded = !filtering && _folded.contains(kind);
-      final issues = members.where((entry) => entry.problem).toList();
-      rows.add(
-        FoldHeader(
-          title: kind.label,
-          count: members.length,
-          open: !folded,
-          borderRadius: controlBorderRadius,
-          chevronColor: theme.colorScheme.onSurfaceVariant,
-          onTap: filtering
-              ? null
-              : () => setState(
-                  () => folded ? _folded.remove(kind) : _folded.add(kind),
-                ),
-          padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.md, Gap.sm, Gap.xs),
-          trailing: issues.isEmpty
-              ? null
-              : Text(
-                  '${issues.length} 个异常',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: toneColor(
-                      context,
-                      issues.any((entry) => entry.tone == NoticeTone.failed)
-                          ? NoticeTone.failed
-                          : NoticeTone.warning,
-                    ),
-                  ),
-                ),
-        ),
-      );
-      rows.add(
-        MotionReveal(
-          visible: !folded,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final entry in members)
-                _SourceRow(
-                  entry: entry,
-                  selected: selected?.id == entry.id,
-                  onTap: () => _select(entry.id),
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-    int count(_Kind kind) => all.where((entry) => entry.kind == kind).length;
+    final rows = [
+      for (final kind in _Kind.values)
+        if (shown.where((entry) => entry.kind == kind).toList()
+            case final members when members.isNotEmpty)
+          ..._group(kind, members, selected, filtering: filtering),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(pageGutter, 0, Gap.md, Gap.sm),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _filter,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: '搜索数据源',
-                  prefixIcon: const Icon(Icons.search, size: 18),
-                  suffixIcon: query.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清除',
-                          onPressed: _filter.clear,
-                          icon: const Icon(Icons.close, size: 16),
-                        ),
-                ),
-              ),
-              const SizedBox(height: Gap.sm),
-              Wrap(
-                spacing: Gap.sm,
-                runSpacing: Gap.sm,
-                children: [
-                  ChoiceChip(
-                    label: Text('全部 ${all.length}'),
-                    selected: _kind == null,
-                    onSelected: (_) => setState(() => _kind = null),
-                  ),
-                  for (final kind in _Kind.values)
-                    if (count(kind) > 0)
-                      ChoiceChip(
-                        label: Text('${kind.label} ${count(kind)}'),
-                        selected: _kind == kind,
-                        onSelected: (_) =>
-                            setState(() => _kind = _kind == kind ? null : kind),
-                      ),
-                  if (problems > 0)
-                    FilterChip(
-                      label: Text('异常 $problems'),
-                      selected: _problemsOnly,
-                      onSelected: (value) =>
-                          setState(() => _problemsOnly = value),
-                    ),
-                ],
-              ),
-            ],
-          ),
+          child: _filters(all, query: query, problems: problems),
         ),
         Expanded(
           child: rows.isEmpty
@@ -534,6 +443,115 @@ class _SourcesPageState extends State<SourcesPage> {
                   ),
                   children: rows,
                 ),
+        ),
+      ],
+    );
+  }
+
+  /// A kind's folding header and its sources.
+  List<Widget> _group(
+    _Kind kind,
+    List<_Entry> members,
+    _Entry? selected, {
+    required bool filtering,
+  }) {
+    final theme = Theme.of(context);
+    final folded = !filtering && _folded.contains(kind);
+    final issues = members.where((entry) => entry.problem).toList();
+    return [
+      FoldHeader(
+        title: kind.label,
+        count: members.length,
+        open: !folded,
+        borderRadius: controlBorderRadius,
+        chevronColor: theme.colorScheme.onSurfaceVariant,
+        onTap: filtering
+            ? null
+            : () => setState(
+                () => folded ? _folded.remove(kind) : _folded.add(kind),
+              ),
+        padding: const EdgeInsets.fromLTRB(Gap.xs, Gap.md, Gap.sm, Gap.xs),
+        trailing: issues.isEmpty
+            ? null
+            : Text(
+                '${issues.length} 个异常',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: toneColor(
+                    context,
+                    issues.any((entry) => entry.tone == NoticeTone.failed)
+                        ? NoticeTone.failed
+                        : NoticeTone.warning,
+                  ),
+                ),
+              ),
+      ),
+      MotionReveal(
+        visible: !folded,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final entry in members)
+              _SourceRow(
+                entry: entry,
+                selected: selected?.id == entry.id,
+                onTap: () => _select(entry.id),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// The search field and the kind and problem chips.
+  Widget _filters(
+    List<_Entry> all, {
+    required String query,
+    required int problems,
+  }) {
+    int count(_Kind kind) => all.where((entry) => entry.kind == kind).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _filter,
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: '搜索数据源',
+            prefixIcon: const Icon(Icons.search, size: 18),
+            suffixIcon: query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: '清除',
+                    onPressed: _filter.clear,
+                    icon: const Icon(Icons.close, size: 16),
+                  ),
+          ),
+        ),
+        const SizedBox(height: Gap.sm),
+        Wrap(
+          spacing: Gap.sm,
+          runSpacing: Gap.sm,
+          children: [
+            ChoiceChip(
+              label: Text('全部 ${all.length}'),
+              selected: _kind == null,
+              onSelected: (_) => setState(() => _kind = null),
+            ),
+            for (final kind in _Kind.values)
+              if (count(kind) > 0)
+                ChoiceChip(
+                  label: Text('${kind.label} ${count(kind)}'),
+                  selected: _kind == kind,
+                  onSelected: (_) =>
+                      setState(() => _kind = _kind == kind ? null : kind),
+                ),
+            if (problems > 0)
+              FilterChip(
+                label: Text('异常 $problems'),
+                selected: _problemsOnly,
+                onSelected: (value) => setState(() => _problemsOnly = value),
+              ),
+          ],
         ),
       ],
     );
@@ -707,7 +725,6 @@ class _SourcesPageState extends State<SourcesPage> {
     }
     final id = entry.id;
     final instance = entry.instance;
-    final online = instance?.kind == SourceKind.online;
     final manual = instance?.manualOnly == true;
     final domain = instance == null
         ? 'https://mypikpak.com'
@@ -746,130 +763,135 @@ class _SourcesPageState extends State<SourcesPage> {
         ),
         if (instance == null) ...[
           const SectionTitle(title: '账户', top: Gap.lg),
-          _account(
-            widget.pikpak.needsAuthorization
-                ? 'PikPak 登录凭据待解锁'
-                : switch (widget.pikpak.accountName) {
-                    final name? => '已登录 $name',
-                    null => '登录后可用云端离线下载',
-                  },
-            signedIn: widget.pikpak.accountName != null,
-          ),
+          _pikpakAccount(),
         ],
         if (instance?.engine == 'bilibili-web') ...[
           const SectionTitle(title: '账户', top: Gap.lg),
           _bilibiliAccount(),
         ],
         if (instance?.kind == SourceKind.torrent) ..._torrentTrial(id),
-        if (online) ...[
-          const SectionTitle(title: '手动搜索', top: Gap.lg),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _query,
-                  decoration: InputDecoration(
-                    hintText: manual ? '输入番名、BV 号或 B 站播放链接' : '输入番名',
-                  ),
-                  onSubmitted: (_) => _manualSearch(id),
-                ),
-              ),
-              const SizedBox(width: Gap.sm),
-              FeedbackButton(
-                feedback: _search,
-                label: '搜索',
-                runningLabel: '读取中',
-                successLabel: '已读取',
-                icon: Icons.search,
-                onPressed: () => _manualSearch(id),
-              ),
-            ],
-          ),
-          FeedbackIssue(feedback: _search, onRetry: () => _manualSearch(id)),
-          if (_searched &&
-              _subjects.isEmpty &&
-              !_search.busy &&
-              _search.issue == null)
-            const EmptyState.compact(text: '未找到结果', center: false),
-          if (_subjects.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.sm),
-              child: MelonPanel(
-                padding: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    for (final site in _subjects)
-                      ListTile(
-                        dense: true,
-                        minTileHeight: 44,
-                        title: Text(site.title),
-                        subtitle: site.description == null
-                            ? null
-                            : Text(site.description!),
-                        selected: _subject?.id == site.id,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${site.year ?? ''}',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                            const SizedBox(width: Gap.sm),
-                            const Icon(Icons.chevron_right, size: 18),
-                          ],
-                        ),
-                        onTap: _search.busy
-                            ? null
-                            : () => _loadEpisodes(id, site),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          if (_subject != null)
-            SectionTitle(
-              title: '${_subject!.title}（${_episodes.length}）',
-              top: Gap.lg,
-            ),
-          if (_episodes.isNotEmpty) _episodeChoices(),
-          FeedbackIssue(
-            feedback: _resolve,
-            onRetry: () {
-              if (_episode != null) _resolveEpisode(_episode!);
-            },
-          ),
-          if (_resolved != null)
-            MelonPanel(
-              padding: const EdgeInsets.all(Gap.lg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SelectableText(
-                    _resolved!.url,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: Gap.sm),
-                  if (_resolved!.format == StreamFormat.hls &&
-                      _resolved!.playlist != null)
-                    const Text('已去除插播广告'),
-                  FeedbackButton(
-                    feedback: _resolve,
-                    label: '试播',
-                    runningLabel: '打开中',
-                    successLabel: '已打开',
-                    icon: Icons.play_arrow,
-                    onPressed: () => _resolve.run(() async {
-                      await widget.onPlay(_resolved!);
-                      return null;
-                    }),
-                  ),
-                ],
-              ),
-            ),
-        ],
+        if (instance?.kind == SourceKind.online)
+          ..._onlineTrial(id, manual: manual),
       ],
     );
   }
+
+  Widget _pikpakAccount() => _account(
+    widget.pikpak.needsAuthorization
+        ? 'PikPak 登录凭据待解锁'
+        : switch (widget.pikpak.accountName) {
+            final name? => '已登录 $name',
+            null => '登录后可用云端离线下载',
+          },
+    signedIn: widget.pikpak.accountName != null,
+  );
+
+  /// A manual search on online source [id], down to the subject's episodes
+  /// and the stream one resolves to.
+  List<Widget> _onlineTrial(String id, {required bool manual}) => [
+    const SectionTitle(title: '手动搜索', top: Gap.lg),
+    Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _query,
+            decoration: InputDecoration(
+              hintText: manual ? '输入番名、BV 号或 B 站播放链接' : '输入番名',
+            ),
+            onSubmitted: (_) => _manualSearch(id),
+          ),
+        ),
+        const SizedBox(width: Gap.sm),
+        FeedbackButton(
+          feedback: _search,
+          label: '搜索',
+          runningLabel: '读取中',
+          successLabel: '已读取',
+          icon: Icons.search,
+          onPressed: () => _manualSearch(id),
+        ),
+      ],
+    ),
+    FeedbackIssue(feedback: _search, onRetry: () => _manualSearch(id)),
+    if (_searched &&
+        _subjects.isEmpty &&
+        !_search.busy &&
+        _search.issue == null)
+      const EmptyState.compact(text: '未找到结果', center: false),
+    if (_subjects.isNotEmpty)
+      Padding(
+        padding: const EdgeInsets.only(top: Gap.sm),
+        child: _subjectChoices(id),
+      ),
+    if (_subject != null)
+      SectionTitle(
+        title: '${_subject!.title}（${_episodes.length}）',
+        top: Gap.lg,
+      ),
+    if (_episodes.isNotEmpty) _episodeChoices(),
+    FeedbackIssue(
+      feedback: _resolve,
+      onRetry: () {
+        if (_episode != null) _resolveEpisode(_episode!);
+      },
+    ),
+    if (_resolved != null) _resolvedStream(_resolved!),
+  ];
+
+  Widget _subjectChoices(String id) => MelonPanel(
+    padding: EdgeInsets.zero,
+    child: Column(
+      children: [
+        for (final site in _subjects)
+          ListTile(
+            dense: true,
+            minTileHeight: 44,
+            title: Text(site.title),
+            subtitle: site.description == null ? null : Text(site.description!),
+            selected: _subject?.id == site.id,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${site.year ?? ''}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(width: Gap.sm),
+                const Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
+            onTap: _search.busy ? null : () => _loadEpisodes(id, site),
+          ),
+      ],
+    ),
+  );
+
+  Widget _resolvedStream(ResolvedStream resolved) => MelonPanel(
+    padding: const EdgeInsets.all(Gap.lg),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SelectableText(
+          resolved.url,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: Gap.sm),
+        if (resolved.format == StreamFormat.hls && resolved.playlist != null)
+          const Text('已去除插播广告'),
+        FeedbackButton(
+          feedback: _resolve,
+          label: '试播',
+          runningLabel: '打开中',
+          successLabel: '已打开',
+          icon: Icons.play_arrow,
+          onPressed: () => _resolve.run(() async {
+            await widget.onPlay(_resolved!);
+            return null;
+          }),
+        ),
+      ],
+    ),
+  );
 
   /// A keyword searched on BT index [id]: how many releases it lists and
   /// the first few, each opening its page.

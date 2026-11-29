@@ -42,12 +42,7 @@ class _InstallPageState extends State<InstallPage> {
   @override
   void initState() {
     super.initState();
-    location.addListener(() {
-      final installed = installer.isInstalled(location.text.trim());
-      if (mounted && installed != updating) {
-        setState(() => updating = installed);
-      }
-    });
+    location.addListener(_detectInstallation);
     unawaited(
       installer.defaultLocation().then((value) {
         if (mounted) location.text = value;
@@ -61,13 +56,30 @@ class _InstallPageState extends State<InstallPage> {
     );
   }
 
+  @override
+  void dispose() {
+    location
+      ..removeListener(_detectInstallation)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _detectInstallation() {
+    final installed = installer.isInstalled(location.text.trim());
+    if (mounted && installed != updating) {
+      setState(() => updating = installed);
+    }
+  }
+
   Future<void> browse() async {
+    final String? picked;
     try {
-      final picked = await installer.pick(location.text.trim());
-      if (picked != null) location.text = picked;
+      picked = await installer.pick(location.text.trim());
     } on InstallError catch (e) {
       refuse(e.message);
+      return;
     }
+    if (mounted && picked != null) location.text = picked;
   }
 
   Future<void> browseMedia() async {
@@ -84,11 +96,14 @@ class _InstallPageState extends State<InstallPage> {
   }
 
   Future<void> next() async {
+    final String target;
     try {
-      location.text = await installer.target(location.text.trim());
+      target = await installer.target(location.text.trim());
     } on InstallError catch (e) {
       return refuse(e.message);
     }
+    if (!mounted) return;
+    location.text = target;
     if (updating || !firstInstall) {
       await install();
       return;
@@ -112,11 +127,9 @@ class _InstallPageState extends State<InstallPage> {
         media: media,
         desktop: desktop,
         startMenu: startMenu,
-        onProgress: (value, file) => setState(() {
-          progress = value;
-          current = file;
-        }),
+        onProgress: _showProgress,
       );
+      if (!mounted) return;
       setState(() => step = _Step.done);
     } on InstallError catch (e) {
       fail(e.message);
@@ -131,17 +144,31 @@ class _InstallPageState extends State<InstallPage> {
     }
   }
 
-  void fail(String message) => setState(() {
-    step = media == null ? _Step.options : _Step.media;
-    error = message;
-    errors++;
-  });
+  void _showProgress(double value, String file) {
+    if (!mounted) return;
+    setState(() {
+      progress = value;
+      current = file;
+    });
+  }
+
+  void fail(String message) {
+    if (!mounted) return;
+    setState(() {
+      step = media == null ? _Step.options : _Step.media;
+      error = message;
+      errors++;
+    });
+  }
 
   /// A location that cannot hold the install, shown on the options page.
-  void refuse(String message) => setState(() {
-    error = message;
-    errors++;
-  });
+  void refuse(String message) {
+    if (!mounted) return;
+    setState(() {
+      error = message;
+      errors++;
+    });
+  }
 
   Future<void> launch() async {
     await installer.launch(location.text.trim());
@@ -184,55 +211,25 @@ class _InstallPageState extends State<InstallPage> {
         2,
         Shake(
           trigger: errors,
-          child: Panel(
-            ring: error == null ? null : coral,
-            child: Row(
-              children: [
-                const Icon(Icons.folder_outlined, size: 20, color: deep),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('安装位置', style: note),
-                      TextField(
-                        controller: location,
-                        // Wraps so that a long path shows its end.
-                        maxLines: null,
-                        textInputAction: TextInputAction.done,
-                        style: const TextStyle(fontSize: 13, color: ink),
-                        decoration: const InputDecoration.collapsed(
-                          hintText: '',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: browse,
-                  style: TextButton.styleFrom(
-                    foregroundColor: deep,
-                    textStyle: const TextStyle(fontSize: 13),
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.all(Radius.circular(10)),
-                    ),
-                  ),
-                  child: const Text('更改'),
-                ),
-              ],
+          child: _FolderPanel(
+            icon: Icons.folder_outlined,
+            label: '安装位置',
+            failed: error != null,
+            onChange: () => unawaited(browse()),
+            field: TextField(
+              controller: location,
+              // Wraps so that a long path shows its end.
+              maxLines: null,
+              textInputAction: TextInputAction.done,
+              style: const TextStyle(fontSize: 13, color: ink),
+              decoration: const InputDecoration.collapsed(hintText: ''),
             ),
           ),
         ),
       ),
       if (error case final message?) ...[
         const SizedBox(height: 10),
-        Row(
-          children: [
-            const Icon(Icons.error_outline, size: 15, color: danger),
-            const SizedBox(width: 8),
-            Text(message, style: const TextStyle(fontSize: 12, color: danger)),
-          ],
-        ),
+        _ErrorLine(message),
       ],
       const SizedBox(height: 14),
       Rise(
@@ -259,44 +256,14 @@ class _InstallPageState extends State<InstallPage> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    bytes == null
-                        ? '不需要管理员权限'
-                        : '需要 ${(bytes! / 1024 / 1024).ceil()} MB，不需要管理员权限',
-                    style: note,
-                  ),
-                  Row(
-                    children: [
-                      const Text('安装即表示同意 ', style: note),
-                      InkWell(
-                        onTap: () => openLink(
-                          'https://www.gnu.org/licenses/gpl-3.0.html',
-                        ),
-                        child: const Text(
-                          'GPL-3.0 许可',
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.6,
-                            color: deep,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+            Expanded(child: _Terms(bytes: bytes)),
             SetupButton(
               updating
                   ? '更新'
                   : firstInstall
                   ? '下一步'
                   : '安装',
-              onPressed: next,
+              onPressed: () => unawaited(next()),
               trailing: Icons.arrow_forward_rounded,
             ),
           ],
@@ -319,90 +286,29 @@ class _InstallPageState extends State<InstallPage> {
           2,
           Shake(
             trigger: errors,
-            child: Panel(
-              ring: error == null ? null : coral,
-              child: Row(
-                children: [
-                  const Icon(Icons.download_outlined, size: 20, color: deep),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('媒体缓存', style: note),
-                        Text(
-                          media,
-                          style: const TextStyle(fontSize: 13, color: ink),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: browseMedia,
-                    style: TextButton.styleFrom(
-                      foregroundColor: deep,
-                      textStyle: const TextStyle(fontSize: 13),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.all(Radius.circular(10)),
-                      ),
-                    ),
-                    child: const Text('更改'),
-                  ),
-                ],
+            child: _FolderPanel(
+              icon: Icons.download_outlined,
+              label: '媒体缓存',
+              failed: error != null,
+              onChange: () => unawaited(browseMedia()),
+              field: Text(
+                media,
+                style: const TextStyle(fontSize: 13, color: ink),
               ),
             ),
           ),
         ),
         if (mediaNonEmpty) ...[
           const SizedBox(height: 10),
-          const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.warning_amber_rounded, size: 15, color: gold),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '此文件夹已有其他文件，将直接使用并保留原有文件，不会删除它们。',
-                  style: TextStyle(fontSize: 12, height: 1.6, color: ink),
-                ),
-              ),
-            ],
-          ),
+          const _Warning('此文件夹已有其他文件，将直接使用并保留原有文件，不会删除它们。'),
         ],
         if (inside) ...[
           const SizedBox(height: 10),
-          const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.warning_amber_rounded, size: 15, color: gold),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '下载位置在安装目录里：卸载时选择删除数据，或手动删除安装目录，已下载的番剧会被一起删除。',
-                  style: TextStyle(fontSize: 12, height: 1.6, color: ink),
-                ),
-              ),
-            ],
-          ),
+          const _Warning('下载位置在安装目录里：卸载时选择删除数据，或手动删除安装目录，已下载的番剧会被一起删除。'),
         ],
         if (error case final message?) ...[
           const SizedBox(height: 10),
-          Row(
-            children: [
-              const Icon(Icons.error_outline, size: 15, color: danger),
-              const SizedBox(width: 8),
-              Text(
-                message,
-                style: const TextStyle(fontSize: 12, color: danger),
-              ),
-            ],
-          ),
+          _ErrorLine(message),
         ],
         const SizedBox(height: 10),
         const Rise(3, Text('之后可以在 设置 › 存储 › 媒体缓存 里更改', style: note)),
@@ -423,7 +329,7 @@ class _InstallPageState extends State<InstallPage> {
               const SizedBox(width: 10),
               SetupButton(
                 '安装',
-                onPressed: install,
+                onPressed: () => unawaited(install()),
                 trailing: Icons.arrow_forward_rounded,
               ),
             ],
@@ -454,19 +360,132 @@ class _InstallPageState extends State<InstallPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            const SetupButton(
+            SetupButton(
               '关闭',
-              onPressed: closeWindow,
+              onPressed: () => unawaited(closeWindow()),
               style: ActionStyle.ghost,
             ),
             const SizedBox(width: 10),
             SetupButton(
               '启动 MelonBanG',
-              onPressed: launch,
+              onPressed: () => unawaited(launch()),
               icon: Icons.play_arrow_rounded,
             ),
           ],
         ),
+      ),
+    ],
+  );
+}
+
+/// A folder to choose, with the button that changes it.
+class _FolderPanel extends StatelessWidget {
+  const _FolderPanel({
+    required this.icon,
+    required this.label,
+    required this.field,
+    required this.failed,
+    required this.onChange,
+  });
+  final IconData icon;
+  final String label;
+  final Widget field;
+  final bool failed;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    ring: failed ? coral : null,
+    child: Row(
+      children: [
+        Icon(icon, size: 20, color: deep),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: note),
+              field,
+            ],
+          ),
+        ),
+        TextButton(
+          onPressed: onChange,
+          style: TextButton.styleFrom(
+            foregroundColor: deep,
+            textStyle: const TextStyle(fontSize: 13),
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(10)),
+            ),
+          ),
+          child: const Text('更改'),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ErrorLine extends StatelessWidget {
+  const _ErrorLine(this.message);
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Icon(Icons.error_outline, size: 15, color: danger),
+      const SizedBox(width: 8),
+      Text(message, style: const TextStyle(fontSize: 12, color: danger)),
+    ],
+  );
+}
+
+class _Warning extends StatelessWidget {
+  const _Warning(this.message);
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 2),
+        child: Icon(Icons.warning_amber_rounded, size: 15, color: gold),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          message,
+          style: const TextStyle(fontSize: 12, height: 1.6, color: ink),
+        ),
+      ),
+    ],
+  );
+}
+
+/// The space the install takes and the licence it is under.
+class _Terms extends StatelessWidget {
+  const _Terms({required this.bytes});
+  final int? bytes;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(switch (bytes) {
+        null => '不需要管理员权限',
+        final bytes => '需要 ${(bytes / 1024 / 1024).ceil()} MB，不需要管理员权限',
+      }, style: note),
+      Row(
+        children: [
+          const Text('安装即表示同意 ', style: note),
+          InkWell(
+            onTap: () => openLink('https://www.gnu.org/licenses/gpl-3.0.html'),
+            child: const Text(
+              'GPL-3.0 许可',
+              style: TextStyle(fontSize: 12, height: 1.6, color: deep),
+            ),
+          ),
+        ],
       ),
     ],
   );

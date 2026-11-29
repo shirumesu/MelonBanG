@@ -264,25 +264,32 @@ int languageScore(String preference, String? language, String? title) {
   if (preference == 'auto') return 0;
   final code = (language ?? '').toLowerCase();
   final text = (title ?? '').toLowerCase();
+  final exact = languageCodes(preference).split(',');
+  final score = code.isNotEmpty && exact.contains(code) ? 20 : 0;
+  return score +
+      switch (preference) {
+        'chs' || 'cht' => _scriptScore(preference, code, text),
+        'ja' when _japanese.hasMatch(text) => 50,
+        'zh' when _chinese.hasMatch(text) => 50,
+        _ => 0,
+      };
+}
+
+/// How well a track's [code] and title [text] fit the Chinese script
+/// [preference], `chs` or `cht`.
+int _scriptScore(String preference, String code, String text) {
   final simplified = _simplified.hasMatch(text);
   final traditional = _traditional.hasMatch(text);
-  final exact = languageCodes(preference).split(',');
-  var score = code.isNotEmpty && exact.contains(code) ? 20 : 0;
-  if (preference == 'chs' || preference == 'cht') {
-    final wanted = preference == 'chs' ? simplified : traditional;
-    final other = preference == 'chs' ? traditional : simplified;
-    if (wanted) score += 100;
-    if (other && !wanted) score -= 100;
-    if ((preference == 'chs' &&
-            ['chs', 'sc', 'zh-hans', 'zh-cn'].contains(code)) ||
-        (preference == 'cht' &&
-            ['cht', 'tc', 'zh-hant', 'zh-tw', 'zh-hk'].contains(code))) {
-      score += 40;
-    }
-  } else if (preference == 'ja' && _japanese.hasMatch(text)) {
-    score += 50;
-  } else if (preference == 'zh' && _chinese.hasMatch(text)) {
-    score += 50;
+  final wanted = preference == 'chs' ? simplified : traditional;
+  final other = preference == 'chs' ? traditional : simplified;
+  var score = 0;
+  if (wanted) score += 100;
+  if (other && !wanted) score -= 100;
+  if ((preference == 'chs' &&
+          ['chs', 'sc', 'zh-hans', 'zh-cn'].contains(code)) ||
+      (preference == 'cht' &&
+          ['cht', 'tc', 'zh-hant', 'zh-tw', 'zh-hk'].contains(code))) {
+    score += 40;
   }
   return score;
 }

@@ -30,94 +30,14 @@ SettingsSection downloadsSection({
   required BitTorrentSettings settings,
   required Future<void> Function(BitTorrentSettings) onSave,
 }) {
-  SettingsItem item(String keywords, _FormRowBuilder builder) => SettingsItem(
-    'bt $keywords',
-    _BitTorrentRow(settings: settings, onSave: onSave, builder: builder),
-  );
+  final rows = _BitTorrentRows(settings, onSave);
   return SettingsSection.watching(
     id: 'downloads',
     title: '下载与做种',
     icon: Icons.swap_vert,
     listenable: Listenable.merge([available, issue]),
     groups: () => available.value
-        ? [
-            SettingsGroup([
-              item(
-                '下载速度 下载 限速 不限速 限制速度',
-                (context, form) => form.speed('downloadKiB', '下载速度'),
-              ),
-              item(
-                '上传速度 上传 限速 不限速 限制速度',
-                (context, form) => form.speed('uploadKiB', '上传速度'),
-              ),
-              item(
-                '同时下载 任务',
-                (context, form) => SettingRow(
-                  title: '同时下载',
-                  trailing: form.taskSlider(context, 'activeDownloads', 5),
-                ),
-              ),
-              item(
-                '启动时继续任务 下载',
-                (context, form) => form.toggle('resumeOnStartup', '启动时继续任务'),
-              ),
-            ], title: '下载'),
-            SettingsGroup([
-              item(
-                '做种 做种方案 分享 适量分享 停止分享 持续分享 目标分享率 分享率 '
-                '累计分享时间 分享时间 上传',
-                (context, form) => form.seeding(),
-              ),
-              item(
-                '同时分享 做种 任务',
-                (context, form) => SettingRow(
-                  title: '同时分享',
-                  trailing: form.taskSlider(context, 'activeSeeds', 3),
-                ),
-              ),
-            ], title: '分享'),
-            SettingsGroup([
-              item(
-                '每任务连接上限 连接 用户',
-                (context, form) => SettingRow(
-                  title: '每任务连接上限',
-                  help: '每个任务 5–500 位用户\n总数随运行中的任务增加',
-                  trailing: form.numberField('connectionsPerTask'),
-                ),
-              ),
-              item(
-                '监听端口 端口',
-                (context, form) => SettingRow(
-                  title: '监听端口',
-                  help: '0 为自动，固定端口 1–65535',
-                  trailing: form.numberField('listenPort'),
-                ),
-              ),
-              item(
-                'dht 节点发现',
-                (context, form) => form.toggle(
-                  'dht',
-                  'DHT 节点发现',
-                  help: '帮公共种子找到更多用户\n私有种子按自身规则',
-                ),
-              ),
-              item(
-                '自动端口映射 upnp nat 端口',
-                (context, form) =>
-                    form.toggle('upnp', '自动端口映射', help: '让路由器自动转发端口，可连接更多用户'),
-              ),
-              item('ipv6', (context, form) => form.toggle('ipv6', 'IPv6')),
-              item(
-                '仅连接加密用户 加密',
-                (context, form) => form.toggle(
-                  'forceEncryption',
-                  '仅连接加密用户',
-                  help: '开启后可连接的用户会变少',
-                ),
-              ),
-              item('恢复推荐值 恢复 默认 重置', (context, form) => form.reset(context)),
-            ], title: '连接'),
-          ]
+        ? [rows.downloading, rows.sharing, rows.connections]
         : [
             SettingsGroup([
               SettingsItem(
@@ -127,6 +47,90 @@ SettingsSection downloadsSection({
             ]),
           ],
   );
+}
+
+class _BitTorrentRows {
+  const _BitTorrentRows(this.settings, this.onSave);
+  final BitTorrentSettings settings;
+  final Future<void> Function(BitTorrentSettings) onSave;
+
+  SettingsItem item(String keywords, _FormRowBuilder builder) => SettingsItem(
+    'bt $keywords',
+    _BitTorrentRow(settings: settings, onSave: onSave, builder: builder),
+  );
+
+  SettingsGroup get downloading => SettingsGroup([
+    item(
+      '下载速度 下载 限速 不限速 限制速度',
+      (context, form) => form.speed('downloadKiB', '下载速度'),
+    ),
+    item(
+      '上传速度 上传 限速 不限速 限制速度',
+      (context, form) => form.speed('uploadKiB', '上传速度'),
+    ),
+    item(
+      '同时下载 任务',
+      (context, form) => SettingRow(
+        title: '同时下载',
+        trailing: form.taskSlider(context, 'activeDownloads', 5),
+      ),
+    ),
+    item(
+      '启动时继续任务 下载',
+      (context, form) => form.toggle('resumeOnStartup', '启动时继续任务'),
+    ),
+  ], title: '下载');
+
+  SettingsGroup get sharing => SettingsGroup([
+    item(
+      '做种 做种方案 分享 适量分享 停止分享 持续分享 目标分享率 分享率 '
+      '累计分享时间 分享时间 上传',
+      (context, form) => form.seeding(),
+    ),
+    item(
+      '同时分享 做种 任务',
+      (context, form) => SettingRow(
+        title: '同时分享',
+        trailing: form.taskSlider(context, 'activeSeeds', 3),
+      ),
+    ),
+  ], title: '分享');
+
+  SettingsGroup get connections => SettingsGroup([
+    item(
+      '每任务连接上限 连接 用户',
+      (context, form) => SettingRow(
+        title: '每任务连接上限',
+        help: '每个任务 5–500 位用户\n总数随运行中的任务增加',
+        trailing: form.numberField('connectionsPerTask'),
+      ),
+    ),
+    item(
+      '监听端口 端口',
+      (context, form) => SettingRow(
+        title: '监听端口',
+        help: '0 为自动，固定端口 1–65535',
+        trailing: form.numberField('listenPort'),
+      ),
+    ),
+    item(
+      'dht 节点发现',
+      (context, form) =>
+          form.toggle('dht', 'DHT 节点发现', help: '帮公共种子找到更多用户\n私有种子按自身规则'),
+    ),
+    item(
+      '自动端口映射 upnp nat 端口',
+      (context, form) =>
+          form.toggle('upnp', '自动端口映射', help: '让路由器自动转发端口，可连接更多用户'),
+    ),
+    item('ipv6', (context, form) => form.toggle('ipv6', 'IPv6')),
+    item(
+      '仅连接加密用户 加密',
+      (context, form) =>
+          form.toggle('forceEncryption', '仅连接加密用户', help: '开启后可连接的用户会变少'),
+    ),
+    item('恢复推荐值 恢复 默认 重置', (context, form) => form.reset(context)),
+  ], title: '连接');
 }
 
 typedef _FormRowBuilder = Widget Function(
@@ -192,14 +196,12 @@ class _BitTorrentForm extends ChangeNotifier {
   static _BitTorrentForm? _shared;
   static int _users = 0;
 
-  /// The settings the page last handed a form, and what forms saved since:
-  /// a form made again before the page is rebuilt, such as when the search
-  /// brings the rows back, starts from what was saved, not the older copy.
+  /// The settings the page last handed a form.
   static BitTorrentSettings? _seen;
 
-  /// The settings the page last handed a form, and what forms saved since:
-  /// a form made again before the page is rebuilt, such as when the search
-  /// brings the rows back, starts from what was saved, not the older copy.
+  /// What forms saved since [_seen]: a form made again before the page is
+  /// rebuilt, such as when the search brings the rows back, starts from what
+  /// was saved, not the older copy.
   static BitTorrentSettings? _saved;
 
   factory _BitTorrentForm.acquire(

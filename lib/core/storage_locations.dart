@@ -281,11 +281,7 @@ class StorageLocations {
     await _pass(
       plan,
       strict: true,
-      (done, total, file) => onProgress?.call(
-        file.isEmpty || total == 0
-            ? '正在检查迁移的文件…'
-            : '正在完成迁移 ${done * 100 ~/ total}%：$file',
-      ),
+      (done, total, file) => onProgress?.call(_finishing(done, total, file)),
     );
     for (final (source, target, excluded, renamed, _) in trees) {
       if (!renamed) continue;
@@ -295,55 +291,7 @@ class StorageLocations {
     if (nextMedia != oldMedia) {
       final database = File(p.join(nextData, 'melonbang.sqlite'));
       if (database.existsSync()) {
-        final store = await AppStore.open(database.path);
-        try {
-          await store.database.transaction((tx) async {
-            final rows = await tx.query(
-              'documents',
-              where: 'scope IN (?, ?, ?)',
-              whereArgs: ['downloads', 'pikpak_downloads', 'danmaku_matches'],
-            );
-            for (final row in rows) {
-              final body = object(jsonDecode(row['body']! as String));
-              void remap(Json value, String key) {
-                final path = value[key];
-                if (path is String &&
-                    (p.equals(path, oldMedia) || p.isWithin(oldMedia, path))) {
-                  value[key] = p.join(
-                    nextMedia,
-                    p.relative(path, from: oldMedia),
-                  );
-                }
-              }
-
-              for (final key in ['path', 'savePath', 'metadataPath', 'input']) {
-                remap(body, key);
-              }
-              body['files'] = body['files'] == null
-                  ? null
-                  : objects(body['files']).map((file) {
-                      remap(file, 'path');
-                      return file;
-                    }).toList();
-              await tx.update(
-                'documents',
-                {
-                  'body': jsonEncode(body),
-                  if (row['scope'] == 'danmaku_matches' &&
-                      p.isWithin(oldMedia, '${row['id']}'))
-                    'id': p.join(
-                      nextMedia,
-                      p.relative('${row['id']}', from: oldMedia),
-                    ),
-                },
-                where: 'scope=? AND id=?',
-                whereArgs: [row['scope'], row['id']],
-              );
-            }
-          });
-        } finally {
-          await store.close();
-        }
+        await _moveMediaRecords(database.path, oldMedia, nextMedia);
       }
     }
     await _save(
@@ -356,6 +304,73 @@ class StorageLocations {
       await File(p.join(target, _manifest)).delete();
       await File(p.join(target, _marker)).delete();
     }
+  }
+
+  static String _finishing(int done, int total, String file) =>
+      file.isEmpty || total == 0
+      ? '正在检查迁移的文件…'
+      : '正在完成迁移 ${done * 100 ~/ total}%：$file';
+
+  /// Points the stored downloads, PikPak downloads and danmaku matches in
+  /// [databasePath] from [oldMedia] to [nextMedia].
+  static Future<void> _moveMediaRecords(
+    String databasePath,
+    String oldMedia,
+    String nextMedia,
+  ) async {
+    final store = await AppStore.open(databasePath);
+    try {
+      await store.database.transaction((tx) async {
+        final rows = await tx.query(
+          'documents',
+          where: 'scope IN (?, ?, ?)',
+          whereArgs: ['downloads', 'pikpak_downloads', 'danmaku_matches'],
+        );
+        for (final row in rows) {
+          await tx.update(
+            'documents',
+            _movedDocument(row, oldMedia, nextMedia),
+            where: 'scope=? AND id=?',
+            whereArgs: [row['scope'], row['id']],
+          );
+        }
+      });
+    } finally {
+      await store.close();
+    }
+  }
+
+  /// The columns of document [row] that change once paths under [oldMedia]
+  /// are under [nextMedia].
+  static Map<String, Object?> _movedDocument(
+    Map<String, Object?> row,
+    String oldMedia,
+    String nextMedia,
+  ) {
+    final body = object(jsonDecode(row['body']! as String));
+    void remap(Json value, String key) {
+      final path = value[key];
+      if (path is String &&
+          (p.equals(path, oldMedia) || p.isWithin(oldMedia, path))) {
+        value[key] = p.join(nextMedia, p.relative(path, from: oldMedia));
+      }
+    }
+
+    for (final key in ['path', 'savePath', 'metadataPath', 'input']) {
+      remap(body, key);
+    }
+    body['files'] = body['files'] == null
+        ? null
+        : objects(body['files']).map((file) {
+            remap(file, 'path');
+            return file;
+          }).toList();
+    return {
+      'body': jsonEncode(body),
+      if (row['scope'] == 'danmaku_matches' &&
+          p.isWithin(oldMedia, '${row['id']}'))
+        'id': p.join(nextMedia, p.relative('${row['id']}', from: oldMedia)),
+    };
   }
 }
 
@@ -409,10 +424,84 @@ Future<int> _copyTrees(
   required bool Function() cancelled,
   required void Function(int done, int total, String file) report,
 }) async {
-  final files = <(String, String, File, FileStat)>[];
-  final manifests = <String, Json>{};
-  var total = 0;
+  final pass = _CopyPass(
+    id,
+    strict: strict,
+    cancelled: cancelled,
+    report: report,
+  );
   for (final (source, target, excluded, allowNonEmpty) in trees) {
+    await pass.scan(source, target, excluded, allowNonEmpty: allowNonEmpty);
+  }
+  return await pass.copy();
+}
+
+/// A file [_CopyPass] copies: (target, relative path, source file, its stat).
+typedef _PendingFile = (String, String, File, FileStat);
+
+class _CopyPass {
+  _CopyPass(
+    this.id, {
+    required this.strict,
+    required this.cancelled,
+    required this.report,
+  });
+
+  final String id;
+  final bool strict;
+  final bool Function() cancelled;
+  final void Function(int done, int total, String file) report;
+
+  final _files = <_PendingFile>[];
+  final _manifests = <String, Json>{};
+  var _total = 0;
+  var _done = 0;
+  var _reported = 0;
+  var _left = 0;
+  var _saved = DateTime.now();
+
+  /// Claims [target] for this move and lists what [source] holds for it,
+  /// creating its folders and links in [target] right away.
+  Future<void> scan(
+    String source,
+    String target,
+    String? excluded, {
+    required bool allowNonEmpty,
+  }) async {
+    await _claim(target, allowNonEmpty: allowNonEmpty);
+    if (!Directory(source).existsSync()) {
+      throw StateError('原目录不可用，请连接磁盘后重新启动以继续迁移：$source');
+    }
+    final manifest = File(p.join(target, _manifest));
+    final copied = _manifests[target] = manifest.existsSync()
+        ? object(jsonDecode(await manifest.readAsString()))
+        : {};
+    final kept = {_marker, _manifest, _manifestTemporary};
+    await for (final entity in Directory(
+      source,
+    ).list(recursive: true, followLinks: false)) {
+      if (_isExcluded(excluded, entity.path)) continue;
+      final relative = p.relative(entity.path, from: source);
+      kept.add(relative);
+      switch (entity) {
+        case Directory():
+          await Directory(p.join(target, relative)).create(recursive: true);
+        case File():
+          final stat = entity.statSync();
+          _files.add((target, relative, entity, stat));
+          _total += stat.size;
+        case Link():
+          final linkTarget = await _copyLink(
+            entity,
+            Link(p.join(target, relative)),
+          );
+          copied[relative] = ['link', linkTarget];
+      }
+    }
+    if (strict) await _pruneRemoved(target, copied, kept);
+  }
+
+  Future<void> _claim(String target, {required bool allowNonEmpty}) async {
     final marker = File(p.join(target, _marker));
     await Directory(target).create(recursive: true);
     if (marker.existsSync()) {
@@ -423,136 +512,126 @@ Future<int> _copyTrees(
       }
       await marker.writeAsString(id, flush: true);
     }
-    if (!Directory(source).existsSync()) {
-      throw StateError('原目录不可用，请连接磁盘后重新启动以继续迁移：$source');
+  }
+
+  /// Makes [destination] point where [source] does and returns that.
+  static Future<String> _copyLink(Link source, Link destination) async {
+    final linkTarget = await source.target();
+    if (destination.existsSync()) {
+      if (await destination.target() != linkTarget) {
+        await destination.update(linkTarget);
+      }
+    } else {
+      await destination.parent.create(recursive: true);
+      await destination.create(linkTarget);
     }
-    final manifest = File(p.join(target, _manifest));
-    final copied = manifests[target] = manifest.existsSync()
-        ? object(jsonDecode(await manifest.readAsString()))
-        : {};
-    final kept = {_marker, _manifest, _manifestTemporary};
-    await for (final entity in Directory(
-      source,
-    ).list(recursive: true, followLinks: false)) {
-      if (excluded != null &&
-          (p.equals(entity.path, excluded) ||
-              p.isWithin(excluded, entity.path))) {
-        continue;
+    return linkTarget;
+  }
+
+  /// Remove only files this move itself copied that have since left the
+  /// source; pre-existing files in a shared folder stay untouched.
+  static Future<void> _pruneRemoved(
+    String target,
+    Json copied,
+    Set<String> kept,
+  ) async {
+    for (final relative in copied.keys.toList()) {
+      if (kept.contains(relative)) continue;
+      final path = p.join(target, relative);
+      final type = FileSystemEntity.typeSync(path, followLinks: false);
+      if (type == FileSystemEntityType.file) {
+        await File(path).delete();
+      } else if (type == FileSystemEntityType.link) {
+        await Link(path).delete();
       }
-      final relative = p.relative(entity.path, from: source);
-      kept.add(relative);
-      if (entity is Directory) {
-        await Directory(p.join(target, relative)).create(recursive: true);
-      } else if (entity is File) {
-        final stat = entity.statSync();
-        files.add((target, relative, entity, stat));
-        total += stat.size;
-      } else if (entity is Link) {
-        final destination = Link(p.join(target, relative));
-        final linkTarget = await entity.target();
-        if (destination.existsSync()) {
-          if (await destination.target() != linkTarget) {
-            await destination.update(linkTarget);
-          }
-        } else {
-          await destination.parent.create(recursive: true);
-          await destination.create(linkTarget);
-        }
-        copied[relative] = ['link', linkTarget];
-      }
-    }
-    if (strict) {
-      // Remove only files this move itself copied that have since left the
-      // source; pre-existing files in a shared folder stay untouched.
-      for (final relative in copied.keys.toList()) {
-        if (kept.contains(relative)) continue;
-        final path = p.join(target, relative);
-        final type = FileSystemEntity.typeSync(path, followLinks: false);
-        if (type == FileSystemEntityType.file) {
-          await File(path).delete();
-        } else if (type == FileSystemEntityType.link) {
-          await Link(path).delete();
-        }
-        copied.remove(relative);
-      }
+      copied.remove(relative);
     }
   }
 
-  var done = 0;
-  var reported = 0;
-  var left = 0;
-  var saved = DateTime.now();
-  Future<void> save() async {
-    for (final MapEntry(key: target, value: manifest) in manifests.entries) {
+  Future<void> _save() async {
+    for (final MapEntry(key: target, value: manifest) in _manifests.entries) {
       // Renamed into place, so a write cut short by quitting never leaves a
       // record that the next pass cannot read.
       final temporary = File(p.join(target, _manifestTemporary));
       await temporary.writeAsString(jsonEncode(manifest));
       await temporary.rename(p.join(target, _manifest));
     }
-    saved = DateTime.now();
+    _saved = DateTime.now();
   }
 
-  // Each file is recorded before it is first written, unverified until it
-  // has copied whole, so a later pass removes only what a pass created even
-  // when quitting cut that pass short.
-  for (final (target, relative, _, _) in files) {
-    manifests[target]!.putIfAbsent(relative, () => null);
-  }
-  await save();
-
-  void progress(String file, {bool now = false}) {
-    if (!now && done - reported < 32 << 20) return;
-    reported = done;
+  void _progress(String file, {bool now = false}) {
+    if (!now && _done - _reported < 32 << 20) return;
+    _reported = _done;
     if (cancelled()) throw StateError('迁移已取消');
-    report(done, total, file);
+    report(_done, _total, file);
   }
 
-  progress('', now: true);
-  try {
-    for (final (target, relative, file, stat) in files) {
-      final manifest = manifests[target]!;
-      final output = File(p.join(target, relative));
-      final record = [stat.size, stat.modified.microsecondsSinceEpoch];
-      final start = done;
-      if (listEquals(manifest[relative] as List?, record) &&
-          output.existsSync() &&
-          await output.length() == stat.size) {
-        done += stat.size;
-        continue;
-      }
-      final name = p.basename(file.path);
-      progress(name, now: true);
-      try {
-        await _copyFile(file, output, (bytes) {
-          done += bytes;
-          progress(name);
-        });
-        await output.setLastModified(stat.modified);
-        if (await output.length() != stat.size) {
-          throw FileSystemException('文件迁移后大小不一致', file.path);
-        }
-        // Written to while copying; the next pass copies it again.
-        final after = file.statSync();
-        if (after.size == stat.size && after.modified == stat.modified) {
-          manifest[relative] = record;
-        } else if (strict) {
-          throw FileSystemException('文件在迁移时被修改', file.path);
-        } else {
-          left++;
-        }
-      } on FileSystemException {
-        if (strict) rethrow;
-        left++;
-      }
-      done = start + stat.size;
-      if (DateTime.now().difference(saved).inSeconds >= 2) await save();
+  /// Copies every scanned file and returns how many were left.
+  Future<int> copy() async {
+    // Each file is recorded before it is first written, unverified until it
+    // has copied whole, so a later pass removes only what a pass created even
+    // when quitting cut that pass short.
+    for (final (target, relative, _, _) in _files) {
+      _manifests[target]!.putIfAbsent(relative, () => null);
     }
-  } finally {
-    await save();
+    await _save();
+
+    _progress('', now: true);
+    try {
+      for (final file in _files) {
+        await _copyOne(file);
+      }
+    } finally {
+      await _save();
+    }
+    return _left;
   }
-  return left;
+
+  Future<void> _copyOne(_PendingFile pending) async {
+    final (target, relative, file, stat) = pending;
+    final manifest = _manifests[target]!;
+    final output = File(p.join(target, relative));
+    final record = [stat.size, stat.modified.microsecondsSinceEpoch];
+    final start = _done;
+    if (listEquals(manifest[relative] as List?, record) &&
+        output.existsSync() &&
+        await output.length() == stat.size) {
+      _done += stat.size;
+      return;
+    }
+    final name = p.basename(file.path);
+    _progress(name, now: true);
+    try {
+      await _copyFile(file, output, (bytes) {
+        _done += bytes;
+        _progress(name);
+      });
+      await output.setLastModified(stat.modified);
+      if (await output.length() != stat.size) {
+        throw FileSystemException('文件迁移后大小不一致', file.path);
+      }
+      // Written to while copying; the next pass copies it again.
+      final after = file.statSync();
+      if (after.size == stat.size && after.modified == stat.modified) {
+        manifest[relative] = record;
+      } else if (strict) {
+        throw FileSystemException('文件在迁移时被修改', file.path);
+      } else {
+        _left++;
+      }
+    } on FileSystemException {
+      if (strict) rethrow;
+      _left++;
+    }
+    _done = start + stat.size;
+    if (DateTime.now().difference(_saved).inSeconds >= 2) await _save();
+  }
 }
+
+/// Whether [path] is [excluded] or inside it.
+bool _isExcluded(String? excluded, String path) =>
+    excluded != null &&
+    (p.equals(path, excluded) || p.isWithin(excluded, path));
 
 /// Copies [source] to [target] in 8 MiB blocks, reading the next block
 /// while the last one is written, as the system's own copy does; [copied]
@@ -617,11 +696,7 @@ Future<void> _removeMoved(String source, String? excluded) async {
   await for (final entity in Directory(
     source,
   ).list(recursive: true, followLinks: false)) {
-    if (excluded != null &&
-        (p.equals(entity.path, excluded) ||
-            p.isWithin(excluded, entity.path))) {
-      continue;
-    }
+    if (_isExcluded(excluded, entity.path)) continue;
     if (entity is Directory) {
       folders.add(entity);
     } else {

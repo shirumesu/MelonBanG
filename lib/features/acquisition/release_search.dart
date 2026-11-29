@@ -1,6 +1,7 @@
 import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../domain/catalog.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../domain/torrent_identity.dart';
@@ -23,10 +24,9 @@ class ReleaseSearch {
   /// usable downloads. Releases they list beyond a search feed's limit join
   /// when their title holds every word of the keyword.
   Future<ReleaseSearchResult> search(
-    int subjectId,
+    Subject subject,
     ResourceTerms terms, {
     int? episodeId,
-    String? coverUrl,
     void Function(ReleaseSearchResult)? onUpdate,
     RequestCancellation? cancel,
     bool includeMetadata = true,
@@ -41,143 +41,25 @@ class ReleaseSearch {
         )
         .toList();
     if (keywords.isEmpty) return const ReleaseSearchResult();
-    final sources = registry.usableOf(SourceKind.torrent);
-    final progress = {
-      for (final source in sources)
-        source.id: SourceProgress(
-          sourceId: source.id,
-          sourceName: source.name,
-          total: keywords.length,
-        ),
-    };
-    // One candidate per torrent, whichever sites list it; each site counts
-    // the torrents it lists.
-    final candidates = <String, ReleaseCandidate>{};
-    final listed = {for (final source in sources) source.id: <String>{}};
-    final metadata = <String, TorrentRelease>{};
-    final pages = <Uri, Future<String>>{};
-    final failures = <String, Object>{};
-    bool current() => cancel?.isCancelled != true;
-    ReleaseSearchResult snapshot() => ReleaseSearchResult(
-      candidates: candidates.values.toList(),
-      sources: progress.values.toList(),
-    );
-    void emit() {
-      if (current()) onUpdate?.call(snapshot());
-    }
-
-    Future<void> enrich(SourceInstance source, String name) async {
-      try {
-        await for (final rows
-            in registry
-                .torrent(source.id)
-                .metadata(name, pages: pages, cancel: cancel)) {
-          if (!current()) return;
-          for (final row in rows) {
-            final identity = torrentIdentity(row.locator);
-            metadata[identity] = row;
-            final candidate = candidates[identity];
-            if (candidate != null) {
-              listed[source.id]!.add(identity);
-              candidates[identity] = candidate
-                  .listedBy(source.id)
-                  .withRelease(candidate.release.enrich(row));
-            } else if (_mentions(row.title, name)) {
-              listed[source.id]!.add(identity);
-              candidates[identity] = ReleaseCandidate(
-                candidateId: newId(),
-                sourceId: source.id,
-                sourceName: source.name,
-                release: row,
-                subjectId: subjectId,
-                episodeId: episodeId,
-                coverUrl: coverUrl,
-              );
-            }
-          }
-          emit();
-        }
-      } on Object catch (_) {
-        // Optional site metadata must never discard usable RSS downloads.
-        if (current()) {
-          progress[source.id] = progress[source.id]!.copyWith(
-            metadataMessage: '部分字幕组信息暂不可用',
-          );
-          emit();
-        }
-      }
-    }
-
-    emit();
+    final run = _ReleaseSearchRun(
+      registry,
+      keywords,
+      subject: subject,
+      episodeId: episodeId,
+      onUpdate: onUpdate,
+      cancel: cancel,
+    )..emit();
     await Future.wait(
-      sources.expand(
+      run.sources.expand(
         (source) => keywords.map((name) async {
-          if (!current()) return;
-          var succeeded = false;
-          var state = progress[source.id]!;
-          try {
-            final rows = await registry
-                .torrent(source.id)
-                .search(name, cancel: cancel);
-            if (!current()) return;
-            for (final row in rows) {
-              final identity = torrentIdentity(row.locator);
-              listed[source.id]!.add(identity);
-              if (candidates[identity] case final candidate?) {
-                candidates[identity] = candidate.listedBy(source.id);
-                continue;
-              }
-              final known = metadata[identity];
-              candidates[identity] = ReleaseCandidate(
-                candidateId: newId(),
-                sourceId: source.id,
-                sourceName: source.name,
-                release: known == null ? row : row.enrich(known),
-                subjectId: subjectId,
-                episodeId: episodeId,
-                coverUrl: coverUrl,
-              );
-            }
-            succeeded = true;
-          } on Object catch (e) {
-            failures[source.id] = e;
-            state = progress[source.id]!;
-            state = state.copyWith(
-              failed: state.failed + 1,
-              message: errorMessage(e),
-            );
-            progress[source.id] = state;
-          } finally {
-            state = progress[source.id]!;
-            final completed = state.completed + 1;
-            progress[source.id] = state.copyWith(
-              completed: completed,
-              resultCount: listed[source.id]!.length,
-              status: completed < state.total
-                  ? null
-                  : state.failed == 0
-                  ? SearchStatus.ready
-                  : state.failed == state.total
-                  ? SearchStatus.error
-                  : SearchStatus.partial,
-            );
-            // The Sources page and sidebar learn how the index did once
-            // every keyword answered.
-            if (completed == state.total && current()) {
-              if (state.failed < state.total) {
-                registry.succeeded(source.id);
-              } else {
-                registry.failed(source.id, failures[source.id]!);
-              }
-            }
-            emit();
-          }
-          if (succeeded && includeMetadata) await enrich(source, name);
+          if (!run.current()) return;
+          final succeeded = await run.searchKeyword(source, name);
+          if (succeeded && includeMetadata) await run.enrich(source, name);
         }),
       ),
     );
     cancel?.throwIfCancelled();
-    return snapshot();
+    return run.snapshot();
   }
 
   Future<DownloadTask> enqueue(
@@ -187,15 +69,17 @@ class ReleaseSearch {
     RequestCancellation? cancel,
   }) async {
     final release = candidate.release;
-    episodeId ??= candidate.episodeId;
+    final context = TaskContext(
+      subjectId: candidate.subjectId,
+      episodeId: episodeId ?? candidate.episodeId,
+      coverUrl: candidate.coverUrl,
+      releaseGroups: release.releaseGroups,
+    );
     if (release.locator.startsWith('magnet:')) {
       return await downloads.addMagnet(
         release.locator,
         method: method,
-        subjectId: candidate.subjectId,
-        episodeId: episodeId,
-        coverUrl: candidate.coverUrl,
-        releaseGroups: release.releaseGroups,
+        context: context,
       );
     }
     final bytes = await api.bytes(
@@ -209,10 +93,7 @@ class ReleaseSearch {
       bytes,
       release.title,
       method: method,
-      subjectId: candidate.subjectId,
-      episodeId: episodeId,
-      coverUrl: candidate.coverUrl,
-      releaseGroups: release.releaseGroups,
+      context: context,
     );
   }
 }
@@ -226,4 +107,171 @@ bool _mentions(String title, String keyword) {
       .split(RegExp(r'\s+'))
       .where((e) => e.isNotEmpty)
       .every(text.contains);
+}
+
+/// One [ReleaseSearch.search]: its sources' progress and the candidates
+/// found so far.
+class _ReleaseSearchRun {
+  _ReleaseSearchRun(
+    this.registry,
+    this.keywords, {
+    required this.subject,
+    required this.episodeId,
+    required this.onUpdate,
+    required this.cancel,
+  }) : sources = registry.usableOf(SourceKind.torrent) {
+    for (final source in sources) {
+      progress[source.id] = SourceProgress(
+        sourceId: source.id,
+        sourceName: source.name,
+        total: keywords.length,
+      );
+      listed[source.id] = <String>{};
+    }
+  }
+
+  final SourceRegistry registry;
+  final List<String> keywords;
+  final Subject subject;
+  final int? episodeId;
+  final void Function(ReleaseSearchResult)? onUpdate;
+  final RequestCancellation? cancel;
+  final List<SourceInstance> sources;
+  final progress = <String, SourceProgress>{};
+
+  // One candidate per torrent, whichever sites list it; each site counts
+  // the torrents it lists.
+  final candidates = <String, ReleaseCandidate>{};
+  final listed = <String, Set<String>>{};
+  final metadata = <String, TorrentRelease>{};
+  final pages = <Uri, Future<String>>{};
+  final failures = <String, Object>{};
+
+  bool current() => cancel?.isCancelled != true;
+
+  ReleaseSearchResult snapshot() => ReleaseSearchResult(
+    candidates: candidates.values.toList(),
+    sources: progress.values.toList(),
+  );
+
+  void emit() {
+    if (current()) onUpdate?.call(snapshot());
+  }
+
+  ReleaseCandidate _found(SourceInstance source, TorrentRelease release) =>
+      ReleaseCandidate(
+        candidateId: newId(),
+        sourceId: source.id,
+        sourceName: source.name,
+        release: release,
+        subjectId: subject.id,
+        episodeId: episodeId,
+        coverUrl: subject.coverUrl,
+      );
+
+  /// Searches [source] for [name]; true when its feed answered.
+  Future<bool> searchKeyword(SourceInstance source, String name) async {
+    try {
+      final rows = await registry
+          .torrent(source.id)
+          .search(name, cancel: cancel);
+      if (!current()) return false;
+      _addListed(source, rows);
+      return true;
+    } on Object catch (e) {
+      failures[source.id] = e;
+      final state = progress[source.id]!;
+      progress[source.id] = state.copyWith(
+        failed: state.failed + 1,
+        message: errorMessage(e),
+      );
+      return false;
+    } finally {
+      _completeKeyword(source);
+    }
+  }
+
+  void _addListed(SourceInstance source, List<TorrentRelease> rows) {
+    for (final row in rows) {
+      final identity = torrentIdentity(row.locator);
+      listed[source.id]!.add(identity);
+      if (candidates[identity] case final candidate?) {
+        candidates[identity] = candidate.listedBy(source.id);
+        continue;
+      }
+      final known = metadata[identity];
+      candidates[identity] = _found(
+        source,
+        known == null ? row : row.enrich(known),
+      );
+    }
+  }
+
+  void _completeKeyword(SourceInstance source) {
+    final state = progress[source.id]!;
+    final completed = state.completed + 1;
+    progress[source.id] = state.copyWith(
+      completed: completed,
+      resultCount: listed[source.id]!.length,
+      status: completed < state.total
+          ? null
+          : state.failed == 0
+          ? SearchStatus.ready
+          : state.failed == state.total
+          ? SearchStatus.error
+          : SearchStatus.partial,
+    );
+    // The Sources page and sidebar learn how the index did once
+    // every keyword answered.
+    if (completed == state.total && current()) {
+      if (state.failed < state.total) {
+        registry.succeeded(source.id);
+      } else {
+        registry.failed(source.id, failures[source.id]!);
+      }
+    }
+    emit();
+  }
+
+  Future<void> enrich(SourceInstance source, String name) async {
+    try {
+      await for (final rows
+          in registry
+              .torrent(source.id)
+              .metadata(name, pages: pages, cancel: cancel)) {
+        if (!current()) return;
+        _addMetadata(source, name, rows);
+        emit();
+      }
+    } on Object catch (_) {
+      // Optional site metadata must never discard usable RSS downloads.
+      if (current()) {
+        progress[source.id] = progress[source.id]!.copyWith(
+          metadataMessage: '部分字幕组信息暂不可用',
+        );
+        emit();
+      }
+    }
+  }
+
+  void _addMetadata(
+    SourceInstance source,
+    String name,
+    List<TorrentRelease> rows,
+  ) {
+    for (final row in rows) {
+      final identity = torrentIdentity(row.locator);
+      metadata[identity] = row;
+      final candidate = candidates[identity];
+      if (candidate != null) {
+        listed[source.id]!.add(identity);
+        candidates[identity] = candidate
+            .listedBy(source.id)
+            .withRelease(candidate.release.enrich(row));
+      } else if (_mentions(row.title, name)) {
+        listed[source.id]!.add(identity);
+        candidates[identity] = _found(source, row);
+      }
+    }
+  }
 }

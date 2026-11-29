@@ -102,16 +102,6 @@ class _ImageViewerState extends State<_ImageViewer> {
   @override
   Widget build(BuildContext context) {
     final original = widget.original;
-    Widget button(String tooltip, IconData icon, VoidCallback onPressed) =>
-        IconButton(
-          tooltip: tooltip,
-          style: IconButton.styleFrom(
-            backgroundColor: Colors.black.withValues(alpha: .45),
-            foregroundColor: Colors.white,
-          ),
-          onPressed: onPressed,
-          icon: Icon(icon, size: 18),
-        );
     return Dialog(
       clipBehavior: Clip.antiAlias,
       insetPadding: const EdgeInsets.all(Gap.xl),
@@ -140,36 +130,7 @@ class _ImageViewerState extends State<_ImageViewer> {
                         ),
                       ),
                     ),
-                    if (original != null)
-                      CachedImage(
-                        url: original,
-                        fit: BoxFit.contain,
-                        frameBuilder: (context, child, frame, synchronous) =>
-                            Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                AnimatedOpacity(
-                                  opacity: frame == null ? 0 : 1,
-                                  duration: synchronous
-                                      ? Duration.zero
-                                      : motionDuration(context, 240),
-                                  curve: Curves.easeOut,
-                                  child: child,
-                                ),
-                                if (frame == null)
-                                  const Align(
-                                    alignment: Alignment.bottomCenter,
-                                    child: LinearProgressIndicator(
-                                      minHeight: 2,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                        errorBuilder: (_, _, _) => const Align(
-                          alignment: Alignment.bottomCenter,
-                          child: _ViewerNote('原图加载失败'),
-                        ),
-                      ),
+                    if (original != null) _OriginalImage(original),
                   ],
                 ),
               ),
@@ -182,12 +143,16 @@ class _ImageViewerState extends State<_ImageViewer> {
                 spacing: Gap.xs,
                 children: [
                   if (widget.browsable)
-                    button(
+                    _ViewerButton(
                       '在浏览器打开',
                       Icons.open_in_new,
                       () => openExternal(context, widget.address),
                     ),
-                  button('关闭', Icons.close, () => Navigator.pop(context)),
+                  _ViewerButton(
+                    '关闭',
+                    Icons.close,
+                    () => Navigator.pop(context),
+                  ),
                 ],
               ),
             ),
@@ -196,6 +161,56 @@ class _ImageViewerState extends State<_ImageViewer> {
       ),
     );
   }
+}
+
+/// A larger rendition laid over the picture, fading in once loaded.
+class _OriginalImage extends StatelessWidget {
+  const _OriginalImage(this.url);
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => CachedImage(
+    url: url,
+    fit: BoxFit.contain,
+    frameBuilder: (context, child, frame, synchronous) => Stack(
+      fit: StackFit.expand,
+      children: [
+        AnimatedOpacity(
+          opacity: frame == null ? 0 : 1,
+          duration: synchronous ? Duration.zero : motionDuration(context, 240),
+          curve: Curves.easeOut,
+          child: child,
+        ),
+        if (frame == null)
+          const Align(
+            alignment: Alignment.bottomCenter,
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+      ],
+    ),
+    errorBuilder: (_, _, _) => const Align(
+      alignment: Alignment.bottomCenter,
+      child: _ViewerNote('原图加载失败'),
+    ),
+  );
+}
+
+class _ViewerButton extends StatelessWidget {
+  const _ViewerButton(this.tooltip, this.icon, this.onPressed);
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    style: IconButton.styleFrom(
+      backgroundColor: Colors.black.withValues(alpha: .45),
+      foregroundColor: Colors.white,
+    ),
+    onPressed: onPressed,
+    icon: Icon(icon, size: 18),
+  );
 }
 
 /// A line over the picture, readable on any picture.

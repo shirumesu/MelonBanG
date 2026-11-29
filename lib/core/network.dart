@@ -31,14 +31,12 @@ extension AbortableSend on http.Client {
     required Duration timeout,
     required String message,
     Map<String, String> headers = const {},
-    String? body,
   }) {
     final request = http.AbortableRequest(
       method,
       uri,
       abortTrigger: abort.future,
     )..headers.addAll(headers);
-    if (body != null) request.body = body;
     return send(request).timeout(
       timeout,
       onTimeout: () {
@@ -429,45 +427,16 @@ class ApiClient {
       final queue = _hosts.putIfAbsent(uri.host, _HostRequests.new);
       final started = Completer<void>();
       final receiving = queue
-          .run(() async {
+          .run(() {
             started.complete();
-            for (var attempt = 0; ; attempt++) {
-              if (abort.isCompleted) throw const RequestCancelled();
-              final request = _request(
-                uri,
-                abort: abort,
-                method: method,
-                body: body,
-                headers: headers,
-              );
-              try {
-                return await client.send(request).then(read);
-              } on HandshakeException {
-                // Some networks reset a few percent of new TLS connections
-                // (measured ~2% to api.bgm.tv); the request was never sent and
-                // a fresh connection succeeds.
-                if (attempt > 0) rethrow;
-              } catch (error) {
-                // A read dropped midway or a gateway briefly down usually
-                // answers a second try; writes are never repeated.
-                final transient = switch (error) {
-                  SocketException() || http.ClientException() => true,
-                  ApiException(:final status) => const {
-                    502,
-                    503,
-                    504,
-                  }.contains(status),
-                  _ => false,
-                };
-                if (attempt > 0 ||
-                    !transient ||
-                    abort.isCompleted ||
-                    (method != 'GET' && method != 'HEAD')) {
-                  rethrow;
-                }
-                await Future<void>.delayed(const Duration(milliseconds: 600));
-              }
-            }
+            return _sendRetrying(
+              uri,
+              abort,
+              read: read,
+              method: method,
+              body: body,
+              headers: headers,
+            );
           })
           .whenComplete(() {
             if (queue.active == 0 && identical(_hosts[uri.host], queue)) {
@@ -493,6 +462,50 @@ class ApiClient {
       _active.remove(abort);
     }
   }
+
+  Future<T> _sendRetrying<T>(
+    Uri uri,
+    Completer<void> abort, {
+    required Future<T> Function(http.StreamedResponse) read,
+    required String method,
+    required Object? body,
+    required Map<String, String> headers,
+  }) async {
+    for (var attempt = 0; ; attempt++) {
+      if (abort.isCompleted) throw const RequestCancelled();
+      final request = _request(
+        uri,
+        abort: abort,
+        method: method,
+        body: body,
+        headers: headers,
+      );
+      try {
+        return await client.send(request).then(read);
+      } on HandshakeException {
+        // Some networks reset a few percent of new TLS connections
+        // (measured ~2% to api.bgm.tv); the request was never sent and
+        // a fresh connection succeeds.
+        if (attempt > 0) rethrow;
+      } catch (error) {
+        if (attempt > 0 ||
+            !_transient(error) ||
+            abort.isCompleted ||
+            (method != 'GET' && method != 'HEAD')) {
+          rethrow;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+      }
+    }
+  }
+
+  /// A read dropped midway or a gateway briefly down usually answers a
+  /// second try; writes are never repeated.
+  static bool _transient(Object error) => switch (error) {
+    SocketException() || http.ClientException() => true,
+    ApiException(:final status) => const {502, 503, 504}.contains(status),
+    _ => false,
+  };
 
   Future<dynamic> json(
     Uri uri, {

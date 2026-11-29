@@ -120,62 +120,101 @@ class DanmakuController extends ChangeNotifier {
     await Future.wait([
       for (final source in sources)
         if (source.enabled && (only == null || source.id == only))
-          _load(source.id, () async {
-            final provider = repository.matcher(source.id);
-            if (provider.unconfigured case final reason?) {
-              throw DanmakuUnmatched(reason);
-            }
-            Future<_Loaded> load(String locator, {String? followed}) async =>
-                (locator, await provider.load(locator), followed);
-            final saved = current.matchKey == null
-                ? null
-                : await repository.savedLocator(current.matchKey!, source.id);
-            if (saved != null) return await load(saved);
-            if (current.embedded case (final id, final locator)
-                when id == source.id) {
-              return await load(locator);
-            }
-            // A stream opened on its own names neither an episode nor a
-            // file to match by.
-            if (current.subjectId == null && current.path == null) {
-              throw const DanmakuUnmatched('这个视频没有对应的剧集，可以在这里手动匹配');
-            }
-            String? missed;
-            if ((provider, current.subjectId) case (
-              final DanmakuFollower follower,
-              final subjectId?,
-            )) {
-              if (await repository.followed(subjectId, source.id)
-                  case (final locator, final from)?) {
-                final ep = await query.episode();
-                if (!ep.special) {
-                  final to = ep.number;
-                  if (to == from) return await load(locator);
-                  DanmakuCandidate? row;
-                  try {
-                    row = await follower.follow(locator, from, to);
-                  } on Object catch (_) {
-                    // The video picked before may be gone; matching on its
-                    // own can still find this episode.
-                  }
-                  if (row != null) {
-                    return await load(row.locator!, followed: row.title);
-                  }
-                  final fromLabel = from % 1 == 0 ? from.toInt() : from;
-                  final toLabel = to % 1 == 0 ? to.toInt() : to;
-                  missed = '之前为第 $fromLabel 集选的视频里没有找到唯一的第 $toLabel 集，请手动匹配';
-                }
-              }
-            }
-            final match = await provider.match(query);
-            if (match.locator case final locator?) return await load(locator);
-            throw _NoMatch(
-              missed != null && match.candidates.isEmpty
-                  ? DanmakuMatch.none(missed)
-                  : match,
-            );
-          }),
+          _load(source.id, () => _autoLoad(source.id, current, query)),
     ]);
+  }
+
+  Future<_Loaded> _autoLoad(
+    String sourceId,
+    DanmakuTarget current,
+    DanmakuQuery query,
+  ) async {
+    final provider = repository.matcher(sourceId);
+    if (provider.unconfigured case final reason?) {
+      throw DanmakuUnmatched(reason);
+    }
+    Future<_Loaded> load(String locator, {String? followed}) async =>
+        (locator, await provider.load(locator), followed);
+    final saved = current.matchKey == null
+        ? null
+        : await repository.savedLocator(current.matchKey!, sourceId);
+    if (saved != null) return await load(saved);
+    if (current.embedded case (final id, final locator) when id == sourceId) {
+      return await load(locator);
+    }
+    // A stream opened on its own names neither an episode nor a
+    // file to match by.
+    if (current.subjectId == null && current.path == null) {
+      throw const DanmakuUnmatched('这个视频没有对应的剧集，可以在这里手动匹配');
+    }
+    final (:loaded, :missed) = await _follow(
+      provider,
+      sourceId,
+      current,
+      query,
+      load,
+    );
+    if (loaded != null) return loaded;
+    final match = await provider.match(query);
+    if (match.locator case final locator?) return await load(locator);
+    throw _NoMatch(
+      missed != null && match.candidates.isEmpty
+          ? DanmakuMatch.none(missed)
+          : match,
+    );
+  }
+
+  /// The episode following one picked for another episode of the subject:
+  /// loaded, or why that video holds no such episode.
+  Future<_Followed> _follow(
+    DanmakuMatcher provider,
+    String sourceId,
+    DanmakuTarget current,
+    DanmakuQuery query,
+    Future<_Loaded> Function(String locator, {String? followed}) load,
+  ) async {
+    if ((provider, current.subjectId) case (
+      final DanmakuFollower follower,
+      final subjectId?,
+    )) {
+      if (await repository.followed(subjectId, sourceId)
+          case (final locator, final from)?) {
+        final ep = await query.episode();
+        if (!ep.special) {
+          return await _followTo(follower, locator, from, ep.number, load);
+        }
+      }
+    }
+    return (loaded: null, missed: null);
+  }
+
+  Future<_Followed> _followTo(
+    DanmakuFollower follower,
+    String locator,
+    double from,
+    double to,
+    Future<_Loaded> Function(String locator, {String? followed}) load,
+  ) async {
+    if (to == from) return (loaded: await load(locator), missed: null);
+    DanmakuCandidate? row;
+    try {
+      row = await follower.follow(locator, from, to);
+    } on Object catch (_) {
+      // The video picked before may be gone; matching on its
+      // own can still find this episode.
+    }
+    if (row != null) {
+      return (
+        loaded: await load(row.locator!, followed: row.title),
+        missed: null,
+      );
+    }
+    final fromLabel = from % 1 == 0 ? from.toInt() : from;
+    final toLabel = to % 1 == 0 ? to.toInt() : to;
+    return (
+      loaded: null,
+      missed: '之前为第 $fromLabel 集选的视频里没有找到唯一的第 $toLabel 集，请手动匹配',
+    );
   }
 
   /// Loads a chosen locator and remembers it for this media and, by episode
@@ -201,57 +240,19 @@ class DanmakuController extends ChangeNotifier {
     if (subjectId == null || rows.every((row) => row.site == null)) {
       return rows;
     }
-    final Subject subject;
-    try {
-      subject = await repository.catalog.subject(subjectId);
-    } on Object catch (_) {
-      return rows; // Unchecked rows beat none while the catalogue is away.
-    }
+    final subject = await repository.catalog.subject(subjectId);
     final episode = subject.episodes
         .where((episode) => episode.id == target!.episodeId)
         .firstOrNull;
-    final names = {title, ...resourceNames(subject)};
-    // Uploads with few comments (under 200 is a few a minute), or naming
-    // only other episodes (第7话 while the second plays), add little to
-    // this one; an upload looked up by its own identifier stays.
-    bool idle(SourceSubject site) =>
-        site.choosePart &&
-        !site.direct &&
-        ((site.danmakuCount ?? minUploadComments) < minUploadComments ||
-            (episode != null && uploadNamesEpisode(site.title, episode) == 2));
-    final kept = [
-      for (final row in rows)
-        if (row.site == null ||
-            (siteMatches(subject, episode, row.site!, names) &&
-                !idle(row.site!)))
-          row,
-    ];
-    // Uploads follow the other rows: first those whose titles name this
-    // episode, then by comments per episode they span, so a full-season
-    // compilation is not ranked by its whole count.
-    final length = episodeLength(subject, episode);
-    double perEpisode(SourceSubject site) {
-      final count = site.danmakuCount ?? 0;
-      final duration = site.durationSeconds;
-      final episodes = length == null || duration == null || duration <= 0
-          ? 1
-          : max(1, (duration / length).round());
-      return count / episodes;
-    }
-
-    final uploads = kept.where((row) => row.site?.choosePart ?? false).toList()
-      ..sort((a, b) {
-        if (episode != null) {
-          final named =
-              uploadNamesEpisode(a.title, episode) -
-              uploadNamesEpisode(b.title, episode);
-          if (named != 0) return named;
-        }
-        return perEpisode(b.site!).compareTo(perEpisode(a.site!));
-      });
+    final kept = _offeredRows(
+      rows,
+      subject,
+      episode,
+      names: {title, ...resourceNames(subject)},
+    );
     return [
       ...kept.where((row) => !(row.site?.choosePart ?? false)),
-      ...uploads,
+      ..._rankedUploads(kept, subject, episode),
     ];
   }
 
@@ -589,8 +590,62 @@ class DanmakuController extends ChangeNotifier {
 
 /// A load's locator, comments and, when carried over, the episode's title.
 typedef _Loaded = (String, List<DanmakuComment>, String?);
+typedef _Followed = ({_Loaded? loaded, String? missed});
 
 class _NoMatch implements Exception {
   const _NoMatch(this.match);
   final DanmakuMatch match;
+}
+
+// Uploads with few comments (under 200 is a few a minute), or naming
+// only other episodes (第7话 while the second plays), add little to
+// this one; an upload looked up by its own identifier stays.
+List<DanmakuCandidate> _offeredRows(
+  List<DanmakuCandidate> rows,
+  Subject subject,
+  Episode? episode, {
+  required Set<String> names,
+}) {
+  bool idle(SourceSubject site) =>
+      site.choosePart &&
+      !site.direct &&
+      ((site.danmakuCount ?? DanmakuController.minUploadComments) <
+              DanmakuController.minUploadComments ||
+          (episode != null && uploadNamesEpisode(site.title, episode) == 2));
+  return [
+    for (final row in rows)
+      if (row.site == null ||
+          (siteMatches(subject, episode, row.site!, names) && !idle(row.site!)))
+        row,
+  ];
+}
+
+// Uploads follow the other rows: first those whose titles name this
+// episode, then by comments per episode they span, so a full-season
+// compilation is not ranked by its whole count.
+List<DanmakuCandidate> _rankedUploads(
+  List<DanmakuCandidate> kept,
+  Subject subject,
+  Episode? episode,
+) {
+  final length = episodeLength(subject, episode);
+  double perEpisode(SourceSubject site) {
+    final count = site.danmakuCount ?? 0;
+    final duration = site.durationSeconds;
+    final episodes = length == null || duration == null || duration <= 0
+        ? 1
+        : max(1, (duration / length).round());
+    return count / episodes;
+  }
+
+  return kept.where((row) => row.site?.choosePart ?? false).toList()
+    ..sort((a, b) {
+      if (episode != null) {
+        final named =
+            uploadNamesEpisode(a.title, episode) -
+            uploadNamesEpisode(b.title, episode);
+        if (named != 0) return named;
+      }
+      return perEpisode(b.site!).compareTo(perEpisode(a.site!));
+    });
 }

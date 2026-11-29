@@ -14,29 +14,39 @@ import '../core/theme.dart';
 /// episodes it holds and those already added from it.
 typedef BatchVersion = ({Set<int> available, Set<int> added});
 
-/// Lets the user pick the episodes of one resource to download, by range
-/// text (`1-3, 5, 8-12`) or by cells; Shift-click selects a run. A resource
-/// in several [versions] offers them by name, starting at [version].
-/// Returns the chosen version and episodes in order, or null when
-/// cancelled.
+/// A resource to download episodes of: its name and source, the subject's
+/// episodes and the versions it comes in.
+class ResourceBatch {
+  const ResourceBatch({
+    required this.title,
+    required this.source,
+    required this.episodes,
+    required this.versions,
+    this.version,
+    this.cached = const {},
+  });
+  final String title;
+  final String source;
+  final List<Episode> episodes;
+  final Map<String, BatchVersion> versions;
+
+  /// The version offered first; null for the first of [versions].
+  final String? version;
+
+  /// Episodes with a cache task from elsewhere.
+  final Set<int> cached;
+}
+
+/// Lets the user pick the episodes of [batch] to download, by range text
+/// (`1-3, 5, 8-12`) or by cells; Shift-click selects a run. A resource in
+/// several versions offers them by name, starting at its version. Returns
+/// the chosen version and episodes in order, or null when cancelled.
 Future<(String, List<Episode>)?> showResourceBatchDialog(
-  BuildContext context, {
-  required String title,
-  required String source,
-  required List<Episode> episodes,
-  required Map<String, BatchVersion> versions,
-  String? version,
-  Set<int> cached = const {},
-}) => showMelonDialog<(String, List<Episode>)>(
+  BuildContext context,
+  ResourceBatch batch,
+) => showMelonDialog<(String, List<Episode>)>(
   context: context,
-  builder: (_) => _BatchDialog(
-    title: title,
-    source: source,
-    episodes: episodes,
-    versions: versions,
-    version: version ?? versions.keys.first,
-    cached: cached,
-  ),
+  builder: (_) => _BatchDialog(batch),
 );
 
 /// `1–5, 7, 9–12` for episode numbers.
@@ -58,22 +68,8 @@ String episodeSpans(Iterable<double> numbers) {
 }
 
 class _BatchDialog extends StatefulWidget {
-  const _BatchDialog({
-    required this.title,
-    required this.source,
-    required this.episodes,
-    required this.versions,
-    required this.version,
-    required this.cached,
-  });
-  final String title;
-  final String source;
-  final String version;
-  final List<Episode> episodes;
-  final Map<String, BatchVersion> versions;
-
-  /// Episodes with a cache task from elsewhere.
-  final Set<int> cached;
+  const _BatchDialog(this.batch);
+  final ResourceBatch batch;
 
   @override
   State<_BatchDialog> createState() => _BatchDialogState();
@@ -81,15 +77,16 @@ class _BatchDialog extends StatefulWidget {
 
 class _BatchDialogState extends State<_BatchDialog> {
   final range = TextEditingController();
-  late String version = widget.version;
+  ResourceBatch get batch => widget.batch;
+  late String version = batch.version ?? batch.versions.keys.first;
   late final Set<int> selected;
   int? anchor;
 
-  BatchVersion get current => widget.versions[version]!;
+  BatchVersion get current => batch.versions[version]!;
 
   /// Episodes that can be chosen, in order.
   List<Episode> get choices => [
-    for (final episode in widget.episodes)
+    for (final episode in batch.episodes)
       if (current.available.contains(episode.id) &&
           !current.added.contains(episode.id))
         episode,
@@ -100,7 +97,7 @@ class _BatchDialogState extends State<_BatchDialog> {
     super.initState();
     selected = {
       for (final episode in choices)
-        if (!widget.cached.contains(episode.id)) episode.id,
+        if (!batch.cached.contains(episode.id)) episode.id,
     };
     writeRange();
   }
@@ -114,7 +111,7 @@ class _BatchDialogState extends State<_BatchDialog> {
     selected
       ..retainWhere(now.contains)
       ..addAll(
-        now.where((id) => !before.contains(id) && !widget.cached.contains(id)),
+        now.where((id) => !before.contains(id) && !batch.cached.contains(id)),
       );
     anchor = null;
     writeRange();
@@ -199,89 +196,9 @@ class _BatchDialogState extends State<_BatchDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
     final count = selected.length;
     final choices = this.choices;
-    Widget cell(Episode episode) {
-      final id = episode.id;
-      final held = current.available.contains(id);
-      final added = current.added.contains(id);
-      final on = selected.contains(id);
-      final cached = widget.cached.contains(id);
-      final (background, foreground, border) = on
-          ? (scheme.primary, scheme.onPrimary, scheme.primary)
-          : added
-          ? (
-              scheme.primaryContainer,
-              scheme.onPrimaryContainer,
-              scheme.primaryContainer,
-            )
-          : held
-          ? (Colors.transparent, scheme.onSurfaceVariant, scheme.outlineVariant)
-          : (
-              scheme.surfaceContainerHigh,
-              scheme.onSurfaceVariant.withValues(alpha: .4),
-              scheme.surfaceContainerHigh,
-            );
-      return Tooltip(
-        message: !held
-            ? '这个资源没有${episode.label}'
-            : added
-            ? '已加入缓存'
-            : cached
-            ? '已有其他缓存'
-            : episode.label,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: badgeBorderRadius,
-            onTap: held && !added ? () => toggle(episode) : null,
-            child: AnimatedContainer(
-              duration: motionDuration(context, 120),
-              width: 44,
-              height: 30,
-              decoration: BoxDecoration(
-                color: background,
-                borderRadius: badgeBorderRadius,
-                border: Border.all(color: border),
-              ),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (added)
-                    Icon(Icons.check_rounded, size: 15, color: foreground)
-                  else
-                    Text(
-                      episode.number,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: FontSize.small,
-                        color: foreground,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  if (cached && !added)
-                    Positioned(
-                      top: 3,
-                      right: 3,
-                      child: Container(
-                        width: 5,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: on ? scheme.onPrimary : sky,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
     return AlertDialog(
       title: const Row(
         children: [
@@ -296,64 +213,9 @@ class _BatchDialogState extends State<_BatchDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: FontSize.body,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(widget.source, style: small),
-            if (widget.versions.length > 1) ...[
-              const SizedBox(height: Gap.md),
-              Row(
-                children: [
-                  Text('版本', style: small),
-                  const SizedBox(width: Gap.md),
-                  Flexible(
-                    child: SizedBox(
-                      width: 116.0 * widget.versions.length,
-                      child: MelonSegmentedControl<String>(
-                        options: {
-                          for (final name in widget.versions.keys) name: name,
-                        },
-                        value: version,
-                        onChanged: choose,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ..._heading(small),
             const SizedBox(height: Gap.lg),
-            TextField(
-              controller: range,
-              autofocus: true,
-              onChanged: readRange,
-              decoration: InputDecoration(
-                prefixText: '集数  ',
-                hintText: '如 1-3, 5, 8-12',
-                suffixIcon: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      onPressed: count == choices.length
-                          ? null
-                          : () => selectAll(true),
-                      child: const Text('全选'),
-                    ),
-                    TextButton(
-                      onPressed: count == 0 ? null : () => selectAll(false),
-                      child: const Text('清空'),
-                    ),
-                    const SizedBox(width: Gap.xs),
-                  ],
-                ),
-              ),
-            ),
+            _rangeField(count: count, choosable: choices.length),
             const SizedBox(height: Gap.md),
             ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 248),
@@ -363,7 +225,7 @@ class _BatchDialogState extends State<_BatchDialog> {
                     spacing: Gap.sm,
                     runSpacing: Gap.sm,
                     children: [
-                      for (final episode in widget.episodes) cell(episode),
+                      for (final episode in batch.episodes) _cell(episode),
                     ],
                   ),
                 ),
@@ -390,6 +252,175 @@ class _BatchDialogState extends State<_BatchDialog> {
           child: Text(count == 0 ? '下载' : '下载 $count 话'),
         ),
       ],
+    );
+  }
+
+  /// The resource's name and source, with its versions when several.
+  List<Widget> _heading(TextStyle? small) => [
+    Text(
+      batch.title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        fontSize: FontSize.body,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    const SizedBox(height: 2),
+    Text(batch.source, style: small),
+    if (batch.versions.length > 1) ...[
+      const SizedBox(height: Gap.md),
+      Row(
+        children: [
+          Text('版本', style: small),
+          const SizedBox(width: Gap.md),
+          Flexible(
+            child: SizedBox(
+              width: 116.0 * batch.versions.length,
+              child: MelonSegmentedControl<String>(
+                options: {for (final name in batch.versions.keys) name: name},
+                value: version,
+                onChanged: choose,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ],
+  ];
+
+  Widget _rangeField({required int count, required int choosable}) => TextField(
+    controller: range,
+    autofocus: true,
+    onChanged: readRange,
+    decoration: InputDecoration(
+      prefixText: '集数  ',
+      hintText: '如 1-3, 5, 8-12',
+      suffixIcon: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: count == choosable ? null : () => selectAll(true),
+            child: const Text('全选'),
+          ),
+          TextButton(
+            onPressed: count == 0 ? null : () => selectAll(false),
+            child: const Text('清空'),
+          ),
+          const SizedBox(width: Gap.xs),
+        ],
+      ),
+    ),
+  );
+
+  Widget _cell(Episode episode) {
+    final id = episode.id;
+    final held = current.available.contains(id);
+    final added = current.added.contains(id);
+    return _EpisodeCell(
+      episode: episode,
+      held: held,
+      added: added,
+      on: selected.contains(id),
+      cached: batch.cached.contains(id),
+      onTap: held && !added ? () => toggle(episode) : null,
+    );
+  }
+}
+
+/// One episode's cell: selected, already added, held by the resource or
+/// not; a dot marks a cache task from elsewhere.
+class _EpisodeCell extends StatelessWidget {
+  const _EpisodeCell({
+    required this.episode,
+    required this.held,
+    required this.added,
+    required this.on,
+    required this.cached,
+    required this.onTap,
+  });
+  final Episode episode;
+  final bool held;
+  final bool added;
+  final bool on;
+  final bool cached;
+  final VoidCallback? onTap;
+
+  (Color, Color, Color) _colors(ColorScheme scheme) => on
+      ? (scheme.primary, scheme.onPrimary, scheme.primary)
+      : added
+      ? (
+          scheme.primaryContainer,
+          scheme.onPrimaryContainer,
+          scheme.primaryContainer,
+        )
+      : held
+      ? (Colors.transparent, scheme.onSurfaceVariant, scheme.outlineVariant)
+      : (
+          scheme.surfaceContainerHigh,
+          scheme.onSurfaceVariant.withValues(alpha: .4),
+          scheme.surfaceContainerHigh,
+        );
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (background, foreground, border) = _colors(scheme);
+    return Tooltip(
+      message: !held
+          ? '这个资源没有${episode.label}'
+          : added
+          ? '已加入缓存'
+          : cached
+          ? '已有其他缓存'
+          : episode.label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: badgeBorderRadius,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: motionDuration(context, 120),
+            width: 44,
+            height: 30,
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: badgeBorderRadius,
+              border: Border.all(color: border),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (added)
+                  Icon(Icons.check_rounded, size: 15, color: foreground)
+                else
+                  Text(
+                    episode.number,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: FontSize.small,
+                      color: foreground,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                if (cached && !added)
+                  Positioned(
+                    top: 3,
+                    right: 3,
+                    child: Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: on ? scheme.onPrimary : sky,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

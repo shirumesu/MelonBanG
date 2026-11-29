@@ -682,33 +682,22 @@ class SubscriptionController extends ChangeNotifier {
     final revisions = preferences.revisions;
     final groups = preferredGroups();
     final held = _held(subscription, subject);
-    var replaceable = <int, String>{};
-    if (revisions == RevisionPolicy.replaceUnwatched) {
-      try {
-        final progress = await tracking.withProgress(subject);
-        replaceable = {
-          for (final episode in progress.episodes)
-            if (!episode.watched)
-              if (subscription.ledger[episode.id] case final entry?
-                  when !entry.revision && !entry.online && entry.taskId != null)
-                episode.id: entry.title,
-        };
-      } on Object catch (e) {
-        if (e is! StateError) rethrow;
-        // The account switched during the read: nothing counts as unwatched.
-      }
-    }
+    final replaceable = revisions == RevisionPolicy.replaceUnwatched
+        ? await _replaceable(subscription, subject)
+        : <int, String>{};
     final judged = judgeReleases(
       subject: subject,
       filter: subscription.filter,
       preferredGroups: groups,
       aired: airedAt,
       candidates: candidates,
-      wanted: (episode) => _wanted(subscription, subject, episode),
-      revisions: revisions,
-      held: held,
-      replaceable: replaceable,
-      known: {for (final entry in subscription.ledger.values) entry.identity},
+      needs: CachingNeeds(
+        wanted: (episode) => _wanted(subscription, subject, episode),
+        revisions: revisions,
+        held: held,
+        replaceable: replaceable,
+        known: {for (final entry in subscription.ledger.values) entry.identity},
+      ),
     );
     // Skipped files are told once per episode, with their reasons.
     final skipped = <Episode?, List<String>>{};
@@ -730,58 +719,10 @@ class SubscriptionController extends ChangeNotifier {
       }
       final episode = judgement.episode;
       if (judgement.download && episode != null) {
-        final previous = subscription.ledger[episode.id];
-        try {
-          final task = await releases.enqueue(
-            judgement.candidate,
-            method: preferences.method,
-            episodeId: episode.id,
-          );
-          final title = judgement.candidate.release.title;
-          subscription.ledger[episode.id] = LedgerEntry(
-            identity: judgement.identity,
-            title: title,
-            at: DateTime.now(),
-            taskId: task.id,
-            replaces: judgement.replaces ? previous?.taskId : null,
-            revision: releaseRevision(title),
-          );
-          started.add(episode);
-          subscription.judged(judgement.identity);
-          final info = judgement.info;
-          final group = info.sourceGroups.isNotEmpty
-              ? info.sourceGroups.join(' & ')
-              : info.credit ?? '';
-          subscription.note(
-            '${judgement.replaces ? '换成修正版' : '开始缓存'}${episode.label}'
-            '（${group.isEmpty ? title : group}）',
-            kind: SubscriptionEventKind.started,
-          );
-        } on Object catch (e) {
-          subscription.issue = '${episode.label}没能开始缓存：${errorMessage(e)}';
-          subscription.note(
-            subscription.issue!,
-            kind: SubscriptionEventKind.failed,
-          );
-        }
+        await _startRelease(subscription, judgement, episode, started);
         continue;
       }
-      if (!judgement.ours || !subscription.judged(judgement.identity)) continue;
-      // Releases of episodes before the subscription go unmentioned, and so
-      // do other groups' files when any group counts.
-      if (subscription.filter.anyGroup &&
-          const [
-            Verdict.filtered,
-            Verdict.duplicate,
-          ].contains(judgement.verdict)) {
-        continue;
-      }
-      final relevant = episode == null
-          ? (releasePublished(judgement.candidate.release.publishedAt)
-                    ?.isAfter(subscription.createdAt) ??
-                false)
-          : _wanted(subscription, subject, episode);
-      if (relevant) {
+      if (_noteworthy(subscription, subject, judgement)) {
         (skipped[episode] ??= []).add(judgement.reason);
       }
     }
@@ -800,38 +741,141 @@ class SubscriptionController extends ChangeNotifier {
     );
     for (final release in filling.values) {
       if (!_caching(subscription)) return (judged: judged, started: started);
-      final episode = release.episode;
-      try {
-        final task = await downloads.addOnline(
-          release.entry.ref,
-          title: release.title,
-          source: release.sourceLabel,
-          subjectId: subject.id,
-          episodeId: episode.id,
-          coverUrl: subject.coverUrl,
-        );
-        subscription.ledger[episode.id] = LedgerEntry(
-          identity: release.identity,
-          title: release.title,
-          at: DateTime.now(),
-          taskId: task.id,
-          online: true,
-        );
-        started.add(episode);
-        subscription.note(
-          '开始缓存${episode.label}（在线 · ${release.source.name}）',
-          kind: SubscriptionEventKind.started,
-        );
-      } on Object catch (e) {
-        subscription.issue = '${episode.label}没能开始缓存：${errorMessage(e)}';
-        subscription.note(
-          subscription.issue!,
-          kind: SubscriptionEventKind.failed,
-        );
-      }
+      await _startOnline(subscription, subject, release, started);
     }
     _checkFinished(subscription, subject);
     return (judged: judged, started: started);
+  }
+
+  /// The unwatched episodes [subscription] cached a group's first release
+  /// of, by the title of that file.
+  Future<Map<int, String>> _replaceable(
+    Subscription subscription,
+    Subject subject,
+  ) async {
+    try {
+      final progress = await tracking.withProgress(subject);
+      return {
+        for (final episode in progress.episodes)
+          if (!episode.watched)
+            if (subscription.ledger[episode.id] case final entry?
+                when !entry.revision && !entry.online && entry.taskId != null)
+              episode.id: entry.title,
+      };
+    } on Object catch (e) {
+      if (e is! StateError) rethrow;
+      // The account switched during the read: nothing counts as unwatched.
+      return {};
+    }
+  }
+
+  /// Starts caching [judgement]'s release as [episode], adding it to
+  /// [started], or notes why it could not.
+  Future<void> _startRelease(
+    Subscription subscription,
+    ReleaseJudgement judgement,
+    Episode episode,
+    List<Episode> started,
+  ) async {
+    final previous = subscription.ledger[episode.id];
+    try {
+      final task = await releases.enqueue(
+        judgement.candidate,
+        method: preferences.method,
+        episodeId: episode.id,
+      );
+      final title = judgement.candidate.release.title;
+      subscription.ledger[episode.id] = LedgerEntry(
+        identity: judgement.identity,
+        title: title,
+        at: DateTime.now(),
+        taskId: task.id,
+        replaces: judgement.replaces ? previous?.taskId : null,
+        revision: releaseRevision(title),
+      );
+      started.add(episode);
+      subscription.judged(judgement.identity);
+      final info = judgement.info;
+      final group = info.sourceGroups.isNotEmpty
+          ? info.sourceGroups.join(' & ')
+          : info.credit ?? '';
+      subscription.note(
+        '${judgement.replaces ? '换成修正版' : '开始缓存'}${episode.label}'
+        '（${group.isEmpty ? title : group}）',
+        kind: SubscriptionEventKind.started,
+      );
+    } on Object catch (e) {
+      subscription.issue = '${episode.label}没能开始缓存：${errorMessage(e)}';
+      subscription.note(
+        subscription.issue!,
+        kind: SubscriptionEventKind.failed,
+      );
+    }
+  }
+
+  /// Whether a release [judgement] left is told among the skipped files.
+  bool _noteworthy(
+    Subscription subscription,
+    Subject subject,
+    ReleaseJudgement judgement,
+  ) {
+    if (!judgement.ours || !subscription.judged(judgement.identity)) {
+      return false;
+    }
+    // Releases of episodes before the subscription go unmentioned, and so
+    // do other groups' files when any group counts.
+    if (subscription.filter.anyGroup &&
+        const [
+          Verdict.filtered,
+          Verdict.duplicate,
+        ].contains(judgement.verdict)) {
+      return false;
+    }
+    final episode = judgement.episode;
+    return episode == null
+        ? (releasePublished(judgement.candidate.release.publishedAt)
+                  ?.isAfter(subscription.createdAt) ??
+              false)
+        : _wanted(subscription, subject, episode);
+  }
+
+  /// Starts caching an online [release], adding its episode to [started],
+  /// or notes why it could not.
+  Future<void> _startOnline(
+    Subscription subscription,
+    Subject subject,
+    OnlineRelease release,
+    List<Episode> started,
+  ) async {
+    final episode = release.episode;
+    try {
+      final task = await downloads.addOnline(
+        release.entry.ref,
+        title: release.title,
+        source: release.sourceLabel,
+        subjectId: subject.id,
+        episodeId: episode.id,
+        coverUrl: subject.coverUrl,
+      );
+      subscription.ledger[episode.id] = LedgerEntry(
+        identity: release.identity,
+        title: release.title,
+        at: DateTime.now(),
+        taskId: task.id,
+        online: true,
+      );
+      started.add(episode);
+      subscription.note(
+        '开始缓存${episode.label}（在线 · ${release.source.name}）',
+        kind: SubscriptionEventKind.started,
+      );
+    } on Object catch (e) {
+      subscription.issue = '${episode.label}没能开始缓存：${errorMessage(e)}';
+      subscription.note(
+        subscription.issue!,
+        kind: SubscriptionEventKind.failed,
+      );
+    }
   }
 
   /// Marks [subscription] finished once every episode has aired and is
@@ -1223,9 +1267,8 @@ class SubscriptionController extends ChangeNotifier {
     void Function(ReleaseSearchResult)? onUpdate,
     RequestCancellation? cancel,
   }) => releases.search(
-    subject.id,
+    subject,
     ResourceTerms.of(subject, null),
-    coverUrl: subject.coverUrl,
     onUpdate: onUpdate,
     cancel: cancel,
   );

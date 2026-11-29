@@ -57,34 +57,74 @@ class Uninstaller {
   }();
 
   /// Removes shortcuts, program files and, with [wipe], all data. Returns
-  /// the folders that could not be removed completely; the installed apps
+  /// the folders and shortcuts that could not be removed; the installed apps
   /// entry is only removed with the program files.
   Future<List<String>> uninstall({
     required bool wipe,
     required void Function(double progress, String task) onProgress,
   }) async {
     onProgress(0, '移除快捷方式');
+    final strays = await _removeShortcuts();
+
+    final media = mediaIn(await _storage);
+    // Media is kept beside the program by default; keeping data keeps it.
+    final kept = !wipe && p.isWithin(location, media) ? media : null;
+    final roots = await _roots(wipe: wipe);
+    final left = await _deleteFiles(
+      roots,
+      kept: kept,
+      media: media,
+      onProgress: onProgress,
+    );
+    await _removeRoots(roots, kept: kept, left: left);
+    if (wipe && !await _removeCompanyFolder()) {
+      strays.add(p.dirname(support));
+    }
+    if (!left.contains(location)) {
+      onProgress(1, '清理安装记录');
+      await channel.invokeMethod('unregister');
+    }
+    return [
+      for (final root in roots)
+        if (left.contains(root)) root,
+      ...strays,
+    ];
+  }
+
+  /// The shortcuts that could not be removed.
+  Future<List<String>> _removeShortcuts() async {
     final places = await folders();
+    final left = <String>[];
     for (final folder in [places['desktop']!, places['programs']!]) {
       final link = File(p.join(folder, 'MelonBanG.lnk'));
       try {
         if (link.existsSync()) await link.delete();
       } on FileSystemException {
-        // A shortcut left behind only points at nothing.
+        left.add(link.path);
       }
     }
+    return left;
+  }
 
-    final media = mediaIn(await _storage);
-    // Media is kept beside the program by default; keeping data keeps it.
-    final kept = !wipe && p.isWithin(location, media) ? media : null;
-    final roots = [
-      location,
-      if (wipe)
-        for (final folder in await data)
-          if (!p.isWithin(location, folder) ||
-              FileSystemEntity.isLinkSync(folder))
-            folder,
-    ];
+  /// The install folder and, with [wipe], each data folder outside it or
+  /// linked from it.
+  Future<List<String>> _roots({required bool wipe}) async => [
+    location,
+    if (wipe)
+      for (final folder in await data)
+        if (!p.isWithin(location, folder) ||
+            FileSystemEntity.isLinkSync(folder))
+          folder,
+  ];
+
+  /// Deletes every file under [roots] except those in [kept], and returns
+  /// the roots where a file could not be deleted.
+  Future<Set<String>> _deleteFiles(
+    List<String> roots, {
+    required String? kept,
+    required String media,
+    required void Function(double progress, String task) onProgress,
+  }) async {
     // Links are removed with the folder holding them, never followed.
     final files = [
       for (final root in roots)
@@ -111,17 +151,23 @@ class Uninstaller {
         left.add(root);
       }
     }
+    return left;
+  }
+
+  /// Removes each root not in [left], adding to [left] the ones that could
+  /// not be removed; the install folder keeps [kept].
+  Future<void> _removeRoots(
+    List<String> roots, {
+    required String? kept,
+    required Set<String> left,
+  }) async {
     // A linked root inside another goes first, before removing that one
     // takes the link with it.
     for (final root in roots.reversed) {
       if (left.contains(root)) continue;
       try {
         if (root == location && kept != null) {
-          await for (final entry in Directory(root).list()) {
-            if (!p.equals(entry.path, kept) && !p.isWithin(entry.path, kept)) {
-              await entry.delete(recursive: true);
-            }
-          }
+          await _removeAllBut(root, kept);
         } else {
           await Directory(root).delete(recursive: true);
         }
@@ -130,22 +176,27 @@ class Uninstaller {
         left.add(root);
       }
     }
-    // Application support sits in a folder named after the company.
+  }
+
+  Future<void> _removeAllBut(String root, String kept) async {
+    await for (final entry in Directory(root).list()) {
+      if (!p.equals(entry.path, kept) && !p.isWithin(entry.path, kept)) {
+        await entry.delete(recursive: true);
+      }
+    }
+  }
+
+  /// Application support sits in a folder named after the company.
+  /// False when the folder is empty but could not be removed.
+  Future<bool> _removeCompanyFolder() async {
     final company = Directory(p.dirname(support));
     try {
-      if (wipe && company.existsSync() && await company.list().isEmpty) {
+      if (company.existsSync() && await company.list().isEmpty) {
         await company.delete();
       }
+      return true;
     } on FileSystemException {
-      // An empty folder left behind.
+      return false;
     }
-    if (!left.contains(location)) {
-      onProgress(1, '清理安装记录');
-      await channel.invokeMethod('unregister');
-    }
-    return [
-      for (final root in roots)
-        if (left.contains(root)) root,
-    ];
   }
 }

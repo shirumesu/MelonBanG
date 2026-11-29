@@ -439,11 +439,13 @@ class PlaybackCoordinator extends ChangeNotifier {
     final local = await selection.candidates(
       item,
       episode,
-      includeOnline: false,
-      includeTorrents: false,
+      search: CandidateSearch(
+        includeOnline: false,
+        includeTorrents: false,
+        useContinuity: true,
+        order: PlayOrder(language: playback.settings.subtitleLanguage),
+      ),
       cancel: cancel,
-      useContinuity: true,
-      language: playback.settings.subtitleLanguage,
     );
     if (local.isEmpty && strict) {
       throw StateError('${episode.label}的缓存暂时无法播放');
@@ -494,8 +496,10 @@ class PlaybackCoordinator extends ChangeNotifier {
     final result = await selection.pick(
       item,
       episode,
-      onlineFirst: onlineFirst,
-      language: settings.subtitleLanguage,
+      order: PlayOrder(
+        onlineFirst: onlineFirst,
+        language: settings.subtitleLanguage,
+      ),
       cancel: cancel,
       onProgress: show
           ? (progress) {
@@ -667,31 +671,13 @@ class PlaybackCoordinator extends ChangeNotifier {
     final recovery = recoveryOf != null;
     final request = recoveryOf ?? _nextSelection();
     final cancellation = _selectionCancel;
-    if (!recovery) {
-      playback.cancelAutoplay();
-      if (_candidateSubject?.id != item.id) {
-        remembered = null;
-        unawaited(_loadRemembered(item.id));
-      }
-      _candidateSubject = item;
-      _candidateEpisode = episode;
-      _onlineRefreshed = false;
-      _longBufferCount = 0;
-      _lastLongBuffer = null;
-      _activeCandidate = null;
-    }
+    if (!recovery) _beginCandidate(item, episode);
     _cancelDeadlines();
     try {
       await _queue(() async {
         try {
           _preparingStep(
-            status: switch (candidate.target) {
-              OnlineTarget() => '正在解析播放地址…',
-              DownloadTarget() => '正在打开缓存…',
-              ReleaseTarget() when candidate.kind == PlayKind.pikpak =>
-                '正在提交到 PikPak…',
-              ReleaseTarget() => '正在添加 BT 任务…',
-            },
+            status: _loadingStatus(candidate),
             downloadId: switch (candidate.target) {
               DownloadTarget(:final downloadId) => downloadId,
               OnlineTarget() || ReleaseTarget() => null,
@@ -717,35 +703,7 @@ class PlaybackCoordinator extends ChangeNotifier {
           _activeCandidate = candidate;
           await playback.open(session);
           if (playback.error != null) throw StateError(playback.error!);
-          if (picked) {
-            playback.notices.show(
-              Notice('已自动选择 ${candidate.sourceLabel}', key: 'playback-source'),
-            );
-          }
-          // A failed write loses only the remembered source; playback goes on.
-          unawaited(
-            selection
-                .played(item.id, candidate)
-                .then((_) => _loadRemembered(item.id))
-                .catchError((Object e) {
-                  if (_closed) return;
-                  playback.notices.show(
-                    Notice(
-                      '没能记住这次选的资源',
-                      detail: errorMessage(e),
-                      tone: NoticeTone.warning,
-                      key: 'playback-remember',
-                    ),
-                  );
-                }),
-          );
-          final sessionId = session.id;
-          _firstFrameDeadline?.cancel();
-          if (candidate.kind == PlayKind.online) {
-            _firstFrameDeadline = Timer(const Duration(seconds: 15), () {
-              unawaited(_checkFirstFrame(sessionId, request));
-            });
-          }
+          _opened(candidate, item, session, request, picked: picked);
         } catch (e) {
           if (request == _selectionRequest) _activeCandidate = candidate;
           rethrow;
@@ -755,6 +713,71 @@ class PlaybackCoordinator extends ChangeNotifier {
       if (_closed || request != _selectionRequest) return;
       if (recovery) rethrow;
       await _recover(errorMessage(error));
+    }
+  }
+
+  /// Starts following a candidate of [item] as its [episode].
+  void _beginCandidate(Subject item, Episode episode) {
+    playback.cancelAutoplay();
+    if (_candidateSubject?.id != item.id) {
+      remembered = null;
+      unawaited(_loadRemembered(item.id));
+    }
+    _candidateSubject = item;
+    _candidateEpisode = episode;
+    _onlineRefreshed = false;
+    _longBufferCount = 0;
+    _lastLongBuffer = null;
+    _activeCandidate = null;
+  }
+
+  static String _loadingStatus(PlayCandidate candidate) =>
+      switch (candidate.target) {
+        OnlineTarget() => '正在解析播放地址…',
+        DownloadTarget() => '正在打开缓存…',
+        ReleaseTarget() when candidate.kind == PlayKind.pikpak =>
+          '正在提交到 PikPak…',
+        ReleaseTarget() => '正在添加 BT 任务…',
+      };
+
+  /// Follows up [candidate] opening as [session]: tells an automatic
+  /// choice, remembers the source and watches an online stream for its
+  /// first frame.
+  void _opened(
+    PlayCandidate candidate,
+    Subject item,
+    PlaybackSession session,
+    int request, {
+    required bool picked,
+  }) {
+    if (picked) {
+      playback.notices.show(
+        Notice('已自动选择 ${candidate.sourceLabel}', key: 'playback-source'),
+      );
+    }
+    // A failed write loses only the remembered source; playback goes on.
+    unawaited(
+      selection
+          .played(item.id, candidate)
+          .then((_) => _loadRemembered(item.id))
+          .catchError((Object e) {
+            if (_closed) return;
+            playback.notices.show(
+              Notice(
+                '没能记住这次选的资源',
+                detail: errorMessage(e),
+                tone: NoticeTone.warning,
+                key: 'playback-remember',
+              ),
+            );
+          }),
+    );
+    final sessionId = session.id;
+    _firstFrameDeadline?.cancel();
+    if (candidate.kind == PlayKind.online) {
+      _firstFrameDeadline = Timer(const Duration(seconds: 15), () {
+        unawaited(_checkFirstFrame(sessionId, request));
+      });
     }
   }
 
@@ -802,28 +825,9 @@ class PlaybackCoordinator extends ChangeNotifier {
       selection.failed(failed);
       if (failed.kind == PlayKind.online && !_onlineRefreshed) {
         _onlineRefreshed = true;
-        final saved = await library.progress(item.id, episode.id);
-        // Another video started while the place was read; reconnecting
-        // would queue over it.
-        if (_closed || request != _selectionRequest) return;
-        final position =
-            playback.session?.subjectId == item.id &&
-                playback.session?.episodeId == episode.id
-            ? playback.player.state.position
-            : Duration(milliseconds: ((saved?.position ?? 0) * 1000).round());
-        playback.showNotice('正在重新连接');
-        try {
-          await playCandidate(
-            failed,
-            item,
-            episode,
-            recoveryOf: request,
-            recoveryPosition: position,
-          );
-          if (playback.error == null) return;
-        } on Object catch (error) {
-          failureReason = errorMessage(error);
-        }
+        final reconnected = await _reconnect(failed, item, episode, request);
+        if (reconnected == null) return;
+        if (reconnected.failure case final failure?) failureReason = failure;
       }
       if (!_closed && request == _selectionRequest) {
         _fail(item, episode, failed, failureReason);
@@ -832,6 +836,39 @@ class PlaybackCoordinator extends ChangeNotifier {
       if (!_closed && request == _selectionRequest) shell.showError(e);
     } finally {
       _recovering = false;
+    }
+  }
+
+  /// Plays [failed] again from where it was; null when that settles the
+  /// [request], which a video started meanwhile also does, else why it
+  /// failed again when it says.
+  Future<({String? failure})?> _reconnect(
+    PlayCandidate failed,
+    Subject item,
+    Episode episode,
+    int request,
+  ) async {
+    final saved = await library.progress(item.id, episode.id);
+    // Another video started while the place was read; reconnecting
+    // would queue over it.
+    if (_closed || request != _selectionRequest) return null;
+    final position =
+        playback.session?.subjectId == item.id &&
+            playback.session?.episodeId == episode.id
+        ? playback.player.state.position
+        : Duration(milliseconds: ((saved?.position ?? 0) * 1000).round());
+    playback.showNotice('正在重新连接');
+    try {
+      await playCandidate(
+        failed,
+        item,
+        episode,
+        recoveryOf: request,
+        recoveryPosition: position,
+      );
+      return playback.error == null ? null : (failure: null);
+    } on Object catch (error) {
+      return (failure: errorMessage(error));
     }
   }
 
@@ -932,9 +969,11 @@ class PlaybackCoordinator extends ChangeNotifier {
       final picked = await selection.pick(
         detail,
         next,
-        onlineFirst: wanted == 'online',
+        order: PlayOrder(
+          onlineFirst: wanted == 'online',
+          language: playback.settings.subtitleLanguage,
+        ),
         family: wanted,
-        language: playback.settings.subtitleLanguage,
         cancel: cancel,
       );
       if (_closed || cancel.isCancelled) return;

@@ -48,16 +48,17 @@ class AppSidebar extends StatelessWidget {
     if (const ['subject', 'calendar', 'search', 'resources'].contains(active)) {
       return 'home';
     }
-    return const [
-          'home',
-          'tracking',
-          'downloads',
-          'sources',
-          'settings',
-        ].contains(active)
-        ? active
-        : null;
+    return _entries.containsKey(active) ? active : null;
   }
+
+  /// Each entry's label and icon, by the route it leads to.
+  static const _entries = <String, (String, IconData)>{
+    'home': ('首页', Icons.explore_outlined),
+    'tracking': ('追番', Icons.favorite_border),
+    'downloads': ('缓存', Icons.download_outlined),
+    'sources': ('数据源', Icons.hub_outlined),
+    'settings': ('设置', Icons.settings_outlined),
+  };
 
   @override
   Widget build(BuildContext context) => Container(
@@ -85,117 +86,37 @@ class AppSidebar extends StatelessWidget {
             builder: (context, keyOf) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: Gap.lg),
-                  child: Tooltip(
-                    message: '返回首页',
-                    child: Material(
-                      color: Colors.transparent,
-                      borderRadius: controlBorderRadius,
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: const ValueKey('brand-home'),
-                        onTap: () => onNavigate('home'),
-                        child: Semantics(
-                          button: true,
-                          label: 'MelonBanG，返回首页',
-                          excludeSemantics: true,
-                          child: Padding(
-                            padding: const EdgeInsets.all(Gap.sm),
-                            child: Image.asset(
-                              'assets/images/logotype.png',
-                              width: 150,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                _nav(context, keyOf, 'home', '首页', Icons.explore_outlined),
-                _nav(
-                  context,
+                _BrandHome(onTap: () => onNavigate('home')),
+                _entry(keyOf, 'home'),
+                _entry(
                   keyOf,
                   'tracking',
-                  '追番',
-                  Icons.favorite_border,
-                  watchingCount > 0 ? '$watchingCount' : null,
+                  count: watchingCount > 0 ? '$watchingCount' : null,
                 ),
-                _nav(
-                  context,
+                _entry(
                   keyOf,
                   'downloads',
-                  '缓存',
-                  Icons.download_outlined,
-                  downloadCount > 0 ? '$downloadCount' : null,
-                  attentionCount > 0 ? '有订阅需要处理' : null,
-                  attentionFailed ? NoticeTone.failed : NoticeTone.warning,
+                  count: downloadCount > 0 ? '$downloadCount' : null,
+                  alert: attentionCount > 0 ? '有订阅需要处理' : null,
+                  tone: attentionFailed
+                      ? NoticeTone.failed
+                      : NoticeTone.warning,
                 ),
                 const Spacer(),
-                _nav(
-                  context,
+                _entry(
                   keyOf,
                   'sources',
-                  '数据源',
-                  Icons.hub_outlined,
-                  null,
-                  sourcesWarning ? '有数据源需要处理' : null,
-                  NoticeTone.warning,
+                  alert: sourcesWarning ? '有数据源需要处理' : null,
+                  tone: NoticeTone.warning,
                 ),
-                _nav(context, keyOf, 'settings', '设置', Icons.settings_outlined),
+                _entry(keyOf, 'settings'),
                 const SizedBox(height: Gap.sm),
-                Material(
-                  color: Theme.of(context).colorScheme.surface,
-                  borderRadius: controlBorderRadius,
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => onNavigate('settings'),
-                    child: Padding(
-                      padding: const EdgeInsets.all(Gap.sm),
-                      child: Row(
-                        children: [
-                          AccountAvatar(
-                            url: avatarUrl,
-                            name: username == null ? '' : nickname,
-                            size: 32,
-                          ),
-                          const SizedBox(width: Gap.sm),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  nickname,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: FontSize.small,
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
-                                Text(
-                                  accountIssue ??
-                                      (username == null
-                                          ? '登录 Bangumi'
-                                          : '@$username'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: FontSize.caption,
-                                    color: accountIssue == null
-                                        ? Theme.of(context)
-                                              .colorScheme
-                                              .onSurfaceVariant
-                                        : toneColor(context, NoticeTone.failed),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                _AccountCard(
+                  nickname: nickname,
+                  username: username,
+                  avatarUrl: avatarUrl,
+                  accountIssue: accountIssue,
+                  onTap: () => onNavigate('settings'),
                 ),
               ],
             ),
@@ -205,19 +126,86 @@ class AppSidebar extends StatelessWidget {
     ),
   );
 
-  Widget _nav(
-    BuildContext context,
+  Widget _entry(
     Key Function(String) keyOf,
-    String target,
-    String label,
-    IconData icon, [
+    String target, {
     String? count,
 
     /// What the dot marking something to deal with says; null for no dot.
     String? alert,
     NoticeTone tone = NoticeTone.failed,
-  ]) {
-    final selected = _selected == target;
+  }) {
+    final (label, icon) = _entries[target]!;
+    return _SidebarEntry(
+      tileKey: keyOf(target),
+      label: label,
+      icon: icon,
+      selected: _selected == target,
+      onTap: () => onNavigate(target),
+      count: count,
+      alert: alert,
+      tone: tone,
+    );
+  }
+}
+
+class _BrandHome extends StatelessWidget {
+  const _BrandHome({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: Gap.lg),
+    child: Tooltip(
+      message: '返回首页',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: controlBorderRadius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('brand-home'),
+          onTap: onTap,
+          child: Semantics(
+            button: true,
+            label: 'MelonBanG，返回首页',
+            excludeSemantics: true,
+            child: Padding(
+              padding: const EdgeInsets.all(Gap.sm),
+              child: Image.asset('assets/images/logotype.png', width: 150),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _SidebarEntry extends StatelessWidget {
+  const _SidebarEntry({
+    required this.tileKey,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+    required this.count,
+    required this.alert,
+    required this.tone,
+  });
+
+  /// The [MotionSelection] key that places the highlight on this entry.
+  final Key tileKey;
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? count;
+  final String? alert;
+  final NoticeTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = this.count;
+    final alert = this.alert;
     final accent = accentOf(context);
     final dot = Container(
       width: 7,
@@ -230,11 +218,11 @@ class AppSidebar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: Gap.xs),
       child: SidebarTile(
-        key: keyOf(target),
+        key: tileKey,
         label: label,
         icon: icon,
         selected: selected,
-        onTap: () => onNavigate(target),
+        onTap: onTap,
         trailing: count == null && alert == null
             ? null
             : Row(
@@ -273,7 +261,74 @@ class AppSidebar extends StatelessWidget {
   }
 }
 
-/// Swells a sidebar count for a moment when it grows, such as a download
+/// The signed-in account at the sidebar's foot, opening 设置.
+class _AccountCard extends StatelessWidget {
+  const _AccountCard({
+    required this.nickname,
+    required this.username,
+    required this.avatarUrl,
+    required this.accountIssue,
+    required this.onTap,
+  });
+  final String nickname;
+  final String? username;
+  final String? avatarUrl;
+  final String? accountIssue;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    borderRadius: controlBorderRadius,
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(Gap.sm),
+        child: Row(
+          children: [
+            AccountAvatar(
+              url: avatarUrl,
+              name: username == null ? '' : nickname,
+              size: 32,
+            ),
+            const SizedBox(width: Gap.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    nickname,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: FontSize.small,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                  Text(
+                    accountIssue ??
+                        (username == null ? '登录 Bangumi' : '@$username'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: FontSize.caption,
+                      color: accountIssue == null
+                          ? Theme.of(context).colorScheme.onSurfaceVariant
+                          : toneColor(context, NoticeTone.failed),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+// Swells a sidebar count for a moment when it grows, such as a download
 /// just added from another page, so the eye finds where it went.
 class _CountBump extends StatefulWidget {
   const _CountBump({required this.count, required this.child});

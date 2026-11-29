@@ -237,7 +237,7 @@ class _NoticeTileState extends State<_NoticeTile>
     final notice = widget.entry.notice;
     return SizeTransition(
       sizeFactor: curve,
-      axisAlignment: -1,
+      alignment: AlignmentDirectional.topStart,
       child: FadeTransition(
         opacity: curve,
         child: SlideTransition(
@@ -306,11 +306,93 @@ class NoticeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final ink = glass ? Colors.white : scheme.onSurface;
     final muted = glass ? overlayMuted : scheme.onSurfaceVariant;
     final tint = toneColor(context, tone, glass: glass);
+    final content = _NoticeContent(
+      title: title,
+      detail: detail,
+      tone: tone,
+      tint: tint,
+      ink: glass ? Colors.white : scheme.onSurface,
+      muted: muted,
+      glass: glass,
+      actions: actions,
+      onAction: _act,
+      onClose: onClose,
+    );
+    final open = onOpen;
+    final remaining = this.remaining;
+    final body = Stack(
+      children: [
+        AnimatedSize(
+          duration: motionDuration(context),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: open == null
+              ? content
+              : InkWell(onTap: () => _act(open), child: content),
+        ),
+        if (remaining != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 2,
+            child: AnimatedBuilder(
+              animation: remaining,
+              builder: (_, _) => FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: remaining.value,
+                child: ColoredBox(color: tint.withValues(alpha: .5)),
+              ),
+            ),
+          ),
+      ],
+    );
+    return Semantics(
+      liveRegion: true,
+      child: glass
+          ? OverlayGlass(borderRadius: panelBorderRadius, child: body)
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                color: menuSurface(context),
+                borderRadius: panelBorderRadius,
+                boxShadow: panelShadows(context),
+              ),
+              child: ClipRRect(borderRadius: panelBorderRadius, child: body),
+            ),
+    );
+  }
+}
+
+class _NoticeContent extends StatelessWidget {
+  const _NoticeContent({
+    required this.title,
+    required this.detail,
+    required this.tone,
+    required this.tint,
+    required this.ink,
+    required this.muted,
+    required this.glass,
+    required this.actions,
+    required this.onAction,
+    required this.onClose,
+  });
+  final String title;
+  final String? detail;
+  final NoticeTone tone;
+  final Color tint;
+  final Color ink;
+  final Color muted;
+  final bool glass;
+  final List<NoticeAction> actions;
+  final void Function(VoidCallback action) onAction;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
     final detail = this.detail;
-    final content = Padding(
+    return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.md, Gap.md, Gap.xs, Gap.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -359,7 +441,7 @@ class NoticeCard extends StatelessWidget {
                           style: glass
                               ? overlayTextButtonStyle(primary: index == 0)
                               : compactTextButtonStyle,
-                          onPressed: () => _act(action.onPressed),
+                          onPressed: () => onAction(action.onPressed),
                           child: Text(action.label),
                         ),
                     ],
@@ -388,48 +470,6 @@ class NoticeCard extends StatelessWidget {
             ),
         ],
       ),
-    );
-    final open = onOpen;
-    final remaining = this.remaining;
-    final body = Stack(
-      children: [
-        AnimatedSize(
-          duration: motionDuration(context),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: open == null
-              ? content
-              : InkWell(onTap: () => _act(open), child: content),
-        ),
-        if (remaining != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 2,
-            child: AnimatedBuilder(
-              animation: remaining,
-              builder: (_, _) => FractionallySizedBox(
-                alignment: Alignment.centerLeft,
-                widthFactor: remaining.value,
-                child: ColoredBox(color: tint.withValues(alpha: .5)),
-              ),
-            ),
-          ),
-      ],
-    );
-    return Semantics(
-      liveRegion: true,
-      child: glass
-          ? OverlayGlass(borderRadius: panelBorderRadius, child: body)
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                color: menuSurface(context),
-                borderRadius: panelBorderRadius,
-                boxShadow: panelShadows(context),
-              ),
-              child: ClipRRect(borderRadius: panelBorderRadius, child: body),
-            ),
     );
   }
 }

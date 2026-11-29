@@ -159,21 +159,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           Expanded(
             child: NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                // Only the page's own scrolling. A list inside a setting can
-                // report while it is laid out, when positions cannot be read
-                // yet, so those wait for the frame to finish.
-                if (notification.depth != 0) return false;
-                if (SchedulerBinding.instance.schedulerPhase ==
-                    SchedulerPhase.persistentCallbacks) {
-                  SchedulerBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) follow();
-                  });
-                } else {
-                  follow();
-                }
-                return false;
-              },
+              onNotification: _onScroll,
               child: LayoutBuilder(
                 key: viewport,
                 builder: (context, viewportSize) => SingleChildScrollView(
@@ -191,41 +177,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       constraints: const BoxConstraints(maxWidth: 880),
                       child: SettingsSearchQuery(
                         text: query.text.trim(),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (sections.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: Gap.xl),
-                                child: EmptyState(
-                                  text: '没有与“${query.text.trim()}”相关的设置',
-                                  detail: '换个说法试试，比如“代理”“字幕组”“缓存”',
-                                  actionLabel: '清除搜索',
-                                  action: () => setState(() {
-                                    query.clear();
-                                    current = null;
-                                  }),
-                                ),
-                              ),
-                            for (final (index, section) in sections.indexed)
-                              _SectionView(
-                                key: keys.putIfAbsent(
-                                  section.id,
-                                  GlobalKey.new,
-                                ),
-                                section: section,
-                                first: index == 0,
-                                flash: section.id == flashing ? flashes : null,
-                              ),
-                            // The last sections can still scroll to the top.
-                            SizedBox(
-                              height: math.max(
-                                Gap.xxl,
-                                viewportSize.maxHeight * .6,
-                              ),
-                            ),
-                          ],
-                        ),
+                        child: _sectionList(sections, viewportSize.maxHeight),
                       ),
                     ),
                   ),
@@ -237,6 +189,51 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+
+  bool _onScroll(ScrollNotification notification) {
+    // Only the page's own scrolling. A list inside a setting can report
+    // while it is laid out, when positions cannot be read yet, so those
+    // wait for the frame to finish.
+    if (notification.depth != 0) return false;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) follow();
+      });
+    } else {
+      follow();
+    }
+    return false;
+  }
+
+  Widget _sectionList(List<SettingsSection> sections, double viewportHeight) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (sections.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: Gap.xl),
+              child: EmptyState(
+                text: '没有与“${query.text.trim()}”相关的设置',
+                detail: '换个说法试试，比如“代理”“字幕组”“缓存”',
+                actionLabel: '清除搜索',
+                action: () => setState(() {
+                  query.clear();
+                  current = null;
+                }),
+              ),
+            ),
+          for (final (index, section) in sections.indexed)
+            _SectionView(
+              key: keys.putIfAbsent(section.id, GlobalKey.new),
+              section: section,
+              first: index == 0,
+              flash: section.id == flashing ? flashes : null,
+            ),
+          // The last sections can still scroll to the top.
+          SizedBox(height: math.max(Gap.xxl, viewportHeight * .6)),
+        ],
+      );
 }
 
 class _Contents extends StatelessWidget {

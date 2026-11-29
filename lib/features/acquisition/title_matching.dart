@@ -112,34 +112,39 @@ double sourceMatchScore(
     final targetBigrams = text.length < 2 ? null : _bigrams(text);
     for (final (expectedText, expectedSeason, expectedBigrams)
         in expectedList) {
-      final double sim;
-      if (expectedText == text) {
-        sim = 1;
-      } else if (expectedBigrams == null || targetBigrams == null) {
-        sim = 0;
-      } else {
-        var overlap = 0;
-        final (smaller, larger) = expectedBigrams.length <= targetBigrams.length
-            ? (expectedBigrams, targetBigrams)
-            : (targetBigrams, expectedBigrams);
-        for (final gram in smaller) {
-          if (larger.contains(gram)) overlap++;
-        }
-        sim = 2 * overlap / (expectedBigrams.length + targetBigrams.length);
-      }
+      final sim = expectedText == text
+          ? 1.0
+          : _dice(expectedBigrams, targetBigrams);
       final score = sim - (expectedSeason != targetSeason ? .4 : 0);
       if (score > best) best = score;
     }
   }
+  return _adjustedByDetails(best, subject, site).clamp(0, 1);
+}
+
+/// Dice similarity of two titles' bigrams; 0 when either is too short.
+double _dice(Set<String>? a, Set<String>? b) {
+  if (a == null || b == null) return 0;
+  var overlap = 0;
+  final (smaller, larger) = a.length <= b.length ? (a, b) : (b, a);
+  for (final gram in smaller) {
+    if (larger.contains(gram)) overlap++;
+  }
+  return 2 * overlap / (a.length + b.length);
+}
+
+/// [score] adjusted by whether the site's year and episode count agree.
+double _adjustedByDetails(double score, Subject subject, SourceSubject site) {
+  var adjusted = score;
   final year = int.tryParse((subject.airDate ?? '').split('-').first);
   if (year != null && site.year != null) {
-    best += year == site.year ? .03 : -.12;
+    adjusted += year == site.year ? .03 : -.12;
   }
   final count = site.episodeTotal;
   if (count != null && (count - (subject.episodeTotal ?? 0)).abs() <= 2) {
-    best += .02;
+    adjusted += .02;
   }
-  return best.clamp(0, 1);
+  return adjusted;
 }
 
 /// The episode of [subject] a site names one of its entries by, or a

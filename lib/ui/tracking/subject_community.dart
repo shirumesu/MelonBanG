@@ -169,7 +169,6 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   Widget _row(CommunityEntry entry) {
     final name = entry.author;
     final small = Theme.of(context).textTheme.bodySmall;
-    final title = entry.title ?? '无标题';
     if (segment == 'topics') _fetch(_topics, entry.id, widget.client.topic);
     return Padding(
       // Expanded text belongs to its entry, not the list position.
@@ -185,11 +184,8 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (segment != 'comments')
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      alignment: Alignment.centerLeft,
-                    ),
+                  _PostTitle(
+                    title: entry.title ?? '无标题',
                     onPressed: entry.id <= 0
                         ? null
                         : () => _open(
@@ -197,26 +193,6 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
                                 ? '/blog/${entry.id}'
                                 : '/subject/topic/${entry.id}',
                           ),
-                    // The post reads here; its title opens the thread on
-                    // Bangumi, to reply or read it there.
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(text: title),
-                          if (entry.id > 0)
-                            const WidgetSpan(
-                              alignment: PlaceholderAlignment.middle,
-                              child: Padding(
-                                padding: EdgeInsets.only(left: Gap.xs),
-                                child: Icon(
-                                  Icons.open_in_new_rounded,
-                                  size: 13,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
                   ),
                 PostMeta(
                   name: name,
@@ -232,36 +208,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
                   ],
                 ),
                 const SizedBox(height: Gap.sm),
-                switch (segment) {
-                  // Short comments stay whole; Bangumi caps them at 380.
-                  'comments' => SelectableText(
-                    entry.text,
-                    style: postTextStyle,
-                  ),
-                  'reviews' => ReviewPost(
-                    summary: entry.text,
-                    content: _blogs[entry.id],
-                    onLoad: ({retry = false}) => setState(
-                      () => _fetch(
-                        _blogs,
-                        entry.id,
-                        widget.client.blog,
-                        retry: retry,
-                      ),
-                    ),
-                  ),
-                  _ => TopicThread(
-                    posts: _topics[entry.id]!,
-                    onRetry: () => setState(
-                      () => _fetch(
-                        _topics,
-                        entry.id,
-                        widget.client.topic,
-                        retry: true,
-                      ),
-                    ),
-                  ),
-                },
+                _post(entry),
               ],
             ),
           ),
@@ -269,6 +216,24 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
       ),
     );
   }
+
+  Widget _post(CommunityEntry entry) => switch (segment) {
+    // Short comments stay whole; Bangumi caps them at 380.
+    'comments' => SelectableText(entry.text, style: postTextStyle),
+    'reviews' => ReviewPost(
+      summary: entry.text,
+      content: _blogs[entry.id],
+      onLoad: ({retry = false}) => setState(
+        () => _fetch(_blogs, entry.id, widget.client.blog, retry: retry),
+      ),
+    ),
+    _ => TopicThread(
+      posts: _topics[entry.id]!,
+      onRetry: () => setState(
+        () => _fetch(_topics, entry.id, widget.client.topic, retry: true),
+      ),
+    ),
+  };
 
   bool _own(CommunityEntry entry) =>
       segment == 'comments' && entry.userId == widget.client.userId;
@@ -286,138 +251,8 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   /// The user's own 吐槽: an input when empty, otherwise pinned above others.
   Widget _mine(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
     final profile = widget.client.profile;
     final name = profile?.nickname ?? profile?.username ?? '我';
-    final collection = widget.collection;
-    final status = collection?.status;
-    final score = collection?.score ?? 0;
-    final comment = collection?.comment ?? '';
-    final scoreStyle = small?.copyWith(color: scheme.onSurfaceVariant);
-    final Widget body;
-    if (status == null) {
-      body = Padding(
-        padding: const EdgeInsets.only(top: Gap.sm),
-        child: Text('选择收藏状态后可写吐槽', style: small),
-      );
-    } else if (_editing) {
-      final length = _composer.text.runes.length;
-      body = ListenableBuilder(
-        listenable: _commentFeedback,
-        builder: (context, _) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _composer,
-              autofocus: true,
-              minLines: 3,
-              maxLines: 8,
-              onChanged: (_) => setState(() {
-                // Refresh character counter and submit button state.
-                return;
-              }),
-              decoration: InputDecoration(
-                hintText: '写一句吐槽…',
-                counterText: '$length/$collectionCommentLimit',
-                errorText: length > collectionCommentLimit ? '吐槽超过字数上限' : null,
-              ),
-            ),
-            const SizedBox(height: Gap.sm),
-            Row(
-              children: [
-                Text('我的评分 ', style: small),
-                if (score > 0) ...[
-                  ScoreStars(score),
-                  Text('  ${scoreLabels[score]}', style: scoreStyle),
-                ] else
-                  Text('未评分', style: small),
-                const Spacer(),
-                TextButton(
-                  onPressed: _commentFeedback.busy
-                      ? null
-                      : () => setState(() => _editing = false),
-                  child: const Text('取消'),
-                ),
-                const SizedBox(width: Gap.sm),
-                FilledButton(
-                  onPressed:
-                      _commentFeedback.busy ||
-                          _composer.text.trim().isEmpty ||
-                          length > collectionCommentLimit ||
-                          _composer.text == comment
-                      ? null
-                      : () => unawaited(_saveComment(_composer.text)),
-                  child: Text(comment.isEmpty ? '发布' : '保存'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      );
-    } else if (comment.isEmpty) {
-      body = Material(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: controlBorderRadius,
-        child: InkWell(
-          borderRadius: controlBorderRadius,
-          onTap: () => setState(() {
-            _composer.text = '';
-            _editing = true;
-          }),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Gap.md,
-              vertical: Gap.sm,
-            ),
-            child: Row(children: [Text('写一句吐槽…', style: small)]),
-          ),
-        ),
-      );
-    } else {
-      body = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text('我', style: small),
-              if (score > 0) ...[
-                const SizedBox(width: Gap.sm),
-                ScoreStars(score),
-              ],
-              Text('  ${collectionLabels[status]!}', style: small),
-              const Spacer(),
-              TextButton(
-                onPressed: () => setState(() {
-                  _composer.text = comment;
-                  _editing = true;
-                  _confirmDelete = false;
-                }),
-                child: const Text('编辑'),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(foregroundColor: scheme.error),
-                onPressed: () => setState(() => _confirmDelete = true),
-                child: const Text('删除'),
-              ),
-            ],
-          ),
-          SelectableText(
-            comment,
-            style: const TextStyle(fontSize: FontSize.body, height: 1.6),
-          ),
-          if (_confirmDelete) const SizedBox(height: Gap.sm),
-          // A second press while deleting is ignored by _commentFeedback.
-          IssueBanner(
-            issue: _confirmDelete ? '删除这条吐槽？评分、标签和收藏状态都会保留。' : null,
-            tone: NoticeTone.warning,
-            actions: [
-              NoticeAction('取消', () => setState(() => _confirmDelete = false)),
-              NoticeAction('删除', () => unawaited(_saveComment(''))),
-            ],
-          ),
-        ],
-      );
-    }
     return Container(
       margin: const EdgeInsets.only(bottom: Gap.sm),
       padding: const EdgeInsets.all(Gap.md),
@@ -437,7 +272,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
                 size: 32,
               ),
               const SizedBox(width: Gap.md),
-              Expanded(child: body),
+              Expanded(child: _mineBody(context)),
             ],
           ),
           FeedbackIssue(
@@ -447,6 +282,159 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _mineBody(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    final collection = widget.collection;
+    final status = collection?.status;
+    if (collection == null || status == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: Gap.sm),
+        child: Text('选择收藏状态后可写吐槽', style: small),
+      );
+    }
+    if (_editing) return _composerBody(context, collection);
+    if (collection.comment.isEmpty) return _commentPrompt(context);
+    return _ownComment(context, collection, status);
+  }
+
+  Widget _composerBody(BuildContext context, SubjectCollection collection) {
+    final scheme = Theme.of(context).colorScheme;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final score = collection.score;
+    final comment = collection.comment;
+    final scoreStyle = small?.copyWith(color: scheme.onSurfaceVariant);
+    final length = _composer.text.runes.length;
+    return ListenableBuilder(
+      listenable: _commentFeedback,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _composer,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 8,
+            onChanged: (_) => setState(() {
+              // Refresh character counter and submit button state.
+              return;
+            }),
+            decoration: InputDecoration(
+              hintText: '写一句吐槽…',
+              counterText: '$length/$collectionCommentLimit',
+              errorText: length > collectionCommentLimit ? '吐槽超过字数上限' : null,
+            ),
+          ),
+          const SizedBox(height: Gap.sm),
+          Row(
+            children: [
+              Text('我的评分 ', style: small),
+              if (score > 0) ...[
+                ScoreStars(score),
+                Text('  ${scoreLabels[score]}', style: scoreStyle),
+              ] else
+                Text('未评分', style: small),
+              const Spacer(),
+              TextButton(
+                onPressed: _commentFeedback.busy
+                    ? null
+                    : () => setState(() => _editing = false),
+                child: const Text('取消'),
+              ),
+              const SizedBox(width: Gap.sm),
+              FilledButton(
+                onPressed:
+                    _commentFeedback.busy ||
+                        _composer.text.trim().isEmpty ||
+                        length > collectionCommentLimit ||
+                        _composer.text == comment
+                    ? null
+                    : () => unawaited(_saveComment(_composer.text)),
+                child: Text(comment.isEmpty ? '发布' : '保存'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _commentPrompt(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+    borderRadius: controlBorderRadius,
+    child: InkWell(
+      borderRadius: controlBorderRadius,
+      onTap: () => setState(() {
+        _composer.text = '';
+        _editing = true;
+      }),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Gap.md,
+          vertical: Gap.sm,
+        ),
+        child: Row(
+          children: [
+            Text('写一句吐槽…', style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _ownComment(
+    BuildContext context,
+    SubjectCollection collection,
+    CollectionStatus status,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final small = Theme.of(context).textTheme.bodySmall;
+    final score = collection.score;
+    final comment = collection.comment;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text('我', style: small),
+            if (score > 0) ...[
+              const SizedBox(width: Gap.sm),
+              ScoreStars(score),
+            ],
+            Text('  ${collectionLabels[status]!}', style: small),
+            const Spacer(),
+            TextButton(
+              onPressed: () => setState(() {
+                _composer.text = comment;
+                _editing = true;
+                _confirmDelete = false;
+              }),
+              child: const Text('编辑'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              onPressed: () => setState(() => _confirmDelete = true),
+              child: const Text('删除'),
+            ),
+          ],
+        ),
+        SelectableText(
+          comment,
+          style: const TextStyle(fontSize: FontSize.body, height: 1.6),
+        ),
+        if (_confirmDelete) const SizedBox(height: Gap.sm),
+        // A second press while deleting is ignored by _commentFeedback.
+        IssueBanner(
+          issue: _confirmDelete ? '删除这条吐槽？评分、标签和收藏状态都会保留。' : null,
+          tone: NoticeTone.warning,
+          actions: [
+            NoticeAction('取消', () => setState(() => _confirmDelete = false)),
+            NoticeAction('删除', () => unawaited(_saveComment(''))),
+          ],
+        ),
+      ],
     );
   }
 
@@ -484,105 +472,131 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
           padding: const EdgeInsets.all(20),
           sliver: SliverMainAxisGroup(
             slivers: [
-              SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: MelonSegmentedControl<String>(
-                            options: const {
-                              'comments': '吐槽',
-                              'reviews': '评论',
-                              'topics': '讨论',
-                            },
-                            value: segment,
-                            onChanged: (value) {
-                              setState(() => segment = value);
-                              if (!_pages.containsKey(value)) {
-                                unawaited(_load());
-                              }
-                            },
-                          ),
-                        ),
-                        ListenableBuilder(
-                          listenable: _feedback,
-                          builder: (context, _) => IconButton(
-                            tooltip: '刷新社区',
-                            onPressed: _feedback.busy
-                                ? null
-                                : () => unawaited(_load(refresh: true)),
-                            icon: const Icon(Icons.refresh_rounded, size: 18),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: '在 Bangumi 打开',
-                          onPressed: () =>
-                              _open('/subject/${widget.subjectId}'),
-                          icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: Gap.lg),
-                    FeedbackIssue(
-                      feedback: _feedback,
-                      onRetry: () => unawaited(_load(refresh: true)),
-                    ),
-                    if (segment == 'comments' && widget.canWrite)
-                      _mine(context),
-                  ],
-                ),
-              ),
-              ListenableBuilder(
-                listenable: _feedback,
-                builder: (context, _) {
-                  final loaded = _pages[segment];
-                  final rows = [...?loaded?.where((row) => !_own(row))];
-                  return TweenAnimationBuilder<double>(
-                    key: ValueKey(segment),
-                    tween: Tween(begin: 0, end: 1),
-                    duration: motionDuration(context, 240),
-                    curve: Curves.easeOut,
-                    builder: (context, value, sliver) =>
-                        SliverOpacity(opacity: value, sliver: sliver),
-                    child: SliverMainAxisGroup(
-                      slivers: [
-                        // A failure shows only in the banner above.
-                        if (rows.isEmpty && _feedback.issue == null)
-                          SliverToBoxAdapter(
-                            child: loaded == null
-                                ? _EntriesSkeleton(segment: segment)
-                                : const EmptyState.compact(
-                                    text: '这里还没有内容',
-                                    center: false,
-                                  ),
-                          ),
-                        SliverList.builder(
-                          itemCount: rows.length,
-                          itemBuilder: (_, index) => _row(rows[index]),
-                        ),
-                        if (loaded != null && loaded.length < _totals[segment]!)
-                          SliverToBoxAdapter(
-                            child: Center(
-                              child: TextButton(
-                                onPressed: _feedback.busy
-                                    ? null
-                                    : () => unawaited(_load()),
-                                child: Text(_feedback.busy ? '加载中' : '加载更多'),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+              SliverToBoxAdapter(child: _header(context)),
+              ListenableBuilder(listenable: _feedback, builder: _entries),
             ],
           ),
         ),
       ),
     ],
+  );
+
+  Widget _header(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          Expanded(
+            child: MelonSegmentedControl<String>(
+              options: const {
+                'comments': '吐槽',
+                'reviews': '评论',
+                'topics': '讨论',
+              },
+              value: segment,
+              onChanged: (value) {
+                setState(() => segment = value);
+                if (!_pages.containsKey(value)) {
+                  unawaited(_load());
+                }
+              },
+            ),
+          ),
+          ListenableBuilder(
+            listenable: _feedback,
+            builder: (context, _) => IconButton(
+              tooltip: '刷新社区',
+              onPressed: _feedback.busy
+                  ? null
+                  : () => unawaited(_load(refresh: true)),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+            ),
+          ),
+          IconButton(
+            tooltip: '在 Bangumi 打开',
+            onPressed: () => _open('/subject/${widget.subjectId}'),
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+          ),
+        ],
+      ),
+      const SizedBox(height: Gap.lg),
+      FeedbackIssue(
+        feedback: _feedback,
+        onRetry: () => unawaited(_load(refresh: true)),
+      ),
+      if (segment == 'comments' && widget.canWrite) _mine(context),
+    ],
+  );
+
+  Widget _entries(BuildContext context, Widget? _) {
+    final loaded = _pages[segment];
+    final rows = [...?loaded?.where((row) => !_own(row))];
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(segment),
+      tween: Tween(begin: 0, end: 1),
+      duration: motionDuration(context, 240),
+      curve: Curves.easeOut,
+      builder: (context, value, sliver) =>
+          SliverOpacity(opacity: value, sliver: sliver),
+      child: SliverMainAxisGroup(
+        slivers: [
+          // A failure shows only in the banner above.
+          if (rows.isEmpty && _feedback.issue == null)
+            SliverToBoxAdapter(
+              child: loaded == null
+                  ? _EntriesSkeleton(segment: segment)
+                  : const EmptyState.compact(text: '这里还没有内容', center: false),
+            ),
+          SliverList.builder(
+            itemCount: rows.length,
+            itemBuilder: (_, index) => _row(rows[index]),
+          ),
+          if (loaded != null && loaded.length < _totals[segment]!)
+            SliverToBoxAdapter(
+              child: Center(
+                child: TextButton(
+                  onPressed: _feedback.busy ? null : () => unawaited(_load()),
+                  child: Text(_feedback.busy ? '加载中' : '加载更多'),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A review's or topic's title: the post reads here, and its title opens the
+/// thread on Bangumi, to reply or read it there.
+class _PostTitle extends StatelessWidget {
+  const _PostTitle({required this.title, required this.onPressed});
+  final String title;
+
+  /// Opens the thread on Bangumi; null for a post Bangumi has no page for.
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    style: TextButton.styleFrom(
+      padding: EdgeInsets.zero,
+      alignment: Alignment.centerLeft,
+    ),
+    onPressed: onPressed,
+    child: Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: title),
+          if (onPressed != null)
+            const WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: EdgeInsets.only(left: Gap.xs),
+                child: Icon(Icons.open_in_new_rounded, size: 13),
+              ),
+            ),
+        ],
+      ),
+    ),
   );
 }
 

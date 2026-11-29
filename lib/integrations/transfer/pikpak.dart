@@ -104,10 +104,12 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
               magnet.toString(),
               fingerprint,
               title ?? magnet.queryParameters['dn'],
-              subjectId,
-              episodeId,
-              coverUrl,
-              releaseGroups,
+              (
+                subjectId: subjectId,
+                episodeId: episodeId,
+                coverUrl: coverUrl,
+                releaseGroups: releaseGroups,
+              ),
             ).whenComplete(() {
               unawaited(_adding.remove(fingerprint));
             }),
@@ -145,11 +147,9 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     String input,
     String fingerprint,
     String? title,
-    int? subjectId,
-    int? episodeId,
-    String? coverUrl,
-    List<String> releaseGroups,
+    ReleasePlace place,
   ) async {
+    final (:subjectId, :episodeId, :coverUrl, :releaseGroups) = place;
     final resolvedCover = coverUrl ?? await cachedCover(store, subjectId);
     await _removing[fingerprint];
     _requireOpen();

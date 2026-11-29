@@ -341,66 +341,16 @@ class _SubjectPosterState extends State<SubjectPoster> {
                     title: item.title,
                     id: item.id,
                   ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: [.4, 1],
-                        colors: [Colors.transparent, Color(0xcc000000)],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: Gap.md,
-                    right: Gap.md,
-                    bottom: Gap.md,
-                    child: Text(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: FontSize.body,
-                        height: 1.3,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
+                  const DecoratedBox(decoration: _titleScrim),
+                  _PosterTitle(item.title),
                   if (tracking && widget.statusBadge && status != null)
-                    Positioned(
-                      top: Gap.sm,
-                      left: Gap.sm,
-                      child: Material(
-                        color: Theme.of(context).colorScheme.surface,
-                        borderRadius: badgeBorderRadius,
-                        child: MelonBadge(
-                          collectionLabels[status]!,
-                          color: collectionColor(status),
-                        ),
-                      ),
-                    ),
+                    _PosterStatusBadge(status),
                   if (widget.mark case final mark?)
                     UpdateRing(mark: mark, id: item.id),
-                  IgnorePointer(
-                    child: AnimatedContainer(
-                      duration: motionDuration(context, pressed ? 80 : 120),
-                      curve: Curves.easeOut,
-                      decoration: BoxDecoration(
-                        borderRadius: posterBorderRadius,
-                        color: pressed
-                            ? Colors.black.withValues(alpha: .12)
-                            : hovered
-                            ? Colors.white.withValues(alpha: .06)
-                            : Colors.transparent,
-                        border: focused
-                            ? Border.all(
-                                color: Theme.of(context).colorScheme.primary,
-                                width: 2,
-                              )
-                            : null,
-                      ),
-                    ),
+                  _PosterFeedback(
+                    hovered: hovered,
+                    focused: focused,
+                    pressed: pressed,
                   ),
                 ],
               ),
@@ -416,6 +366,88 @@ class _SubjectPosterState extends State<SubjectPoster> {
       ),
     );
   }
+}
+
+const _titleScrim = BoxDecoration(
+  gradient: LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    stops: [.4, 1],
+    colors: [Colors.transparent, Color(0xcc000000)],
+  ),
+);
+
+class _PosterTitle extends StatelessWidget {
+  const _PosterTitle(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: Gap.md,
+    right: Gap.md,
+    bottom: Gap.md,
+    child: Text(
+      title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        fontSize: FontSize.body,
+        height: 1.3,
+        color: Colors.white,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
+class _PosterStatusBadge extends StatelessWidget {
+  const _PosterStatusBadge(this.status);
+  final CollectionStatus status;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    top: Gap.sm,
+    left: Gap.sm,
+    child: Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: badgeBorderRadius,
+      child: MelonBadge(
+        collectionLabels[status]!,
+        color: collectionColor(status),
+      ),
+    ),
+  );
+}
+
+/// The wash of a hovered or pressed poster and the ring of a focused one.
+class _PosterFeedback extends StatelessWidget {
+  const _PosterFeedback({
+    required this.hovered,
+    required this.focused,
+    required this.pressed,
+  });
+  final bool hovered;
+  final bool focused;
+  final bool pressed;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: AnimatedContainer(
+      duration: motionDuration(context, pressed ? 80 : 120),
+      curve: Curves.easeOut,
+      decoration: BoxDecoration(
+        borderRadius: posterBorderRadius,
+        color: pressed
+            ? Colors.black.withValues(alpha: .12)
+            : hovered
+            ? Colors.white.withValues(alpha: .06)
+            : Colors.transparent,
+        border: focused
+            ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2)
+            : null,
+      ),
+    ),
+  );
 }
 
 /// A ring in the accent lighting a cover a refresh just changed: it comes
@@ -573,48 +605,13 @@ class PosterMeta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final personal = item.collection?.score ?? 0;
     final meta = TextStyle(
       fontSize: FontSize.caption,
-      color: scheme.onSurfaceVariant,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
     );
     return Row(
       children: [
-        AnimatedSwitcher(
-          duration: motionDuration(context, 150),
-          layoutBuilder: (current, previous) => Stack(
-            alignment: Alignment.centerLeft,
-            children: [...previous, ?current],
-          ),
-          child: personalScore
-              ? DecoratedBox(
-                  key: const ValueKey('personal'),
-                  decoration: BoxDecoration(
-                    color: scheme.secondaryContainer,
-                    borderRadius: badgeBorderRadius,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      '我的 ★ ${personal > 0 ? personal : '—'}',
-                      style: TextStyle(
-                        fontSize: FontSize.small,
-                        color: scheme.onSecondaryContainer,
-                      ),
-                    ),
-                  ),
-                )
-              : Text(
-                  '★ ${scoreLabel(item.score)}',
-                  key: const ValueKey('public'),
-                  style: TextStyle(
-                    fontSize: FontSize.small,
-                    fontWeight: FontWeight.w400,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-        ),
+        _PosterScore(item: item, personalScore: personalScore),
         if (tracking)
           // Progress pulled from Bangumi cross-fades in rather than jumping;
           // a zoomed-out grid's narrow poster cuts it short.
@@ -657,6 +654,53 @@ class PosterMeta extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// The public score, or the user's own marked apart, cross-fading between.
+class _PosterScore extends StatelessWidget {
+  const _PosterScore({required this.item, required this.personalScore});
+  final Subject item;
+  final bool personalScore;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final personal = item.collection?.score ?? 0;
+    return AnimatedSwitcher(
+      duration: motionDuration(context, 150),
+      layoutBuilder: (current, previous) => Stack(
+        alignment: Alignment.centerLeft,
+        children: [...previous, ?current],
+      ),
+      child: personalScore
+          ? DecoratedBox(
+              key: const ValueKey('personal'),
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer,
+                borderRadius: badgeBorderRadius,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text(
+                  '我的 ★ ${personal > 0 ? personal : '—'}',
+                  style: TextStyle(
+                    fontSize: FontSize.small,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            )
+          : Text(
+              '★ ${scoreLabel(item.score)}',
+              key: const ValueKey('public'),
+              style: TextStyle(
+                fontSize: FontSize.small,
+                fontWeight: FontWeight.w400,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
     );
   }
 }

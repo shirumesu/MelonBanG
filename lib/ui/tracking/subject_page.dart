@@ -31,6 +31,7 @@ import 'episode_grid.dart';
 import 'subject_community.dart';
 import 'subject_people.dart';
 import 'subject_relations.dart';
+import 'subject_stats_card.dart';
 
 /// Content width at which the collection and statistics cards sit in a
 /// right column beside the main panel.
@@ -530,100 +531,109 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   Widget _columns(Subject item) {
     final subjectId = item.id;
     final user = widget.community.userId;
-    final cards = [_collectionCard(item), ?_statsCard(item)];
-    final main = [?_charactersPanel(item), ?_staffPanel(item)];
-    final side = [
-      ?_infoPanel(item),
-      SubjectRelations(
-        key: ValueKey('relations:$subjectId:$user'),
+    final panels = (
+      cards: [_collectionCard(item), ?_statsCard(item)],
+      main: [?_charactersPanel(item), ?_staffPanel(item)],
+      side: [
+        ?_infoPanel(item),
+        SubjectRelations(
+          key: ValueKey('relations:$subjectId:$user'),
+          client: widget.community,
+          subjectId: subjectId,
+          onOpenSubject: widget.onOpenSubject,
+        ),
+      ],
+      community: SubjectCommunity(
+        key: ValueKey('community:$subjectId:$user'),
         client: widget.community,
         subjectId: subjectId,
-        onOpenSubject: widget.onOpenSubject,
+        collection: _collection,
+        canWrite: widget.signedIn,
+        onSaveComment: _saveComment,
       ),
-    ];
-    final community = SubjectCommunity(
-      key: ValueKey('community:$subjectId:$user'),
-      client: widget.community,
-      subjectId: subjectId,
-      collection: _collection,
-      canWrite: widget.signedIn,
-      onSaveComment: _saveComment,
-    );
-    Widget box(Widget child) => SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: Gap.lg),
-        child: child,
-      ),
-    );
-    Widget hero({required bool wide}) => DelayedBusy(
-      busy: _loadingPart('base') || _episodesLoading,
-      builder: (context, skeleton) =>
-          _hero(item, skeleton: skeleton, wide: wide),
     );
     return SliverLayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.crossAxisExtent;
-        if (width < _wideLayout) {
-          return SliverMainAxisGroup(
-            slivers: [
-              box(hero(wide: false)),
-              if (width >= 600 && cards.length > 1)
-                box(
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: cards[0]),
-                      const SizedBox(width: Gap.lg),
-                      Expanded(child: cards[1]),
-                    ],
-                  ),
-                )
-              else
-                ...cards.map(box),
-              ...main.map(box),
-              ...side.map(box),
-              community,
-            ],
-          );
-        }
-        return SliverCrossAxisGroup(
-          slivers: [
-            SliverCrossAxisExpanded(
-              flex: 1,
-              sliver: SliverMainAxisGroup(
-                slivers: [box(hero(wide: true)), ...main.map(box), community],
-              ),
-            ),
-            SliverConstrainedCrossAxis(
-              maxExtent: homeSideColumnWidth + Gap.lg,
-              sliver: SliverPadding(
-                padding: const EdgeInsets.only(left: Gap.lg),
-                sliver: SliverMainAxisGroup(
-                  slivers: [
-                    box(
-                      _LayoutProbe(
-                        key: _sideKey,
-                        onLayout: _scheduleFit,
-                        child: Column(
-                          children: [
-                            for (final (index, card) in cards.indexed) ...[
-                              if (index > 0) const SizedBox(height: Gap.lg),
-                              card,
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    ...side.map(box),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
+        return width < _wideLayout
+            ? _narrowColumn(item, panels, width: width)
+            : _wideColumns(item, panels);
       },
     );
   }
+
+  Widget _heroBox(Subject item, {required bool wide}) => _box(
+    DelayedBusy(
+      busy: _loadingPart('base') || _episodesLoading,
+      builder: (context, skeleton) =>
+          _hero(item, skeleton: skeleton, wide: wide),
+    ),
+  );
+
+  Widget _narrowColumn(Subject item, _Panels panels, {required double width}) {
+    final cards = panels.cards;
+    return SliverMainAxisGroup(
+      slivers: [
+        _heroBox(item, wide: false),
+        if (width >= 600 && cards.length > 1)
+          _box(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: cards[0]),
+                const SizedBox(width: Gap.lg),
+                Expanded(child: cards[1]),
+              ],
+            ),
+          )
+        else
+          ...cards.map(_box),
+        ...panels.main.map(_box),
+        ...panels.side.map(_box),
+        panels.community,
+      ],
+    );
+  }
+
+  Widget _wideColumns(Subject item, _Panels panels) => SliverCrossAxisGroup(
+    slivers: [
+      SliverCrossAxisExpanded(
+        flex: 1,
+        sliver: SliverMainAxisGroup(
+          slivers: [
+            _heroBox(item, wide: true),
+            ...panels.main.map(_box),
+            panels.community,
+          ],
+        ),
+      ),
+      SliverConstrainedCrossAxis(
+        maxExtent: homeSideColumnWidth + Gap.lg,
+        sliver: SliverPadding(
+          padding: const EdgeInsets.only(left: Gap.lg),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              _box(
+                _LayoutProbe(
+                  key: _sideKey,
+                  onLayout: _scheduleFit,
+                  child: Column(
+                    children: [
+                      for (final (index, card) in panels.cards.indexed) ...[
+                        if (index > 0) const SizedBox(height: Gap.lg),
+                        card,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              ...panels.side.map(_box),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
 
   /// Measures once after a frame that laid out the main panel, its summary
   /// or the cards beside it.
@@ -666,226 +676,31 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   /// [busyDelay], when grey lines hold their places. [wide] beside 我的收藏
   /// and 收藏统计, whose height it fills.
   Widget _hero(Subject item, {required bool skeleton, required bool wide}) {
-    final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     final episodes = item.episodes;
-    // Counted as Bangumi counts progress: every watched episode, specials
-    // included, up to the episode count.
-    final total = math.max(
-      item.episodeTotal ?? 0,
-      episodes.where((e) => e.main).length,
-    );
-    final watched = math.min(
-      episodes.where((e) => _episodeStatus(e) == EpisodeStatus.watched).length,
-      total,
-    );
     final next = _nextEpisode(episodes);
-    // Like Animeko, a finished subject offers its last episode quietly.
-    final done =
-        next != null &&
-        !_episodesLoading &&
-        !_isResume(next) &&
-        _episodeStatus(next) == EpisodeStatus.watched;
-    final now = DateTime.now();
-    _rebuildAt(
-      ([
-        for (final episode in episodes)
-          if (_release(episode)?.at case final at? when at.isAfter(now)) at,
-      ]..sort()).firstOrNull,
-    );
-    final upcoming = next == null || _isResume(next) || _aired(next)
-        ? null
-        : _release(next);
-    final playLabel = _episodesLoading
-        ? '加载剧集…'
-        : next == null
-        ? '暂无剧集'
-        : _isResume(next)
-        ? '继续观看${next.label}'
-        : done
-        ? '已看完'
-        : '观看${next.label}';
-    final date = DateTime.tryParse('${item.airDate}');
-    // The date and kind badges already show time tags (2025, 2025年10月,
-    // 10月) and the platform.
-    final tags = item.tags
-        .where(
-          (tag) =>
-              tag.name != (item.platform ?? '动画') &&
-              !_timeTag.hasMatch(tag.name),
-        )
-        .toList();
-    final score = item.score ?? 0;
+    _rebuildAt(_nextRelease(episodes));
     final info = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: SelectionArea(
-                child: Text(item.title, style: text.titleLarge),
-              ),
-            ),
-            // As tall as one title line, so it centres on the first.
-            IconButton(
-              tooltip: '在 Bangumi 打开',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              onPressed: () =>
-                  openExternal(context, 'https://bgm.tv/subject/${item.id}'),
-              icon: const Icon(Icons.open_in_new_rounded, size: 18),
-            ),
-          ],
-        ),
+        _HeroTitle(item),
         if ((item.name ?? '').isNotEmpty && item.name != item.title)
-          SelectionArea(child: Text(item.name!, style: text.bodySmall)),
+          SelectionArea(
+            child: Text(
+              item.name!,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         const SizedBox(height: Gap.md),
-        Wrap(
-          spacing: Gap.sm,
-          runSpacing: Gap.sm,
-          children: [
-            if (date != null)
-              MelonBadge(
-                '${date.year}年${date.month}月',
-                color: coral,
-                tooltip: '同季度番剧',
-                onTap: () => widget.onSearch(SubjectQuery.season(date)),
-              )
-            else if (item.airDate case final airDate?)
-              MelonBadge(airDate, color: coral),
-            MelonBadge(
-              item.platform ?? '动画',
-              color: sky,
-              onTap: SubjectQuery.kinds.contains(item.platform)
-                  ? () => widget.onSearch(SubjectQuery(kind: item.platform))
-                  : null,
-            ),
-            for (final tag in _tagsExpanded ? tags : tags.take(3))
-              MelonBadge(
-                tag.name,
-                color: grape,
-                onTap: () => widget.onSearch(SubjectQuery.ofTag(tag.name)),
-              ),
-            if (tags.length > 3)
-              MelonBadge(
-                _tagsExpanded ? '收起' : '+${tags.length - 3}',
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                tooltip: _tagsExpanded ? null : '显示全部标签',
-                onTap: () => setState(() => _tagsExpanded = !_tagsExpanded),
-              ),
-          ],
+        _badges(item),
+        const SizedBox(height: Gap.lg),
+        _HeroRating(
+          item: item,
+          progress: _progress(item),
+          loading: _episodesLoading,
+          skeleton: skeleton,
         ),
         const SizedBox(height: Gap.lg),
-        Wrap(
-          spacing: Gap.lg,
-          runSpacing: Gap.sm,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            if (score > 0)
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.star_rounded, color: gold, size: 26),
-                  const SizedBox(width: 2),
-                  Text(
-                    scoreLabel(score),
-                    style: const TextStyle(
-                      fontSize: FontSize.headline,
-                      fontWeight: FontWeight.w700,
-                      height: 1,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            if (item.rank != null || item.ratingCount != null)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (item.rank != null)
-                    Text('排名 #${item.rank}', style: text.bodySmall),
-                  if (item.ratingCount != null)
-                    Text('${item.ratingCount} 人评分', style: text.bodySmall),
-                ],
-              ),
-            SizedBox(
-              width: 220,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_episodesLoading)
-                    SkeletonLine(
-                      style: text.bodySmall,
-                      width: 96,
-                      shown: skeleton,
-                    )
-                  else
-                    MotionCount(
-                      value: watched,
-                      builder: (context, watched) => Text(
-                        '已看 $watched / 全 $total 话',
-                        style: text.bodySmall,
-                      ),
-                    ),
-                  const SizedBox(height: Gap.sm),
-                  ClipRRect(
-                    borderRadius: pillBorderRadius,
-                    child: MotionValue(
-                      key: const PageStorageKey('watch-progress'),
-                      value: total == 0 ? 0 : watched / total,
-                      from: 0,
-                      milliseconds: 600,
-                      builder: (context, value) => LinearProgressIndicator(
-                        value: value,
-                        minHeight: 6,
-                        color: accentOf(context).accent,
-                        backgroundColor: scheme.surfaceContainerHigh,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: Gap.lg),
-        Wrap(
-          spacing: Gap.sm,
-          runSpacing: Gap.sm,
-          children: [
-            if (upcoming != null && !_episodesLoading)
-              ProminentButton(
-                onPressed: null,
-                icon: const Icon(Icons.schedule_rounded, size: 18),
-                label: _ReleaseCountdown(upcoming),
-              )
-            else if (done)
-              FilledButton.tonalIcon(
-                onPressed: () => widget.onPlayEpisode(next),
-                icon: const Icon(Icons.play_arrow_rounded, size: 19),
-                label: Text(playLabel),
-              )
-            else
-              ProminentButton(
-                onPressed: next == null || _episodesLoading
-                    ? null
-                    : () => widget.onPlayEpisode(next),
-                icon: const Icon(Icons.play_arrow_rounded, size: 19),
-                label: Text(playLabel),
-              ),
-            OutlinedButton.icon(
-              onPressed: () => widget.onFindResources(null),
-              icon: const Icon(Icons.download_outlined, size: 18),
-              label: const Text('查找资源'),
-            ),
-            if (widget.subscribeButton case final button?
-                when !_episodesLoading)
-              button(item),
-          ],
-        ),
+        _actions(item, next),
         const SizedBox(height: Gap.lg),
         _LayoutProbe(
           key: _summaryKey,
@@ -907,43 +722,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         _LayoutProbe(
           key: _heroTopKey,
           onLayout: _scheduleFit,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 580;
-              final cover = SizedBox(
-                width: narrow ? 112 : 158,
-                child: AspectRatio(
-                  aspectRatio: .75,
-                  child: CoverFrame(
-                    shadow: true,
-                    child: SubjectCover(
-                      url: item.coverUrl,
-                      title: item.title,
-                      id: item.id,
-                      viewable: true,
-                    ),
-                  ),
-                ),
-              );
-              return narrow
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        cover,
-                        const SizedBox(height: Gap.lg),
-                        info,
-                      ],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        cover,
-                        const SizedBox(width: Gap.xl),
-                        Expanded(child: info),
-                      ],
-                    );
-            },
-          ),
+          child: _CoverBeside(item: item, child: info),
         ),
         _LayoutProbe(
           key: _heroBottomKey,
@@ -958,42 +737,134 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         ),
       ],
     );
-    final wash = accentOf(context).accent;
-    return MelonPanel(
-      padding: EdgeInsets.zero,
-      child: Stack(
-        children: [
-          if (widget.coverTint)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 170,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      wash.withValues(alpha: .1),
-                      wash.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.all(_heroPadding),
-            child: switch (_sideHeight) {
-              final side? when wide => ConstrainedBox(
-                constraints: BoxConstraints(minHeight: side - _heroPadding * 2),
-                child: content,
-              ),
-              _ => content,
-            },
+    return _HeroPanel(
+      tint: widget.coverTint,
+      minHeight: wide ? _sideHeight : null,
+      child: content,
+    );
+  }
+
+  DateTime? _nextRelease(List<Episode> episodes) {
+    final now = DateTime.now();
+    return ([
+      for (final episode in episodes)
+        if (_release(episode)?.at case final at? when at.isAfter(now)) at,
+    ]..sort()).firstOrNull;
+  }
+
+  /// Counted as Bangumi counts progress: every watched episode, specials
+  /// included, up to the episode count.
+  ({int watched, int total}) _progress(Subject item) {
+    final episodes = item.episodes;
+    final total = math.max(
+      item.episodeTotal ?? 0,
+      episodes.where((e) => e.main).length,
+    );
+    final watched = math.min(
+      episodes.where((e) => _episodeStatus(e) == EpisodeStatus.watched).length,
+      total,
+    );
+    return (watched: watched, total: total);
+  }
+
+  Widget _badges(Subject item) {
+    final date = DateTime.tryParse('${item.airDate}');
+    // The date and kind badges already show time tags (2025, 2025年10月,
+    // 10月) and the platform.
+    final tags = item.tags
+        .where(
+          (tag) =>
+              tag.name != (item.platform ?? '动画') &&
+              !_timeTag.hasMatch(tag.name),
+        )
+        .toList();
+    return Wrap(
+      spacing: Gap.sm,
+      runSpacing: Gap.sm,
+      children: [
+        if (date != null)
+          MelonBadge(
+            '${date.year}年${date.month}月',
+            color: coral,
+            tooltip: '同季度番剧',
+            onTap: () => widget.onSearch(SubjectQuery.season(date)),
+          )
+        else if (item.airDate case final airDate?)
+          MelonBadge(airDate, color: coral),
+        MelonBadge(
+          item.platform ?? '动画',
+          color: sky,
+          onTap: SubjectQuery.kinds.contains(item.platform)
+              ? () => widget.onSearch(SubjectQuery(kind: item.platform))
+              : null,
+        ),
+        for (final tag in _tagsExpanded ? tags : tags.take(3))
+          MelonBadge(
+            tag.name,
+            color: grape,
+            onTap: () => widget.onSearch(SubjectQuery.ofTag(tag.name)),
           ),
-        ],
-      ),
+        if (tags.length > 3)
+          MelonBadge(
+            _tagsExpanded ? '收起' : '+${tags.length - 3}',
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            tooltip: _tagsExpanded ? null : '显示全部标签',
+            onTap: () => setState(() => _tagsExpanded = !_tagsExpanded),
+          ),
+      ],
+    );
+  }
+
+  String _playLabel(Episode? next, {required bool done}) {
+    if (_episodesLoading) return '加载剧集…';
+    if (next == null) return '暂无剧集';
+    if (_isResume(next)) return '继续观看${next.label}';
+    return done ? '已看完' : '观看${next.label}';
+  }
+
+  Widget _actions(Subject item, Episode? next) {
+    // Like Animeko, a finished subject offers its last episode quietly.
+    final done =
+        next != null &&
+        !_episodesLoading &&
+        !_isResume(next) &&
+        _episodeStatus(next) == EpisodeStatus.watched;
+    final upcoming = next == null || _isResume(next) || _aired(next)
+        ? null
+        : _release(next);
+    final playLabel = _playLabel(next, done: done);
+    return Wrap(
+      spacing: Gap.sm,
+      runSpacing: Gap.sm,
+      children: [
+        if (upcoming != null && !_episodesLoading)
+          ProminentButton(
+            onPressed: null,
+            icon: const Icon(Icons.schedule_rounded, size: 18),
+            label: _ReleaseCountdown(upcoming),
+          )
+        else if (done)
+          FilledButton.tonalIcon(
+            onPressed: () => widget.onPlayEpisode(next),
+            icon: const Icon(Icons.play_arrow_rounded, size: 19),
+            label: Text(playLabel),
+          )
+        else
+          ProminentButton(
+            onPressed: next == null || _episodesLoading
+                ? null
+                : () => widget.onPlayEpisode(next),
+            icon: const Icon(Icons.play_arrow_rounded, size: 19),
+            label: Text(playLabel),
+          ),
+        OutlinedButton.icon(
+          onPressed: () => widget.onFindResources(null),
+          icon: const Icon(Icons.download_outlined, size: 18),
+          label: const Text('查找资源'),
+        ),
+        if (widget.subscribeButton case final button? when !_episodesLoading)
+          button(item),
+      ],
     );
   }
 
@@ -1178,52 +1049,13 @@ class _SubjectDetailState extends State<_SubjectDetail> {
 
   Widget _collectionCard(Subject item) {
     final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
     final status = _status;
-    final score = _collection.score;
-    final comment = _collection.comment;
-    final draft = widget.signedIn && CollectionDrafts.has(_draftKey);
-    Widget field(String label, Widget child, {bool top = false}) => Padding(
-      padding: const EdgeInsets.only(top: Gap.md),
-      child: Row(
-        crossAxisAlignment: top
-            ? CrossAxisAlignment.start
-            : CrossAxisAlignment.center,
-        children: [
-          Padding(
-            padding: EdgeInsets.only(top: top ? Gap.sm : 0),
-            child: SizedBox(
-              width: 34,
-              child: Text(label, style: text.bodySmall),
-            ),
-          ),
-          Expanded(child: child),
-        ],
-      ),
-    );
     return MelonPanel(
       padding: const EdgeInsets.fromLTRB(20, Gap.md, Gap.md, Gap.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Text('我的收藏', style: text.titleSmall),
-              if (draft) ...[
-                const SizedBox(width: Gap.sm),
-                const MelonBadge('有草稿'),
-              ],
-              const Spacer(),
-              if (widget.signedIn)
-                TextButton.icon(
-                  onPressed: _savingCollection
-                      ? null
-                      : () => unawaited(_openDrawer()),
-                  icon: const Icon(Icons.edit_outlined, size: 17),
-                  label: const Text('编辑'),
-                ),
-            ],
-          ),
+          _collectionHeader(),
           const SizedBox(height: Gap.sm),
           Padding(
             padding: const EdgeInsets.only(right: Gap.sm),
@@ -1241,90 +1073,16 @@ class _SubjectDetailState extends State<_SubjectDetail> {
             ),
           ),
           if (widget.signedIn) ...[
-            field(
-              '评分',
-              Row(
-                children: [
-                  StarRating(
-                    value: score,
-                    size: 16,
-                    labelWidth: 64,
-                    enabled: status != null && status != CollectionStatus.wish,
-                    onTap: _saveScore,
-                  ),
-                  const Spacer(),
-                  if (score > 0)
-                    IconButton(
-                      tooltip: '清除评分',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 28,
-                        height: 28,
-                      ),
-                      onPressed: _savingCollection ? null : () => _saveScore(0),
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                    ),
-                ],
-              ),
-            ),
-            field(
-              '标签',
-              Wrap(
-                spacing: Gap.sm,
-                runSpacing: Gap.sm,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (final tag in _tags)
-                    InputChip(
-                      label: Text(tag),
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      deleteButtonTooltipMessage: '移除 $tag',
-                      onDeleted: _savingCollection
-                          ? null
-                          : () => unawaited(_saveTags([..._tags]..remove(tag))),
-                    ),
-                  TagAdder(
-                    tags: _tags,
-                    popular: item.tags.map((tag) => tag.name).take(16).toList(),
-                    blocked: status == null,
-                    onBlocked: () => _nudgeStatus('选择收藏状态后可加标签'),
-                    onSave: _saveTags,
-                  ),
-                ],
-              ),
+            _CollectionField(label: '评分', child: _scoreField(status)),
+            _CollectionField(
+              label: '标签',
               top: _tags.isNotEmpty,
+              child: _tagsField(item, status),
             ),
-            field(
-              '吐槽',
-              Material(
-                color: scheme.surfaceContainer,
-                borderRadius: controlBorderRadius,
-                child: InkWell(
-                  borderRadius: controlBorderRadius,
-                  onTap: () => status == null
-                      ? _nudgeStatus('选择收藏状态后可写吐槽')
-                      : _openDrawer(focusComment: true),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Gap.md,
-                      vertical: Gap.sm,
-                    ),
-                    child: Text(
-                      comment.isEmpty ? '写一句吐槽…' : comment,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: comment.isEmpty
-                          ? text.bodySmall
-                          : const TextStyle(
-                              fontSize: FontSize.small,
-                              height: 1.6,
-                            ),
-                    ),
-                  ),
-                ),
-              ),
+            _CollectionField(
+              label: '吐槽',
               top: true,
+              child: _commentField(status),
             ),
           ] else
             Padding(
@@ -1334,6 +1092,102 @@ class _SubjectDetailState extends State<_SubjectDetail> {
           const SizedBox(height: Gap.sm),
           _collectionFeedback(),
         ],
+      ),
+    );
+  }
+
+  Widget _collectionHeader() {
+    final draft = widget.signedIn && CollectionDrafts.has(_draftKey);
+    return Row(
+      children: [
+        Text('我的收藏', style: Theme.of(context).textTheme.titleSmall),
+        if (draft) ...[const SizedBox(width: Gap.sm), const MelonBadge('有草稿')],
+        const Spacer(),
+        if (widget.signedIn)
+          TextButton.icon(
+            onPressed: _savingCollection
+                ? null
+                : () => unawaited(_openDrawer()),
+            icon: const Icon(Icons.edit_outlined, size: 17),
+            label: const Text('编辑'),
+          ),
+      ],
+    );
+  }
+
+  Widget _scoreField(CollectionStatus? status) {
+    final score = _collection.score;
+    return Row(
+      children: [
+        StarRating(
+          value: score,
+          size: 16,
+          labelWidth: 64,
+          enabled: status != null && status != CollectionStatus.wish,
+          onTap: _saveScore,
+        ),
+        const Spacer(),
+        if (score > 0)
+          IconButton(
+            tooltip: '清除评分',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            onPressed: _savingCollection ? null : () => _saveScore(0),
+            icon: const Icon(Icons.close_rounded, size: 16),
+          ),
+      ],
+    );
+  }
+
+  Widget _tagsField(Subject item, CollectionStatus? status) => Wrap(
+    spacing: Gap.sm,
+    runSpacing: Gap.sm,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      for (final tag in _tags)
+        InputChip(
+          label: Text(tag),
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          deleteButtonTooltipMessage: '移除 $tag',
+          onDeleted: _savingCollection
+              ? null
+              : () => unawaited(_saveTags([..._tags]..remove(tag))),
+        ),
+      TagAdder(
+        tags: _tags,
+        popular: item.tags.map((tag) => tag.name).take(16).toList(),
+        blocked: status == null,
+        onBlocked: () => _nudgeStatus('选择收藏状态后可加标签'),
+        onSave: _saveTags,
+      ),
+    ],
+  );
+
+  Widget _commentField(CollectionStatus? status) {
+    final comment = _collection.comment;
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      borderRadius: controlBorderRadius,
+      child: InkWell(
+        borderRadius: controlBorderRadius,
+        onTap: () => status == null
+            ? _nudgeStatus('选择收藏状态后可写吐槽')
+            : _openDrawer(focusComment: true),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: Gap.md,
+            vertical: Gap.sm,
+          ),
+          child: Text(
+            comment.isEmpty ? '写一句吐槽…' : comment,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: comment.isEmpty
+                ? Theme.of(context).textTheme.bodySmall
+                : const TextStyle(fontSize: FontSize.small, height: 1.6),
+          ),
+        ),
       ),
     );
   }
@@ -1411,94 +1265,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       (sum, key) => sum + (stats[key] ?? 0),
     );
     if (total == 0) return null;
-    final small = Theme.of(context).textTheme.bodySmall;
-    const tabular = [FontFeature.tabularFigures()];
-    return MelonPanel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text('收藏统计', style: Theme.of(context).textTheme.titleSmall),
-              const Spacer(),
-              Text('共 ${thousands(total)} 人', style: small),
-            ],
-          ),
-          const SizedBox(height: Gap.md),
-          MotionValue(
-            key: const PageStorageKey('collection-stats'),
-            value: 1,
-            from: 0,
-            milliseconds: 800,
-            builder: (context, grown) => ClipRRect(
-              borderRadius: pillBorderRadius,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                widthFactor: grown,
-                child: SizedBox(
-                  height: 8,
-                  child: Row(
-                    children: [
-                      for (final key in collectionLabels.keys)
-                        if ((stats[key] ?? 0) > 0)
-                          Expanded(
-                            flex: math.max(1, stats[key]!),
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 2),
-                              child: ColoredBox(
-                                color: collectionColor(key),
-                                child: const SizedBox.expand(),
-                              ),
-                            ),
-                          ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: Gap.md),
-          for (final MapEntry(:key, :value) in collectionLabels.entries)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-              child: Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: collectionColor(key),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: Gap.sm),
-                  Expanded(
-                    child: Text(
-                      value,
-                      style: const TextStyle(fontSize: FontSize.small),
-                    ),
-                  ),
-                  Text(
-                    thousands(stats[key] ?? 0),
-                    style: const TextStyle(
-                      fontSize: FontSize.small,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 52,
-                    child: Text(
-                      '${((stats[key] ?? 0) * 100 / total).toStringAsFixed(1)}%',
-                      textAlign: TextAlign.right,
-                      style: small?.copyWith(fontFeatures: tabular),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
+    return SubjectStatsCard(stats: stats, total: total);
   }
 
   Widget? _infoPanel(Subject item) {
@@ -1605,6 +1372,275 @@ class _Nudge extends StatelessWidget {
     );
   }
 }
+
+/// The main panel's frame, its top washed with the cover's colour when
+/// [tint]; at least [minHeight] tall when given.
+class _HeroPanel extends StatelessWidget {
+  const _HeroPanel({
+    required this.tint,
+    required this.minHeight,
+    required this.child,
+  });
+  final bool tint;
+  final double? minHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final wash = accentOf(context).accent;
+    return MelonPanel(
+      padding: EdgeInsets.zero,
+      child: Stack(
+        children: [
+          if (tint)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 170,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      wash.withValues(alpha: .1),
+                      wash.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(_heroPadding),
+            child: switch (minHeight) {
+              final side? => ConstrainedBox(
+                constraints: BoxConstraints(minHeight: side - _heroPadding * 2),
+                child: child,
+              ),
+              _ => child,
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The cover beside [child], or above it when narrow.
+class _CoverBeside extends StatelessWidget {
+  const _CoverBeside({required this.item, required this.child});
+  final Subject item;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final narrow = constraints.maxWidth < 580;
+      final cover = SizedBox(
+        width: narrow ? 112 : 158,
+        child: AspectRatio(
+          aspectRatio: .75,
+          child: CoverFrame(
+            shadow: true,
+            child: SubjectCover(
+              url: item.coverUrl,
+              title: item.title,
+              id: item.id,
+              viewable: true,
+            ),
+          ),
+        ),
+      );
+      return narrow
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                cover,
+                const SizedBox(height: Gap.lg),
+                child,
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                cover,
+                const SizedBox(width: Gap.xl),
+                Expanded(child: child),
+              ],
+            );
+    },
+  );
+}
+
+class _HeroTitle extends StatelessWidget {
+  const _HeroTitle(this.item);
+  final Subject item;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: SelectionArea(child: Text(item.title, style: text.titleLarge)),
+        ),
+        // As tall as one title line, so it centres on the first.
+        IconButton(
+          tooltip: '在 Bangumi 打开',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          onPressed: () =>
+              openExternal(context, 'https://bgm.tv/subject/${item.id}'),
+          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+        ),
+      ],
+    );
+  }
+}
+
+/// The public score and rank, then the watch progress; the progress count
+/// is a grey line while the episodes [loading].
+class _HeroRating extends StatelessWidget {
+  const _HeroRating({
+    required this.item,
+    required this.progress,
+    required this.loading,
+    required this.skeleton,
+  });
+  final Subject item;
+  final ({int watched, int total}) progress;
+  final bool loading;
+  final bool skeleton;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final score = item.score ?? 0;
+    return Wrap(
+      spacing: Gap.lg,
+      runSpacing: Gap.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (score > 0)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.star_rounded, color: gold, size: 26),
+              const SizedBox(width: 2),
+              Text(
+                scoreLabel(score),
+                style: const TextStyle(
+                  fontSize: FontSize.headline,
+                  fontWeight: FontWeight.w700,
+                  height: 1,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        if (item.rank != null || item.ratingCount != null)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (item.rank != null)
+                Text('排名 #${item.rank}', style: text.bodySmall),
+              if (item.ratingCount != null)
+                Text('${item.ratingCount} 人评分', style: text.bodySmall),
+            ],
+          ),
+        SizedBox(width: 220, child: _progressBar(context)),
+      ],
+    );
+  }
+
+  Widget _progressBar(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    final (:watched, :total) = progress;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (loading)
+          SkeletonLine(style: small, width: 96, shown: skeleton)
+        else
+          MotionCount(
+            value: watched,
+            builder: (context, watched) =>
+                Text('已看 $watched / 全 $total 话', style: small),
+          ),
+        const SizedBox(height: Gap.sm),
+        ClipRRect(
+          borderRadius: pillBorderRadius,
+          child: MotionValue(
+            key: const PageStorageKey('watch-progress'),
+            value: total == 0 ? 0 : watched / total,
+            from: 0,
+            milliseconds: 600,
+            builder: (context, value) => LinearProgressIndicator(
+              value: value,
+              minHeight: 6,
+              color: accentOf(context).accent,
+              backgroundColor: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHigh,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A row of 我的收藏: [label] in a narrow column before [child], on its
+/// first line when [top], otherwise centred on it.
+class _CollectionField extends StatelessWidget {
+  const _CollectionField({
+    required this.label,
+    required this.child,
+    this.top = false,
+  });
+  final String label;
+  final Widget child;
+  final bool top;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: Gap.md),
+    child: Row(
+      crossAxisAlignment: top
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(top: top ? Gap.sm : 0),
+          child: SizedBox(
+            width: 34,
+            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ),
+        Expanded(child: child),
+      ],
+    ),
+  );
+}
+
+/// The panels around the main one, built once for either layout.
+typedef _Panels = ({
+  List<Widget> cards,
+  List<Widget> main,
+  List<Widget> side,
+  Widget community,
+});
+
+Widget _box(Widget child) => SliverToBoxAdapter(
+  child: Padding(
+    padding: const EdgeInsets.only(bottom: Gap.lg),
+    child: child,
+  ),
+);
 
 const _heroPadding = 20.0;
 const _toggleHeight = 30.0;
