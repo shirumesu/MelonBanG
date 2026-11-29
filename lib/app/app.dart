@@ -1269,12 +1269,30 @@ class _MelonAppState extends State<MelonApp>
     super.dispose();
   }
 
+  Color? windowBackground;
+
+  /// While a resize runs ahead of the next frame the native window shows its
+  /// own background at the edges, so it takes the colour of the page: a
+  /// light strip flashing beside the video, or a dark page, read as flicker.
+  void followWindowBackground(Color color) {
+    if (color == windowBackground) return;
+    windowBackground = color;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && windowBackground == color) {
+        window.backgroundColor = color.toNative();
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (closing) {
       return const MaterialApp(home: Scaffold(body: SizedBox.shrink()));
     }
     final theme = appTheme(dark, accent: themeAccent);
+    followWindowBackground(
+      route == 'player' ? Colors.black : theme.scaffoldBackgroundColor,
+    );
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'MelonBanG',

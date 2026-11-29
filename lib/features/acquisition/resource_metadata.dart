@@ -1,5 +1,5 @@
 import '../../domain/catalog.dart';
-import '../../domain/resource_title.dart';
+import '../../domain/chinese_script.dart';
 import 'title_matching.dart';
 
 String resourceEpisodeKeyword(Episode? episode) {

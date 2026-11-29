@@ -293,42 +293,49 @@ class _Title extends StatelessWidget {
 }
 
 /// Offers to skip the OP or ED the file marks while it plays, or counts
-/// down to skipping it by itself.
+/// down to skipping it by itself. The button stays over the picture for
+/// the song's first seconds, then only while [controlsShown].
 class SkipPrompt extends StatelessWidget {
   const SkipPrompt({
     super.key,
     required this.playback,
     required this.marks,
     required this.failed,
+    required this.controlsShown,
     required this.onSkip,
     required this.onSettled,
   });
   final Playback playback;
   final OpeningEnding marks;
   final bool failed;
+  final bool controlsShown;
   final void Function(String label, double target) onSkip;
 
   /// After the countdown was confirmed or called off.
   final VoidCallback onSettled;
 
+  /// Seconds into the song the button shows without the controls.
+  static const _alone = 6;
+
   @override
   Widget build(BuildContext context) => StreamBuilder<Duration>(
     stream: playback.player.stream.position,
     initialData: playback.player.state.position,
-    builder: (_, position) {
+    builder: (context, position) {
       final now = position.data!.inMilliseconds / 1000;
       // Offered until 3 s before the song ends.
       bool inside(ChapterSpan? span) =>
           span != null && now >= span.start && now < span.end - 3;
-      final (label, target) = inside(marks.opening)
-          ? ('跳过 OP', marks.opening!.end)
+      final span = inside(marks.opening)
+          ? marks.opening
           : inside(marks.ending)
-          ? ('跳过 ED', marks.ending!.end)
-          : (null, 0.0);
+          ? marks.ending
+          : null;
       final upcoming = playback.upcomingSkip;
-      if ((label == null && upcoming == null) || failed) {
+      if ((span == null && upcoming == null) || failed) {
         return const SizedBox.shrink();
       }
+      final label = span == marks.opening ? '跳过 OP' : '跳过 ED';
       return Padding(
         padding: const EdgeInsets.only(top: Gap.sm),
         child: MotionAppear(
@@ -337,13 +344,37 @@ class SkipPrompt extends StatelessWidget {
           milliseconds: 260,
           child: upcoming != null
               ? _skipCountdown(upcoming, now)
-              : SkipButton(
-                  label: label!,
-                  onPressed: () => onSkip(label, target),
+              : _skipButton(
+                  context,
+                  label,
+                  span!.end,
+                  shown: controlsShown || now < span.start + _alone,
                 ),
         ),
       );
     },
+  );
+
+  /// Fades out once its time alone is over, and back in with the controls.
+  Widget _skipButton(
+    BuildContext context,
+    String label,
+    double target, {
+    required bool shown,
+  }) => TweenAnimationBuilder<double>(
+    tween: Tween(end: shown ? 1 : 0),
+    duration: motionDuration(context, 220),
+    curve: Curves.easeOutCubic,
+    builder: (_, visibility, _) => visibility == 0 && !shown
+        ? const SizedBox.shrink()
+        : IgnorePointer(
+            ignoring: !shown,
+            child: SkipButton(
+              label: label,
+              visibility: visibility,
+              onPressed: () => onSkip(label, target),
+            ),
+          ),
   );
 
   Widget _skipCountdown(String upcoming, double now) =>

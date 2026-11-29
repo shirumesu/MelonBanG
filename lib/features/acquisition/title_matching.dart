@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:pinyin/pinyin.dart';
 
 import '../../domain/catalog.dart';
+import '../../domain/chinese_script.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../domain/transfer.dart';

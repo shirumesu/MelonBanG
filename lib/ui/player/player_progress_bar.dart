@@ -1,15 +1,18 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
+import '../../features/playback/seek_preview.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
 import '../core/theme.dart';
 
-/// Thin seek bar that thickens on hover and shows the time under the pointer.
-/// [available] lightens what plays without waiting, as `[start, end)`
-/// seconds. [marks] are small dots, such as where the OP ends; hovering one
-/// names it.
+/// Thin seek bar that thickens on hover and shows the time under the pointer,
+/// with the picture there when [preview] can show it. [available] lightens
+/// what plays without waiting, as `[start, end)` seconds. [marks] are small
+/// dots, such as where the OP ends; hovering one names it. [returnTo] is a
+/// ring where the viewer was before a jump; a tap on it calls [onReturn].
 class PlayerProgressBar extends StatefulWidget {
   const PlayerProgressBar({
     super.key,
@@ -20,11 +23,17 @@ class PlayerProgressBar extends StatefulWidget {
     required this.onDragChanged,
     required this.onDragEnd,
     this.marks = const [],
+    this.returnTo,
+    this.onReturn,
+    this.preview,
   });
   final double position;
   final double duration;
   final List<(double, double)> available;
   final List<({double at, String label})> marks;
+  final double? returnTo;
+  final VoidCallback? onReturn;
+  final SeekPreview? preview;
   final ValueChanged<double> onDragStart;
   final ValueChanged<double> onDragChanged;
   final ValueChanged<double> onDragEnd;
@@ -47,9 +56,12 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
   List<_Mark> get shownMarks => enabled
       ? [
           for (final mark in widget.marks)
-            if (mark.at > 0 && mark.at < widget.duration) mark,
+            if (mark.at > 0 && mark.at < widget.duration)
+              _Mark(mark.at, mark.label),
+          if (widget.returnTo case final at? when at < widget.duration)
+            _Mark(at, '跳转前', back: true),
         ]
-      : const <_Mark>[];
+      : const [];
 
   /// Hovering near a mark names it and shows its exact time.
   _Mark? hoveredMark(List<_Mark> marks, double width) {
@@ -58,6 +70,12 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
     return marks
         .where((mark) => (mark.at / widget.duration * width - x).abs() <= 6)
         .firstOrNull;
+  }
+
+  /// Points the pointer at [x], turning the preview's picture there too.
+  void hover(double x, double width) {
+    setState(() => hoverX = x);
+    widget.preview?.show(valueAt(x, width));
   }
 
   @override
@@ -72,7 +90,9 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
         value: formatTime(widget.position),
         child: MouseRegion(
           cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-          onHover: (event) => setState(() => hoverX = event.localPosition.dx),
+          onHover: enabled
+              ? (event) => hover(event.localPosition.dx, width)
+              : null,
           onExit: (_) => setState(() => hoverX = null),
           child: seekGestures(
             width,
@@ -99,6 +119,10 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
         behavior: HitTestBehavior.opaque,
         onTapUp: enabled
             ? (details) {
+                if (hovered != null && hovered.back) {
+                  widget.onReturn?.call();
+                  return;
+                }
                 final value =
                     hovered?.at ?? valueAt(details.localPosition.dx, width);
                 widget.onDragStart(value);
@@ -113,7 +137,7 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
             : null,
         onHorizontalDragUpdate: enabled
             ? (details) {
-                setState(() => hoverX = details.localPosition.dx);
+                hover(details.localPosition.dx, width);
                 widget.onDragChanged(valueAt(details.localPosition.dx, width));
               }
             : null,
@@ -138,41 +162,123 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
           played: enabled ? widget.position / widget.duration : 0,
           available: available,
           hover: hoverX == null ? null : hoverX! / width,
-          marks: [for (final mark in marks) mark.at / widget.duration],
+          marks: [
+            for (final mark in marks)
+              if (!mark.back) mark.at / widget.duration,
+          ],
+          back: switch (marks.where((mark) => mark.back).firstOrNull) {
+            final mark? => mark.at / widget.duration,
+            null => null,
+          },
           emphasis: emphasis,
         ),
       ),
     );
   }
 
-  /// The time under the pointer, or the hovered mark's time and name.
+  /// The time under the pointer, or the hovered mark's time and name, over
+  /// the picture there once the preview has one.
   Widget bubble(double width, _Mark? hovered) {
     final x = hovered != null
         ? hovered.at / widget.duration * width
         : hoverX ?? (widget.position / widget.duration) * width;
-    final bubbleWidth = hovered == null ? 56.0 : 112.0;
+    final time = _TimeBubble(
+      time: hovered?.at ?? valueAt(x, width),
+      label: hovered?.label,
+    );
+    final preview = widget.preview;
+    if (preview == null) {
+      final bubbleWidth = hovered == null ? 56.0 : 112.0;
+      return Positioned(
+        left: (x - bubbleWidth / 2).clamp(0, math.max(0, width - bubbleWidth)),
+        bottom: 24,
+        width: bubbleWidth,
+        child: time,
+      );
+    }
     return Positioned(
-      left: (x - bubbleWidth / 2).clamp(0, math.max(0, width - bubbleWidth)),
+      left: (x - _previewWidth / 2).clamp(
+        0,
+        math.max(0, width - _previewWidth),
+      ),
       bottom: 24,
-      width: bubbleWidth,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        decoration: const BoxDecoration(
-          color: overlaySurface,
-          borderRadius: badgeBorderRadius,
-        ),
-        child: Text.rich(
-          TextSpan(
-            text: formatTime(hovered?.at ?? valueAt(x, width)),
+      width: _previewWidth,
+      child: ValueListenableBuilder<SeekPreviewState>(
+        valueListenable: preview.state,
+        builder: (_, state, _) => _PreviewFrame(state: state, time: time),
+      ),
+    );
+  }
+}
+
+const _previewWidth = 176.0;
+
+/// The picture at the pointer with its time over the bottom edge; the time
+/// alone until there is a picture, and why there is none when it failed.
+class _PreviewFrame extends StatelessWidget {
+  const _PreviewFrame({required this.state, required this.time});
+  final SeekPreviewState state;
+  final Widget time;
+
+  @override
+  Widget build(BuildContext context) {
+    final picture = state.picture;
+    if (picture == null) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (state.failure case final failure?)
+            Container(
+              margin: const EdgeInsets.only(bottom: Gap.xs),
+              padding: const EdgeInsets.all(Gap.sm),
+              decoration: const BoxDecoration(
+                color: overlaySurface,
+                borderRadius: badgeBorderRadius,
+              ),
+              child: Text(
+                '无法预览画面：$failure',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: FontSize.caption,
+                  color: overlayMuted,
+                ),
+              ),
+            ),
+          Center(child: IntrinsicWidth(child: time)),
+        ],
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: badgeBorderRadius,
+        border: Border.all(color: Colors.white24),
+      ),
+      child: ClipRRect(
+        borderRadius: badgeBorderRadius,
+        child: AspectRatio(
+          aspectRatio: SeekPreview.width / SeekPreview.height,
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              if (hovered != null) TextSpan(text: '  ${hovered.label}'),
+              Video(
+                controller: picture,
+                controls: null,
+                wakelock: false,
+                pauseUponEnteringBackgroundMode: false,
+                filterQuality: FilterQuality.medium,
+                subtitleViewConfiguration: const SubtitleViewConfiguration(
+                  visible: false,
+                ),
+              ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: Gap.xs),
+                  child: IntrinsicWidth(child: time),
+                ),
+              ),
             ],
-          ),
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: FontSize.caption,
-            color: Colors.white,
-            fontFeatures: [FontFeature.tabularFigures()],
           ),
         ),
       ),
@@ -180,7 +286,42 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
   }
 }
 
-typedef _Mark = ({double at, String label});
+/// A time, and the name of what is there, on a small dark badge.
+class _TimeBubble extends StatelessWidget {
+  const _TimeBubble({required this.time, this.label});
+  final double time;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 3, horizontal: Gap.xs),
+    decoration: const BoxDecoration(
+      color: overlaySurface,
+      borderRadius: badgeBorderRadius,
+    ),
+    child: Text.rich(
+      TextSpan(
+        text: formatTime(time),
+        children: [if (label case final label?) TextSpan(text: '  $label')],
+      ),
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontSize: FontSize.caption,
+        color: Colors.white,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    ),
+  );
+}
+
+class _Mark {
+  const _Mark(this.at, this.label, {this.back = false});
+  final double at;
+  final String label;
+
+  /// Where the viewer was before a jump.
+  final bool back;
+}
 
 class _ProgressPainter extends CustomPainter {
   _ProgressPainter({
@@ -188,6 +329,7 @@ class _ProgressPainter extends CustomPainter {
     required this.available,
     required this.hover,
     required this.marks,
+    required this.back,
     required this.emphasis,
   });
   final double played;
@@ -195,6 +337,7 @@ class _ProgressPainter extends CustomPainter {
   final List<(double, double)> available;
   final double? hover;
   final List<double> marks;
+  final double? back;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -225,6 +368,20 @@ class _ProgressPainter extends CustomPainter {
         ..drawCircle(center, dot + 1.5, Paint()..color = Colors.black54)
         ..drawCircle(center, dot, Paint()..color = Colors.white);
     }
+    // A ring, unlike the marks' dots: a place to go back to.
+    if (back case final back?) {
+      final center = Offset(size.width * back, size.height / 2);
+      canvas
+        ..drawCircle(center, dot + 2.5, Paint()..color = Colors.black54)
+        ..drawCircle(
+          center,
+          dot + 1,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
+    }
     if (emphasis > 0) {
       canvas.drawCircle(
         Offset(size.width * played.clamp(0.0, 1.0), size.height / 2),
@@ -240,6 +397,7 @@ class _ProgressPainter extends CustomPainter {
       !_same(old.available, available) ||
       old.hover != hover ||
       old.emphasis != emphasis ||
+      old.back != back ||
       !_same(old.marks, marks);
 
   static bool _same<T>(List<T> a, List<T> b) {
@@ -285,3 +443,21 @@ String formatTime(double seconds) {
   final rest = (total % 60).toString().padLeft(2, '0');
   return hours > 0 ? '$hours:$minutes:$rest' : '$minutes:$rest';
 }
+
+/// Seconds for a time typed as `h:mm:ss`, `mm:ss` or seconds alone. A dot
+/// separates as a colon does, so `5.30` is 5:30; the full-width forms an
+/// input method types count too. Null when [text] is not such a time.
+double? parseTime(String text) {
+  final parts = text.trim().split(_timeSeparator);
+  if (parts.length > 3) return null;
+  var seconds = 0;
+  for (final part in parts) {
+    final value = int.tryParse(part.trim());
+    if (value == null || value < 0) return null;
+    seconds = seconds * 60 + value;
+  }
+  return seconds.toDouble();
+}
+
+/// What may separate a typed time's hours, minutes and seconds.
+final _timeSeparator = RegExp('[:：.。．]');

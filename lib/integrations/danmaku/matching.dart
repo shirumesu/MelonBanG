@@ -1,6 +1,6 @@
 import 'package:html/parser.dart' as html;
-import 'package:pinyin/pinyin.dart' show ChineseHelper;
 
+import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
 
 final _punctuation = RegExp(r'[\s\p{P}\p{S}]', unicode: true);
@@ -14,9 +14,9 @@ final _seasonPattern = RegExp(
 );
 
 String normalizedTitle(String value) =>
-    ChineseHelper.convertToSimplifiedChinese(
-      html.parseFragment(value).text ?? '',
-    ).toLowerCase().replaceAll(_punctuation, '');
+    simplifiedChinese(html.parseFragment(value).text ?? '')
+        .toLowerCase()
+        .replaceAll(_punctuation, '');
 
 String? positiveId(Object? value) {
   final id = int.tryParse('$value');

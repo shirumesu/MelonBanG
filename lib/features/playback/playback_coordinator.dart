@@ -294,12 +294,23 @@ class PlaybackCoordinator extends ChangeNotifier {
     watched ? EpisodeStatus.watched : EpisodeStatus.unwatched,
   );
 
+  /// Bangumi rejects episode progress for subjects outside the collection,
+  /// so watching one first adds the subject to 在看 and says so.
   Future<void> _setEpisode(
     int subjectId,
     int episodeId,
     EpisodeStatus status,
   ) async {
+    final collecting =
+        status == EpisodeStatus.watched &&
+        await tracking.collectionStatus(subjectId) == null;
     try {
+      if (collecting) {
+        await tracking.setCollection(
+          subjectId,
+          const CollectionChange(status: CollectionStatus.watching),
+        );
+      }
       await tracking.setEpisode(subjectId, episodeId, status);
     } on SyncFailure catch (e, stackTrace) {
       final action = status == EpisodeStatus.watched ? '标记看过' : '取消看过';
@@ -309,8 +320,23 @@ class PlaybackCoordinator extends ChangeNotifier {
       );
     }
     final current = subject;
+    if (collecting) {
+      playback.notices.show(
+        Notice(
+          '已加入在看',
+          detail: current?.id == subjectId
+              ? '标记看过需要先收藏，已把「${current!.title}」加入在看'
+              : '标记看过需要先收藏，已自动加入在看',
+          tone: NoticeTone.done,
+          key: 'auto-collect:$subjectId',
+        ),
+      );
+    }
     if (_closed || current?.id != subjectId) return;
     subject = current!.copyWith(
+      collection: collecting
+          ? const SubjectCollection(status: CollectionStatus.watching)
+          : null,
       episodes: [
         for (final episode in current.episodes)
           if (episode.id == episodeId) episode.withStatus(status) else episode,

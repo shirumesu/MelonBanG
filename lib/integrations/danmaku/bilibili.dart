@@ -3,13 +3,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute;
-import 'package:pinyin/pinyin.dart' show ChineseHelper;
 import 'package:protobuf/protobuf.dart';
 import 'package:xml/xml.dart';
 
 import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
 import '../../domain/sources.dart';
 import '../sources/bilibili.dart';
@@ -66,8 +66,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
     final candidates = <String>{};
     // Search refuses requests without a browser agent and guest cookie.
     await _engine.guest(null);
-    for (final query
-        in titles.map(ChineseHelper.convertToSimplifiedChinese).toSet()) {
+    for (final query in titles.map(simplifiedChinese).toSet()) {
       final result = await _engine.request('/x/web-interface/search/type', {
         'search_type': 'media_bangumi',
         'keyword': query,
@@ -99,7 +98,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
   @override
   Future<List<DanmakuCandidate>> search(String title) async => [
     for (final subject in await _engine.searchSubjects(
-      ChineseHelper.convertToSimplifiedChinese(title),
+      simplifiedChinese(title),
     ))
       DanmakuCandidate(
         title: subject.title,

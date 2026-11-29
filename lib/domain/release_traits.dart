@@ -1,3 +1,4 @@
+import 'chinese_script.dart';
 import 'resource_title.dart';
 
 /// A group name compared across scripts, case and spacing.

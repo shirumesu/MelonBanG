@@ -8,13 +8,22 @@ import '../core/theme.dart';
 
 /// Jumps past the OP or ED the file's chapters mark.
 class SkipButton extends StatelessWidget {
-  const SkipButton({super.key, required this.label, required this.onPressed});
+  const SkipButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.visibility = 1,
+  });
   final String label;
   final VoidCallback onPressed;
+
+  /// How far it has faded in; the glass fades itself.
+  final double visibility;
 
   @override
   Widget build(BuildContext context) => _GlassCard(
     onTap: onPressed,
+    visibility: visibility,
     children: [
       // As tall as the countdown's buttons.
       const SizedBox(height: 30),
@@ -134,9 +143,10 @@ class CountdownCard extends StatelessWidget {
 /// The frosted row the corner's timed controls share; [onTap] makes the
 /// whole card a button.
 class _GlassCard extends StatelessWidget {
-  const _GlassCard({required this.children, this.onTap});
+  const _GlassCard({required this.children, this.onTap, this.visibility = 1});
   final List<Widget> children;
   final VoidCallback? onTap;
+  final double visibility;
 
   @override
   Widget build(BuildContext context) {
@@ -146,6 +156,7 @@ class _GlassCard extends StatelessWidget {
     );
     return OverlayGlass(
       borderRadius: panelBorderRadius,
+      visibility: visibility,
       child: onTap == null ? row : InkWell(onTap: onTap, child: row),
     );
   }

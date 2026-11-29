@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../../domain/playback_session.dart';
 import '../../features/playback/playback.dart';
+import '../../features/playback/seek_preview.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
 import '../core/theme.dart';
@@ -15,6 +16,7 @@ import 'player_menus.dart';
 import 'player_popovers.dart';
 import 'player_progress_bar.dart';
 import 'player_settings.dart';
+import 'player_time_field.dart';
 
 /// Video widths at which the transport gives up room; see
 /// [PlayerControls._buttons].
@@ -58,6 +60,11 @@ class PlayerControls extends StatelessWidget {
     required this.danmakuHint,
     required this.mini,
     required this.onMini,
+    required this.onJump,
+    required this.onTimeDone,
+    required this.onReturn,
+    this.returnTo,
+    this.preview,
     this.danmakuMenuFocus,
     this.danmakuMenuGroup,
     this.onDanmakuMenuOutside,
@@ -98,6 +105,18 @@ class PlayerControls extends StatelessWidget {
   final VoidCallback onFullscreen;
   final ValueChanged<String> onFeedback;
   final ValueChanged<bool> onStepFrame;
+
+  /// Jumps to a time typed over the position; [onTimeDone] gives the keys
+  /// back to the video when typing stops otherwise.
+  final ValueChanged<double> onJump;
+  final VoidCallback onTimeDone;
+
+  /// Where the viewer was before a jump, and going back there.
+  final double? returnTo;
+  final VoidCallback onReturn;
+
+  /// Pictures for the seek bar, for a complete local file.
+  final SeekPreview? preview;
   Player get player => playback.player;
 
   @override
@@ -149,6 +168,10 @@ class PlayerControls extends StatelessWidget {
                       ranges.data,
                     ),
                     marks: _marks,
+                    returnTo: returnTo,
+                    onReturn: onReturn,
+                    // The small window has no room above its bar.
+                    preview: mini ? null : preview,
                     onDragStart: onDragStart,
                     onDragChanged: onDragChanged,
                     onDragEnd: onDragEnd,
@@ -397,17 +420,23 @@ class PlayerControls extends StatelessWidget {
           onFeedback: onFeedback,
           onPopupChanged: onPopupChanged,
         ),
-      const SizedBox(width: Gap.sm),
+      const SizedBox(width: Gap.xs),
       _position(
-        (current, duration) => Text(
-          '${formatTime(dragging ?? current)} / ${formatTime(duration)}',
-          style: const TextStyle(
-            fontSize: FontSize.small,
-            color: overlayMuted,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
+        (current, duration) => PlayerTimeField(
+          position: dragging ?? current,
+          duration: duration,
+          onJump: onJump,
+          onFeedback: onFeedback,
+          onDone: onTimeDone,
         ),
       ),
+      if (returnTo case final at?)
+        MotionAppear(
+          key: ValueKey(at),
+          offset: 0,
+          milliseconds: 200,
+          child: _ReturnButton(at: at, onPressed: onReturn),
+        ),
     ],
   );
 
@@ -537,4 +566,32 @@ class PlayerControls extends StatelessWidget {
       ),
     ),
   ];
+}
+
+/// Goes back to where the viewer was before a jump.
+class _ReturnButton extends StatelessWidget {
+  const _ReturnButton({required this.at, required this.onPressed});
+  final double at;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: '回到跳转前的位置',
+    child: TextButton.icon(
+      style: overlayTextButtonStyle().copyWith(
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: Gap.sm),
+        ),
+        textStyle: WidgetStatePropertyAll(
+          appFont.copyWith(
+            fontSize: FontSize.small,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+      onPressed: onPressed,
+      icon: const Icon(Icons.undo_rounded, size: 16),
+      label: Text(formatTime(at)),
+    ),
+  );
 }

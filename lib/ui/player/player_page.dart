@@ -18,6 +18,7 @@ import '../../features/playback/play_ranking.dart';
 import '../../features/playback/playback.dart';
 import '../../features/playback/playback_coordinator.dart';
 import '../../features/playback/resource_search.dart';
+import '../../features/playback/seek_preview.dart';
 import '../core/context_menu.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
@@ -154,6 +155,18 @@ class PlayerPageState extends State<PlayerPage>
   /// Position shown instead of the player's while dragging or seeking.
   double? dragging;
   int seekTicket = 0;
+
+  /// Where a drag on the seek bar started from.
+  double? seekFrom;
+
+  /// Where the viewer was before jumping away, to go back to; see [noteJump].
+  double? returnTo;
+  DateTime? lastJumpAt;
+  double? lastPosition;
+
+  /// Pictures for the seek bar while a complete local file plays.
+  SeekPreview? preview;
+  late final StreamSubscription<Duration> positionSubscription;
   String? feedback;
 
   /// The last confirmation shown, kept while it fades out.
@@ -192,6 +205,8 @@ class PlayerPageState extends State<PlayerPage>
     widget.panelOpen.addListener(refresh);
     // Follows every player without opening one while a source is prepared.
     playingSubscription = playback.playingChanges.listen((_) => reveal());
+    positionSubscription = playback.positions.listen(followReturn);
+    preview = SeekPreview.of(playback.session, hwdec: playback.hwdec);
   }
 
   @override
@@ -225,14 +240,21 @@ class PlayerPageState extends State<PlayerPage>
       showFeedback(playback.notice!);
     }
     syncOverload();
+    final next = playback.session?.id;
+    if (next != sessionId) {
+      final previous = preview;
+      preview = SeekPreview.of(playback.session, hwdec: playback.hwdec);
+      if (previous != null) unawaited(previous.dispose());
+    }
     setState(() {
-      final next = playback.session?.id;
       if (next != sessionId) {
         sessionId = next;
         danmakuHint = _danmakuHint();
         dragging = null;
         seekTicket++;
         danmakuMenu = false;
+        returnTo = lastPosition = null;
+        lastJumpAt = null;
       }
     });
   }
@@ -243,6 +265,8 @@ class PlayerPageState extends State<PlayerPage>
     widget.panelOpen.removeListener(refresh);
     playback.cancelAutoplay(notify: false);
     unawaited(playingSubscription.cancel());
+    unawaited(positionSubscription.cancel());
+    if (preview case final preview?) unawaited(preview.dispose());
     boostTimer?.cancel();
     if (boosting) unawaited(playback.boost(false));
     focus.dispose();
@@ -257,21 +281,28 @@ class PlayerPageState extends State<PlayerPage>
     super.dispose();
   }
 
+  /// Shows the controls and starts their wait to hide again: short over the
+  /// picture, longer while the pointer rests on them.
   void reveal() {
     if (!mounted) return;
     if (!controls) setState(() => controls = true);
     hideTimer?.cancel();
-    hideTimer = Timer(const Duration(seconds: 3), () {
-      if (playback.playing &&
-          dragging == null &&
-          !danmakuMenu &&
-          !controlsHovered &&
-          !controlsFocused &&
-          !controlsPopup &&
-          !resourcesOpen) {
-        setState(() => controls = false);
-      }
-    });
+    hideTimer = Timer(controlsHovered ? _restingHide : _idleHide, hideControls);
+  }
+
+  /// Something the controls are in use for keeps them up.
+  bool get controlsHeld =>
+      !playback.playing ||
+      dragging != null ||
+      danmakuMenu ||
+      controlsFocused ||
+      controlsPopup ||
+      resourcesOpen;
+
+  void hideControls() {
+    hideTimer?.cancel();
+    if (!mounted || !controls || controlsHeld) return;
+    setState(() => controls = false);
   }
 
   /// Brief on-screen confirmation for actions without a visible control.
@@ -484,8 +515,15 @@ class PlayerPageState extends State<PlayerPage>
     }
   }
 
+  /// A text field has the keys: the comment being written, or a time typed
+  /// over the position.
+  bool get typing =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
+
   KeyEventResult handleKey(FocusNode _, KeyEvent event) {
-    if (danmakuInput.hasFocus) return handleCommentKey(event);
+    if (typing) return handleTypingKey(event);
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowRight) return handleRight(event);
     // Held arrows repeat seeks and volume steps like other players.
@@ -506,8 +544,8 @@ class PlayerPageState extends State<PlayerPage>
     return KeyEventResult.handled;
   }
 
-  /// Typing a comment: keys edit the text, and Escape returns to the video.
-  KeyEventResult handleCommentKey(KeyEvent event) {
+  /// Typing: keys edit the text, and Escape returns to the video.
+  KeyEventResult handleTypingKey(KeyEvent event) {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
       focus.requestFocus();
@@ -879,10 +917,11 @@ class PlayerPageState extends State<PlayerPage>
   /// The controls and the title show while either is wanted.
   bool get controlsShown => controls || danmakuMenu;
 
-  /// The pointer over a control holds the controls up.
+  /// The pointer over a control holds the controls up longer. Hiding them
+  /// takes the pointer off them too, which must not bring them back.
   void hoverControls({required bool hovered}) {
     controlsHovered = hovered;
-    reveal();
+    if (controls) reveal();
   }
 
   Widget video(BuildContext _, {required bool panel}) => LayoutBuilder(
@@ -909,6 +948,8 @@ class PlayerPageState extends State<PlayerPage>
             },
             child: MouseRegion(
               onHover: (_) => reveal(),
+              // Leaving the picture hides them at once.
+              onExit: (_) => hideControls(),
               cursor: controlsShown
                   ? SystemMouseCursors.basic
                   : SystemMouseCursors.none,
@@ -990,9 +1031,60 @@ class PlayerPageState extends State<PlayerPage>
   }
 
   void jumpTo(double seconds) {
+    noteJump(dragging ?? player.state.position.inMilliseconds / 1000, seconds);
     focus.requestFocus();
     showFeedback('跳到 ${formatTime(seconds)}');
     unawaited(seekTo(seconds));
+  }
+
+  /// Marks where the viewer was before a jump of [_jumpReach] or more, to go
+  /// back to: the place left by the latest jump. Jumps within [_lookAround]
+  /// of the one before are one search, which keeps the place it started
+  /// from, unless they land back there.
+  void noteJump(double from, double to) {
+    if ((to - from).abs() < _jumpReach) return;
+    final now = DateTime.now();
+    final previous = lastJumpAt;
+    lastJumpAt = now;
+    final back = returnTo;
+    final searching =
+        back != null &&
+        previous != null &&
+        now.difference(previous) < _lookAround &&
+        (to - back).abs() >= _jumpReach;
+    if (!searching) setState(() => returnTo = from);
+  }
+
+  /// Going back is a jump too: the place left is marked in turn, so two
+  /// places can be switched between.
+  void jumpBack() {
+    final back = returnTo;
+    if (back == null) return;
+    final from = dragging ?? player.state.position.inMilliseconds / 1000;
+    if ((back - from).abs() < _jumpReach) {
+      setState(() => returnTo = null);
+    } else {
+      noteJump(from, back);
+    }
+    focus.requestFocus();
+    showFeedback('回到 ${formatTime(back)}');
+    unawaited(seekTo(back));
+  }
+
+  /// Playing on past the place to go back to makes it moot.
+  void followReturn(Duration value) {
+    final now = value.inMilliseconds / 1000;
+    final previous = lastPosition;
+    lastPosition = now;
+    final back = returnTo;
+    if (back != null &&
+        previous != null &&
+        previous < back &&
+        now >= back &&
+        now - previous < 2 &&
+        mounted) {
+      setState(() => returnTo = null);
+    }
   }
 
   Widget videoSurface() => GestureDetector(
@@ -1113,11 +1205,24 @@ class PlayerPageState extends State<PlayerPage>
     onDragStart: (value) {
       playback.cancelAutoplay();
       seekTicket++;
+      seekFrom = dragging ?? player.state.position.inMilliseconds / 1000;
       setState(() => dragging = value);
       hideTimer?.cancel();
     },
     onDragChanged: (value) => setState(() => dragging = value),
-    onDragEnd: (value) => unawaited(seekTo(value)),
+    onDragEnd: (value) {
+      if (seekFrom case final from?) noteJump(from, value);
+      seekFrom = null;
+      unawaited(seekTo(value));
+    },
+    returnTo: returnTo,
+    onReturn: jumpBack,
+    preview: preview,
+    onJump: jumpTo,
+    onTimeDone: () {
+      focus.requestFocus();
+      reveal();
+    },
     onFeedback: showFeedback,
     onStepFrame: (forward) => unawaited(stepFrame(forward)),
     danmakuDraft: danmakuDraft,
@@ -1246,6 +1351,7 @@ class PlayerPageState extends State<PlayerPage>
               playback: playback,
               marks: marks,
               failed: failed,
+              controlsShown: controlsShown,
               onSkip: (label, target) {
                 showFeedback(label);
                 unawaited(seekTo(target));
@@ -1263,6 +1369,16 @@ class PlayerPageState extends State<PlayerPage>
     ),
   );
 }
+
+/// The shortest seek that leaves a place to go back to, in seconds.
+const _jumpReach = 10;
+
+/// Jumps this soon after the one before belong to the same search.
+const _lookAround = Duration(seconds: 5);
+
+/// How long the controls wait, while playing, for the pointer to move.
+const _idleHide = Duration(seconds: 2);
+const _restingHide = Duration(seconds: 5);
 
 /// Room the transport bar takes at the bottom of the video.
 const _transportInset = 108.0;

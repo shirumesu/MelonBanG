@@ -1,10 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show compute;
-import 'package:pinyin/pinyin.dart' show ChineseHelper;
 
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
 import 'matching.dart';
 
@@ -40,7 +40,7 @@ class TencentDanmaku implements DanmakuSearch {
     final wanted = titles.map(seasonedTitle).toSet();
     final series = <String>{};
     for (final found in await Future.wait(
-      titles.map(ChineseHelper.convertToSimplifiedChinese).toSet().map(_search),
+      titles.map(simplifiedChinese).toSet().map(_search),
     )) {
       for (final (:cid, :title, year: _) in found) {
         if (!dubbedTitle.hasMatch(title) &&
@@ -64,9 +64,7 @@ class TencentDanmaku implements DanmakuSearch {
 
   @override
   Future<List<DanmakuCandidate>> search(String title) async => [
-    for (final (:cid, :title, :year) in await _search(
-      ChineseHelper.convertToSimplifiedChinese(title),
-    ))
+    for (final (:cid, :title, :year) in await _search(simplifiedChinese(title)))
       DanmakuCandidate(title: title, subtitle: year, open: () => _listed(cid)),
   ];
 

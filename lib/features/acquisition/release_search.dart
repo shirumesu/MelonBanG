@@ -2,7 +2,7 @@ import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/catalog.dart';
-import '../../domain/resource_title.dart';
+import '../../domain/chinese_script.dart';
 import '../../domain/sources.dart';
 import '../../domain/torrent_identity.dart';
 import '../../domain/transfer.dart';

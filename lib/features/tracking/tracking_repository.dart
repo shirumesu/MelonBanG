@@ -624,6 +624,12 @@ class TrackingRepository {
     ]);
   }
 
+  /// How [subjectId] is collected as saved here; null outside the collection.
+  Future<CollectionStatus?> collectionStatus(int subjectId) async {
+    final row = await store.get(_collection(account.userId), '$subjectId');
+    return row == null ? null : CollectionStatus.tryParse(row['status']);
+  }
+
   /// Whether the recorded progress still leaves [episodeId] of [subject] to
   /// watch: the subject is collected, neither completed nor dropped, and no
   /// main episode from it on is watched, by episode record or watched count.

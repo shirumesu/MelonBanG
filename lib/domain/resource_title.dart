@@ -1,5 +1,4 @@
-import 'package:pinyin/pinyin.dart';
-
+import 'chinese_script.dart';
 import 'release_traits.dart';
 import 'sources.dart';
 
@@ -174,17 +173,6 @@ final List<RegExp> _seasons = [
     caseSensitive: false,
   ),
 ];
-
-/// [text] in simplified Chinese. Release titles repeat the same blocks
-/// (`[1080p]`, `[简繁内封]`) and the conversion is slow on long text, so
-/// results are kept.
-String simplifiedChinese(String text) {
-  if (_simplified[text] case final value?) return value;
-  if (_simplified.length >= 8192) _simplified.clear();
-  return _simplified[text] = ChineseHelper.convertToSimplifiedChinese(text);
-}
-
-final _simplified = <String, String>{};
 
 /// The season [text] names, such as 第二季, 第3期, S2 or 2nd Season.
 int? resourceSeason(String text) {

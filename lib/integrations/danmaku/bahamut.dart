@@ -1,9 +1,8 @@
 import 'dart:isolate';
 
-import 'package:pinyin/pinyin.dart' show ChineseHelper;
-
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
 import 'matching.dart';
 
@@ -42,10 +41,7 @@ class BahamutDanmaku implements DanmakuSearch {
     // animeSn -> one of its videoSn, which addresses the anime's episode list.
     final candidates = <String, String>{};
     final results = await Future.wait(
-      titles
-          .map(ChineseHelper.convertToTraditionalChinese)
-          .toSet()
-          .map(_search),
+      titles.map(taiwanChinese).toSet().map(_search),
     );
     for (final anime in results.expand((animes) => animes)) {
       final animeSn = positiveId(anime['animeSn']);
@@ -74,9 +70,7 @@ class BahamutDanmaku implements DanmakuSearch {
       return await _anime(sn);
     }
     return [
-      for (final anime in await _search(
-        ChineseHelper.convertToTraditionalChinese(title),
-      ))
+      for (final anime in await _search(taiwanChinese(title)))
         DanmakuCandidate(
           title: '${anime['title']}',
           subtitle:

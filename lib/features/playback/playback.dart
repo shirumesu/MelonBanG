@@ -268,6 +268,9 @@ class Playback extends ChangeNotifier {
   /// VA-API and NVDEC.
   static String _mpvHwdec(String setting) =>
       Platform.isLinux && setting == 'auto' ? 'auto-safe' : setting;
+
+  /// The hardware decoding mpv is given, for other players on the same file.
+  String get hwdec => _mpvHwdec(settings.hardwareDecoding);
   String _shaders = 'off';
 
   /// The shown size in physical pixels.
