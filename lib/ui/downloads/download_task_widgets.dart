@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/notices.dart';
 import '../../domain/transfer.dart';
-import '../core/motion.dart';
 import '../core/byte_units.dart';
+import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
@@ -25,7 +25,8 @@ class DownloadTaskStatus extends StatelessWidget {
 
   /// The status shows the BT counters on hover; [size] adds the size of a
   /// finished task.
-  final bool details, size;
+  final bool details;
+  final bool size;
 
   @override
   Widget build(BuildContext context) {

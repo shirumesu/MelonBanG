@@ -50,7 +50,8 @@ class AiringReminders {
   static const _reload = Duration(hours: 6);
 
   Timer? _timer;
-  late DateTime _since, _loaded;
+  late DateTime _since;
+  late DateTime _loaded;
   final _told = <String>{};
 
   void start() {

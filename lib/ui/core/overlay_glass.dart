@@ -120,7 +120,7 @@ class _GlassEdge extends CustomPainter {
 }
 
 /// The theme of menus and panels over the video.
-final overlayTheme = _overlayTheme();
+final ThemeData overlayTheme = _overlayTheme();
 
 ThemeData _overlayTheme() {
   final base = appTheme(true);

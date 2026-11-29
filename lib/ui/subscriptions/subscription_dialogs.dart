@@ -9,16 +9,16 @@ import '../../domain/catalog.dart';
 import '../../domain/release_traits.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
-import '../../features/appearance/appearance.dart';
 import '../../features/acquisition/online_candidates.dart';
+import '../../features/appearance/appearance.dart';
 import '../../features/subscriptions/subscription_controller.dart';
 import '../../features/subscriptions/subscription_matcher.dart';
 import '../../features/tracking/tracking_controller.dart';
 import '../acquisition/resource_labels.dart';
 import '../core/action_feedback.dart';
-import '../core/notice_cards.dart';
 import '../core/byte_units.dart';
 import '../core/motion.dart';
+import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
@@ -194,9 +194,9 @@ enum _Part { groups, qualities, languages, forms }
 
 /// Menu values standing for every group, the preferred ones and the ones
 /// [smartGroups] picks.
-const _anyGroup = '\u0000any',
-    _preferred = '\u0000preferred',
-    _smart = '\u0000smart';
+const _anyGroup = '\u0000any';
+const _preferred = '\u0000preferred';
+const _smart = '\u0000smart';
 
 /// What the filter takes for an episode: a group's release, or an online
 /// entry filling in for one.
@@ -236,8 +236,8 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
   final cancel = RequestCancellation();
 
   /// Every release the search found, and what they offer.
-  var releases = <ReleaseCandidate>[];
-  late var survey = surveyReleases(widget.subject, const []);
+  List<ReleaseCandidate> releases = <ReleaseCandidate>[];
+  late ReleaseSurvey survey = surveyReleases(widget.subject, const []);
 
   /// Why the search found nothing: no site answered, or it failed.
   String? searchError;
@@ -245,8 +245,9 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
   bool saving = false;
 
   /// What the online sources list, searched once the filter includes them.
-  var onlineFound = <OnlineRelease>[];
-  bool onlineSearched = false, onlineSearching = false;
+  List<OnlineRelease> onlineFound = <OnlineRelease>[];
+  bool onlineSearched = false;
+  bool onlineSearching = false;
 
   /// Set when no online source answered.
   String? onlineError;
@@ -328,7 +329,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
       );
     } on RequestCancelled {
       // The dialog closed.
-    } catch (error) {
+    } on Object catch (error) {
       // The menus still offer every choice, without counts.
       if (mounted) {
         setState(() => searchError = '查找失败：${errorMessage(error)}');
@@ -343,7 +344,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
     try {
       await action();
       if (mounted) Navigator.pop(context);
-    } catch (e) {
+    } on Object catch (e) {
       widget.onError(e);
       if (mounted) setState(() => saving = false);
     }
@@ -469,52 +470,49 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
   }
 
   /// [pick] in the preview; an online entry names its site and quality.
-  Widget _pickRow(
-    _Pick pick,
-    ByteUnits units,
-    TextStyle? style,
-  ) => switch (pick) {
-    (release: final release?, online: _, episode: final episode) => MotionSwap(
-      value: release.candidate.candidateId,
-      scale: 1,
-      alignment: Alignment.centerLeft,
-      child: _PickRow(
-        episode: episode.label,
-        group: resourceGroupLabel(release.info),
-        file: _fileLabels((
-          candidate: release.candidate,
-          info: release.info,
-          episode: episode,
-        )),
-        size: resourceSizeLabel(release.candidate.release, units),
-        delay: switch (_delay((
-          candidate: release.candidate,
-          info: release.info,
-          episode: episode,
-        ))) {
-          final delay? => '播出后 ${_span(delay)}发布',
-          null => '',
-        },
-        title: release.candidate.release.title,
-        style: style,
-      ),
-    ),
-    (online: final online?, release: _, episode: final episode) => MotionSwap(
-      value: online.identity,
-      scale: 1,
-      alignment: Alignment.centerLeft,
-      child: _PickRow(
-        episode: episode.label,
-        group: online.source.name,
-        file: [?online.quality, '在线'].join(' '),
-        size: '',
-        delay: '',
-        title: online.title,
-        style: style,
-      ),
-    ),
-    _ => throw StateError('预览的一集既没有字幕组文件也没有在线源'),
-  };
+  Widget _pickRow(_Pick pick, ByteUnits units, TextStyle? style) =>
+      switch (pick) {
+        (release: final release?, online: _, :final episode) => MotionSwap(
+          value: release.candidate.candidateId,
+          scale: 1,
+          alignment: Alignment.centerLeft,
+          child: _PickRow(
+            episode: episode.label,
+            group: resourceGroupLabel(release.info),
+            file: _fileLabels((
+              candidate: release.candidate,
+              info: release.info,
+              episode: episode,
+            )),
+            size: resourceSizeLabel(release.candidate.release, units),
+            delay: switch (_delay((
+              candidate: release.candidate,
+              info: release.info,
+              episode: episode,
+            ))) {
+              final delay? => '播出后 ${_span(delay)}发布',
+              null => '',
+            },
+            title: release.candidate.release.title,
+            style: style,
+          ),
+        ),
+        (online: final online?, release: _, :final episode) => MotionSwap(
+          value: online.identity,
+          scale: 1,
+          alignment: Alignment.centerLeft,
+          child: _PickRow(
+            episode: episode.label,
+            group: online.source.name,
+            file: [?online.quality, '在线'].join(' '),
+            size: '',
+            delay: '',
+            title: online.title,
+            style: style,
+          ),
+        ),
+        _ => throw StateError('预览的一集既没有字幕组文件也没有在线源'),
+      };
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -1058,7 +1056,12 @@ class _PickRow extends StatelessWidget {
     required this.title,
     required this.style,
   });
-  final String episode, group, file, size, delay, title;
+  final String episode;
+  final String group;
+  final String file;
+  final String size;
+  final String delay;
+  final String title;
   final TextStyle? style;
 
   @override
@@ -1142,8 +1145,7 @@ Future<CloseAction?> askCloseAction(
     content: SizedBox(
       width: 400,
       child: Text(
-        '你订阅了 $shows 部番。留在后台时，MelonBanG 会在新一话播出后检查并缓存，'
-        '播放会停止。之后可在 设置 › 订阅与缓存 中更改',
+        '你订阅了 $shows 部番。留在后台时，MelonBanG 会在新一话播出后检查并缓存，播放会停止。之后可在 设置 › 订阅与缓存 中更改',
       ),
     ),
     actions: [

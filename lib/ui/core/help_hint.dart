@@ -45,8 +45,10 @@ class _HelpHintState extends State<HelpHint> {
   /// Right of the mark and vertically centred on it; left when the window
   /// is too narrow.
   static Offset _beside(TooltipPositionContext context) {
-    const gap = 6.0, margin = 8.0;
-    final overlay = context.overlaySize, size = context.tooltipSize;
+    const gap = 6.0;
+    const margin = 8.0;
+    final overlay = context.overlaySize;
+    final size = context.tooltipSize;
     final half = context.targetSize.width / 2;
     final right = context.target.dx + half + gap;
     final x = right + size.width <= overlay.width - margin

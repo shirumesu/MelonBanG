@@ -74,7 +74,10 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
     _tick?.cancel();
     if (_wait == 0) return;
     _tick = Timer.periodic(const Duration(milliseconds: 250), (timer) {
-      setState(() {});
+      setState(() {
+        // Refresh the remaining cooldown countdown.
+        return;
+      });
       if (_wait == 0) timer.cancel();
     });
   }
@@ -99,7 +102,7 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
       );
       widget.draft.clear();
       widget.onDone();
-    } catch (e) {
+    } on Object catch (e) {
       widget.onFeedback(
         e is StateError ? errorMessage(e) : '弹幕发送失败：${errorMessage(e)}',
       );
@@ -159,7 +162,6 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
                     controller: widget.draft,
                     focusNode: widget.focusNode,
                     enabled: blocked == null,
-                    maxLines: 1,
                     textInputAction: TextInputAction.send,
                     inputFormatters: [LengthLimitingTextInputFormatter(100)],
                     onSubmitted: (_) => unawaited(_send()),
@@ -261,7 +263,7 @@ class _SendStyleMenu extends StatelessWidget {
     0xfe0302, 0xff7204, 0xffaa02, 0xffd302, 0xffff00, 0xa0ee00, 0x00cd00, //
     0x019899, 0x4266be, 0x89d5ff, 0xcc0273, 0x222222, 0x9b9b9b, 0xffffff,
   ];
-  static const modes = {
+  static const Map<DanmakuMode, String> modes = {
     DanmakuMode.scroll: '滚动',
     DanmakuMode.top: '顶部',
     DanmakuMode.bottom: '底部',

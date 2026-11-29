@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'dart:math';
 
 typedef Json = Map<String, dynamic>;
-Json object(dynamic value) =>
+Json object(Object? value) =>
     value is Map ? Map<String, dynamic>.from(value) : {};
-List<Json> objects(dynamic value) =>
+List<Json> objects(Object? value) =>
     value is List ? value.map(object).toList() : [];
-double number(dynamic value) => value is num ? value.toDouble() : 0;
+double number(Object? value) => value is num ? value.toDouble() : 0;
 int? intOrNull(Object? value) => value is num ? value.toInt() : null;
 String newId() => base64Url
     .encode(List.generate(18, (_) => Random.secure().nextInt(256)))

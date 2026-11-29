@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -51,7 +52,7 @@ SettingsSection aboutSection({
                 child: MelonSegmentedControl<bool>(
                   options: const {false: '稳定版', true: '测试版'},
                   value: update.beta,
-                  onChanged: update.setBeta,
+                  onChanged: (value) => unawaited(update.setBeta(value)),
                 ),
               ),
             ),
@@ -65,7 +66,7 @@ SettingsSection aboutSection({
               title: '自动检查更新',
               subtitle: '启动时检查新版本',
               value: update.autoCheck,
-              onChanged: update.setAutoCheck,
+              onChanged: (value) => unawaited(update.setAutoCheck(value)),
             ),
           ),
         ),
@@ -77,7 +78,7 @@ SettingsSection aboutSection({
               title: '自动下载更新',
               subtitle: '在后台下载，下次重启或退出时安装',
               value: update.autoDownload,
-              onChanged: update.setAutoDownload,
+              onChanged: (value) => unawaited(update.setAutoDownload(value)),
             ),
           ),
         ),
@@ -271,7 +272,7 @@ class _AboutCard extends StatelessWidget {
     }
     return switch (update.phase) {
       UpdatePhase.available => FilledButton.icon(
-        onPressed: update.download,
+        onPressed: () => unawaited(update.download()),
         icon: const Icon(Icons.download, size: 18),
         label: const Text('下载更新'),
       ),
@@ -281,7 +282,7 @@ class _AboutCard extends StatelessWidget {
         label: const Text('重启并更新'),
       ),
       UpdatePhase.failed when update.release != null => OutlinedButton.icon(
-        onPressed: update.download,
+        onPressed: () => unawaited(update.download()),
         icon: const Icon(Icons.refresh, size: 18),
         label: const Text('重试'),
       ),
@@ -290,7 +291,7 @@ class _AboutCard extends StatelessWidget {
             update.phase == UpdatePhase.checking ||
                 update.phase == UpdatePhase.downloading
             ? null
-            : update.check,
+            : () => unawaited(update.check()),
         icon: const Icon(Icons.sync, size: 18),
         label: const Text('检查更新'),
       ),
@@ -447,7 +448,7 @@ class _UninstallRow extends StatelessWidget {
       if (!await launchUrl(Uri.directory(path))) {
         throw StateError('没有可以打开文件夹的程序');
       }
-    } catch (error) {
+    } on Object catch (error) {
       showMessage(
         notices,
         '打开失败：${errorMessage(error)}',

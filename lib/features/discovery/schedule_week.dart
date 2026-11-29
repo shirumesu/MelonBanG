@@ -80,7 +80,7 @@ ScheduleFold? scheduleFold(Subject subject, DateTime now) {
 /// week before: positive up, null for a show not ranked then.
 typedef ChartEntry = ({ScheduleSlot slot, ShowHeat heat, int rank, int? move});
 
-/// The week's shows by [heat], among those [accepts] lists; [ChartEntry.move]
+/// The week's shows by [heat], among those [accepts] lists; `ChartEntry.move`
 /// compares with the week before's heat among the same shows.
 List<ChartEntry> weeklyChart(
   ScheduleWeek week,

@@ -61,7 +61,7 @@ class AppStore {
       'CREATE INDEX documents_recent ON documents(scope, updated DESC, id ASC)',
     );
     await db.execute(
-      "CREATE INDEX documents_subject ON documents(scope, json_extract(body, '\$.subjectId'))",
+      r"CREATE INDEX documents_subject ON documents(scope, json_extract(body, '$.subjectId'))",
     );
     await db.execute(
       'CREATE INDEX mutations_account ON mutations(account, sequence)',
@@ -79,7 +79,7 @@ class AppStore {
     );
     return rows.isEmpty
         ? null
-        : object(jsonDecode(rows.first['body'] as String));
+        : object(jsonDecode(rows.first['body']! as String));
   }
 
   Future<List<Json>> list(
@@ -106,7 +106,7 @@ class AppStore {
     final clauses = ['scope=?'];
     final arguments = <Object?>[scope];
     if (subjectId != null) {
-      clauses.add("json_extract(body, '\$.subjectId')=?");
+      clauses.add(r"json_extract(body, '$.subjectId')=?");
       arguments.add(subjectId);
     }
     if (idPrefix != null) {
@@ -123,7 +123,7 @@ class AppStore {
         limit: limit,
         offset: offset,
       ))
-        row['id'] as String: object(jsonDecode(row['body'] as String)),
+        row['id']! as String: object(jsonDecode(row['body']! as String)),
     };
   }
 
@@ -136,19 +136,19 @@ class AppStore {
       whereArgs: [scope],
       orderBy: 'updated DESC, id ASC',
     ))
-      row['id'] as String: DateTime.fromMillisecondsSinceEpoch(
-        row['updated'] as int,
+      row['id']! as String: DateTime.fromMillisecondsSinceEpoch(
+        row['updated']! as int,
       ),
   };
 
   Future<Map<int, int>> watchedEpisodeCounts(String scope) async => {
     for (final row in await database.rawQuery(
-      "SELECT json_extract(body, '\$.subjectId') AS subject, COUNT(*) AS count "
-      "FROM documents WHERE scope=? AND json_extract(body, '\$.status')='watched' "
-      "GROUP BY json_extract(body, '\$.subjectId')",
+      r"SELECT json_extract(body, '$.subjectId') AS subject, COUNT(*) AS count "
+      r"FROM documents WHERE scope=? AND json_extract(body, '$.status')='watched' "
+      r"GROUP BY json_extract(body, '$.subjectId')",
       [scope],
     ))
-      if (row['subject'] is int) row['subject'] as int: row['count'] as int,
+      if (row['subject'] is int) row['subject']! as int: row['count']! as int,
   };
 
   Future<void> putAll(String scope, Map<String, Json> values) async {
@@ -214,24 +214,24 @@ class AppStore {
     int? episodeSubjectId,
   }) async {
     await database.transaction((tx) async {
-      final pendingRows = (await tx.query(
+      final pendingRows = await tx.query(
         'mutations',
         where: 'account=?',
         whereArgs: [account],
-      ));
+      );
       final pending = pendingRows.map((row) => row['entity']).toSet();
       final pendingBodies = [
         for (final row in pendingRows)
           (
             entity: row['entity'],
-            body: object(jsonDecode(row['body'] as String)),
+            body: object(jsonDecode(row['body']! as String)),
           ),
       ];
       final local = await tx.query(
         'documents',
         where: episodeSubjectId == null
             ? 'scope=?'
-            : "scope=? AND json_extract(body, '\$.subjectId')=?",
+            : r"scope=? AND json_extract(body, '$.subjectId')=?",
         whereArgs: [scope, ?episodeSubjectId],
       );
       final merged = Map<String, Json>.from(values);
@@ -239,8 +239,8 @@ class AppStore {
       // Preserve edits made while the request was in flight, even if their
       // queued writes were already acknowledged before the response arrived.
       for (final row in local) {
-        final id = row['id'] as String;
-        final body = object(jsonDecode(row['body'] as String));
+        final id = row['id']! as String;
+        final body = object(jsonDecode(row['body']! as String));
         if (entityKind == 'subject') {
           final fields = {...?preserveFields[id]};
           for (final mutation in pendingBodies) {
@@ -281,9 +281,9 @@ class AppStore {
         }
         if (pending.contains('$entityKind:$id') ||
             preserveEntities.contains('$entityKind:$id') ||
-            (row['updated'] as int) >= requestedAt) {
+            (row['updated']! as int) >= requestedAt) {
           merged[id] = body;
-          updated[id] = row['updated'] as int;
+          updated[id] = row['updated']! as int;
         } else if (preserveEpisodeCounts.contains(id) &&
             merged.containsKey(id)) {
           if (body['watchedEpisodes'] != null) {
@@ -338,7 +338,7 @@ class AppStore {
       whereArgs: args,
     );
     if (collection.isEmpty) return;
-    final body = object(jsonDecode(collection.single['body'] as String));
+    final body = object(jsonDecode(collection.single['body']! as String));
     body['watchedEpisodes'] = await count(body);
     final now = DateTime.now().millisecondsSinceEpoch;
     body['_episodeCountUpdated'] = now;
@@ -358,10 +358,10 @@ class AppStore {
   ) async =>
       (await tx.rawQuery(
             'SELECT COUNT(*) AS count FROM documents '
-            "WHERE scope=? AND json_extract(body, '\$.subjectId')=? "
-            "AND json_extract(body, '\$.status')='watched'",
+            r"WHERE scope=? AND json_extract(body, '$.subjectId')=? "
+            r"AND json_extract(body, '$.status')='watched'",
             [scope, subjectId],
-          )).single['count']
+          )).single['count']!
           as int;
 
   /// Writes [value] and, for a signed-in [account], queues [mutation];
@@ -384,63 +384,65 @@ class AppStore {
             whereArgs: [scope, id],
           )
         : <Map<String, Object?>>[];
+    var effectiveMutation = mutation;
+    var nextValue = value;
     if (defaults != null) {
       if (rows.isEmpty && initialMutation != null) {
-        mutation = {
-          ...mutation,
+        effectiveMutation = {
+          ...effectiveMutation,
           'fields': {
             ...collectionMutationFields(initialMutation),
-            ...collectionMutationFields(mutation),
+            ...collectionMutationFields(effectiveMutation),
           },
         };
       }
-      value = {
+      nextValue = {
         ...defaults,
         if (rows.isNotEmpty)
-          ...object(jsonDecode(rows.single['body'] as String)),
-        ...value,
+          ...object(jsonDecode(rows.single['body']! as String)),
+        ...nextValue,
       };
     }
-    if (mutation['kind'] == 'subject') {
-      value['_collectionFieldUpdated'] = {
-        ...object(value['_collectionFieldUpdated']),
-        for (final field in collectionMutationFields(mutation).keys)
+    if (effectiveMutation['kind'] == 'subject') {
+      nextValue['_collectionFieldUpdated'] = {
+        ...object(nextValue['_collectionFieldUpdated']),
+        for (final field in collectionMutationFields(effectiveMutation).keys)
           field: DateTime.now().millisecondsSinceEpoch,
       };
     }
     await tx.insert('documents', {
       'scope': scope,
       'id': id,
-      'body': jsonEncode(value),
+      'body': jsonEncode(nextValue),
       'updated': DateTime.now().millisecondsSinceEpoch,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
     if (episodeCollectionScope != null) {
       final previous = rows.isEmpty
           ? null
-          : object(jsonDecode(rows.single['body'] as String));
+          : object(jsonDecode(rows.single['body']! as String));
       await _updateWatchedCount(
         tx,
         episodeCollectionScope,
-        value['subjectId'],
+        nextValue['subjectId'],
         (body) async {
           // Retain the remote total when only some episode records are
           // cached.
           if (body['watchedEpisodes'] == null) {
-            return _watchedCount(tx, scope, value['subjectId']);
+            return await _watchedCount(tx, scope, nextValue['subjectId']);
           }
           final watched =
               number(body['watchedEpisodes']).toInt() +
-              (value['status'] == 'watched' ? 1 : 0) -
+              (nextValue['status'] == 'watched' ? 1 : 0) -
               (previous?['status'] == 'watched' ? 1 : 0);
           return watched < 0 ? 0 : watched;
         },
       );
     }
     if (account == 'local') return null;
-    return tx.insert('mutations', {
+    return await tx.insert('mutations', {
       'account': account,
       'entity': entity,
-      'body': jsonEncode(mutation),
+      'body': jsonEncode(effectiveMutation),
     });
   });
 
@@ -474,7 +476,7 @@ class AppStore {
       (_) => _watchedCount(tx, scope, subjectId),
     );
     if (account == 'local') return null;
-    return tx.insert('mutations', {
+    return await tx.insert('mutations', {
       'account': account,
       'entity': 'episodes:$subjectId',
       'body': jsonEncode({
@@ -493,7 +495,7 @@ class AppStore {
             whereArgs: [account],
             orderBy: 'sequence',
           ))
-          .map((r) => {...r, 'body': object(jsonDecode(r['body'] as String))})
+          .map((r) => {...r, 'body': object(jsonDecode(r['body']! as String))})
           .toList();
   Future<void> acknowledge(int sequence) async {
     await database.delete(

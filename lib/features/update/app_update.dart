@@ -90,7 +90,7 @@ class AppUpdate extends ChangeNotifier {
     // checked for or downloaded is dropped when that finishes.
     if (phase == UpdatePhase.ready && !_onChannel(readyVersion!)) {
       try {
-        if (await _pending.exists()) await _pending.delete(recursive: true);
+        if (_pending.existsSync()) await _pending.delete(recursive: true);
       } on FileSystemException {
         // Left for the next start, which clears it.
       }
@@ -124,8 +124,7 @@ class AppUpdate extends ChangeNotifier {
       return;
     }
     if (Platform.isWindows &&
-        !await File(p.join(AppUninstall.installation, 'updater.exe'))
-            .exists()) {
+        !File(p.join(AppUninstall.installation, 'updater.exe')).existsSync()) {
       unavailable = '当前安装缺少更新程序，请到 GitHub 下载新版本';
       return;
     }
@@ -138,7 +137,7 @@ class AppUpdate extends ChangeNotifier {
     // Nothing here may keep the app from starting: an unreadable marker
     // counts as no update, and what cannot be removed now is removed later.
     try {
-      if (await _readyMarker.exists()) {
+      if (_readyMarker.existsSync()) {
         final pending = SemanticVersion.tryParse(
           '${object(jsonDecode(await _readyMarker.readAsString()))['version']}',
         );
@@ -159,7 +158,7 @@ class AppUpdate extends ChangeNotifier {
     }
     try {
       // Left by a finished swap, an interrupted download or an older update.
-      if (await _pending.exists()) await _pending.delete(recursive: true);
+      if (_pending.existsSync()) await _pending.delete(recursive: true);
       await for (final entry in Directory.systemTemp.list()) {
         if (entry is Directory &&
             p.basename(entry.path).startsWith('melonbang-updater-')) {
@@ -197,7 +196,7 @@ class AppUpdate extends ChangeNotifier {
       );
       phase = release == null ? UpdatePhase.idle : UpdatePhase.available;
       checkedAt = DateTime.now();
-    } catch (e) {
+    } on Object catch (e) {
       phase = UpdatePhase.failed;
       error = '检查更新失败：${errorMessage(e)}';
     }
@@ -206,7 +205,8 @@ class AppUpdate extends ChangeNotifier {
       // early, so this result belongs to the other channel.
       release = null;
       phase = UpdatePhase.idle;
-      return check();
+      await check();
+      return;
     }
     notifyListeners();
     if (phase == UpdatePhase.available && autoDownload) await download();
@@ -227,7 +227,7 @@ class AppUpdate extends ChangeNotifier {
     notifyListeners();
     var switched = false;
     try {
-      if (await _pending.exists()) await _pending.delete(recursive: true);
+      if (_pending.existsSync()) await _pending.delete(recursive: true);
       await _pending.create();
       final staging = Directory(p.join(_pending.path, release.version));
       await staging.create();
@@ -265,7 +265,7 @@ class AppUpdate extends ChangeNotifier {
       final location = Platform.isWindows ? '安装目录' : ' MelonBanG 所在的文件夹';
       error =
           '无法写入$location（${fileFailure(e.osError?.errorCode)}），请到 GitHub 手动下载新版本';
-    } catch (e) {
+    } on Object catch (e) {
       phase = UpdatePhase.failed;
       error = '下载更新失败：${errorMessage(e)}';
     }
@@ -293,14 +293,14 @@ class AppUpdate extends ChangeNotifier {
       throw StateError('更新包解压失败，可能下载不完整，请重试');
     }
     if (Platform.isMacOS &&
-        !await Directory(p.join(staging.path, _bundleName)).exists()) {
+        !Directory(p.join(staging.path, _bundleName)).existsSync()) {
       throw StateError('更新包缺少 $_bundleName');
     }
     await archive.delete();
   }
 
   Future<void> _fetch(ReleaseFile file, File target) async {
-    Object? failure;
+    (Object, StackTrace)? failure;
     for (final url in file.urls) {
       try {
         // A stalled connection fails, so the next address gets its turn.
@@ -338,17 +338,18 @@ class AppUpdate extends ChangeNotifier {
           throw StateError('更新包校验失败');
         }
         return;
-      } catch (e) {
-        failure = e;
+      } on Object catch (e, stackTrace) {
+        failure = (e, stackTrace);
       }
     }
-    throw failure!;
+    final (error, stackTrace) = failure!;
+    Error.throwWithStackTrace(error, stackTrace);
   }
 
   /// Starts the updater for an unpacked update; the caller exits right after.
   Future<void> applyOnExit({required bool restart}) async {
     if (phase != UpdatePhase.ready) return;
-    final staging = p.join(_pending.path, readyVersion!);
+    final staging = p.join(_pending.path, readyVersion);
     if (Platform.isLinux) {
       await Process.start('/bin/sh', [
         '-c',
@@ -426,13 +427,15 @@ Future<void> relaunchAfterExit() async {
     ], mode: ProcessStartMode.detached);
     return;
   }
+  final script =
+      'Wait-Process -Id $pid -ErrorAction SilentlyContinue; '
+      "Start-Process -FilePath '${executable.replaceAll("'", "''")}'";
   await Process.start('powershell', [
     '-NoProfile',
     '-WindowStyle',
     'Hidden',
     '-Command',
-    'Wait-Process -Id $pid -ErrorAction SilentlyContinue; '
-        "Start-Process -FilePath '${executable.replaceAll("'", "''")}'",
+    script,
   ], mode: ProcessStartMode.detached);
 }
 
@@ -478,5 +481,8 @@ class _DigestSink implements Sink<Digest> {
   @override
   void add(Digest data) => value = data;
   @override
-  void close() {}
+  void close() {
+    // Final digest is captured in [add]; no resources to release.
+    return;
+  }
 }

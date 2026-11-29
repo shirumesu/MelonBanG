@@ -39,7 +39,8 @@ class ScheduleFilterMenu extends StatefulWidget {
 }
 
 class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
-  static const _width = 600.0, _labelWidth = 44.0;
+  static const _width = 600.0;
+  static const _labelWidth = 44.0;
   final _menu = MenuController();
 
   /// The choices made since the menu opened, not yet saved.

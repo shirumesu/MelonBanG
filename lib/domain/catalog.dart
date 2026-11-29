@@ -68,7 +68,8 @@ class Season {
 
 class InfoField {
   const InfoField(this.key, this.value);
-  final String key, value;
+  final String key;
+  final String value;
 }
 
 /// A character (with voice actors) or a staff member.
@@ -106,7 +107,9 @@ class Credit {
 
   final int id;
   final String name;
-  final String? nameCn, role, imageUrl;
+  final String? nameCn;
+  final String? role;
+  final String? imageUrl;
   final List<Credit> actors;
   String get title => displayTitle([nameCn, name]);
 
@@ -133,7 +136,9 @@ class CreditProfile {
     this.parts = const [],
   });
   final String name;
-  final String? nameCn, imageUrl, summary;
+  final String? nameCn;
+  final String? imageUrl;
+  final String? summary;
 
   /// Profile rows such as birthday or aliases.
   final List<({String key, String value})> facts;
@@ -166,7 +171,8 @@ class Episode {
     subjectId: intOrNull(value['subjectId']) ?? 0,
     sort: _double(value['ep'] ?? value['sort']) ?? 0,
     absolute: _double(value['absolute']),
-    main: const [null, 0, 'main'].contains(value['type']),
+    main:
+        value['type'] == null || value['type'] == 0 || value['type'] == 'main',
     follows: _double(value['follows']),
     name: _text(value['name']),
     nameCn: _text(value['nameCn']) ?? _text(value['displayName']),
@@ -177,7 +183,8 @@ class Episode {
         : EpisodeStatus.unwatched,
   );
 
-  final int id, subjectId;
+  final int id;
+  final int subjectId;
   final double sort;
 
   /// Bangumi's number across seasons (`sort`), which releases of a sequel
@@ -192,7 +199,9 @@ class Episode {
   /// For a special aired between main episodes, the number of the one
   /// before it: 17 for SP1 aired between episodes 17 and 18.
   final double? follows;
-  final String? name, nameCn, airDate;
+  final String? name;
+  final String? nameCn;
+  final String? airDate;
   final int? durationSeconds;
   final EpisodeStatus status;
   String get title => displayTitle([nameCn, name]);
@@ -225,9 +234,9 @@ class Episode {
   /// named a recap, since story titles use words such as 配信 and イベント.
   bool get extra =>
       (main ? _mainExtra : _specialExtra).hasMatch('$name $nameCn');
-  static final _mainExtra = RegExp(r'総集|总集|總集');
+  static final _mainExtra = RegExp('総集|总集|總集');
   static final _specialExtra = RegExp(
-    r'総集|总集|總集|振り返り|回顧|回顾|ダイジェスト|特番|特別番組|特别节目|直前|トーク|発表会|recap|digest',
+    '総集|总集|總集|振り返り|回顧|回顾|ダイジェスト|特番|特別番組|特别节目|直前|トーク|発表会|recap|digest',
     caseSensitive: false,
   );
   bool get watched => status == EpisodeStatus.watched;
@@ -369,11 +378,12 @@ class Subject {
       ],
       metaTags: _strings(value['metaTags']),
       aliases: [
-        for (final alias in value['aliases'] is List ? value['aliases'] : [])
-          if (alias is String)
-            alias
-          else if (alias is Map && alias['name'] is String)
-            alias['name'] as String,
+        if (value['aliases'] case final List<Object?> aliases)
+          for (final alias in aliases)
+            if (alias is String)
+              alias
+            else if (alias case {'name': final String name})
+              name,
       ],
       infoBox: [
         for (final row in objects(value['infoBox']))
@@ -414,19 +424,28 @@ class Subject {
   }
 
   final int id;
-  final String? name, nameCn, displayName, coverUrl, summary, airDate;
+  final String? name;
+  final String? nameCn;
+  final String? displayName;
+  final String? coverUrl;
+  final String? summary;
+  final String? airDate;
   final String? platform;
   final Season? season;
-  final int? episodeTotal, rank, ratingCount;
+  final int? episodeTotal;
+  final int? rank;
+  final int? ratingCount;
 
   /// Bangumi users who collected the subject; stored collection rows only.
   final int? collectionTotal;
   final double? score;
   final List<SubjectTag> tags;
-  final List<String> metaTags, aliases;
+  final List<String> metaTags;
+  final List<String> aliases;
   final List<InfoField> infoBox;
   final Map<CollectionStatus, int> collectionStats;
-  final List<Credit> characters, staff;
+  final List<Credit> characters;
+  final List<Credit> staff;
 
   /// In broadcast order, specials included ([Episode.main]).
   final List<Episode> episodes;
@@ -569,7 +588,8 @@ class ScheduleDay {
     required this.weekday,
     required this.items,
   });
-  final String date, weekday;
+  final String date;
+  final String weekday;
   final List<Subject> items;
 }
 
@@ -659,7 +679,8 @@ class WeekHeat {
   final int incomplete;
 
   /// When the Melon API computed it, and when it computes it again.
-  final DateTime? generatedAt, expiresAt;
+  final DateTime? generatedAt;
+  final DateTime? expiresAt;
 }
 
 /// A show's heat in a [WeekHeat] and what it is made of.
@@ -692,7 +713,9 @@ class ShowHeat {
 
   /// Bangumi users who collected the show in the week and the week before,
   /// once counted, and watching it now.
-  final int? gain, previousGain, watching;
+  final int? gain;
+  final int? previousGain;
+  final int? watching;
 }
 
 enum SubjectSort {
@@ -765,13 +788,17 @@ class SubjectQuery {
   ];
 
   final String keyword;
-  final String? tag, kind, source, region;
+  final String? tag;
+  final String? kind;
+  final String? source;
+  final String? region;
 
   /// All of them apply.
   final Set<String> genres;
 
   /// Air year; with [month], the quarter starting that month.
-  final int? year, month;
+  final int? year;
+  final int? month;
 
   /// Aired before [year] instead of within it.
   final bool before;
@@ -862,7 +889,8 @@ class SubjectResults {
     required this.hasMore,
   });
   final List<Subject> items;
-  final int offset, total;
+  final int offset;
+  final int total;
   final bool hasMore;
 }
 
@@ -880,7 +908,9 @@ class AccountProfile {
     avatarUrl: _text(value['avatarUrl']),
   );
   final String userId;
-  final String? username, nickname, avatarUrl;
+  final String? username;
+  final String? nickname;
+  final String? avatarUrl;
 }
 
 /// Cover addresses known for subjects, shared across pages.

@@ -278,7 +278,8 @@ class MelonChoiceMenu<T> extends StatelessWidget {
   final T value;
   final ValueChanged<T>? onSelected;
   final IconData? icon;
-  final String? label, tooltip;
+  final String? label;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) => MelonMenuAnchor(
@@ -351,12 +352,15 @@ class MelonChip extends StatelessWidget {
     this.tooltip,
   });
   final String label;
-  final String? count, tooltip;
+  final String? count;
+  final String? tooltip;
   final IconData? icon;
-  final bool selected, tinted;
+  final bool selected;
+  final bool tinted;
   final VoidCallback? onPressed;
 
-  static const height = 32.0, tintedHeight = 28.0;
+  static const height = 32.0;
+  static const tintedHeight = 28.0;
 
   @override
   Widget build(BuildContext context) {
@@ -807,7 +811,8 @@ class MelonFilterMenu<T> extends StatelessWidget {
 /// choices are partly selected.
 class FilterCheck extends StatelessWidget {
   const FilterCheck(this.value, {super.key, this.mixed = false});
-  final bool value, mixed;
+  final bool value;
+  final bool mixed;
 
   @override
   Widget build(BuildContext context) {
@@ -873,7 +878,8 @@ class MelonMenuAnchor extends StatelessWidget {
   /// Stays at the foot of the panel while [menuChildren] scroll above it,
   /// such as the buttons that apply a choice.
   final Widget? footer;
-  final VoidCallback? onOpen, onClose;
+  final VoidCallback? onOpen;
+  final VoidCallback? onClose;
 
   /// Room around the panel for its shadow, which MenuAnchor's own scroll
   /// view would clip; the anchor offset takes it back out.

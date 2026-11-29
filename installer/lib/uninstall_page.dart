@@ -17,8 +17,8 @@ class UninstallPage extends StatefulWidget {
 }
 
 class _UninstallPageState extends State<UninstallPage> {
-  var step = _Step.confirm;
-  var wipe = false;
+  _Step step = _Step.confirm;
+  bool wipe = false;
   int? dataSize;
   double progress = 0;
   String task = '';
@@ -30,9 +30,11 @@ class _UninstallPageState extends State<UninstallPage> {
   @override
   void initState() {
     super.initState();
-    uninstaller.dataSize.then((value) {
-      if (mounted) setState(() => dataSize = value);
-    });
+    unawaited(
+      uninstaller.dataSize.then((value) {
+        if (mounted) setState(() => dataSize = value);
+      }),
+    );
   }
 
   @override
@@ -48,12 +50,12 @@ class _UninstallPageState extends State<UninstallPage> {
       waiting = Timer.periodic(const Duration(seconds: 1), (timer) async {
         if (!await isRunning(uninstaller.location)) {
           timer.cancel();
-          if (step == _Step.waiting) remove();
+          if (step == _Step.waiting) unawaited(remove());
         }
       });
       return;
     }
-    remove();
+    await remove();
   }
 
   void cancelWaiting() {
@@ -75,7 +77,7 @@ class _UninstallPageState extends State<UninstallPage> {
           task = name;
         }),
       );
-    } catch (_) {
+    } on Object {
       // The page must not stay on the progress it cannot close.
       left = [uninstaller.location];
     }
@@ -300,9 +302,11 @@ class _Choice extends StatelessWidget {
     required this.tint,
     required this.onTap,
   });
-  final String title, detail;
+  final String title;
+  final String detail;
   final bool selected;
-  final Color colour, tint;
+  final Color colour;
+  final Color tint;
   final VoidCallback onTap;
 
   @override

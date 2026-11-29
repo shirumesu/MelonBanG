@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../../core/json.dart';
 import '../../core/labeled.dart';
 import '../../domain/resource_title.dart';
@@ -17,6 +19,7 @@ enum RevisionPolicy implements Labeled {
 
 /// Which releases a subscription caches, in the terms of the resource
 /// search's filters: each non-empty selection must be met.
+@immutable
 class SubscriptionFilter {
   const SubscriptionFilter({
     this.groups = const {},
@@ -53,7 +56,9 @@ class SubscriptionFilter {
   /// Of [resourceQualities]; of [resourceLanguages] and [resourceBilingual];
   /// and of [resourceSubtitleForms]. 简体 also takes 简繁 and 简日 releases,
   /// which state 简体 among others.
-  final Set<String> qualities, languages, forms;
+  final Set<String> qualities;
+  final Set<String> languages;
+  final Set<String> forms;
 
   /// Online sources fill in an episode no group has a release of yet that
   /// meets the filter, the first listing it at a quality [qualities] takes.
@@ -201,10 +206,7 @@ class Subscription {
         ?int.tryParse(entry.key): LedgerEntry.fromJson(object(entry.value)),
     },
     events: objects(value['events']).map(SubscriptionEvent.fromJson).toList(),
-    seen: {
-      for (final identity in value['seen'] is List ? value['seen'] : [])
-        if (identity is String) identity,
-    },
+    seen: _strings(value['seen']),
     waiting: {
       for (final entry in object(value['waiting']).entries)
         if ((int.tryParse(entry.key), _time(entry.value)) case (
@@ -214,8 +216,9 @@ class Subscription {
           id: until,
     },
     earlier: {
-      for (final id in value['earlier'] is List ? value['earlier'] : [])
-        if (id is num) id.toInt(),
+      if (value['earlier'] case final List<Object?> items)
+        for (final id in items)
+          if (id is num) id.toInt(),
     },
   );
 
@@ -335,7 +338,8 @@ class LedgerEntry {
     notified: value['notified'] == true,
   );
 
-  final String identity, title;
+  final String identity;
+  final String title;
   final DateTime at;
   final String? taskId;
 

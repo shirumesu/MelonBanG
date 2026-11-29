@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -31,7 +30,8 @@ class PostMeta extends StatelessWidget {
     required this.time,
     this.details = const [],
   });
-  final String name, time;
+  final String name;
+  final String time;
   final List<Widget> details;
 
   @override
@@ -76,11 +76,9 @@ class PostMeta extends StatelessWidget {
 void _reveal(BuildContext context) =>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted) return;
-      unawaited(
-        Scrollable.ensureVisible(
-          context,
-          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-        ),
+      Scrollable.ensureVisible(
+        context,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
       );
     });
 
@@ -109,7 +107,8 @@ class _ClampedPost extends StatefulWidget {
 
 class _ClampedPostState extends State<_ClampedPost>
     with AutomaticKeepAliveClientMixin {
-  bool _expanded = false, _overflows = false;
+  bool _expanded = false;
+  bool _overflows = false;
 
   @override
   bool get wantKeepAlive => _expanded;
@@ -203,6 +202,7 @@ class _RenderHeightClamp extends RenderProxyBox {
   ValueChanged<bool> onOverflow;
   bool? _reported;
 
+  double get maxHeight => _maxHeight;
   set maxHeight(double value) {
     if (value == _maxHeight) return;
     _maxHeight = value;
@@ -284,11 +284,11 @@ class _ReviewPostState extends State<ReviewPost>
       duration: motionDuration(context, 260),
       curve: Curves.easeOutCubic,
       alignment: Alignment.topLeft,
-      child: _body(context),
+      child: _body(),
     );
   }
 
-  Widget _body(BuildContext context) {
+  Widget _body() {
     final content = widget.content;
     if (_expanded && content != null && content.hasData) {
       return Column(
@@ -362,7 +362,7 @@ class TopicThread extends StatefulWidget {
 class _TopicThreadState extends State<TopicThread>
     with AutomaticKeepAliveClientMixin {
   static const _perPage = 10;
-  final _replies = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _replies = GlobalKey();
 
   /// The reply page shown, or null while the replies are closed.
   int? _page;
@@ -467,7 +467,8 @@ class _Pager extends StatelessWidget {
     required this.onPage,
     required this.onClose,
   });
-  final int page, pages;
+  final int page;
+  final int pages;
   final ValueChanged<int> onPage;
   final VoidCallback onClose;
 

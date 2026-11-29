@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import '../domain/catalog.dart';
-import '../domain/episode_release.dart';
 import '../core/content_cache.dart';
 import '../core/json.dart';
 import '../core/network.dart';
 import '../core/store.dart';
+import '../domain/catalog.dart';
+import '../domain/episode_release.dart';
 import 'bangumi/subjects.dart';
 import 'melon_api/source_rules.dart' show melonApiOrigin;
 
@@ -23,7 +23,7 @@ Future<Json?> cachedSubjectDetail(AppStore store, int id) async {
   return cached == null ? null : object(object(cached['value'])['data']);
 }
 
-typedef _Load = Future<({dynamic value, String? etag})> Function(Json? cached);
+typedef _Load = Future<({Object? value, String? etag})> Function(Json? cached);
 
 /// Public catalogue reads with a local cache. Subject search, details and
 /// covers come directly from Bangumi; Melon API supplies only the trending
@@ -42,7 +42,7 @@ class CatalogRepository implements Catalog {
   final bool Function()? isSignedIn;
   final BangumiSubjects bangumi;
 
-  final _requests = <String, Future<dynamic>>{};
+  final _requests = <String, Future<Object?>>{};
   bool _closed = false;
   final _coverChanges = StreamController<int>.broadcast();
   final _covers = <int, String>{};
@@ -83,17 +83,17 @@ class CatalogRepository implements Catalog {
           _rememberCover(object(object(response)['data']));
         }
       } finally {
-        _coverRequests.remove(id);
+        unawaited(_coverRequests.remove(id));
       }
     });
   }
 
-  Future<dynamic> _cached(
+  Future<Object?> _cached(
     String key,
     _Load load, {
     Duration ttl = const Duration(minutes: 5),
     bool refresh = false,
-    FutureOr<void> Function(dynamic)? onCached,
+    FutureOr<void> Function(Object?)? onCached,
   }) async {
     if (_closed) throw StateError('番剧服务已关闭');
     final generation = cache.generation;
@@ -121,7 +121,7 @@ class CatalogRepository implements Catalog {
           }
           return result.value;
         } finally {
-          _requests.remove(key);
+          unawaited(_requests.remove(key));
         }
       });
     } catch (_) {
@@ -145,7 +145,7 @@ class CatalogRepository implements Catalog {
     );
   };
 
-  dynamic _revalidated(Json? cached, Map<String, String> headers) {
+  Json _revalidated(Json? cached, Map<String, String> headers) {
     if (cached == null) throw const FormatException('缓存响应缺少本地内容');
     final value = object(cached['value']);
     return {
@@ -158,7 +158,7 @@ class CatalogRepository implements Catalog {
     };
   }
 
-  bool _serverFresh(dynamic value, int now) {
+  bool _serverFresh(Object? value, int now) {
     final cache = object(object(value)['cache']);
     if (cache['stale'] == true) return false;
     final expiresAt = DateTime.tryParse('${cache['expiresAt'] ?? ''}');
@@ -183,7 +183,7 @@ class CatalogRepository implements Catalog {
     int offset = 0,
     void Function(SubjectResults)? onCached,
   }) async {
-    SubjectResults page(dynamic value) {
+    SubjectResults page(Object? value) {
       final response = object(value);
       final items = objects(response['data']).map(card).toList();
       return SubjectResults(
@@ -214,7 +214,7 @@ class CatalogRepository implements Catalog {
     bool refresh = false,
     void Function(List<Subject>)? onCached,
   }) async {
-    List<Subject> valuesFrom(dynamic value) =>
+    List<Subject> valuesFrom(Object? value) =>
         objects(object(value)['data']).map(card).take(limit).toList();
     return valuesFrom(
       await _cached(
@@ -250,7 +250,7 @@ class CatalogRepository implements Catalog {
     });
   }
 
-  SchedulePage _today(dynamic value) {
+  SchedulePage _today(Object? value) {
     final response = object(value);
     return SchedulePage(
       date: response['date'] as String?,
@@ -302,7 +302,7 @@ class CatalogRepository implements Catalog {
     String monday, {
     void Function(ScheduleWeek)? onCached,
   }) async {
-    ScheduleWeek parse(dynamic value) {
+    ScheduleWeek parse(Object? value) {
       final response = object(value);
       final byDate = object(response['byDate']);
       final start = DateTime.parse('${monday}T00:00:00Z');
@@ -342,7 +342,7 @@ class CatalogRepository implements Catalog {
     String monday, {
     void Function(WeekHeat)? onCached,
   }) async {
-    WeekHeat parse(dynamic value) => WeekHeat.fromJson(object(value));
+    WeekHeat parse(Object? value) => WeekHeat.fromJson(object(value));
     // The server's expiry decides when to ask again; 15 minutes is its
     // longest for the current week.
     return parse(
@@ -355,7 +355,7 @@ class CatalogRepository implements Catalog {
     );
   }
 
-  List<ScheduleDay> _calendar(dynamic value) {
+  List<ScheduleDay> _calendar(Object? value) {
     final response = object(value);
     final byDate = object(response['byDate']);
     final start = DateTime.parse('${scheduleDate}T00:00:00Z');
@@ -461,10 +461,10 @@ class CatalogRepository implements Catalog {
             double order(Object? value) {
               final e = object(value);
               return e['type'] != 'special'
-                  ? number(e['absolute']).toDouble()
+                  ? number(e['absolute'])
                   : e['order'] == null
                   ? double.infinity
-                  : number(e['order']).toDouble();
+                  : number(e['order']);
             }
 
             parts['episodes'] = [...?parts['episodes'] as List?, ...page]
@@ -513,14 +513,17 @@ class CatalogRepository implements Catalog {
     };
   }
 
-  Subject _subject(int id, dynamic value) =>
+  Subject _subject(int id, Object? value) =>
       Subject.fromJson(_subjectJson(id, value));
 
-  Json _subjectJson(int id, dynamic value) {
+  Json _subjectJson(int id, Object? value) {
     final data = object(object(value)['data']);
     _rememberCover(data);
     data['episodes'] = objects(data['episodes'])
-        .where((e) => const [null, 'main', 'special'].contains(e['type']))
+        .where((e) {
+          final type = e['type'];
+          return type == null || type == 'main' || type == 'special';
+        })
         .map((e) => {...e, 'subjectId': id, 'status': 'unwatched'})
         .toList();
     return data;
@@ -532,7 +535,7 @@ class CatalogRepository implements Catalog {
       [..._coverRequests.values, ..._requests.values].map((request) async {
         try {
           await request;
-        } catch (_) {
+        } on Object catch (_) {
           // The callers receive the failures.
         }
       }),

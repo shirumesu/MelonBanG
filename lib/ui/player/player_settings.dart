@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../features/danmaku/danmaku_preferences.dart';
@@ -31,7 +33,11 @@ class PlaybackMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = playback.settings;
     Widget toggle(String label, bool value, Future<void> Function(bool) set) =>
-        _SwitchRow(label: label, value: value, onChanged: set);
+        _SwitchRow(
+          label: label,
+          value: value,
+          onChanged: (v) => unawaited(set(v)),
+        );
     return HoverPopover(
       onPopupChanged: onPopupChanged,
       borderRadius: panelBorderRadius,

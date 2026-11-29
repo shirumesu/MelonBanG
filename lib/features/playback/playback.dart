@@ -194,7 +194,7 @@ class Playback extends ChangeNotifier {
 
   bool get playing => _player?.state.playing ?? false;
 
-  Future<void> pause() async => _player?.pause();
+  Future<void> pause() => _player?.pause() ?? Future<void>.value();
 
   /// The open player's position, buffering, playing state and errors,
   /// across players; listening opens none.
@@ -207,13 +207,19 @@ class Playback extends ChangeNotifier {
   final _playing = StreamController<bool>.broadcast();
   final _errors = StreamController<String>.broadcast();
   final _subscriptions = <StreamSubscription<dynamic>>[];
-  Timer? _timer, _volumeWrite, _rateWrite, _autoplayTimer;
+  Timer? _timer;
+  Timer? _volumeWrite;
+  Timer? _rateWrite;
+  Timer? _autoplayTimer;
   late final PlaybackPreferences settings;
   double _savedRate = 1;
-  bool frameStepping = false, _boosting = false;
+  bool frameStepping = false;
+  bool _boosting = false;
   bool _manualSubtitle = false;
-  bool _scoredSubtitle = false, _scoredAudio = false;
-  int danmakuRevision = 0, _autoplayTicket = 0;
+  bool _scoredSubtitle = false;
+  bool _scoredAudio = false;
+  int danmakuRevision = 0;
+  int _autoplayTicket = 0;
   String? _completedSession;
 
   /// Finds what plays after a session; the cancellation it gets ends the
@@ -233,7 +239,8 @@ class Playback extends ChangeNotifier {
   set autoplaySeconds(int value) => autoplayCountdown.value = value;
   PlaybackSession? session;
   String? uri;
-  String? error, notice;
+  String? error;
+  String? notice;
   Media? _manifest;
 
   /// The lavf format and mpv `http-proxy` the load hook in [_create] gives
@@ -278,7 +285,8 @@ class Playback extends ChangeNotifier {
 
   /// The OP/ED already skipped automatically in this session, so seeking
   /// back into one plays it.
-  bool _skippedOpening = false, _skippedEnding = false;
+  bool _skippedOpening = false;
+  bool _skippedEnding = false;
   double? _lastPosition;
 
   /// The OP or ED (`OP`, `ED`) about to be skipped, [skipCountdown]
@@ -315,7 +323,8 @@ class Playback extends ChangeNotifier {
   /// without one moves a step back. Transfer streams arrive a piece at a
   /// time and start one step up.
   static const _cacheWaits = [1, 2, 4, 8];
-  int _cacheWait = 0, _cacheWaitFloor = 0;
+  int _cacheWait = 0;
+  int _cacheWaitFloor = 0;
   Timer? _cacheWaitDecay;
 
   Future<void> _setCacheWait(int step) async {
@@ -476,7 +485,10 @@ class Playback extends ChangeNotifier {
   Future<void> open(PlaybackSession next) {
     if (_closed) return Future.error(StateError('播放器已关闭'));
     final operation = _openQueue.then((_) => _open(next));
-    _openQueue = operation.catchError((Object _) {});
+    _openQueue = operation.catchError((Object _) {
+      // Failure reaches only the caller.
+      return;
+    });
     return operation;
   }
 
@@ -630,11 +642,10 @@ class Playback extends ChangeNotifier {
     if (uri == null || session == null || opening) return _progressWrites;
     final savedUri = session!.progressKey;
     final savedSession = session!;
-    ended = error == null && (ended || player.state.completed);
-    if (!ended && _watched.elapsed < _recordAfter) return _progressWrites;
+    final completed = error == null && (ended || player.state.completed);
+    if (!completed && _watched.elapsed < _recordAfter) return _progressWrites;
     final position = player.state.position.inMilliseconds / 1000;
     final duration = player.state.duration.inMilliseconds / 1000;
-    final completed = ended;
     final signature = (
       savedUri,
       savedSession.id,
@@ -729,7 +740,7 @@ class Playback extends ChangeNotifier {
   /// Anime4K runs as GLSL shaders in mpv's GPU renderer. media_kit falls
   /// back to software rendering on Linux with current Flutter, where the
   /// shaders do nothing (media-kit/media-kit#1404).
-  static final superResolutionAvailable = !Platform.isLinux;
+  static final bool superResolutionAvailable = !Platform.isLinux;
 
   /// Loads the chosen super-resolution shaders, which mpv applies to the
   /// current file at once.
@@ -755,7 +766,7 @@ class Playback extends ChangeNotifier {
         'glsl-shaders',
         shaders.files.join(Platform.isWindows ? ';' : ':'),
       );
-    } catch (e) {
+    } on Object catch (e) {
       if (_closed || _player?.platform != platform) return;
       _shaders = 'off';
       _announceSwitch = false;
@@ -789,7 +800,8 @@ class Playback extends ChangeNotifier {
   }
 
   Future<void> _resizeOutput() async {
-    final player = _player, video = _video;
+    final player = _player;
+    final video = _video;
     if (player == null || video == null) return;
     final revision = ++_outputRevision;
     final params = player.state.videoParams;
@@ -797,7 +809,8 @@ class Playback extends ChangeNotifier {
     final width = ((rotated ? params.dh : params.dw) ?? 0).toDouble();
     final height = ((rotated ? params.dw : params.dh) ?? 0).toDouble();
     final display = _display;
-    int? outputWidth, outputHeight;
+    int? outputWidth;
+    int? outputHeight;
     final on =
         settings.superResolution != 'off' &&
         display != null &&
@@ -816,7 +829,7 @@ class Playback extends ChangeNotifier {
     try {
       // Completes once a frame is drawn at the size.
       await video.setSize(width: outputWidth, height: outputHeight);
-    } catch (_) {
+    } on Object catch (_) {
       // The output keeps its previous size.
     }
     if (_closed || revision != _outputRevision) return;
@@ -1056,12 +1069,12 @@ class Playback extends ChangeNotifier {
     }
     await Directory(folder).create(recursive: true);
     var file = File(p.join(folder, '$name.png'));
-    for (var number = 2; await file.exists(); number++) {
+    for (var number = 2; file.existsSync(); number++) {
       file = File(p.join(folder, '$name ($number).png'));
     }
     // mpv logs a failure instead of returning it; the file tells.
     await platform.command(['screenshot-to-file', file.path, 'subtitles']);
-    if (!await file.exists()) throw StateError('mpv 没有写出截图文件');
+    if (!file.existsSync()) throw StateError('mpv 没有写出截图文件');
     return file;
   }
 
@@ -1117,7 +1130,15 @@ class Playback extends ChangeNotifier {
           ? _stepFrame(forward)
           : Future.value(player.state.position),
     );
-    _frameQueue = operation.then<void>((_) {}).catchError((Object _) {});
+    _frameQueue = operation
+        .then<void>((_) {
+          // Queue waits for completion only.
+          return;
+        })
+        .catchError((Object _) {
+          // Failure reaches only the caller.
+          return;
+        });
     return operation;
   }
 
@@ -1131,10 +1152,10 @@ class Playback extends ChangeNotifier {
     final id = session?.id;
     final before = double.tryParse(await platform.getProperty('time-pos'));
     if (!forward && before != null && before <= 0) return Duration.zero;
-    await platform.command([forward ? 'frame-step' : 'frame-back-step']);
+    await platform.command([if (forward) 'frame-step' else 'frame-back-step']);
     final deadline = DateTime.now().add(const Duration(seconds: 15));
     double? position;
-    do {
+    while (true) {
       position = double.tryParse(await platform.getProperty('time-pos'));
       if (position != null &&
           position != before &&
@@ -1145,7 +1166,7 @@ class Playback extends ChangeNotifier {
         break;
       }
       await Future<void>.delayed(const Duration(milliseconds: 20));
-    } while (true);
+    }
     return Duration(
       microseconds:
           ((position ?? player.state.position.inMicroseconds / 1000000) *
@@ -1195,7 +1216,7 @@ class Playback extends ChangeNotifier {
           unawaited(playAutoplay());
         }
       });
-    } catch (e) {
+    } on Object catch (e) {
       // Another episode opening cancels the lookup; that is no failure.
       if (_closed ||
           e is RequestCancelled ||
@@ -1235,7 +1256,7 @@ class Playback extends ChangeNotifier {
     cancelAutoplay();
     try {
       await target.play();
-    } catch (e) {
+    } on Object catch (e) {
       autoplayMessage = '下一话打开失败：${errorMessage(e)}';
       autoplayTone = NoticeTone.failed;
       notifyListeners();
@@ -1351,9 +1372,25 @@ class PlaybackDetails {
     this.mpv,
     this.ffmpeg,
   });
-  final String? container, videoCodec, pixelFormat, primaries, gamma, hwdec;
-  final String? audioCodec, mpv, ffmpeg;
-  final int? width, height, videoBitrate, sampleRate, channels, audioBitrate;
-  final int? droppedFrames, decoderDroppedFrames, cacheSpeed;
-  final double? fps, avsync, cacheSeconds;
+  final String? container;
+  final String? videoCodec;
+  final String? pixelFormat;
+  final String? primaries;
+  final String? gamma;
+  final String? hwdec;
+  final String? audioCodec;
+  final String? mpv;
+  final String? ffmpeg;
+  final int? width;
+  final int? height;
+  final int? videoBitrate;
+  final int? sampleRate;
+  final int? channels;
+  final int? audioBitrate;
+  final int? droppedFrames;
+  final int? decoderDroppedFrames;
+  final int? cacheSpeed;
+  final double? fps;
+  final double? avsync;
+  final double? cacheSeconds;
 }

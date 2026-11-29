@@ -31,7 +31,7 @@ class ContinuePreference extends ChangeNotifier {
   }
   final Settings _settings;
 
-  static const setting = EnumSetting(
+  static const EnumSetting<ContinueRange> setting = EnumSetting(
     'continueRange',
     ContinueRange.values,
     ContinueRange.twoSeasons,

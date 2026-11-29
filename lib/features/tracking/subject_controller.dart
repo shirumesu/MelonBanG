@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-import 'tracking_repository.dart';
 import '../../domain/catalog.dart';
+import 'tracking_repository.dart';
 
 /// The subject detail page: the shown subject, its loading state and
 /// collection edits. A newer [open] or [cancel] discards older results.
@@ -16,7 +16,8 @@ class SubjectController extends ChangeNotifier {
   /// has only the card it was opened from. Afterwards its sections show
   /// their own progress, and a saved detail refreshes without one.
   bool waiting = false;
-  int _ticket = 0, _saveTicket = 0;
+  int _ticket = 0;
+  int _saveTicket = 0;
 
   int? get id => subject?.id;
 
@@ -72,9 +73,10 @@ class SubjectController extends ChangeNotifier {
       episodes: change.completeEpisodes
           ? [
               for (final episode in item.episodes)
-                episode.main
-                    ? episode.withStatus(EpisodeStatus.watched)
-                    : episode,
+                if (episode.main)
+                  episode.withStatus(EpisodeStatus.watched)
+                else
+                  episode,
             ]
           : null,
     ),
@@ -85,7 +87,7 @@ class SubjectController extends ChangeNotifier {
     (item) => item.copyWith(
       episodes: [
         for (final episode in item.episodes)
-          ids.contains(episode.id) ? episode.withStatus(status) : episode,
+          if (ids.contains(episode.id)) episode.withStatus(status) else episode,
       ],
     ),
   );
@@ -96,7 +98,8 @@ class SubjectController extends ChangeNotifier {
     Subject Function(Subject) update,
   ) async {
     final subjectId = subject!.id;
-    final ticket = _ticket, user = tracking.account.userId;
+    final ticket = _ticket;
+    final user = tracking.account.userId;
     await write(subjectId);
     if (ticket == _ticket &&
         subject?.id == subjectId &&
@@ -111,7 +114,8 @@ class SubjectController extends ChangeNotifier {
   Future<void> reload() async {
     final current = subject;
     if (current == null) return;
-    final ticket = _ticket, save = ++_saveTicket;
+    final ticket = _ticket;
+    final save = ++_saveTicket;
     final user = tracking.account.userId;
     final detail = await tracking.subject(current.id);
     if (ticket == _ticket &&

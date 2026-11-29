@@ -263,8 +263,11 @@ class ResourceResults {
 
   /// Results of the shown sites passing the filters, confirmed ones first;
   /// [visible] also passes the kind segment.
-  late final List<(PlayCandidate, ResourceTitleInfo)> matching, visible;
-  late final Map<String, int> qualityCounts, groupCounts, subtitleCounts;
+  late final List<(PlayCandidate, ResourceTitleInfo)> matching;
+  late final List<(PlayCandidate, ResourceTitleInfo)> visible;
+  late final Map<String, int> qualityCounts;
+  late final Map<String, int> groupCounts;
+  late final Map<String, int> subtitleCounts;
   late final Map<ResourceFamily, int> kindCounts;
 
   /// Results of the shown kind not stating a selection, shown or not.

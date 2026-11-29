@@ -9,32 +9,33 @@ import 'package:path/path.dart' as p;
 class StorageUsage {
   const StorageUsage({this.dataBytes, this.mediaBytes});
 
-  final int? dataBytes, mediaBytes;
+  final int? dataBytes;
+  final int? mediaBytes;
 
   static Future<StorageUsage> measure(String data, String media) =>
-      Isolate.run(() => _measure(data, media));
+      Isolate.run(() => _measureStorageUsage(data, media));
+}
 
-  static StorageUsage _measure(String data, String media) {
-    String canonical(String path) {
-      final directory = Directory(path);
-      return directory.existsSync()
-          ? directory.resolveSymbolicLinksSync()
-          : p.normalize(p.absolute(path));
-    }
-
-    data = canonical(data);
-    media = canonical(media);
-    var dataBytes = _directoryBytes(data);
-    var mediaBytes = _directoryBytes(media);
-    // Default media lives inside data; each category must count it only once.
-    // Files can change between the two walks, so never go below zero.
-    if (p.equals(data, media) || p.isWithin(data, media)) {
-      dataBytes = max(0, dataBytes - mediaBytes);
-    } else if (p.isWithin(media, data)) {
-      mediaBytes = max(0, mediaBytes - dataBytes);
-    }
-    return StorageUsage(dataBytes: dataBytes, mediaBytes: mediaBytes);
+StorageUsage _measureStorageUsage(String data, String media) {
+  String canonical(String path) {
+    final directory = Directory(path);
+    return directory.existsSync()
+        ? directory.resolveSymbolicLinksSync()
+        : p.normalize(p.absolute(path));
   }
+
+  final dataPath = canonical(data);
+  final mediaPath = canonical(media);
+  var dataBytes = _directoryBytes(dataPath);
+  var mediaBytes = _directoryBytes(mediaPath);
+  // Default media lives inside data; each category must count it only once.
+  // Files can change between the two walks, so never go below zero.
+  if (p.equals(dataPath, mediaPath) || p.isWithin(dataPath, mediaPath)) {
+    dataBytes = max(0, dataBytes - mediaBytes);
+  } else if (p.isWithin(mediaPath, dataPath)) {
+    mediaBytes = max(0, mediaBytes - dataBytes);
+  }
+  return StorageUsage(dataBytes: dataBytes, mediaBytes: mediaBytes);
 }
 
 int _directoryBytes(String path) {
@@ -68,15 +69,14 @@ int _directoryBytes(String path) {
 
 class _WindowsAllocatedBytes {
   final _kernel = DynamicLibrary.open('kernel32.dll');
-  late final _size = _kernel
+  late final int Function(Pointer<Utf16>, Pointer<Uint32>) _size = _kernel
       .lookupFunction<
         Uint32 Function(Pointer<Utf16>, Pointer<Uint32>),
         int Function(Pointer<Utf16>, Pointer<Uint32>)
       >('GetCompressedFileSizeW');
-  late final _error = _kernel.lookupFunction<Uint32 Function(), int Function()>(
-    'GetLastError',
-  );
-  late final _clearError = _kernel
+  late final int Function() _error = _kernel
+      .lookupFunction<Uint32 Function(), int Function()>('GetLastError');
+  late final void Function(int) _clearError = _kernel
       .lookupFunction<Void Function(Uint32), void Function(int)>(
         'SetLastError',
       );

@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import 'tracking_repository.dart';
 import '../../core/error_message.dart';
 import '../../domain/catalog.dart';
+import 'tracking_repository.dart';
 
 /// The Bangumi account, its collection and sync state.
 class TrackingController extends ChangeNotifier {
@@ -107,7 +107,7 @@ class TrackingController extends ChangeNotifier {
       _pulledAt = DateTime.now();
       // Read here too, not only on the change event, to tell what changed.
       await refresh();
-    } catch (e) {
+    } on Object catch (e) {
       error = errorMessage(e);
     } finally {
       _pulls--;
@@ -171,7 +171,7 @@ class TrackingController extends ChangeNotifier {
 
   @override
   void dispose() {
-    _accountChanges.cancel();
+    unawaited(_accountChanges.cancel());
     super.dispose();
   }
 }

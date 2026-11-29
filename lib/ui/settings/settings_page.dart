@@ -27,7 +27,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   final scroll = ScrollController();
   final query = TextEditingController();
-  final viewport = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> viewport = GlobalKey();
   final keys = <String, GlobalKey>{};
   String? current;
 
@@ -92,7 +92,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (box == null) return;
     final top = box.localToGlobal(Offset.zero).dy;
     final sections = visible;
-    String? found = sections.firstOrNull?.id;
+    var found = sections.firstOrNull?.id;
     for (final section in sections) {
       final heading =
           keys[section.id]?.currentContext?.findRenderObject() as RenderBox?;
@@ -132,10 +132,10 @@ class _SettingsPageState extends State<SettingsPage> {
     listenable: Listenable.merge([
       for (final section in widget.sections) ?section.listenable,
     ]),
-    builder: (context, _) => _page(context),
+    builder: (context, _) => _page(),
   );
 
-  Widget _page(BuildContext context) {
+  Widget _page() {
     final sections = visible;
     final selected = sections.any((s) => s.id == current)
         ? current

@@ -43,7 +43,10 @@ class DownloadFile {
     required this.progress,
     required this.video,
   });
-  final String id, downloadId, name, path;
+  final String id;
+  final String downloadId;
+  final String name;
+  final String path;
   final int size;
   final double progress;
   final bool video;
@@ -60,7 +63,11 @@ class SwarmStats {
     this.dhtNodes,
   });
   final int peers;
-  final int? knownPeers, trackers, workingTrackers, failedTrackers, dhtNodes;
+  final int? knownPeers;
+  final int? trackers;
+  final int? workingTrackers;
+  final int? failedTrackers;
+  final int? dhtNodes;
 }
 
 class DownloadTask {
@@ -88,14 +95,22 @@ class DownloadTask {
     this.cloudProgress,
     this.source,
   });
-  final String id, title;
+  final String id;
+  final String title;
   final CacheMethod method;
   final DownloadStatus status;
-  final double progress, seedSeconds;
-  final int? subjectId, episodeId;
-  final String? coverUrl, errorMessage, persistenceError;
+  final double progress;
+  final double seedSeconds;
+  final int? subjectId;
+  final int? episodeId;
+  final String? coverUrl;
+  final String? errorMessage;
+  final String? persistenceError;
   final List<String> releaseGroups;
-  final int downloadSpeed, uploadSpeed, totalBytes, uploadedBytes;
+  final int downloadSpeed;
+  final int uploadSpeed;
+  final int totalBytes;
+  final int uploadedBytes;
   final bool seedingStopped;
   final SeedStop? seedStop;
   final SwarmStats swarm;
@@ -173,7 +188,8 @@ class TransferMedia {
   });
   final DownloadFile file;
   final bool incomplete;
-  final int? subjectId, episodeId;
+  final int? subjectId;
+  final int? episodeId;
 
   /// The separate audio track of a saved online stream.
   final String? audioPath;

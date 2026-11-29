@@ -29,9 +29,13 @@ class ResourceTitleInfo {
     this.subtitles = '',
   });
 
-  final String title, displayTitle;
-  final String? quality, episodeLabel;
-  final List<String> labels, sourceGroups, titleCredits;
+  final String title;
+  final String displayTitle;
+  final String? quality;
+  final String? episodeLabel;
+  final List<String> labels;
+  final List<String> sourceGroups;
+  final List<String> titleCredits;
 
   /// Whether the release covers a range of episodes.
   bool get batch => episodeLabel?.contains('–') ?? false;
@@ -45,7 +49,8 @@ class ResourceTitleInfo {
 
   /// Subtitle languages (简体, 繁体, 日文) and forms (内封, 内嵌, 外挂) the
   /// title states.
-  final Set<String> languages, subtitleForms;
+  final Set<String> languages;
+  final Set<String> subtitleForms;
 
   /// Whether Japanese lines come beside Chinese ones, as in 简日, 简繁日
   /// and 中日双语 releases; the last leave the script unstated.
@@ -66,7 +71,8 @@ class ResourceTitleInfo {
 
   /// The number of a single-episode release as written, and the number in
   /// parentheses some groups add across seasons: `03(51)`.
-  final double? episode, absoluteEpisode;
+  final double? episode;
+  final double? absoluteEpisode;
 
   /// The season the title names: 第二季, S2, 2nd Season.
   final int? season;
@@ -115,7 +121,7 @@ const resourceBilingual = '中日双语';
 const resourceSubtitleForms = ['内封'];
 
 /// The subtitle filter's choices, in display order.
-const resourceSubtitleChoices = [
+const List<String> resourceSubtitleChoices = [
   ...resourceLanguages,
   resourceBilingual,
   ...resourceSubtitleForms,
@@ -131,22 +137,22 @@ Set<String> resourceSubtitleSelection(Iterable<String> saved) => {
       value,
 };
 
-final _languagePatterns = {
+final Map<String, List<RegExp>> _languagePatterns = {
   '简体': [
     RegExp(r'简(?:繁|日|体|中|英)|[繁中]简|(?:^|[\[【(（\s_/&])简(?=$|[\]】)）\s_/&])'),
-    _token(r'CHS|SC|JPSC|ZHS|ZH-?HANS'),
+    _token('CHS|SC|JPSC|ZHS|ZH-?HANS'),
     // "GB" is also a size unit ("1.2 GB").
     RegExp(r'(?<![a-z0-9.]|\d\s{1,2})GB(?![a-z0-9])', caseSensitive: false),
   ],
   '繁体': [
     RegExp(r'繁(?:简|日|体|中|英)|[简中]繁|(?:^|[\[【(（\s_/&])繁(?=$|[\]】)）\s_/&])'),
-    _token(r'CHT|BIG5|TC|JPTC|ZHT|ZH-?HANT'),
+    _token('CHT|BIG5|TC|JPTC|ZHT|ZH-?HANT'),
   ],
   '日文': [
-    RegExp(r'[简繁中]日|日[语文]|日(?:简|繁)'),
-    _token(r'JP|JPN|JPSC|JPTC|JA'),
+    RegExp('[简繁中]日|日[语文]|日(?:简|繁)'),
+    _token('JP|JPN|JPSC|JPTC|JA'),
     // A fansub's 简体双语 puts Japanese lines beside its script.
-    RegExp(r'(?:简体|繁体|简中|繁中)双语'),
+    RegExp('(?:简体|繁体|简中|繁中)双语'),
   ],
 };
 
@@ -157,10 +163,10 @@ RegExp _token(String pattern) =>
 /// `[无中文字幕]`, `(1080P 无中文 多国字幕)`, `生肉`, `无字幕`, `【生】`.
 final _noChinese = RegExp(r'无中文|生肉|无字幕|[\[【(（]生[\]】)）]');
 
-final _numerals = {
+final Map<String, int> _numerals = {
   for (final (i, c) in '一二三四五六七八九十'.split('').indexed) c: i + 1,
 };
-final _seasons = [
+final List<RegExp> _seasons = [
   RegExp(r'第([一二三四五六七八九十]|\d{1,2})[季期]'),
   _token(r'S(\d{1,2})(?:E\d{1,3})?'),
   RegExp(
@@ -218,7 +224,7 @@ const _platforms = [
   'Hulu',
   'YouTube',
 ];
-final _platform = _token(_platforms.map(RegExp.escape).join('|'));
+final RegExp _platform = _token(_platforms.map(RegExp.escape).join('|'));
 
 final _brackets = RegExp(r'\[([^\]]+)\]|【([^】]+)】|〖([^〗]+)〗');
 final _sourceQuality = RegExp(
@@ -226,7 +232,7 @@ final _sourceQuality = RegExp(
   caseSensitive: false,
 );
 final _repost = RegExp(r'^[\[【〖]\s*(?:搬运|转载)\s*[\]】〗]$');
-final _format = _token(r'BDRemux|BDRip|BD|WebRip|WEB[- ]DL');
+final RegExp _format = _token('BDRemux|BDRip|BD|WebRip|WEB[- ]DL');
 final _technical = RegExp(
   r'^(?:(?:BDRemux|BDRip|BD|WEBRip|WEB(?:[- ]DL)?|HDTV|REMUX|HEVC|AVC|AV1|H[ ._-]?26[45]|x26[45]|AAC|FLAC|OPUS|TRUEHD|DTS|MP4|MKV|PGS|SRT|ASS|1080p|720p|2160p|(?:3840|1920|1280)\s*[x×*]\s*\d+|4K|10[- ]?BIT|8[- ]?BIT|GB|BIG5|CHS|CHT|JPN|FIN|END|V\d|RESEED|MOVIE|SP|OVA|ONA)(?=$|[\s_/+(.-])|(?:REMAKE重制版|国漫|合集|搬运|转载|生)$|(?:简繁|简体|繁体|简中|繁中|简日|繁日|粤日|内封|外挂|无中文|生肉|无字幕))',
   caseSensitive: false,
@@ -274,7 +280,8 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
       .where((value) => value.isNotEmpty)
       .toSet()
       .toList();
-  final labels = <String>[], warnings = <String>[];
+  final labels = <String>[];
+  final warnings = <String>[];
   final outputText = normalized.replaceAll(_sourceQuality, '');
   final qualities = <String>{
     if (_token(r'720p|1280\s*[x×*]\s*720').hasMatch(outputText)) '720p',
@@ -296,7 +303,7 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
   };
   labels.addAll(qualities);
   // Upscaled rips: `[CR WebRip AI2160p]` beside the group's own 1080p.
-  if (_token(r'AI(?:2160p|4k)').hasMatch(outputText)) labels.add('AI 超分');
+  if (_token('AI(?:2160p|4k)').hasMatch(outputText)) labels.add('AI 超分');
   if (_sourceQuality.hasMatch(normalized)) {
     labels.add('${_sourceQuality.firstMatch(normalized)!.group(0)}（片源）');
   }
@@ -312,16 +319,16 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
     });
   }
   for (final codec in [
-    ('HEVC', r'HEVC|x265|H[ ._-]?265'),
-    ('AVC', r'AVC|x264|H[ ._-]?264'),
-    ('AV1', r'AV1'),
-    ('10bit', r'10[- ]?bit|yuv420p10'),
-    ('8bit', r'8[- ]?bit|yuv420p8'),
+    ('HEVC', 'HEVC|x265|H[ ._-]?265'),
+    ('AVC', 'AVC|x264|H[ ._-]?264'),
+    ('AV1', 'AV1'),
+    ('10bit', '10[- ]?bit|yuv420p10'),
+    ('8bit', '8[- ]?bit|yuv420p8'),
   ]) {
     if (_token(codec.$2).hasMatch(normalized)) labels.add(codec.$1);
   }
   final subtitle = RegExp(
-    r'(?:内封)?(?:简繁日|简繁|简日|繁日|简体中文|繁体中文|简体|繁体|简中|繁中|粤日)(?:中文)?(?:双语|多语)?(?:内封|内嵌|外挂)?(?:字幕)?',
+    '(?:内封)?(?:简繁日|简繁|简日|繁日|简体中文|繁体中文|简体|繁体|简中|繁中|粤日)(?:中文)?(?:双语|多语)?(?:内封|内嵌|外挂)?(?:字幕)?',
   );
   final subtitleLabels = [
     ...subtitle.allMatches(normalized).map((m) => m.group(0)!),
@@ -372,12 +379,13 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
   final titleCredits =
       prefix != null &&
           !_technical.hasMatch(simplifiedChinese(prefix)) &&
-          RegExp(r'[&＆]').hasMatch(prefix)
+          RegExp('[&＆]').hasMatch(prefix)
       ? prefix.split(RegExp(r'\s*[&＆]\s*')).where((e) => e.isNotEmpty).toList()
       : <String>[];
 
   String? episodeLabel;
-  double? episode, absoluteEpisode;
+  double? episode;
+  double? absoluteEpisode;
   var episodeConflict = false;
   // Long-running shows reach four digits, which only count written as
   // 第1218集 so a year such as [2026] is not taken for an episode.
@@ -446,7 +454,7 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
         (titleCredits.isNotEmpty ||
             sourceGroups.contains(text) ||
             RegExp(
-              r'字幕组|字幕組|汉化组|漢化組|工作室|Raws|Studio',
+              '字幕组|字幕組|汉化组|漢化組|工作室|Raws|Studio',
               caseSensitive: false,
             ).hasMatch(text));
     final episodeBlock =
@@ -499,7 +507,7 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
         !noChinese &&
         languages.contains('日文') &&
         (languages.any(resourceLanguages.contains) ||
-            RegExp(r'中日|日中').hasMatch(normalized)),
+            RegExp('中日|日中').hasMatch(normalized)),
     noChinese: noChinese,
     labels: labels.toSet().toList(),
     warnings: warnings,
@@ -544,12 +552,14 @@ List<String>? resourceSelectionGaps(
     (
       '字幕',
       languages.intersection(resourceLanguages.toSet()),
-      info.bilingual ? info.languages.difference(const {'日文'}) : info.languages,
+      info.bilingual
+          ? info.languages.difference(const <String>{'日文'})
+          : info.languages,
     ),
     // Releases stating their languages state whether they are bilingual.
     (
       '字幕',
-      languages.intersection(const {resourceBilingual}),
+      languages.intersection(const <String>{resourceBilingual}),
       [
         if (info.bilingual)
           resourceBilingual

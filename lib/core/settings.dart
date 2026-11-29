@@ -55,7 +55,7 @@ sealed class Setting<T> {
       _written(await storage.remove(key));
       return true;
     }
-    return _import(storage, value);
+    return await _import(storage, value);
   }
 
   Future<bool> _import(SharedPreferences storage, Object value);
@@ -171,7 +171,8 @@ class StringSetting extends Setting<String> {
   /// Names of the values offered, as the settings page shows them.
   final Map<String, String> valueLabels;
   @override
-  String describe(Object? value) => valueLabels[value] ?? describeValue(value);
+  String describe(Object? value) =>
+      (value is String ? valueLabels[value] : null) ?? describeValue(value);
   @override
   String read(SharedPreferences storage) => switch (storage.get(key)) {
     final String value => value,
@@ -261,8 +262,8 @@ class StringListSetting extends Setting<List<String>> {
 class JsonSetting extends Setting<Object?> {
   const JsonSetting(
     String key, {
-    Object? fallback,
     required SettingSync sync,
+    Object? fallback,
     String? label,
     this.localFields = const {},
     this.fieldLabels = const {},
@@ -308,7 +309,7 @@ class JsonSetting extends Setting<Object?> {
       final current = read(storage);
       merged = {
         for (final MapEntry(:key, :value) in value.entries)
-          if (!localFields.contains(key)) '$key': value,
+          if (!localFields.contains('$key')) '$key': value,
         if (current is Map)
           for (final field in localFields)
             if (current.containsKey(field)) field: current[field],
@@ -507,7 +508,7 @@ class Settings extends ChangeNotifier {
 
   @override
   void dispose() {
-    _local.close();
+    unawaited(_local.close());
     super.dispose();
   }
 }

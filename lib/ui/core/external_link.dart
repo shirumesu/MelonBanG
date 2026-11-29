@@ -20,7 +20,7 @@ Future<void> openExternal(BuildContext context, String url) async {
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       throw StateError('没有可以打开链接的程序');
     }
-  } catch (error) {
+  } on Object catch (error) {
     showMessage(
       notices,
       '打开失败：${errorMessage(error)}',

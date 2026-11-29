@@ -56,11 +56,10 @@ abstract final class SystemSettings {
       final config =
           Platform.environment['XDG_CONFIG_HOME'] ?? p.join(home, '.config');
       final dirs = File(p.join(config, 'user-dirs.dirs'));
-      if (await dirs.exists()) {
+      if (dirs.existsSync()) {
         for (final line in await dirs.readAsLines()) {
-          final match = RegExp(
-            r'^XDG_PICTURES_DIR="(.*)"$',
-          ).firstMatch(line.trim());
+          final match = RegExp(r'^XDG_PICTURES_DIR="(.*)"$')
+              .firstMatch(line.trim());
           if (match != null) return match[1]!.replaceFirst(r'$HOME', home);
         }
       }
@@ -93,7 +92,7 @@ abstract final class SystemSettings {
   /// scripts (PAC) are not evaluated.
   static Future<SystemProxy> proxy() async {
     if (Platform.isWindows) return _windowsProxy();
-    if (Platform.isLinux) return _linuxProxy();
+    if (Platform.isLinux) return await _linuxProxy();
     final value = await _channel.invokeMapMethod<String, Object?>('proxy');
     if (value == null) return const SystemProxy();
     return SystemProxy(
@@ -181,7 +180,9 @@ abstract final class SystemSettings {
     if (_Registry.dword(key, 'ProxyEnable') != 1) return const SystemProxy();
     final server = _Registry.string(key, 'ProxyServer')?.trim() ?? '';
     if (server.isEmpty) return const SystemProxy();
-    String? http, https, socks;
+    String? http;
+    String? https;
+    String? socks;
     if (server.contains('=')) {
       // Per protocol: "http=host:port;https=host:port;socks=host:port".
       for (final part in server.split(';')) {
@@ -237,8 +238,9 @@ typedef _RegGetValueDart = int Function(
 abstract final class _Registry {
   // (HKEY)(ULONG_PTR)(LONG)0x80000001: sign-extended on 64-bit Windows.
   static const _currentUser = -0x7fffffff;
-  static const _dword = 0x10, _string = 0x02;
-  static final _get = DynamicLibrary.open('advapi32.dll')
+  static const _dword = 0x10;
+  static const _string = 0x02;
+  static final _RegGetValueDart _get = DynamicLibrary.open('advapi32.dll')
       .lookupFunction<_RegGetValueNative, _RegGetValueDart>('RegGetValueW');
 
   static int? dword(String key, String name) => using((arena) {

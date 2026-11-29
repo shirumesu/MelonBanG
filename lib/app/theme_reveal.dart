@@ -21,7 +21,7 @@ class ThemeReveal extends StatefulWidget {
 
 class ThemeRevealState extends State<ThemeReveal>
     with SingleTickerProviderStateMixin {
-  final _boundary = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _boundary = GlobalKey();
   late final _progress = AnimationController(vsync: this);
   late final _eased = CurvedAnimation(
     parent: _progress,
@@ -45,21 +45,32 @@ class ThemeRevealState extends State<ThemeReveal>
   /// just runs [change].
   Future<void> run(Future<void> Function() change) async {
     final duration = motionDuration(context, 560);
-    if (duration == Duration.zero || _old != null) return change();
+    if (duration == Duration.zero || _old != null) {
+      await change();
+      return;
+    }
     await SchedulerBinding.instance.endOfFrame;
-    if (!mounted) return change();
+    if (!mounted) {
+      await change();
+      return;
+    }
     final boundary = _boundary.currentContext?.findRenderObject();
-    if (boundary is! RenderRepaintBoundary) return change();
+    if (boundary is! RenderRepaintBoundary) {
+      await change();
+      return;
+    }
     final ratio = MediaQuery.devicePixelRatioOf(context);
     final ui.Image image;
     try {
       image = await boundary.toImage(pixelRatio: ratio);
-    } catch (_) {
-      return change();
+    } on Object catch (_) {
+      await change();
+      return;
     }
     if (!mounted) {
       image.dispose();
-      return change();
+      await change();
+      return;
     }
     final size = boundary.size;
     final pointer = LampPointer.instance.position;

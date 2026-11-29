@@ -20,8 +20,10 @@ class CacheSelectionBar extends StatelessWidget {
   /// Shown from two picks; one row is acted on from its own buttons.
   static bool shows(int count) => count > 1;
 
-  final int count, bytes;
-  final VoidCallback onDelete, onClear;
+  final int count;
+  final int bytes;
+  final VoidCallback onDelete;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +32,7 @@ class CacheSelectionBar extends StatelessWidget {
     return IgnorePointer(
       ignoring: !visible,
       child: AnimatedSwitcher(
-        duration: motionDuration(context, 180),
+        duration: motionDuration(context),
         transitionBuilder: (child, animation) => FadeTransition(
           opacity: animation,
           child: SlideTransition(

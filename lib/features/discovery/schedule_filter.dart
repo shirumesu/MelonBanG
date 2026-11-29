@@ -96,6 +96,7 @@ Set<String> _names(Object? value) => {
 /// The schedule's filter: kinds, regions, sources and genres to list (all
 /// while empty), what to hide, a score below which rated shows are hidden,
 /// which quiet shows fold to the end of their day, and R18 shows.
+@immutable
 class ScheduleFilter {
   const ScheduleFilter({
     this.kinds = const {},
@@ -133,8 +134,12 @@ class ScheduleFilter {
   static const kindOptions = ['TV', 'WEB', '其他'];
   static const regionOptions = ['日本', '中国', '其他'];
 
-  final Set<String> kinds, regions, sources, genres;
-  final bool hideLongRunning, hidePastSeasons;
+  final Set<String> kinds;
+  final Set<String> regions;
+  final Set<String> sources;
+  final Set<String> genres;
+  final bool hideLongRunning;
+  final bool hidePastSeasons;
 
   /// Shows rated below it are hidden; 0 hides none. Shows without a score
   /// yet stay.

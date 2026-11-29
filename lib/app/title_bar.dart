@@ -30,8 +30,12 @@ class AppTitleBar extends StatelessWidget {
   final String backLabel;
   final Window window;
 
-  final bool dark, sidebarVisible, immersive;
-  final VoidCallback onToggleSidebar, onToggleTheme, onClearRecentSearches;
+  final bool dark;
+  final bool sidebarVisible;
+  final bool immersive;
+  final VoidCallback onToggleSidebar;
+  final VoidCallback onToggleTheme;
+  final VoidCallback onClearRecentSearches;
   final VoidCallback? onBack;
   final TextEditingController search;
   final FocusNode searchFocusNode;
@@ -162,13 +166,12 @@ class _MaximizeButtonState extends State<_MaximizeButton> {
   }
 
   void windowEvent(WindowEvent event) {
-    switch (event) {
-      case WindowMaximizedEvent() ||
-          WindowRestoredEvent() ||
-          WindowResizedEvent():
-        final now = widget.window.isMaximized;
-        if (now != maximized && mounted) setState(() => maximized = now);
-      default:
+    if (event
+        case WindowMaximizedEvent() ||
+            WindowRestoredEvent() ||
+            WindowResizedEvent()) {
+      final now = widget.window.isMaximized;
+      if (now != maximized && mounted) setState(() => maximized = now);
     }
   }
 
@@ -289,19 +292,21 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
 
   void sync() {
     final focused = widget.focusNode.hasFocus;
-    if (widget.controller.text != _text || !focused) {
-      _text = widget.controller.text;
-      highlight = -1;
-      dismissed = false;
-    }
-    final visible = focused && !dismissed && queries.isNotEmpty;
-    if (!visible || highlight >= queries.length) highlight = -1;
+    var visible = false;
+    setState(() {
+      if (widget.controller.text != _text || !focused) {
+        _text = widget.controller.text;
+        highlight = -1;
+        dismissed = false;
+      }
+      visible = focused && !dismissed && queries.isNotEmpty;
+      if (!visible || highlight >= queries.length) highlight = -1;
+    });
     if (visible) {
       suggestions.show();
     } else {
       suggestions.hide();
     }
-    setState(() {});
   }
 
   /// Moves the highlight by [step], through the typed text after the last

@@ -1,8 +1,8 @@
+import '../../core/json.dart';
+import '../../core/network.dart';
 import '../../domain/catalog.dart';
 import '../../domain/community.dart';
 import 'account.dart';
-import '../../core/json.dart';
-import '../../core/network.dart';
 
 class BangumiPrivateClient implements SubjectCommunitySource {
   BangumiPrivateClient(this.account);
@@ -27,7 +27,7 @@ class BangumiPrivateClient implements SubjectCommunitySource {
     );
   }
 
-  Future<dynamic> _request(String path) async {
+  Future<Object?> _request(String path) async {
     final user = account.userId;
     final headers = <String, String>{};
     if (account.session != null && !account.needsAuthorization) {
@@ -38,23 +38,20 @@ class BangumiPrivateClient implements SubjectCommunitySource {
         if (user != account.userId) rethrow;
       }
     }
+    Object? result;
     try {
-      final result = await account.api.json(
+      result = await account.api.json(
         Uri.parse('https://next.bgm.tv$path'),
         headers: headers,
       );
-      if (user != account.userId) throw StateError('账号已经切换');
-      return result;
     } on ApiException catch (error) {
       if (headers.isEmpty || (error.status != 401 && error.status != 403)) {
         rethrow;
       }
-      final result = await account.api.json(
-        Uri.parse('https://next.bgm.tv$path'),
-      );
-      if (user != account.userId) throw StateError('账号已经切换');
-      return result;
+      result = await account.api.json(Uri.parse('https://next.bgm.tv$path'));
     }
+    if (user != account.userId) throw StateError('账号已经切换');
+    return result;
   }
 
   @override
@@ -217,7 +214,7 @@ class BangumiPrivateClient implements SubjectCommunitySource {
         offset += data.length;
         if (data.isEmpty || offset >= response.total) break;
       }
-    } catch (_) {
+    } on Object catch (_) {
       final data = await account.api.json(
         Uri.https('api.bgm.tv', '/v0/subjects/$subjectId/subjects'),
       );

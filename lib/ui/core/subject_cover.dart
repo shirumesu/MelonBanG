@@ -123,10 +123,15 @@ class _SubjectCoverState extends State<SubjectCover> {
     super.didChangeDependencies();
     final catalog = SubjectCoverScope.of(context);
     if (_catalog == catalog) return;
-    _subscription?.cancel();
+    unawaited(_subscription?.cancel());
     _catalog = catalog;
     _subscription = catalog?.coverUpdates.listen((id) {
-      if (mounted && id == widget.id) setState(() {});
+      if (mounted && id == widget.id) {
+        setState(() {
+          // Rebuild to pick up the updated cover address.
+          return;
+        });
+      }
     });
     _resolve();
   }
@@ -173,7 +178,7 @@ class _SubjectCoverState extends State<SubjectCover> {
   @override
   void dispose() {
     _retry?.cancel();
-    _subscription?.cancel();
+    unawaited(_subscription?.cancel());
     super.dispose();
   }
 
@@ -237,7 +242,8 @@ class _ViewableCover extends StatefulWidget {
     required this.title,
     required this.child,
   });
-  final String address, title;
+  final String address;
+  final String title;
   final Widget child;
 
   @override
@@ -245,7 +251,8 @@ class _ViewableCover extends StatefulWidget {
 }
 
 class _ViewableCoverState extends State<_ViewableCover> {
-  bool hovered = false, focused = false;
+  bool hovered = false;
+  bool focused = false;
 
   @override
   Widget build(BuildContext context) {

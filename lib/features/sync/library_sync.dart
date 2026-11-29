@@ -70,17 +70,17 @@ class LibrarySync implements SyncPart {
     sync: SettingSync.local,
   );
 
-  static const subscriptionsSetting = EnumSetting(
+  static const EnumSetting<SubscriptionSync> subscriptionsSetting = EnumSetting(
     'sync-subscriptions',
     SubscriptionSync.values,
     SubscriptionSync.cache,
     sync: SettingSync.local,
   );
 
-  static const _subscription = 'subscription:',
-      _source = 'source:',
-      _follow = 'danmaku-follow:',
-      _progress = 'progress:';
+  static const _subscription = 'subscription:';
+  static const _source = 'source:';
+  static const _follow = 'danmaku-follow:';
+  static const _progress = 'progress:';
 
   final Settings settings;
   final AppStore store;

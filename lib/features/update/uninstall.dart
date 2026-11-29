@@ -77,7 +77,7 @@ class AppUninstall {
           'melonbang-uninstall',
           '$pid',
           installation,
-          wipe ? '1' : '0',
+          if (wipe) '1' else '0',
           _bundleIdentifier,
           keychainService ?? '',
           ...dataFolders,

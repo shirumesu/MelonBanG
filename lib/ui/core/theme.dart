@@ -11,7 +11,12 @@ const sidebarWidth = 208.0;
 const homeSideColumnWidth = 336.0;
 
 abstract final class Gap {
-  static const xs = 4.0, sm = 8.0, md = 12.0, lg = 16.0, xl = 24.0, xxl = 32.0;
+  static const xs = 4.0;
+  static const sm = 8.0;
+  static const md = 12.0;
+  static const lg = 16.0;
+  static const xl = 24.0;
+  static const xxl = 32.0;
 }
 
 const mint = Color(0xff22b388);
@@ -41,13 +46,13 @@ BorderRadius insetRadius(BorderRadius outer, double padding) =>
 /// The type scale. Sizes outside it are not used; bold (700) is for titles
 /// and headings only, never for text at [small] or below.
 abstract final class FontSize {
-  static const caption = 11.0,
-      small = 12.0,
-      body = 13.0,
-      emphasis = 15.0,
-      title = 17.0,
-      page = 22.0,
-      headline = 24.0;
+  static const caption = 11.0;
+  static const small = 12.0;
+  static const body = 13.0;
+  static const emphasis = 15.0;
+  static const title = 17.0;
+  static const page = 22.0;
+  static const headline = 24.0;
 }
 
 /// The interface typeface. A style that replaces a widget's whole text style,
@@ -115,7 +120,9 @@ Color mixOklab(Color a, Color b, double t) {
   List<double> lab(Color c) {
     double lin(double v) =>
         v <= .04045 ? v / 12.92 : math.pow((v + .055) / 1.055, 2.4).toDouble();
-    final r = lin(c.r), g = lin(c.g), bl = lin(c.b);
+    final r = lin(c.r);
+    final g = lin(c.g);
+    final bl = lin(c.b);
     double cbrt(double v) => math.pow(v, 1 / 3).toDouble();
     final l = cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * bl);
     final m = cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * bl);
@@ -127,7 +134,8 @@ Color mixOklab(Color a, Color b, double t) {
     ];
   }
 
-  final x = lab(a), y = lab(b);
+  final x = lab(a);
+  final y = lab(b);
   final ll = x[0] * t + y[0] * (1 - t);
   final aa = x[1] * t + y[1] * (1 - t);
   final bb = x[2] * t + y[2] * (1 - t);
@@ -135,8 +143,10 @@ Color mixOklab(Color a, Color b, double t) {
   final m = math.pow(ll - .1055613458 * aa - .0638541728 * bb, 3).toDouble();
   final s = math.pow(ll - .0894841775 * aa - 1.2914855480 * bb, 3).toDouble();
   double enc(double v) {
-    v = v.clamp(0, 1).toDouble();
-    return v <= .0031308 ? v * 12.92 : 1.055 * math.pow(v, 1 / 2.4) - .055;
+    final clamped = v.clamp(0, 1).toDouble();
+    return clamped <= .0031308
+        ? clamped * 12.92
+        : 1.055 * math.pow(clamped, 1 / 2.4) - .055;
   }
 
   return Color.from(
@@ -297,17 +307,13 @@ WidgetStateBorderSide focusRing(ColorScheme scheme, [BorderSide? rest]) =>
           states.contains(WidgetState.focused) &&
               FocusManager.instance.highlightMode ==
                   FocusHighlightMode.traditional
-          ? BorderSide(
-              color: scheme.primary.withValues(alpha: .7),
-              width: 1.5,
-              strokeAlign: BorderSide.strokeAlignInside,
-            )
+          ? BorderSide(color: scheme.primary.withValues(alpha: .7), width: 1.5)
           : rest,
     );
 
 /// A text button that fits inside a line of text or a card's last line,
 /// such as 重试 beside a failure: 28 high, tight sides.
-final compactTextButtonStyle = TextButton.styleFrom(
+final ButtonStyle compactTextButtonStyle = TextButton.styleFrom(
   minimumSize: const Size(0, 28),
   padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -409,7 +415,7 @@ ThemeData _appTheme(bool dark, Color accent) {
             ? const Color(0xff354052)
             : const Color(0xffe1e8e3),
       );
-  final inputBorder = OutlineInputBorder(
+  const inputBorder = OutlineInputBorder(
     borderRadius: controlBorderRadius,
     borderSide: BorderSide.none,
   );

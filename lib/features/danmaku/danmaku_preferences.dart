@@ -19,7 +19,8 @@ class DanmakuFilter {
     }
   }
   final String pattern;
-  final bool isRegex, enabled;
+  final bool isRegex;
+  final bool enabled;
   final String _lowered;
   RegExp? expression;
   bool invalid = false;
@@ -125,10 +126,20 @@ class DanmakuPreferences extends ChangeNotifier {
   }
 
   final Settings storage;
-  late bool enabled, scroll, top, bottom, colorful, stroke, merge;
-  late bool overlap, shield;
-  late double size, opacity, area;
-  late int density, speed;
+  late bool enabled;
+  late bool scroll;
+  late bool top;
+  late bool bottom;
+  late bool colorful;
+  late bool stroke;
+  late bool merge;
+  late bool overlap;
+  late bool shield;
+  late double size;
+  late double opacity;
+  late double area;
+  late int density;
+  late int speed;
 
   /// Comments shown per episode at most, 0 for all: thousands crowding the
   /// screen and the layout add little.
@@ -226,27 +237,31 @@ class DanmakuPreferences extends ChangeNotifier {
   void _save() {
     _pendingSave?.cancel();
     if (_loading) return;
-    storage.set(displaySetting, <String, dynamic>{
-      'enabled': enabled,
-      'size': size,
-      'opacity': opacity,
-      'area': area,
-      'density': density,
-      'speed': speed,
-      'limit': limit,
-      'overlap': overlap,
-      'shield': shield,
-      'scroll': scroll,
-      'top': top,
-      'bottom': bottom,
-      'colorful': colorful,
-      'stroke': stroke,
-      'merge': merge,
-      'sendMode': sendStyle.value.mode.name,
-      'sendColor': sendStyle.value.color,
-      'providers': providers,
-    });
-    storage.set(filtersSetting, [for (final rule in filters) rule.toJson()]);
+    unawaited(
+      storage.set(displaySetting, <String, dynamic>{
+        'enabled': enabled,
+        'size': size,
+        'opacity': opacity,
+        'area': area,
+        'density': density,
+        'speed': speed,
+        'limit': limit,
+        'overlap': overlap,
+        'shield': shield,
+        'scroll': scroll,
+        'top': top,
+        'bottom': bottom,
+        'colorful': colorful,
+        'stroke': stroke,
+        'merge': merge,
+        'sendMode': sendStyle.value.mode.name,
+        'sendColor': sendStyle.value.color,
+        'providers': providers,
+      }),
+    );
+    unawaited(
+      storage.set(filtersSetting, [for (final rule in filters) rule.toJson()]),
+    );
   }
 
   void setProvider(String provider, bool value) =>

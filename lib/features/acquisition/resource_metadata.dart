@@ -58,7 +58,8 @@ class ResourceTerms {
       names = resourceNames(subject),
       episodeKeyword = resourceEpisodeKeyword(episode);
 
-  final String keyword, episodeKeyword;
+  final String keyword;
+  final String episodeKeyword;
   final List<String> names;
 
   /// Distinct non-empty names, keyword first.

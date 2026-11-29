@@ -113,10 +113,15 @@ class SubscriptionController extends ChangeNotifier {
 
   /// Subscriptions to check at once, before their turn.
   final _soon = <int>{};
-  DateTime? _scheduledAt, _scheduleTriedAt, _ticked, _watchedAt;
+  DateTime? _scheduledAt;
+  DateTime? _scheduleTriedAt;
+  DateTime? _ticked;
+  DateTime? _watchedAt;
   Timer? _timer;
   StreamSubscription<TransferSnapshot>? _downloadChanges;
-  bool _pumping = false, _closed = false, _started = false;
+  bool _pumping = false;
+  bool _closed = false;
+  bool _started = false;
 
   /// Whether any subscription still waits for episodes.
   bool get active => subscriptions.values.any(
@@ -187,7 +192,8 @@ class SubscriptionController extends ChangeNotifier {
     var subject = await catalog.subject(id, forPlayback: true);
     try {
       subject = await tracking.withProgress(subject);
-    } on StateError {
+    } on Object catch (e) {
+      if (e is! StateError) rethrow;
       // The account switched during the read: nothing counts as watched.
     }
     _details[id] = subject;
@@ -223,7 +229,7 @@ class SubscriptionController extends ChangeNotifier {
         }
       }
       _scheduledAt = DateTime.now();
-    } catch (_) {
+    } on Object catch (_) {
       // Without the schedule, episodes are timed by their air dates alone.
     }
   }
@@ -282,7 +288,7 @@ class SubscriptionController extends ChangeNotifier {
         await check(subscription.subjectId);
         if (due.length > 1) {
           final manual = _roundLeft != null || _asked.isNotEmpty;
-          await Future.delayed(
+          await Future<void>.delayed(
             manual
                 ? const Duration(milliseconds: 500)
                 : const Duration(seconds: 3),
@@ -552,9 +558,9 @@ class SubscriptionController extends ChangeNotifier {
         _search(subject),
         if (subscription.filter.online) _searchOnline(subject),
       ]);
-      final result = searches.first as ReleaseSearchResult;
+      final result = searches.first! as ReleaseSearchResult;
       final online = searches.length > 1
-          ? searches[1] as OnlineReleaseResult
+          ? searches[1]! as OnlineReleaseResult
           : null;
       // Online sources answering are enough: with every BT site down, they
       // fill in the episodes as they would before any group's release.
@@ -580,7 +586,7 @@ class SubscriptionController extends ChangeNotifier {
         found = _found(subscription, subject, judged, started);
         subscription.note(found);
       }
-    } catch (e) {
+    } on Object catch (e) {
       subscription.failures++;
       // A site down for a while is common; three failures in a row show.
       if (subscription.failures >= 3) {
@@ -658,7 +664,7 @@ class SubscriptionController extends ChangeNotifier {
     }
     final why = [
       for (final MapEntry(key: reason, value: count) in reasons.entries)
-        files.length == 1 ? reason : '$reason $count 个',
+        if (files.length == 1) reason else '$reason $count 个',
     ].join('、');
     return '${episode.label}找到 ${files.length} 个文件，'
         '${files.length == 1 ? '' : '都'}没有选：$why$online';
@@ -687,7 +693,8 @@ class SubscriptionController extends ChangeNotifier {
                   when !entry.revision && !entry.online && entry.taskId != null)
                 episode.id: entry.title,
         };
-      } on StateError {
+      } on Object catch (e) {
+        if (e is! StateError) rethrow;
         // The account switched during the read: nothing counts as unwatched.
       }
     }
@@ -750,7 +757,7 @@ class SubscriptionController extends ChangeNotifier {
             '（${group.isEmpty ? title : group}）',
             kind: SubscriptionEventKind.started,
           );
-        } catch (e) {
+        } on Object catch (e) {
           subscription.issue = '${episode.label}没能开始缓存：${errorMessage(e)}';
           subscription.note(
             subscription.issue!,
@@ -815,7 +822,7 @@ class SubscriptionController extends ChangeNotifier {
           '开始缓存${episode.label}（在线 · ${release.source.name}）',
           kind: SubscriptionEventKind.started,
         );
-      } catch (e) {
+      } on Object catch (e) {
         subscription.issue = '${episode.label}没能开始缓存：${errorMessage(e)}';
         subscription.note(
           subscription.issue!,
@@ -900,7 +907,7 @@ class SubscriptionController extends ChangeNotifier {
     try {
       await downloads.remove(old);
       subscription.note('已删除$label的旧版本');
-    } catch (e) {
+    } on Object catch (e) {
       subscription.note('$label的旧版本没能删除：${errorMessage(e)}');
     }
     if (_closed) return;
@@ -977,8 +984,11 @@ class SubscriptionController extends ChangeNotifier {
           subject.id,
           const CollectionChange(status: CollectionStatus.watching),
         );
-      } on SyncFailure catch (e) {
-        throw SyncFailure('标为在看失败：${e.userMessage}', e.cause);
+      } on SyncFailure catch (e, stackTrace) {
+        Error.throwWithStackTrace(
+          SyncFailure('标为在看失败：${e.userMessage}', e.cause),
+          stackTrace,
+        );
       }
     }
     final existing = subscriptions[subject.id];

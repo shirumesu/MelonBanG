@@ -66,8 +66,10 @@ class ProxyBridge {
           await _replyError(client, 400, 'Bad Request');
           return;
         }
-        final (upstreamSocket, upstreamReader) =
-            upstream.scheme == ProxyScheme.socks5
+        final (
+          upstreamSocket,
+          upstreamReader,
+        ) = upstream.scheme == ProxyScheme.socks5
             ? await _dialSocks5(upstream, host, port)
             : await _dialHttpsConnect(upstream, host, port);
         remote = upstreamSocket;
@@ -130,15 +132,19 @@ class ProxyBridge {
       }
       if (!hasHost) {
         final hostValue = host.contains(':') ? '[$host]' : host;
-        buffer.write('Host: ${port == 80 ? hostValue : '$hostValue:$port'}\r\n');
+        buffer.write(
+          'Host: ${port == 80 ? hostValue : '$hostValue:$port'}\r\n',
+        );
       }
       buffer.write('\r\n');
       remote.add(latin1.encode(buffer.toString()));
       await _pipe(client, reader, remote, upstreamReader);
-    } catch (_) {
+    } on Object catch (_) {
       try {
         await _replyError(client, 502, 'Bad Gateway');
-      } catch (_) {}
+      } on Object catch (_) {
+        // Client connection may already be closed.
+      }
       client.destroy();
       remote?.destroy();
     }
@@ -210,7 +216,9 @@ class ProxyBridge {
     try {
       final reader = _SocketReader(socket);
       final hasAuth = upstream.userInfo.isNotEmpty;
-      socket.add(hasAuth ? const [0x05, 0x02, 0x00, 0x02] : const [0x05, 0x01, 0x00]);
+      socket.add(
+        hasAuth ? const [0x05, 0x02, 0x00, 0x02] : const [0x05, 0x01, 0x00],
+      );
       final greeting = await reader.readExact(2).timeout(_connectTimeout);
       if (greeting[0] != 0x05) {
         throw const SocketException('Invalid SOCKS5 proxy response');
@@ -308,7 +316,7 @@ class ProxyBridge {
       remote.add,
       onError: (_) => abortBoth(),
       onDone: () {
-        remote.close().catchError((Object _) {});
+        remote.close().ignore();
         if (!c2rDone.isCompleted) c2rDone.complete();
       },
     );
@@ -316,7 +324,7 @@ class ProxyBridge {
       client.add,
       onError: (_) => abortBoth(),
       onDone: () {
-        client.close().catchError((Object _) {});
+        client.close().ignore();
         if (!r2cDone.isCompleted) r2cDone.complete();
       },
     );
@@ -400,6 +408,7 @@ class _SocketReader {
       },
       onError: (Object error, StackTrace stack) {
         _error = error;
+        _stackTrace = stack;
         if (_piping) {
           _controller.addError(error, stack);
         } else {
@@ -409,7 +418,7 @@ class _SocketReader {
       onDone: () {
         _done = true;
         if (_piping) {
-          _controller.close();
+          unawaited(_controller.close());
         } else {
           _wake();
         }
@@ -422,6 +431,7 @@ class _SocketReader {
   final _buffer = <int>[];
   Completer<void>? _waiter;
   Object? _error;
+  StackTrace? _stackTrace;
   bool _done = false;
   bool _piping = false;
 
@@ -451,7 +461,9 @@ class _SocketReader {
       if (_buffer.length > maxBytes) {
         throw const SocketException('Proxy header too large');
       }
-      if (_error != null) throw _error!;
+      if (_error != null) {
+        Error.throwWithStackTrace(_error!, _stackTrace ?? StackTrace.current);
+      }
       if (_done) return null;
       await _waitForMore();
     }
@@ -459,7 +471,9 @@ class _SocketReader {
 
   Future<Uint8List> readExact(int count) async {
     while (_buffer.length < count) {
-      if (_error != null) throw _error!;
+      if (_error != null) {
+        Error.throwWithStackTrace(_error!, _stackTrace ?? StackTrace.current);
+      }
       if (_done) throw const SocketException('Unexpected EOF from proxy');
       await _waitForMore();
     }
@@ -484,8 +498,8 @@ class _SocketReader {
     _piping = true;
     final rest = Uint8List.fromList(_buffer);
     _buffer.clear();
-    if (_error != null) _controller.addError(_error!);
-    if (_done) _controller.close();
+    if (_error != null) _controller.addError(_error!, _stackTrace);
+    if (_done) unawaited(_controller.close());
     return rest;
   }
 

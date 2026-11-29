@@ -7,13 +7,13 @@ import 'package:media_kit/media_kit.dart';
 import '../../core/error_message.dart';
 import '../../core/network.dart';
 import '../../core/notices.dart';
-import '../tracking/tracking_repository.dart';
 import '../../domain/catalog.dart';
 import '../../domain/play_candidate.dart';
 import '../../domain/playback_session.dart';
 import '../../domain/sources.dart';
 import '../../domain/transfer.dart';
 import '../downloads/download_repository.dart';
+import '../tracking/tracking_repository.dart';
 import 'play_ranking.dart';
 import 'play_selection.dart';
 import 'playback.dart';
@@ -70,7 +70,8 @@ class PreparingPlayback {
       failed = null;
 
   final String title;
-  final String? detail, coverUrl;
+  final String? detail;
+  final String? coverUrl;
 
   /// Set for an episode; choosing another source needs both.
   final Subject? subject;
@@ -185,19 +186,22 @@ class PlaybackCoordinator extends ChangeNotifier {
   /// Why the chosen source stopped while a video is open.
   PlaybackFailure? failure;
   int _preparingTicket = 0;
-  Future<void> Function()? _retryPreparing;
+  late Future<void> Function() _retryPreparing;
   final _subscriptions = <StreamSubscription<dynamic>>[];
   Future<void> _operations = Future.value();
   (String, String)? _watchedSession;
   Future<void>? _closing;
   bool _closed = false;
-  int _selectionRequest = 0, _playbackRequest = 0;
+  int _selectionRequest = 0;
+  int _playbackRequest = 0;
   RequestCancellation _selectionCancel = RequestCancellation();
   PlayCandidate? _activeCandidate;
   Subject? _candidateSubject;
   Episode? _candidateEpisode;
-  bool _recovering = false, _onlineRefreshed = false;
-  Timer? _firstFrameDeadline, _bufferDeadline;
+  bool _recovering = false;
+  bool _onlineRefreshed = false;
+  Timer? _firstFrameDeadline;
+  Timer? _bufferDeadline;
 
   void _cancelDeadlines() {
     _firstFrameDeadline?.cancel();
@@ -248,7 +252,7 @@ class PlaybackCoordinator extends ChangeNotifier {
       await action();
     } on RequestCancelled {
       return;
-    } catch (e) {
+    } on Object catch (e) {
       shell.showError(e);
     }
   }
@@ -263,7 +267,8 @@ class PlaybackCoordinator extends ChangeNotifier {
         !playback.settings.autoMarkWatched) {
       return;
     }
-    final subjectId = current.subjectId, episodeId = current.episodeId;
+    final subjectId = current.subjectId;
+    final episodeId = current.episodeId;
     final duration = playback.player.state.duration.inMilliseconds;
     final key = (current.id, tracking.account.userId);
     if (subjectId == null ||
@@ -277,7 +282,10 @@ class PlaybackCoordinator extends ChangeNotifier {
     final write = _perform(
       () => _setEpisode(subjectId, episodeId, EpisodeStatus.watched),
     );
-    _operations = Future.wait([_operations, write]).then((_) {});
+    _operations = Future.wait([_operations, write]).then((_) {
+      // Queue waits for completion only.
+      return;
+    });
   }
 
   Future<void> markEpisode(Episode episode, bool watched) => _setEpisode(
@@ -293,16 +301,19 @@ class PlaybackCoordinator extends ChangeNotifier {
   ) async {
     try {
       await tracking.setEpisode(subjectId, episodeId, status);
-    } on SyncFailure catch (e) {
+    } on SyncFailure catch (e, stackTrace) {
       final action = status == EpisodeStatus.watched ? '标记看过' : '取消看过';
-      throw SyncFailure('$action失败：${e.userMessage}', e.cause);
+      Error.throwWithStackTrace(
+        SyncFailure('$action失败：${e.userMessage}', e.cause),
+        stackTrace,
+      );
     }
     final current = subject;
     if (_closed || current?.id != subjectId) return;
     subject = current!.copyWith(
       episodes: [
         for (final episode in current.episodes)
-          episode.id == episodeId ? episode.withStatus(status) : episode,
+          if (episode.id == episodeId) episode.withStatus(status) else episode,
       ],
     );
     notifyListeners();
@@ -370,7 +381,7 @@ class PlaybackCoordinator extends ChangeNotifier {
         await playback.open(session);
         if (playback.error != null) throw StateError(playback.error!);
       }, isCurrent: () => request == _selectionRequest);
-    } catch (error) {
+    } on Object catch (error) {
       _failPreparing(ticket, errorMessage(error));
     }
   }
@@ -395,7 +406,10 @@ class PlaybackCoordinator extends ChangeNotifier {
       }
       _show(ticket);
     });
-    _operations = operation.catchError((Object _) {});
+    _operations = operation.catchError((Object _) {
+      // Failure reaches only the caller.
+      return;
+    });
     return operation;
   }
 
@@ -589,18 +603,19 @@ class PlaybackCoordinator extends ChangeNotifier {
       await start();
     } on RequestCancelled {
       return;
-    } catch (e) {
+    } on Object catch (e) {
       _failPreparing(ticket, errorMessage(e));
       return;
     }
     _failPreparing(ticket, '没能开始播放，可以换一个资源再试');
   }
 
-  void retryPreparing() => unawaited(_perform(_retryPreparing!));
+  void retryPreparing() => unawaited(_perform(_retryPreparing));
 
   void retryFailure() {
     final candidate = _activeCandidate;
-    final item = _candidateSubject, episode = _candidateEpisode;
+    final item = _candidateSubject;
+    final episode = _candidateEpisode;
     if (candidate == null || item == null || episode == null) return;
     unawaited(_perform(() => playCandidate(candidate, item, episode)));
   }
@@ -679,7 +694,7 @@ class PlaybackCoordinator extends ChangeNotifier {
             },
             downloadId: switch (candidate.target) {
               DownloadTarget(:final downloadId) => downloadId,
-              _ => null,
+              OnlineTarget() || ReleaseTarget() => null,
             },
           );
           var session = await selection.load(
@@ -770,7 +785,8 @@ class PlaybackCoordinator extends ChangeNotifier {
   /// did not want.
   Future<void> _recover(String reason) async {
     final failed = _activeCandidate;
-    final item = _candidateSubject, episode = _candidateEpisode;
+    final item = _candidateSubject;
+    final episode = _candidateEpisode;
     if (_recovering ||
         failed == null ||
         item == null ||
@@ -780,6 +796,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
     _recovering = true;
     final request = _selectionRequest;
+    var failureReason = reason;
     _cancelDeadlines();
     try {
       selection.failed(failed);
@@ -804,14 +821,14 @@ class PlaybackCoordinator extends ChangeNotifier {
             recoveryPosition: position,
           );
           if (playback.error == null) return;
-        } catch (error) {
-          reason = errorMessage(error);
+        } on Object catch (error) {
+          failureReason = errorMessage(error);
         }
       }
       if (!_closed && request == _selectionRequest) {
-        _fail(item, episode, failed, reason);
+        _fail(item, episode, failed, failureReason);
       }
-    } catch (e) {
+    } on Object catch (e) {
       if (!_closed && request == _selectionRequest) shell.showError(e);
     } finally {
       _recovering = false;
@@ -860,7 +877,8 @@ class PlaybackCoordinator extends ChangeNotifier {
   void _considerCacheNext() {
     final current = playback.session;
     final playing = _activeCandidate;
-    final item = _candidateSubject, episode = _candidateEpisode;
+    final item = _candidateSubject;
+    final episode = _candidateEpisode;
     if (_closed ||
         current == null ||
         current.standalone ||
@@ -944,7 +962,7 @@ class PlaybackCoordinator extends ChangeNotifier {
             episodeId: next.id,
             coverUrl: item.coverUrl,
           );
-        default:
+        case OnlineTarget() || DownloadTarget():
           return;
       }
       if (!_closed) {
@@ -952,7 +970,7 @@ class PlaybackCoordinator extends ChangeNotifier {
       }
     } on RequestCancelled {
       return;
-    } catch (e) {
+    } on Object catch (e) {
       if (!_closed) {
         playback.notices.show(
           Notice(
@@ -988,7 +1006,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     PlaybackSession session,
     RequestCancellation cancellation,
   ) async {
-    final id = session.subjectId, currentId = session.episodeId;
+    final id = session.subjectId;
+    final currentId = session.episodeId;
     if (id == null || currentId == null) return null;
     final item = subject?.id == id
         ? subject!
@@ -1005,7 +1024,7 @@ class PlaybackCoordinator extends ChangeNotifier {
         episode: next,
         sourceLabel: '',
         unavailable: true,
-        play: () async {},
+        play: Future<void>.value,
       );
     }
     return AutoplayTarget(

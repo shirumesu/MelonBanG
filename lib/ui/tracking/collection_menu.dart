@@ -66,7 +66,7 @@ class CollectionMenu {
     );
     if (choice == null || !context.mounted) return;
     switch (choice) {
-      case CollectionStatus value:
+      case final CollectionStatus value:
         await _setStatus(context, item, value);
       case _Action.watch:
         await onWatch(item);
@@ -89,7 +89,7 @@ class CollectionMenu {
     try {
       await personal.saveCollection(item.id, change);
       return true;
-    } catch (error) {
+    } on Object catch (error) {
       onError(error);
       return false;
     }
@@ -163,7 +163,7 @@ class CollectionMenu {
     final Subject detail;
     try {
       detail = await subscriptions.detail(item.id);
-    } catch (error) {
+    } on Object catch (error) {
       onError(error);
       return;
     }

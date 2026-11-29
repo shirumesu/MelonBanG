@@ -14,7 +14,8 @@ class DownloadRepository {
   final List<Transfer> transfers;
   final changes = StreamController<TransferSnapshot>.broadcast();
   final _subscriptions = <StreamSubscription<void>>[];
-  Future<void>? _restoring, _closing;
+  Future<void>? _restoring;
+  Future<void>? _closing;
   bool _closed = false;
   Future<void> get ready => initialize();
 
@@ -43,7 +44,7 @@ class DownloadRepository {
       _subscriptions.add(transfer.changes.listen((_) => _emit()));
       try {
         await transfer.initialize();
-      } catch (error, stack) {
+      } on Object catch (error, stack) {
         _failures[transfer] = (error, stack);
       }
     }
@@ -101,7 +102,7 @@ class DownloadRepository {
     List<String> releaseGroups = const [],
   }) async {
     await ready;
-    return _changing(
+    return await _changing(
       () => _transfer(method).addMagnet(
         Uri.parse(input.trim()),
         subjectId: subjectId,
@@ -122,7 +123,7 @@ class DownloadRepository {
     List<String> releaseGroups = const [],
   }) async {
     await ready;
-    return _changing(
+    return await _changing(
       () => _transfer(method).addTorrent(
         bytes,
         name,
@@ -143,7 +144,7 @@ class DownloadRepository {
     String? coverUrl,
   }) async {
     await ready;
-    return _changing(
+    return await _changing(
       () => _usable(transfers.whereType<OnlineTransfer>().single).addOnline(
         ref,
         title: title,
@@ -184,7 +185,8 @@ class DownloadRepository {
     await ready;
     for (final transfer in transfers) {
       if (transfer.contains(id)) {
-        return _changing(() => _usable(transfer).remove(id));
+        await _changing(() => _usable(transfer).remove(id));
+        return;
       }
     }
   }
@@ -202,7 +204,7 @@ class DownloadRepository {
 
   Future<TransferMedia> openMedia(String id, {String? fileId}) async {
     await ready;
-    return _owner(id).openMedia(id, fileId: fileId);
+    return await _owner(id).openMedia(id, fileId: fileId);
   }
 
   void releaseStreamsExcept(int? keep) {

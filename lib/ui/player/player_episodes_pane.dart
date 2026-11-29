@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/error_message.dart';
@@ -48,8 +50,8 @@ class PlayerEpisodesPane extends StatefulWidget {
     required this.onPlayFile,
     required this.onToggleTask,
     required this.onMark,
-    this.remembered,
     required this.onForgetSource,
+    this.remembered,
   });
   final Subject? subject;
   final PlaybackSession? session;
@@ -68,7 +70,9 @@ class PlayerEpisodesPane extends StatefulWidget {
 }
 
 class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
-  static const columns = 6, cellHeight = 40.0, cellGap = 8.0;
+  static const columns = 6;
+  static const cellHeight = 40.0;
+  static const cellGap = 8.0;
   static const specialsHeader = 36.0;
   final scroll = ScrollController();
   Episode? hovered;
@@ -128,7 +132,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
     try {
       await widget.onToggleTask(task);
       if (mounted && taskError != null) setState(() => taskError = null);
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => taskError = errorMessage(e));
     }
   }
@@ -226,9 +230,10 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
       if (episode.watched) '已看',
       if (!aired(episode)) '未更新',
       if (cache != null)
-        cache.complete
-            ? '已缓存'
-            : '${downloadStatus(cache.task)} ${(cache.progress * 100).floor()}%',
+        if (cache.complete)
+          '已缓存'
+        else
+          '${downloadStatus(cache.task)} ${(cache.progress * 100).floor()}%',
     ].join('  ');
     return Row(
       children: [
@@ -660,7 +665,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
                 ),
                 DownloadToggleButton(
                   task: task,
-                  onToggle: toggleTask,
+                  onToggle: (t) => unawaited(toggleTask(t)),
                   size: 18,
                 ),
                 DownloadPlayButton(task: task, onPlay: widget.onPlayFile),

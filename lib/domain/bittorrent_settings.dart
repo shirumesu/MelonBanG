@@ -22,9 +22,18 @@ class BitTorrentSettings {
 
   final String seedMode;
   final double seedRatio;
-  final int seedMinutes, downloadKiB, uploadKiB, activeDownloads, activeSeeds;
-  final int connectionsPerTask, listenPort;
-  final bool resumeOnStartup, dht, upnp, ipv6, forceEncryption;
+  final int seedMinutes;
+  final int downloadKiB;
+  final int uploadKiB;
+  final int activeDownloads;
+  final int activeSeeds;
+  final int connectionsPerTask;
+  final int listenPort;
+  final bool resumeOnStartup;
+  final bool dht;
+  final bool upnp;
+  final bool ipv6;
+  final bool forceEncryption;
 
   /// Saved settings; a value missing or of the wrong type takes the default.
   factory BitTorrentSettings.fromJson(Json data) {

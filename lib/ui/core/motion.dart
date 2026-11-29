@@ -42,7 +42,7 @@ class DelayedBusy extends StatefulWidget {
 
 class _DelayedBusyState extends State<DelayedBusy> {
   bool _shown = false;
-  DateTime? _shownAt;
+  late DateTime _shownAt;
   Timer? _timer;
 
   @override
@@ -68,7 +68,7 @@ class _DelayedBusyState extends State<DelayedBusy> {
     } else {
       _timer?.cancel();
       if (!_shown) return;
-      final left = busyMinimum - DateTime.now().difference(_shownAt!);
+      final left = busyMinimum - DateTime.now().difference(_shownAt);
       if (left <= Duration.zero) {
         _shown = false;
       } else {
@@ -231,7 +231,8 @@ class MotionAppear extends StatelessWidget {
   });
   final Widget child;
   final double offset;
-  final int milliseconds, delay;
+  final int milliseconds;
+  final int delay;
 
   @override
   Widget build(BuildContext context) {
@@ -382,7 +383,8 @@ class _RenderSlide extends RenderProxyBox {
   ScrollPosition? position;
 
   double? _before;
-  double _from = 0, _t = 1;
+  double _from = 0;
+  double _t = 1;
   Duration? _start;
   int? _frame;
 
@@ -483,7 +485,10 @@ class MotionValue extends StatefulWidget {
     required this.builder,
     this.from,
     this.milliseconds = 320,
-  }) : assert(from == null || key is PageStorageKey);
+  }) : assert(
+         from == null || key is PageStorageKey,
+         'MotionValue with `from` requires a PageStorageKey',
+       );
   final double value;
   final double? from;
   final int milliseconds;
@@ -745,7 +750,8 @@ class ImageFadeIn extends StatelessWidget {
   });
   final int? frame;
   final bool synchronous;
-  final Widget placeholder, child;
+  final Widget placeholder;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
@@ -788,15 +794,18 @@ Future<T?> showMelonDialog<T>({
 Future<bool> showConfirmDialog(
   BuildContext context, {
   required String title,
+  required String confirmLabel,
   String? message,
   Widget? content,
-  required String confirmLabel,
   String cancelLabel = '取消',
   bool destructive = false,
   bool enabled = true,
   double width = 420,
 }) async {
-  assert((message == null) != (content == null));
+  assert(
+    (message == null) != (content == null),
+    'Provide either message or content, not both',
+  );
   final confirmed = await showMelonDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(

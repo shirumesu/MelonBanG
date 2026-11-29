@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:path/path.dart' as p;
 
-import '../acquisition/resource_metadata.dart';
 import '../../core/store.dart';
 import '../../domain/catalog.dart';
 import '../../domain/danmaku.dart';
+import '../acquisition/resource_metadata.dart';
 
 /// What a playback session offers danmaku matching.
 class DanmakuTarget {
@@ -24,7 +24,8 @@ class DanmakuTarget {
 
   /// A locator supplied by the stream itself, as (provider, locator).
   final (String, String)? embedded;
-  final int? subjectId, episodeId;
+  final int? subjectId;
+  final int? episodeId;
   final String? path;
   final int? fileSize;
 

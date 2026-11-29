@@ -71,11 +71,11 @@ class _CreditBrowserState extends State<_CreditBrowser> {
   static final _creditPath = RegExp(r'^/(character|person)/(\d+)$');
 
   /// The path from the first page to the one shown.
-  late final pages = [_load(widget.first)];
+  late final List<_Page> pages = [_load(widget.first)];
 
   /// Whether the last move went deeper: the new page comes in from the
   /// right, and from the left going back.
-  var forward = true;
+  bool forward = true;
 
   _Page _load(_Page page) {
     page.profile = widget.catalog.credit(
@@ -87,8 +87,10 @@ class _CreditBrowserState extends State<_CreditBrowser> {
         (data) {
           if (mounted) setState(() => page.data = data);
         },
-        // [_ProfileView]'s FutureBuilder shows the failure.
-        onError: (Object _) {},
+        onError: (Object _) {
+          // [_ProfileView]'s FutureBuilder shows the failure.
+          return;
+        },
       ),
     );
     return page;
@@ -245,7 +247,8 @@ class _CreditBrowserState extends State<_CreditBrowser> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              const size = FontSize.small, height = 1.25;
+              const size = FontSize.small;
+              const height = 1.25;
               final lines = (constraints.maxHeight / (size * height)).floor();
               final glyphs = page.title.trim().characters.toList();
               final shown = glyphs.length <= lines
@@ -406,11 +409,7 @@ class _ProfileSkeleton extends StatelessWidget {
                         padding: const EdgeInsets.all(Gap.sm),
                         child: Row(
                           children: [
-                            const SkeletonBlock(
-                              width: 40,
-                              height: 56,
-                              radius: badgeBorderRadius,
-                            ),
+                            const SkeletonBlock(width: 40, height: 56),
                             const SizedBox(width: Gap.md),
                             Expanded(
                               child: Column(

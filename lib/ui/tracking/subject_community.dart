@@ -58,7 +58,8 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   final _feedback = ActionFeedback();
   final _commentFeedback = ActionFeedback();
   final _composer = TextEditingController();
-  bool _editing = false, _confirmDelete = false;
+  bool _editing = false;
+  bool _confirmDelete = false;
   late String _account = widget.client.userId;
   int _generation = 0;
   bool _requested = false;
@@ -275,7 +276,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   Future<void> _saveComment(String text) => _commentFeedback.run(() async {
     try {
       await widget.onSaveComment(text);
-    } catch (e) {
+    } on Object catch (e) {
       return '吐槽保存失败：${errorMessage(e)}';
     }
     if (mounted) setState(() => _editing = _confirmDelete = false);
@@ -311,7 +312,10 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
               autofocus: true,
               minLines: 3,
               maxLines: 8,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() {
+                // Refresh character counter and submit button state.
+                return;
+              }),
               decoration: InputDecoration(
                 hintText: '写一句吐槽…',
                 counterText: '$length/$collectionCommentLimit',

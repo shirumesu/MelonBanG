@@ -6,40 +6,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
-import 'app_services.dart';
-import 'app_sidebar.dart';
-import 'app_tray.dart';
-import 'cover_colors.dart';
-import 'settings_catalog.dart';
-import 'theme_reveal.dart';
-import 'title_bar.dart';
 import '../core/background.dart';
 import '../core/error_message.dart';
 import '../core/network.dart';
 import '../core/notices.dart';
 import '../core/settings.dart';
-import '../features/acquisition/resource_metadata.dart';
 import '../domain/catalog.dart';
 import '../domain/episode_release.dart';
 import '../domain/play_candidate.dart';
+import '../features/acquisition/resource_metadata.dart';
 import '../features/appearance/appearance.dart';
 import '../features/discovery/airing_reminders.dart';
+import '../features/discovery/continue_range.dart';
 import '../features/discovery/discovery_controller.dart';
+import '../features/discovery/schedule_filter.dart';
 import '../features/downloads/downloads_controller.dart';
 import '../features/playback/next_episode.dart';
 import '../features/playback/playback.dart';
 import '../features/playback/playback_coordinator.dart';
 import '../features/playback/resource_search.dart';
 import '../features/playback/resume_controller.dart';
-import '../features/discovery/continue_range.dart';
-import '../features/discovery/schedule_filter.dart';
 import '../features/subscriptions/subscription_controller.dart';
 import '../features/sync/settings_sync.dart';
 import '../features/tracking/subject_controller.dart';
 import '../features/tracking/tracking_controller.dart';
 import '../features/update/app_update.dart';
 import '../ui/acquisition/resource_search_view.dart';
-import '../ui/downloads/downloads_page.dart';
 import '../ui/core/action_feedback.dart';
 import '../ui/core/byte_units.dart';
 import '../ui/core/cached_image.dart';
@@ -53,6 +45,7 @@ import '../ui/core/theme.dart';
 import '../ui/discovery/calendar_page.dart';
 import '../ui/discovery/home_page.dart';
 import '../ui/discovery/search_page.dart';
+import '../ui/downloads/downloads_page.dart';
 import '../ui/player/player_page.dart';
 import '../ui/settings/about_settings.dart';
 import '../ui/settings/account_settings.dart';
@@ -61,13 +54,20 @@ import '../ui/settings/network_settings.dart';
 import '../ui/settings/setting_rows.dart';
 import '../ui/settings/settings_page.dart';
 import '../ui/settings/settings_sections.dart';
-import '../ui/settings/sync_conflicts.dart';
 import '../ui/settings/storage_settings.dart';
+import '../ui/settings/sync_conflicts.dart';
 import '../ui/sources/sources_page.dart';
 import '../ui/subscriptions/subscription_dialogs.dart';
 import '../ui/tracking/collection_menu.dart';
 import '../ui/tracking/subject_page.dart';
 import '../ui/tracking/tracking_page.dart';
+import 'app_services.dart';
+import 'app_sidebar.dart';
+import 'app_tray.dart';
+import 'cover_colors.dart';
+import 'settings_catalog.dart';
+import 'theme_reveal.dart';
+import 'title_bar.dart';
 
 class MelonApp extends StatefulWidget {
   const MelonApp({
@@ -103,7 +103,8 @@ class _MelonAppState extends State<MelonApp>
   final List<_PageLocation> history = [];
   final subscriptions = <StreamSubscription<dynamic>>[];
   final homeFeedback = ActionFeedback();
-  String _route = 'home', selectedSection = 'home';
+  String _route = 'home';
+  String selectedSection = 'home';
   String get route => _route;
 
   /// The schedule's heat stays current while the schedule is shown.
@@ -112,8 +113,11 @@ class _MelonAppState extends State<MelonApp>
     if (ready) discovery.followHeat(value == 'calendar');
   }
 
-  bool ready = false, fullScreen = false;
-  bool closing = false, sidebarVisible = true, windowFullScreen = false;
+  bool ready = false;
+  bool fullScreen = false;
+  bool closing = false;
+  bool sidebarVisible = true;
+  bool windowFullScreen = false;
 
   /// The player alone in a small window above the others, and where the
   /// window was before it, to go back to.
@@ -225,6 +229,7 @@ class _MelonAppState extends State<MelonApp>
   Future<void> boot() async {
     try {
       if (await (await service.locate())?.fresh ?? false) {
+        if (!mounted || closing) return;
         setState(() => storageSetup = Completer());
         await storageSetup!.future;
         if (!mounted || closing) return;
@@ -319,18 +324,24 @@ class _MelonAppState extends State<MelonApp>
         refreshPlaybackAvailability(),
       ]);
       unawaited(discovery.loadCalendar());
-    } catch (e) {
+    } on Object catch (e) {
       // Once the window works, a failed first load is an ordinary error.
       if (ready) {
         showError(e);
-      } else if (mounted) {
+      } else {
+        if (!mounted) return;
         setState(() => startError = errorMessage(e));
       }
     }
   }
 
   void servicesChanged() {
-    if (mounted && !closing) setState(() {});
+    if (mounted && !closing) {
+      setState(() {
+        // Trigger rebuild when observed controllers notify.
+        return;
+      });
+    }
   }
 
   /// The conflicts last asked about, so one waiting choice asks only once;
@@ -366,7 +377,11 @@ class _MelonAppState extends State<MelonApp>
   /// played subjects; the tracking changes refresh the pages.
   Future<void> pullProgress() async {
     await personal.pull();
-    await resume.pull().catchError((Object _) {});
+    try {
+      await resume.pull();
+    } on Object catch (_) {
+      // Progress pull is best-effort; local resume state stays usable.
+    }
   }
 
   Future<void> refreshPlaybackAvailability() => resume.refresh(subjects.id);
@@ -537,7 +552,11 @@ class _MelonAppState extends State<MelonApp>
             actions: [NoticeAction('重试', () => unawaited(update.download()))],
           ),
         );
-      default:
+      case UpdatePhase.idle ||
+          UpdatePhase.checking ||
+          UpdatePhase.available ||
+          UpdatePhase.downloading ||
+          UpdatePhase.failed:
         break;
     }
   }
@@ -547,7 +566,7 @@ class _MelonAppState extends State<MelonApp>
       await action();
     } on RequestCancelled {
       return;
-    } catch (e) {
+    } on Object catch (e) {
       showError(e);
     }
   }
@@ -601,7 +620,10 @@ class _MelonAppState extends State<MelonApp>
     if (!window.isVisible) return;
     await WidgetsBinding.instance.endOfFrame.timeout(
       const Duration(seconds: 1),
-      onTimeout: () {},
+      onTimeout: () {
+        // Proceed after waiting at most one second for a clean frame.
+        return;
+      },
     );
   }
 
@@ -851,27 +873,25 @@ class _MelonAppState extends State<MelonApp>
   /// uninstalling, past staying in the background.
   void quit() {
     quitting = true;
-    closeWindow();
+    unawaited(closeWindow());
   }
 
   /// The window's close requests, focus and full screen.
   void windowEvent(WindowEvent event) {
-    switch (event) {
-      case WindowCloseRequestedEvent(:final request):
-        // The title bar's close, Alt-F4 and our own close button all go
-        // through [closeWindow]; only its final close passes.
-        if (exiting) return;
-        request.cancel();
-        closeWindow();
-      case WindowFocusedEvent():
-        // System colours and system proxy settings can change while the app runs.
-        unawaited(appearance.refreshSystemAccent());
-        unawaited(service.proxy.refresh(probeLocal: false));
-      case WindowEnteredFullScreenEvent():
-        fullScreenChanged(true);
-      case WindowExitedFullScreenEvent():
-        fullScreenChanged(false);
-      default:
+    if (event case WindowCloseRequestedEvent(:final request)) {
+      // The title bar's close, Alt-F4 and our own close button all go
+      // through [closeWindow]; only its final close passes.
+      if (exiting) return;
+      request.cancel();
+      unawaited(closeWindow());
+    } else if (event is WindowFocusedEvent) {
+      // System colours and system proxy settings can change while the app runs.
+      unawaited(appearance.refreshSystemAccent());
+      unawaited(service.proxy.refresh(probeLocal: false));
+    } else if (event is WindowEnteredFullScreenEvent) {
+      fullScreenChanged(true);
+    } else if (event is WindowExitedFullScreenEvent) {
+      fullScreenChanged(false);
     }
   }
 
@@ -879,7 +899,7 @@ class _MelonAppState extends State<MelonApp>
   /// the background, once asked; otherwise, or when [quitting], it quits.
   /// A quit goes on past the question still open, since macOS waits on it
   /// to log out or shut down.
-  void closeWindow() async {
+  Future<void> closeWindow() async {
     if (closing || (askingClose && !quitting)) return;
     if (!quitting && ready && service.subscriptions.active) {
       final preferences = service.subscriptions.preferences;
@@ -905,7 +925,11 @@ class _MelonAppState extends State<MelonApp>
         return;
       }
     }
-    setState(() => closing = true);
+    if (mounted) {
+      setState(() => closing = true);
+    } else {
+      closing = true;
+    }
     await videoDetached();
     try {
       if (ready) await coordinator.close();
@@ -993,7 +1017,7 @@ class _MelonAppState extends State<MelonApp>
   Future<void> cancelMigrationAndRelaunch() async {
     try {
       await service.storage?.cancel();
-    } catch (_) {
+    } on Object catch (_) {
       // Even if cleanup of the target failed, storage.json has dropped pending.
     }
     relaunch();
@@ -1028,7 +1052,12 @@ class _MelonAppState extends State<MelonApp>
 
   @override
   void didChangePlatformBrightness() {
-    if (appearance.mode == ThemeChoice.system) setState(() {});
+    if (appearance.mode == ThemeChoice.system) {
+      setState(() {
+        // Rebuild to apply the updated platform brightness.
+        return;
+      });
+    }
   }
 
   /// The cover the current page takes its colour from, while that is on.
@@ -1070,7 +1099,7 @@ class _MelonAppState extends State<MelonApp>
   Future<void> uninstallApp(bool wipe) async {
     try {
       await service.uninstall.start(wipe: wipe);
-    } catch (e) {
+    } on Object catch (e) {
       showError('无法开始卸载：${errorMessage(e)}');
       return;
     }
@@ -1086,7 +1115,7 @@ class _MelonAppState extends State<MelonApp>
 
   Future<void> setFullScreen(bool value) async {
     if (value && miniPlayer) await setMiniPlayer(false);
-    return _fullScreenOperations = _fullScreenOperations.then(
+    final operation = _fullScreenOperations = _fullScreenOperations.then(
       (_) => perform(() async {
         if (!mounted || closing) return;
         if (window.isFullScreen != value) {
@@ -1106,6 +1135,7 @@ class _MelonAppState extends State<MelonApp>
         if (mounted && !closing) setState(() => fullScreen = actual);
       }),
     );
+    await operation;
   }
 
   Future<void> setWindowFullScreen(bool value) async {
@@ -1232,15 +1262,16 @@ class _MelonAppState extends State<MelonApp>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ready
-                      ? ContentCacheScope(
-                          cache: service.cache,
-                          child: SubjectCoverScope(
-                            covers: service.catalog,
-                            child: child!,
-                          ),
-                        )
-                      : child!,
+                  if (ready)
+                    ContentCacheScope(
+                      cache: service.cache,
+                      child: SubjectCoverScope(
+                        covers: service.catalog,
+                        child: child!,
+                      ),
+                    )
+                  else
+                    child!,
                   // Over every page and dialog; the player shows them on
                   // the video instead.
                   if (route != 'player')
@@ -1297,7 +1328,6 @@ class _MelonAppState extends State<MelonApp>
                         dark: dark,
                         sidebarVisible: showSidebar,
                         onBack: history.isEmpty ? null : goBack,
-                        backLabel: '返回',
                         onToggleSidebar: () => setState(() {
                           if (route == 'player') {
                             playerSidebarVisible = !playerSidebarVisible;
@@ -1413,7 +1443,7 @@ class _MelonAppState extends State<MelonApp>
     windowFullScreen: windowFullScreen,
     onWindowFullScreenChanged: setWindowFullScreen,
     downloads: downloads,
-    onPlayFile: playDownload,
+    onPlayFile: (id, fileId) => unawaited(playDownload(id, fileId)),
     onFullScreenChanged: setFullScreen,
     panelOpen: playerPanel,
     community: service.community,
@@ -1623,8 +1653,8 @@ class _MelonAppState extends State<MelonApp>
           onExplore: focusSearch,
           feedback: homeFeedback,
           onCalendar: () => navigate('calendar'),
-          onRefresh: refreshHome,
-          onOpenSubject: openSubject,
+          onRefresh: () => unawaited(refreshHome()),
+          onOpenSubject: (subject) => unawaited(openSubject(subject)),
           scheduleFilter: scheduleFilter,
           range: continueRange.value,
           subscriptions: {
@@ -1651,8 +1681,8 @@ class _MelonAppState extends State<MelonApp>
       case 'search':
         return SearchPage(
           discovery: discovery,
-          onOpenSubject: openSubject,
-          onQuery: refineSearch,
+          onOpenSubject: (subject) => unawaited(openSubject(subject)),
+          onQuery: (query) => unawaited(refineSearch(query)),
         );
       case 'calendar':
         return CalendarPage(
@@ -1666,7 +1696,7 @@ class _MelonAppState extends State<MelonApp>
           heat: discovery.heat,
           heatError: discovery.heatError,
           onWeek: (monday) => unawaited(discovery.loadWeek(monday)),
-          onOpenSubject: openSubject,
+          onOpenSubject: (subject) => unawaited(openSubject(subject)),
           onRetry: () => unawaited(discovery.loadWeek()),
           onRetryHeat: () => unawaited(discovery.loadHeat()),
           filter: scheduleFilter,
@@ -1681,7 +1711,7 @@ class _MelonAppState extends State<MelonApp>
             for (final day in discovery.calendar)
               for (final item in day.items) item.id,
           },
-          onOpenSubject: openSubject,
+          onOpenSubject: (subject) => unawaited(openSubject(subject)),
           onAccountAction: () => perform(personal.toggleAccount),
           onUnlock: () => perform(personal.unlock),
           onSaveCredentials: () => perform(personal.saveCredentials),
@@ -1731,8 +1761,8 @@ class _MelonAppState extends State<MelonApp>
           onOpenEpisode: (episode) => unawaited(
             perform(() => coordinator.openEpisode(subjects.subject!, episode)),
           ),
-          onOpenSubject: openSubject,
-          onSearch: searchCatalogue,
+          onOpenSubject: (subject) => unawaited(openSubject(subject)),
+          onSearch: (query) => unawaited(searchCatalogue(query)),
           onError: showError,
           subscribeButton: (subject) => SubscribeButton(
             controller: service.subscriptions,
@@ -1762,7 +1792,7 @@ class _MelonAppState extends State<MelonApp>
             downloads: downloads,
             onExplore: () => navigate('home'),
             onError: showError,
-            onPlay: playDownload,
+            onPlay: (id, fileId) => unawaited(playDownload(id, fileId)),
             subjectOf: (id) async =>
                 await service.catalog.cached(id) ??
                 await service.catalog.subject(id, forPlayback: true),
@@ -1772,11 +1802,11 @@ class _MelonAppState extends State<MelonApp>
             subscriptions: service.subscriptions,
             preferredGroups: () => playback.settings.preferredGroups,
             onOpenSubject: (id) => unawaited(
-              perform(
-                () async => openSubject(
+              perform(() async {
+                await openSubject(
                   await service.catalog.cached(id) ?? Subject(id: id),
-                ),
-              ),
+                );
+              }),
             ),
           ),
         );
@@ -1854,7 +1884,10 @@ class _PageLocation {
     required this.resources,
     required this.pending,
   });
-  final String route, accountId, section, query;
+  final String route;
+  final String accountId;
+  final String section;
+  final String query;
   final Subject? subject;
   final SearchResults search;
   final ResourceSearchState resources;

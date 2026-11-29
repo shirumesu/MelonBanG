@@ -18,7 +18,9 @@ import 'player_settings.dart';
 
 /// Video widths at which the transport gives up room; see
 /// [PlayerControls._buttons].
-const _fullWidth = 720.0, _trimmedWidth = 620.0, _bareWidth = 520.0;
+const _fullWidth = 720.0;
+const _trimmedWidth = 620.0;
+const _bareWidth = 520.0;
 
 /// The small window's width below which volume leaves its bar too.
 const _miniVolumeWidth = 400.0;
@@ -61,7 +63,9 @@ class PlayerControls extends StatelessWidget {
     this.onDanmakuMenuOutside,
   });
   final Playback playback;
-  final bool fullScreen, windowFullScreen, danmakuMenuOpen;
+  final bool fullScreen;
+  final bool windowFullScreen;
+  final bool danmakuMenuOpen;
   final VoidCallback onDanmakuMenu;
   final FocusNode? danmakuMenuFocus;
 
@@ -99,7 +103,7 @@ class PlayerControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Listener(
     onPointerDown: (_) => playback.cancelAutoplay(),
-    child: _transport(context),
+    child: _transport(),
   );
 
   List<({double at, String label})> get _marks => [
@@ -109,7 +113,7 @@ class PlayerControls extends StatelessWidget {
       (at: ending.start, label: 'ED 开始'),
   ];
 
-  Widget _transport(BuildContext context) => Container(
+  Widget _transport() => Container(
     padding: EdgeInsets.fromLTRB(0, mini ? Gap.xl : 56, 0, Gap.sm),
     decoration: const BoxDecoration(
       gradient: LinearGradient(
@@ -213,11 +217,7 @@ class PlayerControls extends StatelessWidget {
     if (session == null) return [(0, buffered)];
     if (!session.remote) return [(0, duration)];
     if (session
-        case PlaybackSession(
-          downloadId: _?,
-          streamId: _?,
-          :final fileSize?,
-        )
+        case PlaybackSession(downloadId: _?, streamId: _?, :final fileSize?)
         when fileSize > 0) {
       return [
         (current, buffered),

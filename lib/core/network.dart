@@ -74,13 +74,14 @@ class RoutedClient extends http.BaseClient {
   static const connectTimeout = Duration(seconds: 5);
 
   final NetworkProxy? _proxy;
-  late final IOClient _direct, _proxied;
+  late final IOClient _direct;
+  late final IOClient _proxied;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final proxy = _proxy;
     final server = proxy?.configuredFor(request.url);
-    if (proxy == null || server == null) return _direct.send(request);
+    if (proxy == null || server == null) return await _direct.send(request);
     final host = request.url.host;
     final direct = proxy.routes.sendsDirect(host);
     final again = _copy(request);
@@ -93,7 +94,7 @@ class RoutedClient extends http.BaseClient {
       final http.StreamedResponse response;
       try {
         response = await (direct ? _proxied : _direct).send(again);
-      } catch (_) {
+      } on Object catch (_) {
         // Neither way connects: the way the site was expected to work
         // says why.
         Error.throwWithStackTrace(error, stack);
@@ -215,7 +216,7 @@ class ApiException implements UserFacingError {
     };
     final detail = reason?.trim();
     if (detail != null && detail.isNotEmpty) {
-      return RegExp(r'[一-鿿]').hasMatch(detail)
+      return RegExp('[一-鿿]').hasMatch(detail)
           ? '$detail（HTTP $status）'
           : '$base（HTTP $status：$detail）';
     }
@@ -277,14 +278,14 @@ class ApiClient {
     return request;
   }
 
-  Never _timedOut(Uri uri, Completer<void> abort) {
+  Never _timedOut(Completer<void> abort) {
     if (!abort.isCompleted) abort.complete();
     throw TimeoutException('连接超时，请检查网络后重试', timeout);
   }
 
   void _checkResponse(http.Response response, Uri uri) {
     if (response.statusCode >= 200 && response.statusCode < 300) return;
-    String? reason = response.headers['x-error-message']?.trim();
+    var reason = response.headers['x-error-message']?.trim();
     String? code;
     if (response.headers['content-type']?.contains('application/json') ==
         true) {
@@ -293,8 +294,11 @@ class ApiClient {
       final Json body;
       try {
         body = object(jsonDecode(response.body));
-      } on FormatException {
-        throw ApiException(response.statusCode, uri.host, reason: reason);
+      } on FormatException catch (_, stackTrace) {
+        Error.throwWithStackTrace(
+          ApiException(response.statusCode, uri.host, reason: reason),
+          stackTrace,
+        );
       }
       final error = body['error'];
       // OAuth endpoints answer {error: code, error_description: text}.
@@ -409,11 +413,11 @@ class ApiClient {
 
   Future<T> _exchange<T>(
     Uri uri, {
+    required Future<T> Function(http.StreamedResponse) read,
     String method = 'GET',
     Object? body,
     Map<String, String> headers = const {},
     RequestCancellation? cancel,
-    required Future<T> Function(http.StreamedResponse) read,
   }) async {
     cancel?.throwIfCancelled();
     final abort = Completer<void>();
@@ -478,7 +482,7 @@ class ApiClient {
       // long: a search reading a dozen feeds of one site queues most of them.
       await Future.any([started.future, cancelled]);
       final result = await Future.any([receiving, cancelled])
-          .timeout(timeout, onTimeout: () => _timedOut(uri, abort));
+          .timeout(timeout, onTimeout: () => _timedOut(abort));
       cancel?.throwIfCancelled();
       return result;
     } catch (_) {

@@ -1,5 +1,5 @@
-import 'torrent_identity.dart';
 import 'sources.dart';
+import 'torrent_identity.dart';
 import 'transfer.dart';
 
 enum PlayKind {
@@ -62,11 +62,15 @@ class PlayCandidate {
   });
 
   final PlayKind kind;
-  final String provider, title, line;
-  final String? quality, providerLabel;
+  final String provider;
+  final String title;
+  final String line;
+  final String? quality;
+  final String? providerLabel;
   final Set<String> languages;
   final PlayTarget target;
-  final bool instant, possibleMatch;
+  final bool instant;
+  final bool possibleMatch;
   final int order;
   int health;
 
@@ -89,7 +93,7 @@ class PlayCandidate {
       candidate.sourceId,
       ...candidate.otherSources,
     ],
-    _ => [provider],
+    DownloadTarget() || OnlineTarget() => [provider],
   };
 
   /// Where the source comes from (online, BT or PikPak), which
@@ -98,7 +102,7 @@ class PlayCandidate {
       ? 'online'
       : switch (target) {
           DownloadTarget(:final task) => task.method.name,
-          _ => kind.name,
+          OnlineTarget() || ReleaseTarget() => kind.name,
         };
 
   String get continuityKey => kind == PlayKind.online
@@ -111,7 +115,8 @@ class PlayCandidate {
   /// The source without its site: the release group or line, then the
   /// quality, two spaces apart; a line that is only a number reads 线路 N.
   String get sourceName => [
-    if (line.isNotEmpty) int.tryParse(line) == null ? line : '线路 $line',
+    if (line.isNotEmpty)
+      if (int.tryParse(line) == null) line else '线路 $line',
     ?quality,
   ].join('  ');
 

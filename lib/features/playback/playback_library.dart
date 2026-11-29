@@ -28,7 +28,8 @@ class PlaybackResume {
   });
   final Subject subject;
   final int episodeId;
-  final double position, duration;
+  final double position;
+  final double duration;
   final String? episodeSort;
 
   /// Whether it played long enough to be watching, not a look: such a
@@ -55,13 +56,16 @@ class PlaybackLibrary {
     int? episodeId,
   }) async {
     final media = await downloads.openMedia(id, fileId: fileId);
-    subjectId ??= media.subjectId;
-    episodeId ??= media.episodeId;
+    final resolvedSubjectId = subjectId ?? media.subjectId;
+    var resolvedEpisodeId = episodeId ?? media.episodeId;
     // A video of a batch plays as the episode its name gives.
-    if (episodeId == null && subjectId != null) {
-      if ((await catalog.cached(subjectId), downloads.snapshot().task(id))
+    if (resolvedEpisodeId == null && resolvedSubjectId != null) {
+      if ((
+            await catalog.cached(resolvedSubjectId),
+            downloads.snapshot().task(id),
+          )
           case (final subject?, final task?)) {
-        episodeId = episodeFiles(subject, task).entries
+        resolvedEpisodeId = episodeFiles(subject, task).entries
             .where((entry) => entry.value.id == media.file.id)
             .firstOrNull
             ?.key;
@@ -70,14 +74,14 @@ class PlaybackLibrary {
     if (media.online case final stream?) {
       return online(
         stream,
-        subjectId: subjectId,
-        episodeId: episodeId,
+        subjectId: resolvedSubjectId,
+        episodeId: resolvedEpisodeId,
         title: downloads.snapshot().task(id)?.title,
       );
     }
     final path = media.file.path;
     final streamUrl = media.streamUrl;
-    if (streamUrl == null && !await File(path).exists()) {
+    if (streamUrl == null && !File(path).existsSync()) {
       throw StateError(
         await downloads.forgetDeleted(id) ? '视频文件已被删除，已从缓存中移除' : '视频文件不存在',
       );
@@ -95,8 +99,8 @@ class PlaybackLibrary {
       headers: media.headers ?? const {},
       resumeKey: 'download:$id:${media.file.id}',
       streamId: media.streamId,
-      subjectId: subjectId,
-      episodeId: episodeId,
+      subjectId: resolvedSubjectId,
+      episodeId: resolvedEpisodeId,
       downloadId: id,
       fileId: media.file.id,
       fileSize: media.file.size,
@@ -131,7 +135,8 @@ class PlaybackLibrary {
   /// Binds a cached file that opened as an episode to it, so the episode
   /// plays that file first.
   Future<void> activate(PlaybackSession session) async {
-    final subjectId = session.subjectId, episodeId = session.episodeId;
+    final subjectId = session.subjectId;
+    final episodeId = session.episodeId;
     if (subjectId == null || episodeId == null) return;
     if (session.downloadId case final downloadId?) {
       await store.put('episode_files', '$subjectId:$episodeId', {
@@ -159,15 +164,15 @@ class PlaybackLibrary {
     Json? binding,
     bool lookupBinding = true,
   }) async {
-    if (lookupBinding) {
-      binding = await store.get('episode_files', '$subjectId:$episodeId');
-    }
+    final resolvedBinding = lookupBinding
+        ? await store.get('episode_files', '$subjectId:$episodeId')
+        : binding;
     // A bound file that no longer plays, as after deleting it from a batch,
     // leaves the episode to its other downloads, such as one cached later.
-    if (binding?['downloadId'] case final String id
+    if (resolvedBinding?['downloadId'] case final String id
         when downloads.contains(id)) {
-      final fileId = binding!['fileId'] as String?;
-      if (await _playable(() => downloads.media(id, fileId: fileId))) {
+      final fileId = resolvedBinding!['fileId'] as String?;
+      if (_playable(() => downloads.media(id, fileId: fileId))) {
         return true;
       }
     }
@@ -178,7 +183,7 @@ class PlaybackLibrary {
           ? null
           : episodeFiles(subject, task)[episodeId];
       if (file == null && task.episodeId != episodeId) continue;
-      if (await _playable(() => downloads.media(task.id, fileId: file?.id))) {
+      if (_playable(() => downloads.media(task.id, fileId: file?.id))) {
         return true;
       }
     }
@@ -189,14 +194,15 @@ class PlaybackLibrary {
   /// streams, a finished one needs its file. A download that cannot supply
   /// it, not yet knowing its files or checking them, says so with a
   /// [StateError].
-  Future<bool> _playable(TransferMedia Function() media) async {
+  bool _playable(TransferMedia Function() media) {
     final TransferMedia found;
     try {
       found = media();
-    } on StateError {
+    } on Object catch (e) {
+      if (e is! StateError) rethrow;
       return false;
     }
-    return found.incomplete || await File(found.file.path).exists();
+    return found.incomplete || File(found.file.path).existsSync();
   }
 
   Future<Set<int>> playableEpisodes(int subjectId) async {

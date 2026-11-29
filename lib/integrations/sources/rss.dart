@@ -45,7 +45,7 @@ class RssEngine implements TorrentSourceEngine {
       ...object(step['headers']).map((k, v) => MapEntry(k, '$v')),
     };
     if (end != null) {
-      return api.head(uri, end, headers: headers, cancel: cancel);
+      return await api.head(uri, end, headers: headers, cancel: cancel);
     }
     final response = await api.send(uri, cancel: cancel, headers: headers);
     return utf8.decode(response.bodyBytes, allowMalformed: true);
@@ -60,6 +60,7 @@ class RssEngine implements TorrentSourceEngine {
     // A mirror that fails or answers with something else than a feed (a
     // challenge page) hands over to the next; the last failure is reported.
     Object? failure;
+    StackTrace? failureStack;
     for (final base in {?_base, ...instance.baseUrls}) {
       final uri = _address(step, keyword, base);
       try {
@@ -75,12 +76,16 @@ class RssEngine implements TorrentSourceEngine {
         );
         _base = base;
         return releases;
-      } catch (error) {
+      } on Object catch (error, stackTrace) {
         cancel?.throwIfCancelled();
         failure = error;
+        failureStack = stackTrace;
       }
     }
-    throw failure ?? const FormatException('资源站未返回有效 RSS');
+    if (failure != null) {
+      Error.throwWithStackTrace(failure, failureStack!);
+    }
+    throw const FormatException('资源站未返回有效 RSS');
   }
 
   @override
@@ -123,11 +128,15 @@ class RssEngine implements TorrentSourceEngine {
           uri,
         );
         Object? failure;
+        StackTrace? failureStack;
         Future<List<TorrentRelease>> tolerate(
           Future<List<TorrentRelease>> read,
-        ) => read.catchError((Object error) {
+        ) => read.catchError((Object error, StackTrace stackTrace) {
           cancel?.throwIfCancelled();
-          failure ??= error;
+          if (failure == null) {
+            failure = error;
+            failureStack = stackTrace;
+          }
           return const <TorrentRelease>[];
         });
         yield* Stream.fromFutures(
@@ -153,7 +162,9 @@ class RssEngine implements TorrentSourceEngine {
             }()),
           ),
         );
-        if (failure case final error?) throw error;
+        if (failure case final error?) {
+          Error.throwWithStackTrace(error, failureStack!);
+        }
       default:
         throw FormatException('不支持的资源页解析：${step['parser']}');
     }
@@ -194,15 +205,16 @@ List<TorrentRelease> _rss(String body, Uri base) => parseRss(body, base: base);
 List<TorrentRelease> Function(String, Uri) _credited(String? group) =>
     (body, base) => [
       for (final row in parseRss(body, base: base))
-        group == null
-            ? row
-            : row.enrich(
-                TorrentRelease(
-                  title: row.title,
-                  locator: row.locator,
-                  releaseGroups: [group],
-                ),
-              ),
+        if (group == null)
+          row
+        else
+          row.enrich(
+            TorrentRelease(
+              title: row.title,
+              locator: row.locator,
+              releaseGroups: [group],
+            ),
+          ),
     ];
 
 List<TorrentRelease> parseRss(String xml, {required Uri base}) {

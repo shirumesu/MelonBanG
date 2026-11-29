@@ -40,7 +40,8 @@ class PlayerStatsPanel extends StatefulWidget {
 }
 
 class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
-  Timer? timer, copiedTimer;
+  Timer? timer;
+  Timer? copiedTimer;
   PlaybackDetails? details;
   bool copied = false;
 
@@ -70,7 +71,7 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
           error = null;
         });
       }
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => error = errorMessage(e));
     }
   }
@@ -133,7 +134,7 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
         chain == 'off'
             ? '关闭'
             : join([
-                chain == 'quality' ? '质量' : '效率',
+                if (chain == 'quality') '质量' else '效率',
                 if (upscale case (:final source, :final output?))
                   '${_size(source)} → ${_size(output)}'
                 else if (upscale != null)
@@ -201,11 +202,14 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
   }
 
   /// The rows as text for a report, with the app and system first.
-  String report(List<(String, String)> rows) => [
-    'MelonBanG ${AppUpdate.version.isEmpty ? '开发版本' : AppUpdate.version}  '
-        '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-    for (final (label, value) in rows) '$label：$value',
-  ].join('\n');
+  String report(List<(String, String)> rows) {
+    final version = AppUpdate.version.isEmpty ? '开发版本' : AppUpdate.version;
+    final os = '${Platform.operatingSystem} ${Platform.operatingSystemVersion}';
+    return [
+      'MelonBanG $version  $os',
+      for (final (label, value) in rows) '$label：$value',
+    ].join('\n');
+  }
 
   Future<void> copy(List<(String, String)> rows) async {
     await Clipboard.setData(ClipboardData(text: report(rows)));

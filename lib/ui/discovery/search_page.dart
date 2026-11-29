@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../domain/catalog.dart';
@@ -38,7 +40,7 @@ class _SearchPageState extends State<SearchPage> {
         search.error == null &&
         search.items.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) discovery.loadMore();
+        if (mounted) unawaited(discovery.loadMore());
       });
     }
     return false;
@@ -48,19 +50,17 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) =>
       ListenableBuilder(listenable: discovery, builder: _results);
 
-  Widget _results(BuildContext context, Widget? _) {
+  Widget _results(BuildContext _, Widget? _) {
     final results = search.items;
     final busy = discovery.searching;
     final error = search.error;
     final query = search.query;
     return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (notification) => notification.depth == 0
-          ? loadMoreIfNeeded(notification.metrics)
-          : false,
+      onNotification: (notification) =>
+          notification.depth == 0 && loadMoreIfNeeded(notification.metrics),
       child: NotificationListener<ScrollUpdateNotification>(
-        onNotification: (notification) => notification.depth == 0
-            ? loadMoreIfNeeded(notification.metrics)
-            : false,
+        onNotification: (notification) =>
+            notification.depth == 0 && loadMoreIfNeeded(notification.metrics),
         child: PageScroll(
           children: [
             SectionTitle(
@@ -107,7 +107,7 @@ class _SearchPageState extends State<SearchPage> {
               EmptyState(
                 text: '暂时无法搜索',
                 detail: error,
-                action: discovery.retrySearch,
+                action: () => unawaited(discovery.retrySearch()),
               )
             else if (results.isEmpty && query.filtered)
               EmptyState(
@@ -132,7 +132,9 @@ class _SearchPageState extends State<SearchPage> {
                 child: Center(
                   child: InlineIssue(
                     '加载更多失败：$error',
-                    onRetry: busy ? null : discovery.retrySearch,
+                    onRetry: busy
+                        ? null
+                        : () => unawaited(discovery.retrySearch()),
                   ),
                 ),
               )
@@ -146,7 +148,7 @@ class _SearchPageState extends State<SearchPage> {
                         ? const BusyIndicator(size: 22)
                         // Short result lists do not scroll, so loading stays reachable.
                         : TextButton.icon(
-                            onPressed: discovery.loadMore,
+                            onPressed: () => unawaited(discovery.loadMore()),
                             icon: const Icon(Icons.expand_more, size: 18),
                             label: const Text('加载更多'),
                           ),

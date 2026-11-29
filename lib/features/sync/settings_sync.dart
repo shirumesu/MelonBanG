@@ -82,13 +82,17 @@ class SettingsPart implements SyncPart {
   @override
   Stream<void> get changes => settings.localChanges;
   @override
-  void flush() {}
+  void flush() {
+    // Settings are persisted immediately; nothing buffered to flush.
+    return;
+  }
+
   @override
   bool atomic(String key) => false;
   @override
   bool? preferRemote(SettingConflict conflict) => null;
   @override
-  Future<void> prepare(List<SettingConflict> conflicts) async {}
+  Future<void> prepare(List<SettingConflict> conflicts) => Future<void>.value();
   @override
   String label(SettingConflict conflict) =>
       settings.labelOf(conflict.key, conflict.field);
@@ -160,7 +164,9 @@ class SettingsSync extends ChangeNotifier {
   late final List<StreamSubscription<void>> _subscriptions;
   Timer? _timer;
   Future<void>? _running;
-  bool _again = false, _closed = false, _report = false;
+  bool _again = false;
+  bool _closed = false;
+  bool _report = false;
   String? _lastUser;
 
   SettingsSyncStatus status = SettingsSyncStatus.off;
@@ -346,7 +352,7 @@ class SettingsSync extends ChangeNotifier {
           return;
         }
         _settled();
-      } catch (failure) {
+      } on Object catch (failure) {
         _failed(failure, report: report || _report);
         return;
       }
@@ -524,7 +530,7 @@ class SettingsSync extends ChangeNotifier {
       acceptedStatuses: const {304},
     );
     if (response.statusCode == 304) {
-      return _Remote((knownRev as num).toInt(), baseData);
+      return _Remote((knownRev! as num).toInt(), baseData);
     }
     return _Remote.fromJson(_decode(response.bodyBytes));
   }
@@ -548,7 +554,7 @@ class SettingsSync extends ChangeNotifier {
     _closed = true;
     _timer?.cancel();
     for (final subscription in _subscriptions) {
-      subscription.cancel();
+      unawaited(subscription.cancel());
     }
     super.dispose();
   }

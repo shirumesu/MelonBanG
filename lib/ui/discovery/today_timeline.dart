@@ -33,7 +33,8 @@ class TodayTimeline extends StatefulWidget {
   final String? error;
   final Set<int> watchingIds;
   final ValueChanged<Subject> onOpen;
-  final VoidCallback onCalendar, onRetry;
+  final VoidCallback onCalendar;
+  final VoidCallback onRetry;
 
   @override
   State<TodayTimeline> createState() => _TodayTimelineState();
@@ -55,7 +56,7 @@ class _TodayTimelineState extends State<TodayTimeline> {
   Widget build(BuildContext context) =>
       ShownClock(period: const Duration(seconds: 30), builder: _build);
 
-  Widget _build(BuildContext context) {
+  Widget _build(BuildContext _) {
     final now = DateTime.now();
     final items = widget.items;
     final aired = [
@@ -181,11 +182,7 @@ class _TodayTimelineSkeleton extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: Gap.md),
-                    const SkeletonBlock(
-                      width: 34,
-                      height: 46,
-                      radius: badgeBorderRadius,
-                    ),
+                    const SkeletonBlock(width: 34, height: 46),
                     const SizedBox(width: Gap.md),
                     Expanded(
                       child: Align(
@@ -212,7 +209,8 @@ class _TimelineRail extends StatelessWidget {
     required this.below,
     required this.dot,
   });
-  final Color? above, below;
+  final Color? above;
+  final Color? below;
   final Widget dot;
 
   @override
@@ -247,7 +245,10 @@ class _TimelineEntry extends StatelessWidget {
     required this.onOpen,
   });
   final Subject item;
-  final bool aired, first, last, watching;
+  final bool aired;
+  final bool first;
+  final bool last;
+  final bool watching;
   final ValueChanged<Subject> onOpen;
 
   @override
@@ -342,7 +343,8 @@ class _NowMarker extends StatelessWidget {
     required this.connectBelow,
   });
   final String label;
-  final bool connectAbove, connectBelow;
+  final bool connectAbove;
+  final bool connectBelow;
 
   @override
   Widget build(BuildContext context) {

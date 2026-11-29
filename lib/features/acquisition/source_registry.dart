@@ -139,7 +139,7 @@ class SourceRegistry extends ChangeNotifier {
   String currentDomain(String id) =>
       _engines[id]?.currentBase ?? instance(id).baseUrls.firstOrNull ?? '';
 
-  Future<void> initialize() async {
+  Future<void> initialize() {
     final cached = settings.get(rulesSetting);
     if (cached.isNotEmpty) {
       try {
@@ -154,7 +154,13 @@ class SourceRegistry extends ChangeNotifier {
       }
     }
     // A failed refresh is shown as [updateIssue] on the Sources page.
-    unawaited(refreshRules().catchError((Object _) {}));
+    unawaited(
+      refreshRules().catchError((Object _) {
+        // Failure is already recorded on [updateIssue].
+        return;
+      }),
+    );
+    return Future<void>.value();
   }
 
   Future<void> refreshRules() =>
@@ -246,7 +252,7 @@ class SourceRegistry extends ChangeNotifier {
   }) async {
     try {
       final rows = <String, SourceSubject>{};
-      Object? failure;
+      (Object, StackTrace)? failure;
       var completed = false;
       Future<List<SourceSubject>?> read(String name) async {
         final key = '$version:search:$id:$name';
@@ -260,9 +266,9 @@ class SourceRegistry extends ChangeNotifier {
           return values.cast<SourceSubject>();
         } on SourceVerificationRequired {
           rethrow;
-        } catch (error) {
+        } on Object catch (error, stackTrace) {
           cancel?.throwIfCancelled();
-          failure = error;
+          failure = (error, stackTrace);
           return null;
         }
       }
@@ -288,7 +294,11 @@ class SourceRegistry extends ChangeNotifier {
           if (enough(rows.values.toList())) break;
         }
       }
-      if (!completed && failure != null) throw failure!;
+      if (!completed) {
+        if (failure case (final error, final stackTrace)) {
+          Error.throwWithStackTrace(error, stackTrace);
+        }
+      }
       succeeded(id);
       return rows.values.toList();
     } catch (error) {

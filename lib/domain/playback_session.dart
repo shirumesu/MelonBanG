@@ -22,7 +22,9 @@ class PlaybackSession {
     this.startSeconds,
   });
 
-  final String id, title, url;
+  final String id;
+  final String title;
+  final String url;
   final Map<String, String> headers;
 
   /// An online stream's manifest, which replaces [url].
@@ -44,8 +46,10 @@ class PlaybackSession {
 
   /// Set while an incomplete download is streamed.
   final int? streamId;
-  final int? subjectId, episodeId;
-  final String? downloadId, fileId;
+  final int? subjectId;
+  final int? episodeId;
+  final String? downloadId;
+  final String? fileId;
   final int? fileSize;
 
   /// Not a complete local file.

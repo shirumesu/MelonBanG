@@ -11,8 +11,8 @@ import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/notices.dart';
 import '../../core/store.dart';
-import '../../domain/torrent_identity.dart';
 import '../../domain/sources.dart';
+import '../../domain/torrent_identity.dart';
 import '../../domain/transfer.dart';
 import 'pikpak_client.dart';
 import 'records.dart';
@@ -47,7 +47,8 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   final _links = <String, Future<String>>{};
   final _held = <String, Future<bool>>{};
   final _received = <String, int>{};
-  Future<void>? _worker, _closing;
+  Future<void>? _worker;
+  Future<void>? _closing;
   Future<HttpServer>? _server;
   String? _runningId;
   Completer<void>? _halt;
@@ -108,7 +109,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
               coverUrl,
               releaseGroups,
             ).whenComplete(() {
-              _adding.remove(fingerprint);
+              unawaited(_adding.remove(fingerprint));
             }),
       ),
       CacheMethod.pikpak,
@@ -149,14 +150,19 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     String? coverUrl,
     List<String> releaseGroups,
   ) async {
-    coverUrl ??= await cachedCover(store, subjectId);
+    final resolvedCover = coverUrl ?? await cachedCover(store, subjectId);
     await _removing[fingerprint];
     _requireOpen();
     final existing = _tasks.values
         .where((task) => task['fingerprint'] == fingerprint)
         .firstOrNull;
     if (existing != null) {
-      var changed = backfillPlace(existing, subjectId, episodeId, coverUrl);
+      var changed = backfillPlace(
+        existing,
+        subjectId,
+        episodeId,
+        resolvedCover,
+      );
       if (releaseGroups.isNotEmpty &&
           ((existing['releaseGroups'] as List?)?.isEmpty ?? true)) {
         existing['releaseGroups'] = List<String>.of(releaseGroups);
@@ -175,9 +181,12 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
         cloudTaskId = await client.offline(input);
       } on PikPakCaptchaRequired {
         rethrow;
-      } on PikPakException catch (error) {
+      } on PikPakException catch (error, stackTrace) {
         // Out of drive space or offline downloads for the day.
-        throw TransferUnavailable(error.message);
+        Error.throwWithStackTrace(
+          TransferUnavailable(error.message),
+          stackTrace,
+        );
       }
     }
     _requireOpen();
@@ -196,7 +205,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       'savePath': savePath,
       'subjectId': subjectId,
       'episodeId': episodeId,
-      'coverUrl': coverUrl,
+      'coverUrl': resolvedCover,
       'status': 'queued',
       'progress': 0.0,
       'complete': false,
@@ -286,7 +295,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
 
   Future<String> _cached(String key, Future<String> Function() link) =>
       _links[key] ??= link().onError<Object>((error, stack) {
-        _links.remove(key);
+        unawaited(_links.remove(key));
         Error.throwWithStackTrace(error, stack);
       });
 
@@ -306,12 +315,12 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   /// Drops [link] once the CDN rejects it, so the next request reads anew.
   void _expire(_Fetch fetch, Future<String> link) {
     final key = '${fetch.file['cloudFileId'] ?? fetch.file['gcid']}';
-    if (identical(_links[key], link)) _links.remove(key);
+    if (identical(_links[key], link)) unawaited(_links.remove(key));
   }
 
   bool _active(Json task) =>
       !_closed &&
-      identical(_tasks[task['id']], task) &&
+      identical(_tasks['${task['id']}'], task) &&
       task['manualPaused'] != true &&
       client.isSignedIn;
 
@@ -368,12 +377,14 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
         } finally {
           fetch.release();
         }
-        if (fetch.error case final error?) throw error;
+        if (fetch.error case final error?) {
+          Error.throwWithStackTrace(error, fetch.errorStack!);
+        }
       }
       if (!_active(task)) return;
       _checkComplete(task);
       await _persist(task);
-    } catch (error) {
+    } on Object catch (error) {
       if (!_active(task)) return;
       task['status'] = 'failed';
       task['errorMessage'] = errorMessage(error);
@@ -461,7 +472,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     final task = fetch.task;
     // A removed task's folder is being deleted, and its record must not
     // come back.
-    bool kept() => !_closed && identical(_tasks[task['id']], task);
+    bool kept() => !_closed && identical(_tasks['${task['id']}'], task);
     if (!kept() ||
         !fetch.done ||
         fetch.running != null ||
@@ -538,7 +549,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     };
     var changed = active.isNotEmpty;
     for (final task in _tasks.values) {
-      final speed = _received[task['id']] ?? 0;
+      final speed = _received['${task['id']}'] ?? 0;
       if (task['downloadSpeedBytesPerSecond'] != speed) {
         task['downloadSpeedBytesPerSecond'] = speed;
         changed = true;
@@ -553,9 +564,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       }
       return;
     }
-    for (final task in active) {
-      _updateProgress(task);
-    }
+    active.forEach(_updateProgress);
     if (++_ticks % 5 == 0) {
       for (final task in active) {
         // A failed save is retried by the next one.
@@ -568,7 +577,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   Future<void> _reconcile(Json task) async {
     for (final file in objects(task['files'])) {
       final size = pikPakInt(file['size']);
-      if (await File('${file['path']}').exists() &&
+      if (File('${file['path']}').existsSync() &&
           await File('${file['path']}').length() == size) {
         file['complete'] = true;
         file['ranges'] = [
@@ -577,7 +586,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
         continue;
       }
       final partial = File('${file['path']}.part');
-      final length = await partial.exists() ? await partial.length() : 0;
+      final length = partial.existsSync() ? await partial.length() : 0;
       file['complete'] = false;
       file['ranges'] = (_Ranges.fromJson(
         file['ranges'],
@@ -591,7 +600,8 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   }
 
   void _updateProgress(Json task) {
-    var total = 0, bytes = 0;
+    var total = 0;
+    var bytes = 0;
     for (final file in (task['files'] as List).cast<Json>()) {
       final fetch = _fetches['${task['id']}/${file['id']}'];
       if (fetch != null) file['ranges'] = fetch.have.toJson();
@@ -661,7 +671,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
             false,
       )
       .onError<Object>((error, stack) {
-        _held.remove(infoHash);
+        unawaited(_held.remove(infoHash));
         Error.throwWithStackTrace(error, stack);
       });
 
@@ -680,8 +690,11 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   Future<void> _changeAccount(Future<void> Function() change) async {
     try {
       await change();
-    } on PikPakCaptchaRequired catch (error) {
-      throw SourceVerificationRequired(error.url.toString());
+    } on PikPakCaptchaRequired catch (error, stackTrace) {
+      Error.throwWithStackTrace(
+        SourceVerificationRequired(error.url.toString()),
+        stackTrace,
+      );
     }
     _requireOpen();
     if (_runningId case final running? when !client.isSignedIn) {
@@ -705,7 +718,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
         await fetch.close();
       }
       final local = File('${file['path']}');
-      if (await local.exists()) await local.delete();
+      if (local.existsSync()) await local.delete();
     }
     task['files'] = [
       for (final file in files)
@@ -730,7 +743,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     return _removing.putIfAbsent(
       key,
       () => _remove(task).whenComplete(() {
-        _removing.remove(key);
+        unawaited(_removing.remove(key));
       }),
     );
   }
@@ -804,10 +817,10 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     if (!fetch.done && !client.isSignedIn) {
       throw StateError('请先在数据源页面登录 PikPak');
     }
-    final server = await (_server ??= HttpServer.bind(
-      InternetAddress.loopbackIPv4,
-      0,
-    ).then((server) => server..listen(_serve)));
+    final server = await (_server ??=
+        HttpServer.bind(InternetAddress.loopbackIPv4, 0).then(
+          (server) => server..listen((request) => unawaited(_serve(request))),
+        ));
     final stream = _nextStream++;
     _streams[stream] = fetch;
     fetch.hold();
@@ -835,7 +848,8 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     final size = fetch.size;
     final range = RegExp(r'^bytes=(\d*)-(\d*)')
         .firstMatch(request.headers.value(HttpHeaders.rangeHeader) ?? '');
-    var start = 0, end = size - 1;
+    var start = 0;
+    var end = size - 1;
     if (range != null) {
       if (range[1]!.isEmpty) {
         start = max(0, size - (int.tryParse(range[2]!) ?? size));
@@ -926,14 +940,13 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     if (_runningId != null) await _stopWorker(_runningId!);
     // The callers receive add and removal failures.
     await Future.wait(
-      _adding.values.map(
-        (value) => value.then<void>((_) {}, onError: (Object _) {}),
-      ),
-    );
-    await Future.wait(
-      _removing.values.map(
-        (value) => value.then<void>((_) {}, onError: (Object _) {}),
-      ),
+      [..._adding.values, ..._removing.values].map((operation) async {
+        try {
+          await operation;
+        } on Object catch (_) {
+          // The callers receive add and removal failures.
+        }
+      }),
     );
     _streams.clear();
     for (final fetch in _fetches.values) {
@@ -963,7 +976,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   }.contains(p.extension(name).toLowerCase());
   static String _relativePath(String raw) => p.joinAll(
     raw
-        .replaceAll('\\', '/')
+        .replaceAll(r'\', '/')
         .split('/')
         .where((part) => part.isNotEmpty && part != '.' && part != '..')
         .map((part) => part.replaceAll(RegExp(r'[<>:"|?*\x00-\x1f]'), '_')),
@@ -983,19 +996,31 @@ class _Fetch {
 
   /// Requests inside a reader's window stay small, so contiguous data ahead
   /// of the player grows at the speed of every connection together.
-  static const near = 1 << 20, far = 4 << 20, window = 32 << 20;
+  static const int near = 1 << 20;
+
+  /// Requests inside a reader's window stay small, so contiguous data ahead
+  /// of the player grows at the speed of every connection together.
+  static const int far = 4 << 20;
+
+  /// Requests inside a reader's window stay small, so contiguous data ahead
+  /// of the player grows at the speed of every connection together.
+  static const int window = 32 << 20;
   static const idle = Duration(seconds: 20);
 
   final PikPakTransfer transfer;
-  final Json task, file;
+  final Json task;
+  final Json file;
   final int size;
   final _Ranges have;
   final claims = <_Claim>{};
   final readers = <_Reader>[];
   int _holders = 0;
-  Future<void>? running, finishing;
+  Future<void>? running;
+  Future<void>? finishing;
   Object? error;
-  var _work = Completer<void>(), _data = Completer<void>();
+  StackTrace? errorStack;
+  var _work = Completer<void>();
+  var _data = Completer<void>();
 
   bool get done => have.covers(size);
   bool get _wanted => _holders > 0 && !transfer._closed;
@@ -1010,6 +1035,7 @@ class _Fetch {
       return;
     }
     error = null;
+    errorStack = null;
     transfer._startTicker();
     running = _run().whenComplete(() {
       running = null;
@@ -1032,9 +1058,7 @@ class _Fetch {
   /// Stops fetching and drops every player connection.
   Future<void> close() async {
     _holders = 0;
-    for (final reader in readers.toList()) {
-      closeReader(reader);
-    }
+    readers.toList().forEach(closeReader);
     _stop();
     await running;
     while (readers.isNotEmpty) {
@@ -1048,8 +1072,11 @@ class _Fetch {
     arrived();
   }
 
-  void _fail(Object failure) {
-    error ??= failure;
+  void _fail(Object failure, StackTrace stackTrace) {
+    if (error == null) {
+      error = failure;
+      errorStack = stackTrace;
+    }
     for (final claim in claims) {
       claim.abort();
     }
@@ -1094,13 +1121,13 @@ class _Fetch {
         failures = 0;
       } on http.RequestAbortedException {
         // Stopped, or handed to a reader that seeked elsewhere.
-      } on PikPakException catch (failure) {
-        _fail(failure);
-      } catch (failure) {
+      } on PikPakException catch (failure, stackTrace) {
+        _fail(failure, stackTrace);
+      } on Object catch (failure, stackTrace) {
         if (claim.cursor > start) failures = 0;
         if (!_wanted || error != null) break;
         if (++failures >= 6) {
-          _fail(failure);
+          _fail(failure, stackTrace);
           break;
         }
         await Future<void>.delayed(Duration(seconds: min(failures, 4)));
@@ -1292,7 +1319,8 @@ class _Claim {
 
   /// The next byte this connection writes; [end] may be cut short while it
   /// runs.
-  int cursor, end;
+  int cursor;
+  int end;
   final aborted = Completer<void>();
   void abort() {
     if (!aborted.isCompleted) aborted.complete();
@@ -1311,28 +1339,31 @@ class _Reader {
 
 /// Sorted, disjoint byte ranges, each `[start, end)`.
 class _Ranges {
-  _Ranges.fromJson(dynamic value) {
-    for (final range in value is List ? value : const []) {
+  _Ranges.fromJson(Object? value) {
+    for (final range in value is List ? value : const <Object?>[]) {
       if (range case [final int start, final int end]) add(start, end);
     }
   }
 
-  final _starts = <int>[], _ends = <int>[];
+  final _starts = <int>[];
+  final _ends = <int>[];
 
   void add(int start, int end) {
     if (end <= start) return;
+    var rangeStart = start;
+    var rangeEnd = end;
     var i = 0;
-    while (i < _starts.length && _ends[i] < start) {
+    while (i < _starts.length && _ends[i] < rangeStart) {
       i++;
     }
     var j = i;
-    while (j < _starts.length && _starts[j] <= end) {
-      start = min(start, _starts[j]);
-      end = max(end, _ends[j]);
+    while (j < _starts.length && _starts[j] <= rangeEnd) {
+      rangeStart = min(rangeStart, _starts[j]);
+      rangeEnd = max(rangeEnd, _ends[j]);
       j++;
     }
-    _starts.replaceRange(i, j, [start]);
-    _ends.replaceRange(i, j, [end]);
+    _starts.replaceRange(i, j, [rangeStart]);
+    _ends.replaceRange(i, j, [rangeEnd]);
   }
 
   /// The end of the range holding [offset], or [offset] when none does.

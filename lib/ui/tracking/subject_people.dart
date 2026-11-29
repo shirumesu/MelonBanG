@@ -184,15 +184,18 @@ class SubjectPeoplePanel extends StatelessWidget {
     double size = 42,
   }) {
     final url = person.imageUrl;
-    final width = character ? 44.0 : size, height = character ? 60.0 : size;
+    final width = character ? 44.0 : size;
+    final height = character ? 60.0 : size;
     Widget placeholder(String label) => Tooltip(
       message: label,
       child: character
           ? MouseRegion(
               cursor: SystemMouseCursors.basic,
               child: GestureDetector(
-                // Consume the tap instead of opening the surrounding card.
-                onTap: () {},
+                onTap: () {
+                  // Consume the tap instead of opening the surrounding card.
+                  return;
+                },
                 excludeFromSemantics: true,
                 child: _ArtPlaceholder(label: label),
               ),
@@ -402,11 +405,7 @@ class _PeopleSkeleton extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SkeletonBlock(
-                width: 44,
-                height: 60,
-                radius: badgeBorderRadius,
-              ),
+              const SkeletonBlock(width: 44, height: 60),
               const SizedBox(width: Gap.md),
               Expanded(
                 child: Column(

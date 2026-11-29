@@ -13,7 +13,8 @@ import 'release_labels.dart';
 
 /// Width of the time column and the rail beside it, which folded shows and
 /// the 现在 line line up with.
-const _timeWidth = 52.0, _railWidth = 28.0;
+const _timeWidth = 52.0;
+const _railWidth = 28.0;
 
 /// A day's broadcasts by air time: a card for each show listed, a 现在 line
 /// between aired and upcoming [today], and the [folded] shows gathered at
@@ -32,7 +33,8 @@ class ScheduleTimeline extends StatelessWidget {
   });
   final List<ScheduleSlot> slots;
   final List<(ScheduleSlot, ScheduleFold)> folded;
-  final bool foldOpen, today;
+  final bool foldOpen;
+  final bool today;
   final VoidCallback onFoldToggle;
   final ValueChanged<Subject> onOpen;
   final Set<int> watchingIds;
@@ -153,7 +155,8 @@ class ScheduleTimelineSkeleton extends StatelessWidget {
 /// The rail's line: above the dot, below it, or both.
 class _Rail extends StatelessWidget {
   const _Rail({required this.above, required this.below, this.dot = 28});
-  final bool above, below;
+  final bool above;
+  final bool below;
 
   /// Where the dot's centre sits from the top.
   final double dot;
@@ -179,7 +182,8 @@ class _Rail extends StatelessWidget {
 class _NowLine extends StatelessWidget {
   const _NowLine({required this.now, required this.first, this.last = false});
   final DateTime now;
-  final bool first, last;
+  final bool first;
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +257,11 @@ class _ScheduleEntry extends StatelessWidget {
     required this.onOpen,
   });
   final ScheduleSlot slot;
-  final bool aired, opensSlot, first, last, watching;
+  final bool aired;
+  final bool opensSlot;
+  final bool first;
+  final bool last;
+  final bool watching;
   final String? status;
   final ChartEntry? chart;
   final ValueChanged<Subject> onOpen;
@@ -342,7 +350,8 @@ class _HoverLift extends StatefulWidget {
 }
 
 class _HoverLiftState extends State<_HoverLift> {
-  bool hovered = false, focused = false;
+  bool hovered = false;
+  bool focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -377,7 +386,8 @@ class _ScheduleCard extends StatelessWidget {
   });
   final ScheduleSlot slot;
   final String? status;
-  final bool aired, watching;
+  final bool aired;
+  final bool watching;
   final ChartEntry? chart;
   final ValueChanged<Subject> onOpen;
 

@@ -111,7 +111,7 @@ class _TrackingPageState extends State<TrackingPage> {
 
   @override
   Widget build(BuildContext context) =>
-      ListenableBuilder(listenable: listenable, builder: _page);
+      ListenableBuilder(listenable: listenable, builder: (_, _) => _page());
 
   /// Why the collection may be behind Bangumi, with the step that fixes it.
   Widget _accountIssue(TrackingController personal) {
@@ -142,7 +142,7 @@ class _TrackingPageState extends State<TrackingPage> {
     );
   }
 
-  Widget _page(BuildContext context, Widget? _) {
+  Widget _page() {
     final personal = widget.personal;
     final collection = personal.collection;
     final text = search.text.toLowerCase();
@@ -288,7 +288,10 @@ class _TrackingPageState extends State<TrackingPage> {
                           icon: const Icon(Icons.close_rounded, size: 16),
                         ),
                 ),
-                onChanged: (_) => updateFilters(() {}),
+                onChanged: (_) => updateFilters(() {
+                  // Search text is read directly from the controller.
+                  return;
+                }),
               ),
             ),
             // Unselected, the same fill as the filter menus beside it.
@@ -463,7 +466,7 @@ class _SyncStatusState extends State<_SyncStatus>
     if (spinning) {
       if (!_turn.isAnimating) _turn.repeat();
     } else if (_turn.isAnimating) {
-      _turn.forward().then((_) => _turn.value = 0);
+      unawaited(_turn.forward().then((_) => _turn.value = 0));
     }
   }
 

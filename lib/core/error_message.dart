@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
-final _chinese = RegExp(r'[一-鿿]');
+final _chinese = RegExp('[一-鿿]');
 
 /// A failure of the app's own whose [userMessage] is written for the user;
 /// its `toString` may keep diagnostics, which are never shown.
@@ -38,10 +38,7 @@ String errorMessage(Object error) => _clean(switch (error) {
     '系统功能暂时无法使用',
     message ?? code,
   ),
-  MissingPluginException(:final message) => _withDetail(
-    '系统功能暂时无法使用',
-    message,
-  ),
+  MissingPluginException(:final message) => _withDetail('系统功能暂时无法使用', message),
   Error() => _detail('$error') ?? _unexpected,
   _ =>
     _detail('$error'.replaceFirst(RegExp(r'^Exception:\s*'), '')) ??
@@ -74,9 +71,7 @@ String _short(String text) {
 }
 
 String _clean(String message) {
-  final text = message
-      .replaceAll(RegExp(r'[：:，,\s]+$'), '')
-      .trim();
+  final text = message.replaceAll(RegExp(r'[：:，,\s]+$'), '').trim();
   return text.isEmpty ? _unexpected : text;
 }
 

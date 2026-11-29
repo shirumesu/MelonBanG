@@ -40,7 +40,8 @@ class SettingsSection {
   }) : _groups = null,
        _build = groups;
 
-  final String id, title;
+  final String id;
+  final String title;
   final IconData icon;
   final Listenable? listenable;
   final List<SettingsGroup>? _groups;
@@ -123,7 +124,8 @@ class SettingRow extends StatelessWidget {
   });
   final String title;
   final String? subtitle;
-  final Widget? leading, trailing;
+  final Widget? leading;
+  final Widget? trailing;
   final VoidCallback? onTap;
   final Color? subtitleColor;
 
@@ -241,7 +243,8 @@ class SettingSwitch extends StatelessWidget {
     this.help,
   });
   final String title;
-  final String? subtitle, help;
+  final String? subtitle;
+  final String? help;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -268,10 +271,14 @@ class SettingSlider extends StatelessWidget {
     this.divisions,
     this.onChangeEnd,
   });
-  final String title, label;
-  final double value, min, max;
+  final String title;
+  final String label;
+  final double value;
+  final double min;
+  final double max;
   final int? divisions;
-  final ValueChanged<double>? onChanged, onChangeEnd;
+  final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeEnd;
 
   @override
   Widget build(BuildContext context) => SettingRow(

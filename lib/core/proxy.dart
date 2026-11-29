@@ -6,8 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import 'network_routes.dart';
 import 'proxy_bridge.dart';
-import 'system_settings.dart';
 import 'settings.dart';
+import 'system_settings.dart';
 
 export 'network_routes.dart';
 
@@ -48,7 +48,7 @@ class ProxyServer {
   static ProxyServer parse(String text) {
     var value = text.trim();
     if (value.isEmpty) throw const FormatException('请填写代理地址');
-    final match = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(value);
+    final match = RegExp('^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(value);
     final rawScheme = match?[1]?.toLowerCase();
     final ProxyScheme scheme;
     if (rawScheme == null || rawScheme == 'http') {
@@ -116,9 +116,10 @@ class ProxyServer {
     String decode(String part) {
       try {
         return Uri.decodeComponent(part);
-      } on ArgumentError {
+      } on Object catch (error) {
         // A literal % that starts no escape is part of the password.
-        return part;
+        if (error is ArgumentError) return part;
+        rethrow;
       }
     }
 
@@ -146,8 +147,9 @@ class ProxyServer {
       '${scheme.name}://${userInfo.isEmpty ? '' : '$userInfo@'}$_hostPort';
 
   @override
-  String toString() =>
-      scheme == ProxyScheme.http ? '$host:$port' : '${scheme.name}://$host:$port';
+  String toString() => scheme == ProxyScheme.http
+      ? '$host:$port'
+      : '${scheme.name}://$host:$port';
 }
 
 /// What automatic mode found, looked for in this order.
@@ -185,7 +187,7 @@ class NetworkProxy extends ChangeNotifier {
   static NetworkProxy? _installed;
 
   /// This device's network: never synced. The address can hold a password.
-  static const modeSetting = EnumSetting(
+  static const EnumSetting<ProxyMode> modeSetting = EnumSetting(
     'network-proxy-mode',
     ProxyMode.values,
     ProxyMode.auto,
@@ -233,7 +235,8 @@ class NetworkProxy extends ChangeNotifier {
     final candidate = switch (mode) {
       ProxyMode.custom => custom,
       ProxyMode.system => _systemCandidate(),
-      ProxyMode.auto => _autoRoute == AutoRoute.system ? _systemCandidate() : null,
+      ProxyMode.auto =>
+        _autoRoute == AutoRoute.system ? _systemCandidate() : null,
     };
     return candidate != null && candidate.needsBridge ? candidate : null;
   }
@@ -266,9 +269,9 @@ class NetworkProxy extends ChangeNotifier {
 
   /// Rereads the system proxy and, in automatic mode, looks again for a TUN
   /// and a local proxy when [probeLocal] is true.
-  Future<void> refresh({bool probeLocal = true}) => _refreshing ??= _refresh(
-    probeLocal: probeLocal,
-  ).whenComplete(() => _refreshing = null);
+  Future<void> refresh({bool probeLocal = true}) =>
+      _refreshing ??= _refresh(probeLocal: probeLocal)
+          .whenComplete(() => _refreshing = null);
 
   Future<void> _refresh({required bool probeLocal}) async {
     final next = await SystemSettings.proxy();
@@ -401,14 +404,15 @@ class NetworkProxy extends ChangeNotifier {
         'CONNECT $_probeHost:443 HTTP/1.1\r\n'
         'Host: $_probeHost:443\r\n\r\n',
       );
-      final reply = await socket.first.timeout(const Duration(seconds: 3));
-      return RegExp(r'^HTTP/1\.[01] 200').hasMatch(latin1.decode(reply));
+      final chunks = await socket
+          .take(1)
+          .toList()
+          .timeout(const Duration(seconds: 3));
+      if (chunks.isEmpty) return false;
+      return RegExp(r'^HTTP/1\.[01] 200').hasMatch(latin1.decode(chunks.first));
     } on SocketException {
       return false;
     } on TimeoutException {
-      return false;
-    } on StateError {
-      // Closed without a word.
       return false;
     } finally {
       socket.destroy();
@@ -480,8 +484,7 @@ class NetworkProxy extends ChangeNotifier {
     final systemLabel = system.https ?? system.http ?? system.socks;
     return switch (mode) {
       ProxyMode.custom => custom == null ? '代理地址无效，暂时直接连接' : '经由 ${custom!}',
-      ProxyMode.system =>
-        !system.enabled ? '系统未设置代理，直接连接' : '经由 $systemLabel',
+      ProxyMode.system => !system.enabled ? '系统未设置代理，直接连接' : '经由 $systemLabel',
       ProxyMode.auto => switch ((_autoRoute, _local)) {
         (AutoRoute.detecting, _) => '正在检测代理',
         (AutoRoute.system, _) => '经由系统代理 $systemLabel',

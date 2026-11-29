@@ -20,7 +20,10 @@ Future<void> main() async {
   if (kReleaseMode) {
     // Every failure the user should know of is shown where it happens; one
     // that escapes is not printed to the console either.
-    FlutterError.onError = (_) {};
+    FlutterError.onError = (_) {
+      // Intentionally ignored in release mode.
+      return;
+    };
     PlatformDispatcher.instance.onError = (_, _) => true;
     // A part that fails to build says so instead of leaving a grey box.
     ErrorWidget.builder = (_) => const Directionality(

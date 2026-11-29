@@ -27,8 +27,7 @@ class MelonDanmaku implements DanmakuMatcher, DanmakuSender {
 
   @override
   String get description =>
-      'MelonBanG 用户发送的弹幕，按 Bangumi 章节存放，关联了章节的视频都能读到。'
-      '登录 Bangumi 后可以在播放器里发送：每 3 秒一条，每天最多 200 条。';
+      'MelonBanG 用户发送的弹幕，按 Bangumi 章节存放，关联了章节的视频都能读到。登录 Bangumi 后可以在播放器里发送：每 3 秒一条，每天最多 200 条。';
   @override
   String? get unconfigured => null;
 
@@ -45,7 +44,7 @@ class MelonDanmaku implements DanmakuMatcher, DanmakuSender {
   Future<List<DanmakuComment>> load(String locator) async {
     final value = await api.map(_uri(locator));
     // A top-level callback: a closure here could capture the client.
-    return compute(_comments, objects(value['data']));
+    return await compute(_comments, objects(value['data']));
   }
 
   @override
@@ -88,10 +87,13 @@ class MelonDanmaku implements DanmakuMatcher, DanmakuSender {
     final Json value;
     try {
       value = object(jsonDecode(utf8.decode(response.bodyBytes)));
-    } on FormatException {
+    } on FormatException catch (_, stackTrace) {
       // A gateway's error page in front of Melon API.
       if (status < 300) rethrow;
-      throw DanmakuSendRejected(_refusal(status), null);
+      Error.throwWithStackTrace(
+        DanmakuSendRejected(_refusal(status), null),
+        stackTrace,
+      );
     }
     if (status < 300) return value;
     final error = object(value['error']);

@@ -75,14 +75,15 @@ class _CachedImageState extends State<CachedImage> {
   StreamSubscription<String>? _available;
   Timer? _retry;
   int _attempt = 0;
-  bool _failed = false, _missing = false;
+  bool _failed = false;
+  bool _missing = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final cache = ContentCacheScope.of(context);
     if (cache == _cache) return;
-    _available?.cancel();
+    unawaited(_available?.cancel());
     _cache = cache;
     _available = cache.available.listen((url) {
       if (url == widget.url) _reload();
@@ -103,7 +104,7 @@ class _CachedImageState extends State<CachedImage> {
   @override
   void dispose() {
     _retry?.cancel();
-    _available?.cancel();
+    unawaited(_available?.cancel());
     super.dispose();
   }
 
@@ -148,6 +149,7 @@ class _CachedImageState extends State<CachedImage> {
   );
 }
 
+@immutable
 class _CachedImage extends ImageProvider<_CachedImage> {
   const _CachedImage(this.cache, this.url);
   final ContentCache cache;
@@ -191,7 +193,8 @@ class _CachedImage extends ImageProvider<_CachedImage> {
 
   static bool _flat(Uint8List pixels) {
     for (var channel = 0; channel < 4; channel++) {
-      var low = 255, high = 0;
+      var low = 255;
+      var high = 0;
       for (var i = channel; i < pixels.length; i += 4) {
         low = math.min(low, pixels[i]);
         high = math.max(high, pixels[i]);

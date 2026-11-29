@@ -41,7 +41,8 @@ class CalendarPage extends StatefulWidget {
 
   /// The week starting [monday] once loaded; another week's is ignored.
   final ScheduleWeek? week;
-  final String monday, thisMonday;
+  final String monday;
+  final String thisMonday;
   final bool loading;
   final String? error;
 
@@ -50,7 +51,8 @@ class CalendarPage extends StatefulWidget {
   final WeekHeat? heat;
   final String? heatError;
   final ValueChanged<String> onWeek;
-  final VoidCallback onRetry, onRetryHeat;
+  final VoidCallback onRetry;
+  final VoidCallback onRetryHeat;
   final ValueChanged<Subject> onOpenSubject;
   final SchedulePreference filter;
 
@@ -62,7 +64,11 @@ class CalendarPage extends StatefulWidget {
 
   /// Weeks browsable before and after this one: the Melon API keeps a
   /// show's episodes for about six weeks back and three ahead.
-  static const weeksBack = 4, weeksAhead = 1;
+  static const weeksBack = 4;
+
+  /// Weeks browsable before and after this one: the Melon API keeps a
+  /// show's episodes for about six weeks back and three ahead.
+  static const weeksAhead = 1;
 
   @override
   State<CalendarPage> createState() => _CalendarPageState();
@@ -77,10 +83,11 @@ class _CalendarPageState extends State<CalendarPage> {
   /// stands in for it.
   bool compact = false;
   final _scroll = ScrollController();
-  final _panelKey = GlobalKey(), _bodyKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _panelKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _bodyKey = GlobalKey();
 
   /// Where the compact bar ends, from the top of the page.
-  static const _compactBottom = Gap.sm + ScheduleCompactBar.height;
+  static const double _compactBottom = Gap.sm + ScheduleCompactBar.height;
 
   /// The chart as last built, for the full chart's dialog, which lives in
   /// its own route and steps through weeks with the page.
@@ -241,7 +248,8 @@ class _CalendarPageState extends State<CalendarPage> {
     final finales = week == null
         ? const <ScheduleSlot>[]
         : weekFinales(week, accepts);
-    final previous = _monday(-1), next = _monday(1);
+    final previous = _monday(-1);
+    final next = _monday(1);
     final chartView = ChartView(
       monday: widget.monday,
       entries: chart,
@@ -262,16 +270,7 @@ class _CalendarPageState extends State<CalendarPage> {
     );
     _showChart(chartView);
 
-    final main = _dayBody(
-      context,
-      filter,
-      week,
-      selected,
-      listed,
-      folded,
-      chart,
-      now,
-    );
+    final main = _dayBody(filter, week, selected, listed, folded, chart, now);
     final side = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -398,7 +397,6 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   Widget _dayBody(
-    BuildContext context,
     ScheduleFilter filter,
     ScheduleWeek? week,
     int selected,
@@ -430,7 +428,7 @@ class _CalendarPageState extends State<CalendarPage> {
         : const <(ScheduleSlot, ScheduleFold)>[];
     if (shown.isEmpty && quiet.isEmpty) {
       return scope == ScheduleScope.watching
-          ? _nothingWatched(week, selected, listed)
+          ? _nothingWatched(selected, listed)
           : EmptyState(
               text: '本日没有${scope == ScheduleScope.fresh ? '新番' : '跨季的番剧'}',
             );
@@ -455,11 +453,7 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   /// 在追 on a day without the user's shows: the next day that has one.
-  Widget _nothingWatched(
-    ScheduleWeek week,
-    int selected,
-    List<List<ScheduleSlot>> listed,
-  ) {
+  Widget _nothingWatched(int selected, List<List<ScheduleSlot>> listed) {
     final label = weekdayLabels[selected];
     for (var i = selected + 1; i < 7; i++) {
       final next = listed[i]

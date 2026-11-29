@@ -19,7 +19,8 @@ class SearchResults {
   });
   final SubjectQuery query;
   final List<Subject> items;
-  final int offset, total;
+  final int offset;
+  final int total;
   final bool hasMore;
   final String? error;
 
@@ -44,16 +45,21 @@ class DiscoveryController extends ChangeNotifier {
   DiscoveryController(this.catalog);
   final Catalog catalog;
 
-  List<Subject> trending = [], today = [];
+  List<Subject> trending = [];
+  List<Subject> today = [];
   String? todayDate;
-  bool trendingLoading = true, todayLoading = true;
-  String? trendingError, todayError;
+  bool trendingLoading = true;
+  bool todayLoading = true;
+  String? trendingError;
+  String? todayError;
   List<ScheduleDay> calendar = [];
   bool calendarLoading = false;
   String? calendarError;
   SearchResults search = const SearchResults();
   bool searching = false;
-  int _searchTicket = 0, _homeTicket = 0, _calendarTicket = 0;
+  int _searchTicket = 0;
+  int _homeTicket = 0;
+  int _calendarTicket = 0;
 
   /// Loads trending and today's schedule, showing cached values first, and
   /// returns a message when either failed. A newer load drops the results
@@ -78,7 +84,8 @@ class DiscoveryController extends ChangeNotifier {
       notifyListeners();
     }
 
-    var trendingFailed = false, todayFailed = false;
+    var trendingFailed = false;
+    var todayFailed = false;
     await Future.wait([
       catalog
           .trending(refresh: refresh, limit: 8, onCached: showTrending)
@@ -139,7 +146,7 @@ class DiscoveryController extends ChangeNotifier {
 
     try {
       show(await catalog.calendar(onCached: show));
-    } catch (e) {
+    } on Object catch (e) {
       if (ticket == _calendarTicket) calendarError = errorMessage(e);
     } finally {
       if (ticket == _calendarTicket) {
@@ -156,7 +163,8 @@ class DiscoveryController extends ChangeNotifier {
   ScheduleWeek? week;
   bool weekLoading = false;
   String? weekError;
-  int _weekTicket = 0, _weekRetries = 0;
+  int _weekTicket = 0;
+  int _weekRetries = 0;
   Timer? _weekRetry;
 
   /// The Monday, `yyyy-MM-dd`, of the week holding [date].
@@ -197,7 +205,7 @@ class DiscoveryController extends ChangeNotifier {
         // The API keeps a week missing details for a minute.
         _weekRetry = Timer(const Duration(seconds: 65), () => loadWeek(target));
       }
-    } catch (e) {
+    } on Object catch (e) {
       if (ticket == _weekTicket) weekError = errorMessage(e);
     } finally {
       if (ticket == _weekTicket) {
@@ -249,7 +257,7 @@ class DiscoveryController extends ChangeNotifier {
 
     try {
       show(await catalog.weekHeat(target, onCached: show));
-    } catch (e) {
+    } on Object catch (e) {
       if (ticket == _heatTicket) heatError = errorMessage(e);
     } finally {
       if (ticket == _heatTicket) {
@@ -306,7 +314,7 @@ class DiscoveryController extends ChangeNotifier {
     cancelSearch();
     search = value;
     notifyListeners();
-    if (reload) _loadSearchPage(value.requestOffset);
+    if (reload) unawaited(_loadSearchPage(value.requestOffset));
   }
 
   Future<void> _loadSearchPage(int offset) async {
@@ -331,7 +339,7 @@ class DiscoveryController extends ChangeNotifier {
 
     try {
       showPage(await catalog.search(query, offset: offset, onCached: showPage));
-    } catch (e) {
+    } on Object catch (e) {
       if (ticket == _searchTicket) {
         search = search.requesting(offset, error: errorMessage(e));
       }

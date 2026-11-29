@@ -110,7 +110,8 @@ double sourceMatchScore(
     final (text, season) = _normalize(title);
     final targetSeason = season ?? stated ?? 1;
     final targetBigrams = text.length < 2 ? null : _bigrams(text);
-    for (final (expectedText, expectedSeason, expectedBigrams) in expectedList) {
+    for (final (expectedText, expectedSeason, expectedBigrams)
+        in expectedList) {
       final double sim;
       if (expectedText == text) {
         sim = 1;
@@ -118,8 +119,7 @@ double sourceMatchScore(
         sim = 0;
       } else {
         var overlap = 0;
-        final (smaller, larger) =
-            expectedBigrams.length <= targetBigrams.length
+        final (smaller, larger) = expectedBigrams.length <= targetBigrams.length
             ? (expectedBigrams, targetBigrams)
             : (targetBigrams, expectedBigrams);
         for (final gram in smaller) {
@@ -243,7 +243,8 @@ Map<int, DownloadFile> episodeFiles(Subject subject, DownloadTask task) {
   }
   final episodes = subject.episodes.where((e) => !e.numberedApart);
   final season = _subjectSeason(subject);
-  final found = <int, DownloadFile>{}, claimed = <int>{};
+  final found = <int, DownloadFile>{};
+  final claimed = <int>{};
   for (final file in videos) {
     final info = describeResource(file.name);
     final number = info.episode;
@@ -317,8 +318,8 @@ bool siteMatches(
 /// Uploaders also disguise full episodes as `reaction`, so that word alone
 /// says nothing.
 final _notEpisode = RegExp(
-  r'NCOP|NCED|OST|原声|主题曲|片头曲|片尾曲|歌曲|音乐集|音轨|看完|解说|盘点|混剪|预告|教程|攻略|手办'
-  r'|有声|广播|真人版|白噪音|老外看',
+  'NCOP|NCED|OST|原声|主题曲|片头曲|片尾曲|歌曲|音乐集|音轨|看完|解说|盘点|混剪|预告|教程|攻略|手办'
+  '|有声|广播|真人版|白噪音|老外看',
   caseSensitive: false,
 );
 
@@ -380,7 +381,8 @@ int uploadNamesEpisode(String title, Episode episode) {
   final numbers = {episode.sort, ?episode.absolute};
   var other = false;
   for (final match in _uploadRange.allMatches(text)) {
-    final from = int.parse(match[1]!), to = int.parse(match[2]!);
+    final from = int.parse(match[1]!);
+    final to = int.parse(match[2]!);
     if (numbers.any((number) => number >= from && number <= to)) return 0;
     other = true;
   }
@@ -478,11 +480,11 @@ List<Episode?> uploadPartEpisodes(
 final _seasonPhrase = RegExp(
   r'第\s*[一二三四五六七八九十\d]+\s*[季期]|(?<![A-Z0-9])S\d{1,2}(?![0-9E])',
 );
-final _partSpecial = RegExp(r'(?<![A-Z])(?:SP|OVA|OAD)(?![A-Z])|特别篇|番外');
+final _partSpecial = RegExp('(?<![A-Z])(?:SP|OVA|OAD)(?![A-Z])|特别篇|番外');
 final _specialNumber = RegExp(
   r'(?:(?<![A-Z])(?:SP|OVA|OAD)|特别篇|番外)\s*(\d{1,3}(?:\.5)?)(?!\d)',
 );
-final _partExtra = RegExp(r'(?<![A-Z])(?:PV|NCOP|NCED)(?![A-Z])|预告');
+final _partExtra = RegExp('(?<![A-Z])(?:PV|NCOP|NCED)(?![A-Z])|预告');
 final _partRange = RegExp(
   r'\d{1,3}\s*[-–~～至到]\s*\d{1,3}\s*[集话]|全\s*\d{1,3}\s*[集话]',
 );

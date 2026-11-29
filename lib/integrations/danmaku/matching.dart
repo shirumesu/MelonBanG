@@ -5,9 +5,7 @@ import '../../domain/danmaku.dart';
 
 final _punctuation = RegExp(r'[\s\p{P}\p{S}]', unicode: true);
 final _episodePattern = RegExp(r'^(?:第\s*)?(\d+(?:\.\d+)?)(?:\s*[話话集])?$');
-final _numberToken = RegExp(
-  r'\d{1,9}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]',
-);
+final _numberToken = RegExp(r'\d{1,9}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]');
 final _rangeJoiner = RegExp(r'^\s*[-~～〜至到—–]\s*$');
 final _bracketed = RegExp(r'[\[【（(][^\]】）)]*[\]】）)]');
 final _seasonPattern = RegExp(
@@ -20,7 +18,7 @@ String normalizedTitle(String value) =>
       html.parseFragment(value).text ?? '',
     ).toLowerCase().replaceAll(_punctuation, '');
 
-String? positiveId(dynamic value) {
+String? positiveId(Object? value) {
   final id = int.tryParse('$value');
   return id != null && id > 0 ? '$id' : null;
 }
@@ -116,7 +114,7 @@ DanmakuMode? danmakuMode(int value) => switch (value) {
 
 /// Mandarin, Cantonese and other dubs, which platforms list as their own
 /// series and are not the catalogue's.
-final dubbedTitle = RegExp(r'普通话|国语|粤语|中配|配音版');
+final dubbedTitle = RegExp('普通话|国语|粤语|中配|配音版');
 
 /// Parts 0 to [count] − 1 of an episode's comments, [width] at a time, in
 /// order. A failed part is left out, so one lost file does not cost the
@@ -137,7 +135,7 @@ Future<List<T>> fetchParts<T>(
           try {
             results[index] = await part(index);
             done[index] = true;
-          } catch (error, stack) {
+          } on Object catch (error, stack) {
             failure = error;
             trace = stack;
           }

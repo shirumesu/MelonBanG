@@ -1,6 +1,6 @@
 import '../../domain/catalog.dart';
 
-const collectionLabels = {
+const Map<CollectionStatus, String> collectionLabels = {
   CollectionStatus.watching: '在看',
   CollectionStatus.wish: '想看',
   CollectionStatus.completed: '看过',

@@ -257,7 +257,7 @@ class _BurstState extends State<_Burst> with SingleTickerProviderStateMixin {
     vsync: this,
     duration: const Duration(milliseconds: 1000),
   );
-  static const _colours = [
+  static const List<Color> _colours = [
     mint,
     gold,
     coral,
@@ -331,7 +331,7 @@ class _TitleBar extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _WindowButton(
+          const _WindowButton(
             tooltip: '最小化',
             icon: Icons.remove,
             onPressed: minimize,
@@ -490,7 +490,8 @@ class SetupButton extends StatefulWidget {
 }
 
 class _SetupButtonState extends State<SetupButton> {
-  bool _hovered = false, _pressed = false;
+  bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {

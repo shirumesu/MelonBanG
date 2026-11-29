@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/notices.dart';
 import '../../domain/play_candidate.dart';
-import '../../domain/transfer.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
+import '../../domain/transfer.dart';
 import '../core/action_feedback.dart';
-import '../core/external_link.dart';
 import '../core/byte_units.dart';
+import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
@@ -18,7 +18,7 @@ import 'resource_labels.dart';
 /// them.
 double _downloadWidth({required bool labelled}) => labelled ? 84 : 36;
 double _playWidth({required bool labelled}) => labelled ? 76 : 36;
-const _actionGap = Gap.sm;
+const double _actionGap = Gap.sm;
 
 /// A compact action of a result row: an icon, and a label when wide.
 class _ResourceAction extends StatelessWidget {
@@ -35,7 +35,8 @@ class _ResourceAction extends StatelessWidget {
   final String? label;
   final String tooltip;
   final double width;
-  final Color background, foreground;
+  final Color background;
+  final Color foreground;
   final VoidCallback? onTap;
 
   @override
@@ -102,7 +103,9 @@ class ResourceDownloadButton extends StatelessWidget {
     this.showLabel = false,
   });
   final VoidCallback onPressed;
-  final bool adding, failed, showLabel;
+  final bool adding;
+  final bool failed;
+  final bool showLabel;
 
   /// The task this button added, while it exists.
   final DownloadTask? task;
@@ -186,7 +189,9 @@ class ResourcePlayButton extends StatelessWidget {
     this.showLabel = false,
   });
   final VoidCallback? onPressed;
-  final bool instant, playing, showLabel;
+  final bool instant;
+  final bool playing;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) =>
@@ -229,7 +234,9 @@ class ResourceBatchButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   /// Every episode was added from here; [loading] reads the entries first.
-  final bool added, loading, showLabel;
+  final bool added;
+  final bool loading;
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) =>
@@ -276,8 +283,8 @@ class ResourceSearchStatus extends StatelessWidget {
   const ResourceSearchStatus({
     super.key,
     required this.providers,
-    this.cloud,
     required this.settled,
+    this.cloud,
   });
   final List<SourceProgress> providers;
   final SourceProgress? cloud;
@@ -299,9 +306,10 @@ class ResourceSearchStatus extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        waiting
-            ? const LinearProgressIndicator(minHeight: 2)
-            : const SizedBox(height: 2),
+        if (waiting)
+          const LinearProgressIndicator(minHeight: 2)
+        else
+          const SizedBox(height: 2),
         const SizedBox(height: Gap.sm),
         Text(
           starting
@@ -352,7 +360,9 @@ class ResourceResultRow extends StatelessWidget {
   });
   final PlayCandidate candidate;
   final ResourceTitleInfo info;
-  final bool expanded, recommended, playing;
+  final bool expanded;
+  final bool recommended;
+  final bool playing;
   final VoidCallback onExpand;
 
   /// Annotations beside the title's own, such as 上次选择.
@@ -388,7 +398,7 @@ class ResourceResultRow extends StatelessWidget {
     final detailUrl = switch (candidate.target) {
       ReleaseTarget(candidate: ReleaseCandidate(:final release)) =>
         release.detailUrl,
-      _ => null,
+      DownloadTarget() || OnlineTarget() => null,
     };
     final episodeLabel = info.episodeLabel;
     return _ResourceRowFrame(
@@ -470,7 +480,6 @@ class _ResourceRowFrame extends StatelessWidget {
     required this.recommended,
     required this.kind,
     required this.span,
-    this.spanConflict = false,
     required this.labels,
     required this.notes,
     required this.warnings,
@@ -478,17 +487,29 @@ class _ResourceRowFrame extends StatelessWidget {
     required this.size,
     required this.date,
     required this.source,
-    this.details = const [],
     required this.actions,
+    this.spanConflict = false,
+    this.details = const [],
   });
-  final String title, expandTooltip, kind, group, size, date, source;
-  final bool wrapTitle, expanded, recommended, spanConflict;
+  final String title;
+  final String expandTooltip;
+  final String kind;
+  final String group;
+  final String size;
+  final String date;
+  final String source;
+  final bool wrapTitle;
+  final bool expanded;
+  final bool recommended;
+  final bool spanConflict;
   final VoidCallback onExpand;
 
   /// The episodes the row covers, highlighted; in error colours when they
   /// contradict the title.
   final String? span;
-  final List<String> labels, notes, warnings;
+  final List<String> labels;
+  final List<String> notes;
+  final List<String> warnings;
 
   /// Shown under the tags.
   final List<Widget> details;
@@ -661,7 +682,8 @@ class _OriginalTitle extends StatelessWidget {
     required this.detailUrl,
     required this.padding,
   });
-  final String? title, detailUrl;
+  final String? title;
+  final String? detailUrl;
   final EdgeInsets padding;
 
   @override
@@ -764,7 +786,10 @@ class ResourceSeriesRow extends StatelessWidget {
   /// and tags.
   final PlayCandidate candidate;
   final ResourceTitleInfo info;
-  final String title, group, size, date;
+  final String title;
+  final String group;
+  final String size;
+  final String date;
 
   /// The episodes it covers, once known.
   final String? coverage;
@@ -772,9 +797,11 @@ class ResourceSeriesRow extends StatelessWidget {
   /// The tags, when not [info]'s own: a series in several subtitle
   /// versions names each.
   final List<String>? labels;
-  final bool expanded, recommended;
+  final bool expanded;
+  final bool recommended;
   final VoidCallback onExpand;
-  final List<String> notes, warnings;
+  final List<String> notes;
+  final List<String> warnings;
 
   /// The batch download button, given whether the row is wide.
   final Widget Function(bool wide)? action;
@@ -849,14 +876,19 @@ class ResourceEpisodeRow extends StatelessWidget {
     this.error,
   });
   final String label;
-  final bool wide, expanded;
+  final bool wide;
+  final bool expanded;
 
   /// The original title and release page, shown when expanded.
-  final String? title, detailUrl;
+  final String? title;
+  final String? detailUrl;
   final VoidCallback? onExpand;
-  final List<String> notes, warnings;
-  final String size, date;
-  final Widget? download, play;
+  final List<String> notes;
+  final List<String> warnings;
+  final String size;
+  final String date;
+  final Widget? download;
+  final Widget? play;
   final String? error;
 
   @override

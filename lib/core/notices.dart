@@ -162,6 +162,8 @@ class Notices extends ChangeNotifier {
   }
 
   /// Set while the window cannot be seen: minimized or hidden to the tray.
+  bool get away => _away;
+
   set away(bool value) {
     if (_away == value) return;
     _away = value;

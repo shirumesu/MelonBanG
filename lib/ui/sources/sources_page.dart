@@ -55,7 +55,8 @@ class SourcesPage extends StatefulWidget {
 
 class _SourcesPageState extends State<SourcesPage> {
   final _update = ActionFeedback();
-  var _search = ActionFeedback(), _resolve = ActionFeedback();
+  var _search = ActionFeedback();
+  var _resolve = ActionFeedback();
   final _query = TextEditingController();
   String? _selected;
   bool _narrowDetail = false;
@@ -75,7 +76,7 @@ class _SourcesPageState extends State<SourcesPage> {
 
   /// Folded groups; all start folded, keeping a list of several sources of
   /// each kind short.
-  final _folded = {..._Kind.values};
+  final Set<_Kind> _folded = {..._Kind.values};
   SourceRegistry get registry => widget.registry;
   DanmakuController get danmaku => widget.danmaku;
 
@@ -146,7 +147,12 @@ class _SourcesPageState extends State<SourcesPage> {
   void initState() {
     super.initState();
     // A failed refresh shows as the registry's updateIssue under the title.
-    unawaited(registry.refreshRules().catchError((Object _) {}));
+    unawaited(
+      registry.refreshRules().catchError((Object _) {
+        // Error is reported via registry.updateIssue.
+        return;
+      }),
+    );
   }
 
   @override
@@ -199,53 +205,59 @@ class _SourcesPageState extends State<SourcesPage> {
   void _torrentSearch(String id) {
     if (_search.busy) return;
     final generation = ++_generation;
-    _search.run(() async {
-      final query = _query.text.trim();
-      if (query.isEmpty) return '请输入关键词';
-      final rows = await registry.searchTorrents(id, query);
-      if (mounted && generation == _generation) {
-        setState(() => _releases = rows);
-      }
-      return null;
-    });
+    unawaited(
+      _search.run(() async {
+        final query = _query.text.trim();
+        if (query.isEmpty) return '请输入关键词';
+        final rows = await registry.searchTorrents(id, query);
+        if (mounted && generation == _generation) {
+          setState(() => _releases = rows);
+        }
+        return null;
+      }),
+    );
   }
 
   void _manualSearch(String id) {
     if (_search.busy) return;
     final generation = ++_generation;
-    _search.run(() async {
-      final query = _query.text.trim();
-      if (query.isEmpty) return '请输入番名';
-      final rows = await registry.searchSubjects(id, [query], refresh: true);
-      if (mounted && generation == _generation) {
-        setState(() {
-          _searched = true;
-          _subjects = rows;
-          _subject = null;
-          _episodes = [];
-          _episode = null;
-          _resolved = null;
-        });
-      }
-      return null;
-    });
+    unawaited(
+      _search.run(() async {
+        final query = _query.text.trim();
+        if (query.isEmpty) return '请输入番名';
+        final rows = await registry.searchSubjects(id, [query], refresh: true);
+        if (mounted && generation == _generation) {
+          setState(() {
+            _searched = true;
+            _subjects = rows;
+            _subject = null;
+            _episodes = [];
+            _episode = null;
+            _resolved = null;
+          });
+        }
+        return null;
+      }),
+    );
   }
 
   void _loadEpisodes(String id, SourceSubject site) {
     if (_search.busy) return;
     final generation = ++_generation;
-    _search.run(() async {
-      final rows = await registry.episodes(id, site);
-      if (mounted && generation == _generation) {
-        setState(() {
-          _subject = site;
-          _episodes = rows;
-          _episode = null;
-          _resolved = null;
-        });
-      }
-      return null;
-    });
+    unawaited(
+      _search.run(() async {
+        final rows = await registry.episodes(id, site);
+        if (mounted && generation == _generation) {
+          setState(() {
+            _subject = site;
+            _episodes = rows;
+            _episode = null;
+            _resolved = null;
+          });
+        }
+        return null;
+      }),
+    );
   }
 
   void _resolveEpisode(SourceEpisode episode) {
@@ -255,13 +267,15 @@ class _SourcesPageState extends State<SourcesPage> {
       _episode = episode;
       _resolved = null;
     });
-    _resolve.run(() async {
-      final value = await registry.resolve(episode.ref);
-      if (mounted && generation == _generation) {
-        setState(() => _resolved = value);
-      }
-      return null;
-    });
+    unawaited(
+      _resolve.run(() async {
+        final value = await registry.resolve(episode.ref);
+        if (mounted && generation == _generation) {
+          setState(() => _resolved = value);
+        }
+        return null;
+      }),
+    );
   }
 
   @override
@@ -560,7 +574,6 @@ class _SourcesPageState extends State<SourcesPage> {
       final target? => '${target.url.scheme}://${target.url.host}',
       null => '',
     };
-    final sender = provider is DanmakuSender;
     final quota = danmaku.quota;
     return ListView(
       key: PageStorageKey('data-source:${entry.id}'),
@@ -596,14 +609,14 @@ class _SourcesPageState extends State<SourcesPage> {
           const SectionTitle(title: '账户', top: Gap.lg),
           _bilibiliAccount(),
         ],
-        if (sender) ...[
+        if (provider case final DanmakuSender sender) ...[
           const SectionTitle(title: '发送', top: Gap.lg),
           MelonPanel(
             padding: const EdgeInsets.symmetric(
               horizontal: Gap.lg,
               vertical: Gap.md,
             ),
-            child: Text(switch ((provider as DanmakuSender).unavailable) {
+            child: Text(switch (sender.unavailable) {
               final reason? => reason,
               null when quota != null =>
                 '今天还能发送 ${quota.remaining} 条，共 ${quota.limit} 条',
@@ -987,15 +1000,16 @@ final class _Entry {
     this.name,
     this.kind, {
     required this.status,
-    this.tone,
     required this.enabled,
     required this.onToggle,
     required this.probe,
+    this.tone,
     this.problem = false,
     this.instance,
     this.danmaku,
   });
-  final String id, name;
+  final String id;
+  final String name;
   final _Kind kind;
   final String status;
 

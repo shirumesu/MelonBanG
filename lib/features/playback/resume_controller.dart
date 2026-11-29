@@ -40,9 +40,11 @@ class ResumeController extends ChangeNotifier {
 
   /// Pulls Bangumi progress of the recently played subjects; the tracking
   /// change it reports refreshes the resume points.
-  Future<void> pull() async => tracking.refreshProgress({
-    for (final item in await library.recent()) item.subject.id,
-  });
+  Future<void> pull() async {
+    await tracking.refreshProgress({
+      for (final item in await library.recent()) item.subject.id,
+    });
+  }
 
   /// Where [subjectId] was left, without making it the subject [resumeOf]
   /// and [playableOf] answer for.
@@ -110,7 +112,7 @@ class ResumeController extends ChangeNotifier {
         detail = await tracking.withProgress(
           await library.catalog.subject(id, forPlayback: true),
         );
-      } catch (_) {
+      } on Object catch (_) {
         continue;
       }
       final playable = await library.playableEpisodes(id);

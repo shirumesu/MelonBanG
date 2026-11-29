@@ -34,7 +34,8 @@ class _Watch {
     final marked = episodes.any((e) => e.watched);
     final counted = item.watchedEpisodes ?? 0;
     watched = [
-      for (final (i, e) in episodes.indexed) marked ? e.watched : i < counted,
+      for (final (i, e) in episodes.indexed)
+        if (marked) e.watched else i < counted,
     ];
     aired = [for (final e in episodes) episodeAired(e, airings)];
     // The one after the furthest watched: a gap before it is more often
@@ -67,7 +68,8 @@ class _Watch {
   late final List<Episode> episodes = [
     ...?detail?.episodes.where((e) => e.main),
   ];
-  late final List<bool> watched, aired;
+  late final List<bool> watched;
+  late final List<bool> aired;
   late final int nextIndex;
 
   /// When the next episode airs, while it has not.
@@ -184,7 +186,8 @@ class ContinueSection extends StatefulWidget {
   final Set<int> airingToday;
   final ValueChanged<Subject> onOpenSubject;
   final void Function(Subject subject, Episode episode) onPlayEpisode;
-  final VoidCallback onExplore, onOpenTracking;
+  final VoidCallback onExplore;
+  final VoidCallback onOpenTracking;
 
   @override
   State<ContinueSection> createState() => _ContinueSectionState();
@@ -947,7 +950,8 @@ class _EpisodeStrip extends StatelessWidget {
     // Watched episodes only: a part played of one further on would stand
     // alone as a stray mark; the episode list shows it.
     final fills = _Fills([
-      for (final watched in watch.watched) watched ? 1 : 0,
+      for (final watched in watch.watched)
+        if (watched) 1 else 0,
     ]);
     return TweenAnimationBuilder<_Fills>(
       tween: _FillsTween(end: fills),
@@ -968,6 +972,7 @@ class _EpisodeStrip extends StatelessWidget {
 }
 
 /// How much of each episode is watched, from 0 to 1.
+@immutable
 class _Fills {
   const _Fills(this.values);
   final List<double> values;
@@ -985,7 +990,8 @@ class _FillsTween extends Tween<_Fills> {
 
   @override
   _Fills lerp(double t) {
-    final from = begin!.values, to = end!.values;
+    final from = begin!.values;
+    final to = end!.values;
     // A changed episode list has nothing to move from.
     if (from.length != to.length) return end!;
     return _Fills([
@@ -1004,7 +1010,9 @@ class _StripPainter extends CustomPainter {
   });
   final List<double> fills;
   final List<bool> aired;
-  final Color watchedColor, airedColor, pendingColor;
+  final Color watchedColor;
+  final Color airedColor;
+  final Color pendingColor;
 
   @override
   void paint(Canvas canvas, Size size) {

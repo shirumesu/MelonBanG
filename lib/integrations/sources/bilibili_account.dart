@@ -36,7 +36,8 @@ class BilibiliAccount extends ChangeNotifier {
 
   /// The account's name, and its membership: whether 大会员 is active and
   /// what Bilibili calls it (年度大会员).
-  String? name, membership;
+  String? name;
+  String? membership;
   bool vip = false;
 
   /// Why the account signed out by itself.
@@ -70,7 +71,7 @@ class BilibiliAccount extends ChangeNotifier {
           vip = value['vip'] == true;
         }
       }
-    } catch (_) {
+    } on Object catch (_) {
       // An unreadable sign-in counts as none.
     }
     if (signedIn) unawaited(refresh());
@@ -207,7 +208,7 @@ class BilibiliAccount extends ChangeNotifier {
         body: {'biliCSRF': csrf},
         headers: {...headers, 'Cookie': cookie},
       );
-    } catch (_) {
+    } on Object catch (_) {
       // Signed out here all the same; Bilibili ends it in time.
     }
   }

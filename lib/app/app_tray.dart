@@ -6,7 +6,9 @@ import 'package:tray_manager/tray_manager.dart' as tray;
 /// with a way back to the window, to check them now, and to quit.
 class AppTray {
   AppTray({required this.onOpen, required this.onCheck, required this.onQuit});
-  final void Function() onOpen, onCheck, onQuit;
+  final void Function() onOpen;
+  final void Function() onCheck;
+  final void Function() onQuit;
   tray.TrayIcon? _icon;
   String? _signature;
 
@@ -108,12 +110,11 @@ class AppTray {
             : tray.ContextMenuTrigger.clicked,
       )
       ..addListener((event) {
-        switch (event) {
-          case tray.TrayIconClickedEvent() when Platform.isWindows:
-            onOpen();
-          case tray.TrayIconRightClickedEvent() when Platform.isMacOS:
-            icon.openContextMenu();
-          default:
+        if (event is tray.TrayIconClickedEvent && Platform.isWindows) {
+          onOpen();
+        } else if (event is tray.TrayIconRightClickedEvent &&
+            Platform.isMacOS) {
+          icon.openContextMenu();
         }
       })
       ..setVisible(true);

@@ -45,7 +45,8 @@ class OnlineDownloads implements OnlineTransfer {
   final _tasks = <String, Json>{};
   late final _saved = TaskRecords(store, 'online_downloads', directory);
   final _received = <String, int>{};
-  Future<void>? _worker, _closing;
+  Future<void>? _worker;
+  Future<void>? _closing;
   String? _runningId;
   Completer<void>? _halt;
   Timer? _ticker;
@@ -58,8 +59,7 @@ class OnlineDownloads implements OnlineTransfer {
     for (final task in await _saved.restore()) {
       // A file deleted outside the app is fetched again.
       for (final file in _files(task)) {
-        if (file['complete'] == true &&
-            !await File('${file['path']}').exists()) {
+        if (file['complete'] == true && !File('${file['path']}').existsSync()) {
           file['complete'] = false;
           file['progress'] = 0.0;
           task['complete'] = false;
@@ -135,7 +135,7 @@ class OnlineDownloads implements OnlineTransfer {
 
   bool _active(Json task) =>
       !_closed &&
-      identical(_tasks[task['id']], task) &&
+      identical(_tasks['${task['id']}'], task) &&
       task['manualPaused'] != true;
 
   void _schedule() {
@@ -185,7 +185,7 @@ class OnlineDownloads implements OnlineTransfer {
       task['status'] = 'completed';
       task['downloadSpeedBytesPerSecond'] = 0;
       await _persist(task);
-    } catch (error) {
+    } on Object catch (error) {
       if (!_active(task)) return;
       task['status'] = 'failed';
       task['errorMessage'] = errorMessage(error);
@@ -206,7 +206,7 @@ class OnlineDownloads implements OnlineTransfer {
     if (_closed) return;
     var changed = false;
     for (final task in _tasks.values) {
-      final speed = _received[task['id']] ?? 0;
+      final speed = _received['${task['id']}'] ?? 0;
       if (task['downloadSpeedBytesPerSecond'] != speed) {
         task['downloadSpeedBytesPerSecond'] = speed;
         changed = true;
@@ -243,7 +243,8 @@ class OnlineDownloads implements OnlineTransfer {
       }
       task['progress'] = progress;
     } else {
-      var total = 0, bytes = 0;
+      var total = 0;
+      var bytes = 0;
       for (final file in files) {
         final size = number(file['size']).toInt();
         final have = file['complete'] == true
@@ -351,7 +352,9 @@ class OnlineDownloads implements OnlineTransfer {
   }
 
   @override
-  void releaseStreamsExcept(int? keep) {}
+  void releaseStreamsExcept(int? keep) {
+    return;
+  }
 
   @override
   List<(int, int)>? streamedRanges(int streamId) => null;
@@ -453,9 +456,7 @@ class _Job {
         } else {
           await _refreshing;
         }
-      } on StateError {
-        rethrow;
-      } catch (error) {
+      } on Exception {
         if (!active || ++failures > 4) rethrow;
         await Future<void>.delayed(Duration(seconds: failures));
       }
@@ -573,24 +574,22 @@ class _Job {
         for (final index in task['segmentsDone'] as List? ?? const [])
           index as int,
     };
-    if (!same && await folder.exists()) {
+    if (!same && folder.existsSync()) {
       await folder.delete(recursive: true);
     }
     await folder.create(recursive: true);
     var bytes = 0;
     for (final index in done.toList()) {
       final file = File(segment(index));
-      if (await file.exists()) {
+      if (file.existsSync()) {
         bytes += await file.length();
       } else {
         done.remove(index);
       }
     }
     final extension = initial.map == null ? '.ts' : '.mp4';
-    if (transfer._files(task).firstOrNull?['name'] case final String name
-        when name.endsWith(extension)) {
-      // Kept from an earlier run of the same stream.
-    } else {
+    final existingName = transfer._files(task).firstOrNull?['name'];
+    if (existingName is! String || !existingName.endsWith(extension)) {
       task['files'] = <Json>[_file('0', _name(extension), 'video')];
     }
     // Appended to as segments arrive; each save copies it.
@@ -602,7 +601,7 @@ class _Job {
       ..['segmentBytes'] = bytes;
     await transfer._persist(task);
     final initPath = p.join(folder.path, 'init.seg');
-    if (initial.map != null && !await File(initPath).exists()) {
+    if (initial.map != null && !File(initPath).existsSync()) {
       final data = await _retry(() => _bytes(media!.map!));
       await File(initPath).writeAsBytes(data);
     }
@@ -631,7 +630,7 @@ class _Job {
           finished.add(index);
           bytes += data.length;
           task['segmentBytes'] = bytes;
-        } catch (error, stack) {
+        } on Object catch (error, stack) {
           if (!active) return;
           failure ??= error;
           failureStack ??= stack;
@@ -670,7 +669,7 @@ class _Job {
             return key;
           })
           .onError<Object>((error, stack) {
-            _keys.remove(uri);
+            unawaited(_keys.remove(uri));
             Error.throwWithStackTrace(error, stack);
           });
 
@@ -717,7 +716,7 @@ class _Job {
 
   Future<void> _fetchFile(Json file, String url) async {
     final part = File('${file['path']}.part');
-    var offset = await part.exists() ? await part.length() : 0;
+    var offset = part.existsSync() ? await part.length() : 0;
     final known = number(file['size']).toInt();
     // A part file holding the whole file, as when renaming it failed, is
     // only renamed: a range past its end would be refused.
@@ -805,9 +804,10 @@ class _Media {
   /// even when it has as many.
   final String layout;
 
-  static _Media parse(String text) {
+  factory _Media.parse(String text) {
     var sequence = 0;
-    Uri? key, map;
+    Uri? key;
+    Uri? map;
     Uint8List? iv;
     final segments = <_Segment>[];
     final durations = <String>[];
@@ -860,7 +860,7 @@ class _Media {
 
   static Map<String, String> _attributes(String value) => {
     for (final match in RegExp(
-      r'([A-Z0-9-]+)=("[^"]*"|[^,]*)',
+      '([A-Z0-9-]+)=("[^"]*"|[^,]*)',
     ).allMatches(value))
       match[1]!: match[2]!.replaceAll('"', ''),
   };

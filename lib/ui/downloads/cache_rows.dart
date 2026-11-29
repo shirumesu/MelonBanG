@@ -11,7 +11,7 @@ import 'download_labels.dart';
 import 'download_task_widgets.dart';
 
 /// Where the rows of a show sit inside its panel.
-final _rowRadius = insetRadius(panelBorderRadius, Gap.sm);
+final BorderRadius _rowRadius = insetRadius(panelBorderRadius, Gap.sm);
 
 /// The ground of a cache row: tinted while picked, a click picks it and a
 /// secondary click opens its menu; without [onTap] it cannot be picked.
@@ -97,7 +97,7 @@ class CacheTaskRow extends StatelessWidget {
         units.format(task.totalBytes),
     ].join('  ');
     final issues = [
-      if ((task.errorMessage ?? task.persistenceError) case final issue?)
+      if (task.errorMessage ?? task.persistenceError case final issue?)
         InlineIssue(issue),
       if (stalledHint(task) case final hint?)
         InlineIssue(hint, tone: NoticeTone.warning),

@@ -150,7 +150,8 @@ class _SubjectDetail extends StatefulWidget {
   final Future<void> Function(CollectionChange) onSaveCollection;
   final Future<void> Function(List<int>, EpisodeStatus) onSaveEpisodes;
   final ValueChanged<Episode?> onFindResources;
-  final ValueChanged<Episode> onPlayEpisode, onOpenEpisode;
+  final ValueChanged<Episode> onPlayEpisode;
+  final ValueChanged<Episode> onOpenEpisode;
   final ValueChanged<Subject> onOpenSubject;
   final ValueChanged<SubjectQuery> onSearch;
 
@@ -162,7 +163,9 @@ class _SubjectDetail extends StatefulWidget {
 
 class _SubjectDetailState extends State<_SubjectDetail> {
   CollectionStatus? _selectedStatus;
-  String? _feedback, _collectionError, _nudge;
+  String? _feedback;
+  String? _collectionError;
+  String? _nudge;
 
   /// Fields that restore the collection before the last quick edit.
   CollectionChange? _undo;
@@ -171,13 +174,18 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   int _completeOffer = 0;
   int _nudges = 0;
   bool _savingCollection = false;
-  bool _summaryExpanded = false, _infoExpanded = false, _tagsExpanded = false;
+  bool _summaryExpanded = false;
+  bool _infoExpanded = false;
+  bool _tagsExpanded = false;
 
   /// Wide layout: 我的收藏 and 收藏统计 stacked, which the main panel matches,
   /// and the summary's room there, both as last laid out.
-  double? _sideHeight, _summaryRoom;
-  final _sideKey = GlobalKey(), _summaryKey = GlobalKey();
-  final _heroTopKey = GlobalKey(), _heroBottomKey = GlobalKey();
+  double? _sideHeight;
+  double? _summaryRoom;
+  final GlobalKey<State<StatefulWidget>> _sideKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _summaryKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _heroTopKey = GlobalKey();
+  final GlobalKey<State<StatefulWidget>> _heroBottomKey = GlobalKey();
   bool _fitScheduled = false;
   Timer? _feedbackTimer;
   final _episodeOverrides = <int, EpisodeStatus>{};
@@ -252,7 +260,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     if (at == null) return;
     final wait = at.difference(DateTime.now());
     // Long waits check again daily rather than holding a far timer.
-    final day = const Duration(days: 1);
+    const day = Duration(days: 1);
     _releaseTimer = Timer(wait < day ? wait : day, () {
       if (mounted) setState(() => _releaseAt = null);
     });
@@ -299,7 +307,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         }
       });
       return true;
-    } catch (error) {
+    } on Object catch (error) {
       if (!mounted || widget.subject?.id != subjectId) return false;
       setState(() {
         _selectedStatus = previousStatus;
@@ -374,8 +382,9 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       _nudgeStatus('选择收藏状态后可加标签');
       return null;
     }
+    final List<String> normalized;
     try {
-      tags = normalizeCollectionTags(tags);
+      normalized = normalizeCollectionTags(tags);
     } on FormatException catch (error) {
       return error.message;
     }
@@ -383,7 +392,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     if (_savingCollection) return '正在保存上一项修改，请稍后再添加';
     final previous = _tags;
     final saved = await _saveFields(
-      CollectionChange(tags: tags),
+      CollectionChange(tags: normalized),
       label: '已保存标签',
       undo: CollectionChange(tags: previous),
     );
@@ -419,7 +428,12 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     }
     if (await _saveFields(mutation, label: '已保存收藏')) {
       CollectionDrafts.clear(key);
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {
+          // Rebuild to update the draft badge after clearing the draft.
+          return;
+        });
+      }
     }
   }
 
@@ -446,7 +460,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         throw StateError('需要先加入收藏');
       }
       await widget.onSaveEpisodes(ids, status);
-    } catch (error) {
+    } on Object catch (error) {
       if (mounted && widget.subject?.id == subjectId) {
         _episodeError = '标记失败：${errorMessage(error)}';
       }
@@ -1202,7 +1216,9 @@ class _SubjectDetailState extends State<_SubjectDetail> {
               const Spacer(),
               if (widget.signedIn)
                 TextButton.icon(
-                  onPressed: _savingCollection ? null : () => _openDrawer(),
+                  onPressed: _savingCollection
+                      ? null
+                      : () => unawaited(_openDrawer()),
                   icon: const Icon(Icons.edit_outlined, size: 17),
                   label: const Text('编辑'),
                 ),
@@ -1373,7 +1389,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     return Semantics(
       liveRegion: true,
       child: AnimatedSize(
-        duration: motionDuration(context, 180),
+        duration: motionDuration(context),
         alignment: Alignment.topLeft,
         child: content == null
             ? const SizedBox(width: double.infinity)

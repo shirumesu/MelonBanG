@@ -1,9 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
-import 'package:ffi/ffi.dart';
 import 'package:crypto/crypto.dart';
+import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -33,18 +34,25 @@ class CachedCredentials implements Credentials {
   final _values = <String, String?>{};
   final _pending = <String, Future<void>>{};
 
+  Future<void> _settle(Future<void> future) async {
+    try {
+      await future;
+    } on Object catch (_) {
+      // Caller receives errors on [future].
+    }
+  }
+
   Future<T> _serial<T>(String key, Future<T> Function() operation) {
     final previous = _pending[key] ?? Future<void>.value();
     final result = previous.then((_) => operation());
     // The caller gets [result]'s error; the chain only waits for it.
-    final settled = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
+    final settled = _settle(result);
     _pending[key] = settled;
-    settled.then((_) {
-      if (identical(_pending[key], settled)) _pending.remove(key);
-    });
+    unawaited(
+      settled.then((_) {
+        if (identical(_pending[key], settled)) unawaited(_pending.remove(key));
+      }),
+    );
     return result;
   }
 
@@ -86,14 +94,17 @@ class KeyringCredentials implements Credentials {
         'key': key,
         'allowInteraction': allowInteraction,
       });
-    } on PlatformException catch (e) {
+    } on PlatformException catch (e, stackTrace) {
       // macOS -25308: the keychain may not ask now. Without a prompt, -25293
       // (authorization failed) and Linux `secret` (keyring locked or no
       // Secret Service) also wait for an unlock instead of failing startup.
       if (e.code == 'keychain_-25308' ||
           (!allowInteraction &&
               (e.code == 'keychain_-25293' || e.code == 'secret'))) {
-        throw const CredentialInteractionRequired();
+        Error.throwWithStackTrace(
+          const CredentialInteractionRequired(),
+          stackTrace,
+        );
       }
       rethrow;
     }
@@ -152,7 +163,7 @@ class WindowsCredentials implements Credentials {
     input.ref.data.asTypedList(bytes.length).setAll(0, bytes);
     try {
       if (call(input, nullptr, nullptr, nullptr, nullptr, 1, output) == 0) {
-        throw StateError('Windows 凭据加密操作失败');
+        throw const _WindowsCredentialException();
       }
       return Uint8List.fromList(output.ref.data.asTypedList(output.ref.length));
     } finally {
@@ -168,10 +179,10 @@ class WindowsCredentials implements Credentials {
   @override
   Future<String?> read(String key, {bool allowInteraction = true}) async {
     final file = _file(key);
-    if (!await file.exists()) return null;
+    if (!file.existsSync()) return null;
     try {
       return utf8.decode(_crypt(await file.readAsBytes(), true));
-    } on StateError {
+    } on _WindowsCredentialException {
       // Encrypted by another Windows user or installation, as when the data
       // folder was restored elsewhere: it can never be read, so it counts as
       // signed out until the next sign-in replaces it.
@@ -187,7 +198,7 @@ class WindowsCredentials implements Credentials {
   Future<void> write(String key, String? value) async {
     final file = _file(key);
     if (value == null) {
-      if (await file.exists()) await file.delete();
+      if (file.existsSync()) await file.delete();
       return;
     }
     await file.parent.create(recursive: true);
@@ -198,4 +209,10 @@ class WindowsCredentials implements Credentials {
     );
     await pending.rename(file.path);
   }
+}
+
+class _WindowsCredentialException implements Exception {
+  const _WindowsCredentialException();
+  @override
+  String toString() => 'Windows 凭据加密操作失败';
 }

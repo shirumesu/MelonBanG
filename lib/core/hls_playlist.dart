@@ -12,8 +12,9 @@ Future<(String, Uri)> fetchPlaylist(
   bool filter = false,
   RequestCancellation? cancel,
 }) async {
+  var current = uri;
   for (var depth = 0; depth < 4; depth++) {
-    final response = await api.send(uri, headers: headers, cancel: cancel);
+    final response = await api.send(current, headers: headers, cancel: cancel);
     final text = utf8.decode(response.bodyBytes);
     if (!text.trimLeft().startsWith('#EXTM3U')) {
       throw StateError('站点没有返回有效 m3u8');
@@ -24,13 +25,13 @@ Future<(String, Uri)> fetchPlaylist(
           .where((line) => line.trim().isNotEmpty && !line.startsWith('#'))
           .firstOrNull;
       if (next == null) throw StateError('主清单没有播放线路');
-      uri = uri.resolve(next.trim());
+      current = current.resolve(next.trim());
       continue;
     }
     final rendered = filter
-        ? _filterPlaylist(text, uri)
-        : _absolutePlaylist(text, uri);
-    return (rendered, uri);
+        ? _filterPlaylist(text, current)
+        : _absolutePlaylist(text, current);
+    return (rendered, current);
   }
   throw StateError('m3u8 清单嵌套层数过多');
 }

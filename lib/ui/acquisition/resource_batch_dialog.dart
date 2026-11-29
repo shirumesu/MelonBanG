@@ -66,7 +66,9 @@ class _BatchDialog extends StatefulWidget {
     required this.version,
     required this.cached,
   });
-  final String title, source, version;
+  final String title;
+  final String source;
+  final String version;
   final List<Episode> episodes;
   final Map<String, BatchVersion> versions;
 
@@ -156,8 +158,8 @@ class _BatchDialogState extends State<_BatchDialog> {
     for (final part in parts) {
       final match = _range.firstMatch(part);
       if (match == null) continue;
-      final a = double.parse(match[1]!),
-          b = double.parse(match[2] ?? match[1]!);
+      final a = double.parse(match[1]!);
+      final b = double.parse(match[2] ?? match[1]!);
       for (final episode in choices) {
         if (episode.sort >= math.min(a, b) && episode.sort <= math.max(a, b)) {
           ids.add(episode.id);
@@ -247,17 +249,18 @@ class _BatchDialogState extends State<_BatchDialog> {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  added
-                      ? Icon(Icons.check_rounded, size: 15, color: foreground)
-                      : Text(
-                          episode.number,
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: FontSize.small,
-                            color: foreground,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
+                  if (added)
+                    Icon(Icons.check_rounded, size: 15, color: foreground)
+                  else
+                    Text(
+                      episode.number,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: FontSize.small,
+                        color: foreground,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                   if (cached && !added)
                     Positioned(
                       top: 3,
@@ -280,11 +283,11 @@ class _BatchDialogState extends State<_BatchDialog> {
     }
 
     return AlertDialog(
-      title: Row(
+      title: const Row(
         children: [
-          const Text('批量下载'),
-          const SizedBox(width: Gap.xs),
-          const HelpHint(message: '输入集数区间，或点击格子增减；按住 Shift 点击选择连续的集数'),
+          Text('批量下载'),
+          SizedBox(width: Gap.xs),
+          HelpHint(message: '输入集数区间，或点击格子增减；按住 Shift 点击选择连续的集数'),
         ],
       ),
       content: SizedBox(

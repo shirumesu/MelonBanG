@@ -56,14 +56,14 @@ abstract final class Background {
 
   static bool _yielding = false;
   static final _kernel32 = DynamicLibrary.open('kernel32.dll');
-  static final _getCurrentProcess = _kernel32
+  static final int Function() _getCurrentProcess = _kernel32
       .lookupFunction<IntPtr Function(), int Function()>('GetCurrentProcess');
-  static final _setPriorityClass = _kernel32
-      .lookupFunction<
-        Int32 Function(IntPtr, Uint32),
-        int Function(int, int)
-      >('SetPriorityClass');
-  static final _setProcessInformation = _kernel32
+  static final int Function(int, int) _setPriorityClass = _kernel32
+      .lookupFunction<Int32 Function(IntPtr, Uint32), int Function(int, int)>(
+        'SetPriorityClass',
+      );
+  static final int Function(int, int, Pointer<Void>, int)
+  _setProcessInformation = _kernel32
       .lookupFunction<
         Int32 Function(IntPtr, Int32, Pointer<Void>, Uint32),
         int Function(int, int, Pointer<Void>, int)

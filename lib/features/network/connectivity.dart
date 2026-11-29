@@ -19,7 +19,9 @@ class ProbeTarget {
     this.url, {
     this.headers = const {},
   });
-  final String id, name, group;
+  final String id;
+  final String name;
+  final String group;
   final Uri url;
   final Map<String, String> headers;
 }
@@ -181,7 +183,9 @@ class ConnectivityCheck extends ChangeNotifier {
     }
   }
 
-  static final _anyStatus = {for (var code = 100; code < 600; code++) code};
+  static final Set<int> _anyStatus = {
+    for (var code = 100; code < 600; code++) code,
+  };
 
   Future<ProbeResult> _probe(ApiClient client, ProbeTarget target) async {
     final clock = Stopwatch()..start();
@@ -201,7 +205,7 @@ class ConnectivityCheck extends ChangeNotifier {
       );
     } on TimeoutException {
       return const ProbeResult(ProbeState.failed, error: '超时（10 秒）');
-    } catch (e) {
+    } on Object catch (e) {
       return ProbeResult(ProbeState.failed, error: describeNetworkError(e));
     }
   }

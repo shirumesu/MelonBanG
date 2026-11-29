@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../catalog.dart';
 import '../../core/deleted_files.dart';
 import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/store.dart';
 import '../../domain/transfer.dart';
+import '../catalog.dart';
 
 /// Whether a file may be a video. Release names often lack or misstate the
 /// extension, so only extensions known to be something else rule a file out
@@ -77,7 +77,8 @@ DownloadTask downloadTask(Json task, CacheMethod method) {
 class TaskRecords {
   TaskRecords(this.store, this.collection, this.directory);
   final AppStore store;
-  final String collection, directory;
+  final String collection;
+  final String directory;
   Future<void> _writes = Future.value();
 
   /// The stored tasks with their paths placed under [directory] and their
@@ -114,7 +115,10 @@ class TaskRecords {
     final writing = _writes.then(
       (_) => store.put(collection, '${task['id']}', saved),
     );
-    _writes = writing.catchError((Object _) {});
+    _writes = writing.catchError((Object _) {
+      // Errors are surfaced to the caller awaiting [writing].
+      return;
+    });
     return writing;
   }
 
@@ -126,7 +130,7 @@ class TaskRecords {
     await _writes;
     final folder = Directory(p.join(directory, id));
     Directory? removed;
-    if (await folder.exists()) {
+    if (folder.existsSync()) {
       try {
         removed = await folder.rename(p.join(directory, '$id.removed'));
       } on FileSystemException catch (error, stack) {

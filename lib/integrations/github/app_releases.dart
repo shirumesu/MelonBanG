@@ -25,7 +25,8 @@ class ReleaseFile {
 
 class AppRelease {
   const AppRelease(this.version, this.notes, this.package);
-  final String version, notes;
+  final String version;
+  final String notes;
 
   /// The update package for this platform.
   final ReleaseFile package;
@@ -53,7 +54,7 @@ class AppReleases {
       Uri.https('github.com', '/$releaseRepository/releases.atom'),
     );
     SemanticVersion? latest;
-    for (final match in RegExp(r'/releases/tag/v([^"/]+)"').allMatches(feed)) {
+    for (final match in RegExp('/releases/tag/v([^"/]+)"').allMatches(feed)) {
       final version = SemanticVersion.tryParse(match[1]!);
       if (version == null ||
           version.compareTo(installed) <= 0 ||
@@ -147,7 +148,7 @@ String _unseenNotes(
   }
 
   return notes
-      .split(RegExp(r'^(?=## )', multiLine: true))
+      .split(RegExp('^(?=## )', multiLine: true))
       .where((section) => !seen(section))
       .join()
       .trim();
@@ -170,7 +171,7 @@ bool _verify(Uint8List message, Uint8List signature) {
         .cast<ASN1Integer>()
         .toList();
     if (values.length != 2) return false;
-  } catch (_) {
+  } on Object catch (_) {
     return false;
   }
   final verifier = ECDSASigner(SHA256Digest())
@@ -212,8 +213,10 @@ class SemanticVersion implements Comparable<SemanticVersion> {
     if (prerelease != other.prerelease) return prerelease ? -1 : 1;
     for (var i = 0; i < identifiers.length; i++) {
       if (i >= other.identifiers.length) return 1;
-      final a = identifiers[i], b = other.identifiers[i];
-      final x = int.tryParse(a), y = int.tryParse(b);
+      final a = identifiers[i];
+      final b = other.identifiers[i];
+      final x = int.tryParse(a);
+      final y = int.tryParse(b);
       final order = x != null && y != null
           ? x.compareTo(y)
           : x != null

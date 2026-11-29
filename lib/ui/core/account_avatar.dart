@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'cached_image.dart';
 import 'motion.dart';
 import 'theme.dart';
-import 'cached_image.dart';
 
 class AccountAvatar extends StatelessWidget {
   const AccountAvatar({
+    required this.name,
     super.key,
     this.url,
-    required this.name,
     this.size = 36,
   });
   final String? url;

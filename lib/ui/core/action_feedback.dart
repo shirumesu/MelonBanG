@@ -9,7 +9,8 @@ import 'theme.dart';
 import 'tone.dart';
 
 class ActionFeedback extends ChangeNotifier {
-  bool busy = false, succeeded = false;
+  bool busy = false;
+  bool succeeded = false;
   String? issue;
   Timer? _reset;
   bool _disposed = false;
@@ -24,7 +25,7 @@ class ActionFeedback extends ChangeNotifier {
     String? result;
     try {
       result = await action();
-    } catch (e) {
+    } on Object catch (e) {
       result = errorMessage(e);
     }
     if (_disposed) return;
@@ -59,17 +60,16 @@ class FeedbackButton extends StatelessWidget {
     required this.onPressed,
   });
   final ActionFeedback feedback;
-  final String label, runningLabel, successLabel;
+  final String label;
+  final String runningLabel;
+  final String successLabel;
   final IconData icon;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: feedback,
-    builder: (context, _) => DelayedBusy(
-      busy: feedback.busy,
-      builder: (context, spinning) => _button(context, spinning),
-    ),
+    builder: (context, _) => DelayedBusy(busy: feedback.busy, builder: _button),
   );
 
   /// The button; [spinning] once the action has run long enough to show.

@@ -15,9 +15,12 @@ class CommunityEntry {
     this.time,
   });
   final int id;
-  final String userId, author;
-  final String? avatarUrl, title;
-  final int score, replies;
+  final String userId;
+  final String author;
+  final String? avatarUrl;
+  final String? title;
+  final int score;
+  final int replies;
   final CollectionStatus? status;
   final String text;
 

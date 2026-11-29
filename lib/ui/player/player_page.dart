@@ -48,8 +48,6 @@ class PlayerPage extends StatefulWidget {
     required this.fullScreen,
     required this.onFullScreenChanged,
     required this.onEpisode,
-    this.subject,
-    this.preparing,
     required this.onRetryPreparing,
     required this.onChoosePreparing,
     required this.downloads,
@@ -60,29 +58,33 @@ class PlayerPage extends StatefulWidget {
     required this.onOpenResources,
     required this.panelOpen,
     required this.community,
-    this.source,
-    this.remembered,
     required this.onForgetSource,
-    this.failure,
     required this.onRetryFailure,
     required this.onMarkEpisode,
     required this.onOpenSubject,
     required this.mini,
     required this.onMiniChanged,
     required this.onDragWindow,
+    this.subject,
+    this.preparing,
+    this.source,
+    this.remembered,
+    this.failure,
   });
   final Playback playback;
   final ResourceSearchController Function() newResourceSearch;
   final VoidCallback onBack;
   final ValueChanged<Object> onError;
-  final bool fullScreen, windowFullScreen;
+  final bool fullScreen;
+  final bool windowFullScreen;
   final Future<void> Function(bool) onFullScreenChanged;
   final Future<void> Function(bool) onWindowFullScreenChanged;
   final Subject? subject;
 
   /// Set while the player was opened before a source started.
   final PreparingPlayback? preparing;
-  final VoidCallback onRetryPreparing, onChoosePreparing;
+  final VoidCallback onRetryPreparing;
+  final VoidCallback onChoosePreparing;
   final DownloadsController downloads;
   final ValueChanged<Episode> onEpisode;
   final void Function(String id, String? fileId) onPlayFile;
@@ -136,7 +138,9 @@ class PlayerPageState extends State<PlayerPage>
   String danmakuHint = _danmakuHint();
 
   bool controls = true;
-  bool controlsHovered = false, controlsFocused = false, controlsPopup = false;
+  bool controlsHovered = false;
+  bool controlsFocused = false;
+  bool controlsPopup = false;
   bool handleHovered = false;
   bool resourcesOpen = false;
   int? resourceEpisode;
@@ -159,7 +163,8 @@ class PlayerPageState extends State<PlayerPage>
   /// The last confirmation shown, kept while it fades out.
   String shownFeedback = '';
   bool shownBoost = false;
-  Timer? hideTimer, feedbackTimer;
+  Timer? hideTimer;
+  Timer? feedbackTimer;
   String? overload;
 
   /// The share of the overload card's six seconds left, run down like a
@@ -224,15 +229,16 @@ class PlayerPageState extends State<PlayerPage>
       showFeedback(playback.notice!);
     }
     syncOverload();
-    final next = playback.session?.id;
-    if (next != sessionId) {
-      sessionId = next;
-      danmakuHint = _danmakuHint();
-      dragging = null;
-      seekTicket++;
-      danmakuMenu = false;
-    }
-    setState(() {});
+    setState(() {
+      final next = playback.session?.id;
+      if (next != sessionId) {
+        sessionId = next;
+        danmakuHint = _danmakuHint();
+        dragging = null;
+        seekTicket++;
+        danmakuMenu = false;
+      }
+    });
   }
 
   @override
@@ -288,7 +294,7 @@ class PlayerPageState extends State<PlayerPage>
     overload = playback.overloaded;
     if (overload != null) {
       overloadLeft.value = 1;
-      unawaited(overloadLeft.reverse());
+      overloadLeft.reverse();
     } else {
       overloadLeft.stop();
     }
@@ -466,7 +472,7 @@ class PlayerPageState extends State<PlayerPage>
 
   /// The preparing view has no controls; Escape and F still leave or enter
   /// fullscreen, which an episode autoplayed there would otherwise trap.
-  KeyEventResult handlePreparingKey(FocusNode node, KeyEvent event) {
+  KeyEventResult handlePreparingKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape && immersive) {
@@ -489,7 +495,7 @@ class PlayerPageState extends State<PlayerPage>
     }
   }
 
-  KeyEventResult handleKey(FocusNode node, KeyEvent event) {
+  KeyEventResult handleKey(FocusNode _, KeyEvent event) {
     // Typing a comment: keys edit the text, and Escape returns to the video.
     if (danmakuInput.hasFocus) {
       if (event is KeyDownEvent &&
@@ -597,7 +603,7 @@ class PlayerPageState extends State<PlayerPage>
       showFeedback(
         '${forward ? '下一帧' : '上一帧'}  $hours:$minutes:$seconds.$fraction',
       );
-    } catch (e) {
+    } on Object catch (e) {
       widget.onError(e);
     }
   }
@@ -639,7 +645,7 @@ class PlayerPageState extends State<PlayerPage>
           ],
         ),
       );
-    } catch (e) {
+    } on Object catch (e) {
       notices.show(
         Notice(
           '截图失败',
@@ -654,7 +660,8 @@ class PlayerPageState extends State<PlayerPage>
   Future<void> openMenu(Offset position) async {
     playback.cancelAutoplay();
     if (danmakuMenu) closeMenu(refocus: false);
-    final previous = previousEpisode, next = nextEpisode;
+    final previous = previousEpisode;
+    final next = nextEpisode;
     final episodes =
         widget.subject != null && playback.session?.episodeId != null;
     final playable = playback.uri != null && !playback.opening;
@@ -740,7 +747,7 @@ class PlayerPageState extends State<PlayerPage>
     ),
   );
 
-  Widget body(BuildContext context) {
+  Widget body(BuildContext _) {
     if (widget.preparing case final preparing?) {
       return Stack(
         fit: StackFit.expand,
@@ -911,7 +918,7 @@ class PlayerPageState extends State<PlayerPage>
     );
   }
 
-  Widget video(BuildContext context, {required bool panel}) => LayoutBuilder(
+  Widget video(BuildContext _, {required bool panel}) => LayoutBuilder(
     builder: (context, constraints) {
       final failure = widget.failure?.reason ?? playback.error;
       final toast = feedback != null || boosting;
@@ -980,7 +987,7 @@ class PlayerPageState extends State<PlayerPage>
                         );
                         return Video(
                           controller: playback.video,
-                          controls: NoVideoControls,
+                          controls: null,
                           fit: playback.aspect == 'fill'
                               ? BoxFit.fill
                               : BoxFit.contain,
@@ -1126,7 +1133,7 @@ class PlayerPageState extends State<PlayerPage>
                             ),
                           ),
                           child: AnimatedSize(
-                            duration: motionDuration(context, 180),
+                            duration: motionDuration(context),
                             curve: Curves.easeOutCubic,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -1293,7 +1300,7 @@ class PlayerPageState extends State<PlayerPage>
                                 },
                                 onDragChanged: (value) =>
                                     setState(() => dragging = value),
-                                onDragEnd: seekTo,
+                                onDragEnd: (value) => unawaited(seekTo(value)),
                                 onFeedback: showFeedback,
                                 onStepFrame: (forward) =>
                                     unawaited(stepFrame(forward)),
@@ -1332,8 +1339,9 @@ class PlayerPageState extends State<PlayerPage>
                                   reveal();
                                 },
                                 onReveal: reveal,
-                                onFullscreen: fullscreen,
-                                onWindowFullScreen: windowFullscreen,
+                                onFullscreen: () => unawaited(fullscreen()),
+                                onWindowFullScreen: () =>
+                                    unawaited(windowFullscreen()),
                               ),
                             ),
                           ),
@@ -1357,7 +1365,7 @@ class PlayerPageState extends State<PlayerPage>
                             onEnter: (_) => overloadLeft.stop(),
                             onExit: (_) {
                               if (overload != null) {
-                                unawaited(overloadLeft.reverse());
+                                overloadLeft.reverse();
                               }
                             },
                             child: ConstrainedBox(
@@ -1522,8 +1530,7 @@ class PlayerPageState extends State<PlayerPage>
                                 milliseconds: 260,
                                 child: switch (playback.autoplayTarget) {
                                   final target? => ValueListenableBuilder<int>(
-                                    valueListenable:
-                                        playback.autoplayCountdown,
+                                    valueListenable: playback.autoplayCountdown,
                                     builder: (_, seconds, _) => CountdownCard(
                                       title: '即将播放${target.episode.label}',
                                       detail: target.sourceLabel,
@@ -1533,7 +1540,8 @@ class PlayerPageState extends State<PlayerPage>
                                       remaining: (seconds - 1) / 5,
                                       ease: 1000,
                                       confirm: '立即播放',
-                                      onConfirm: playback.playAutoplay,
+                                      onConfirm: () =>
+                                          unawaited(playback.playAutoplay()),
                                       onCancel: playback.cancelAutoplay,
                                     ),
                                   ),

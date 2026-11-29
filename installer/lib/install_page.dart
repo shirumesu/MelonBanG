@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -19,8 +20,9 @@ class InstallPage extends StatefulWidget {
 
 class _InstallPageState extends State<InstallPage> {
   final location = TextEditingController();
-  var step = _Step.options;
-  var desktop = true, startMenu = true;
+  _Step step = _Step.options;
+  bool desktop = true;
+  bool startMenu = true;
   bool updating = false;
 
   /// The app has no data yet, so the media page follows the options.
@@ -40,15 +42,23 @@ class _InstallPageState extends State<InstallPage> {
   @override
   void initState() {
     super.initState();
-    location.addListener(() async {
-      final installed = await installer.isInstalled(location.text.trim());
+    location.addListener(() {
+      final installed = installer.isInstalled(location.text.trim());
       if (mounted && installed != updating) {
         setState(() => updating = installed);
       }
     });
-    installer.defaultLocation().then((value) => location.text = value);
-    fresh().then((value) => setState(() => firstInstall = value));
-    installer.contents.then((value) => setState(() => bytes = value.bytes));
+    unawaited(
+      installer.defaultLocation().then((value) {
+        if (mounted) location.text = value;
+      }),
+    );
+    firstInstall = fresh();
+    unawaited(
+      installer.contents.then((value) {
+        if (mounted) setState(() => bytes = value.bytes);
+      }),
+    );
   }
 
   Future<void> browse() async {
@@ -79,7 +89,10 @@ class _InstallPageState extends State<InstallPage> {
     } on InstallError catch (e) {
       return refuse(e.message);
     }
-    if (updating || !firstInstall) return install();
+    if (updating || !firstInstall) {
+      await install();
+      return;
+    }
     setState(() {
       step = _Step.media;
       media ??= mediaIn(const {});
@@ -113,7 +126,7 @@ class _InstallPageState extends State<InstallPage> {
       // Such as a shortcut or an old update folder held open; the page must
       // not stay on the progress it cannot close.
       fail('无法写入 ${e.path ?? '安装位置'}，请关闭占用它的程序后重试');
-    } catch (_) {
+    } on Object {
       fail('安装没有完成，请重新运行安装程序');
     }
   }

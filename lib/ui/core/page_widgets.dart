@@ -61,7 +61,10 @@ class _ShownListenableBuilderState extends State<ShownListenableBuilder> {
 
   void _changed() {
     if (_shown!.value.enabled) {
-      setState(() {});
+      setState(() {
+        // Rebuild because the listenable changed while visible.
+        return;
+      });
     } else {
       _missed = true;
     }
@@ -69,8 +72,9 @@ class _ShownListenableBuilderState extends State<ShownListenableBuilder> {
 
   void _shownChanged() {
     if (!_shown!.value.enabled || !_missed) return;
-    _missed = false;
-    setState(() {});
+    setState(() {
+      _missed = false;
+    });
   }
 
   @override
@@ -90,7 +94,7 @@ class ShownClock extends StatefulWidget {
 }
 
 class _ShownClockState extends State<ShownClock> {
-  final _ticks = ValueNotifier(0);
+  final ValueNotifier<int> _ticks = ValueNotifier(0);
   late Timer _timer = _start();
 
   Timer _start() => Timer.periodic(widget.period, (_) => _ticks.value++);
@@ -456,7 +460,8 @@ class EmptyState extends StatelessWidget {
   final String actionLabel;
   final VoidCallback? secondaryAction;
   final String? secondaryActionLabel;
-  final bool compact, center;
+  final bool compact;
+  final bool center;
 
   @override
   Widget build(BuildContext context) =>
@@ -571,7 +576,8 @@ class ProminentButton extends StatefulWidget {
     required this.label,
   });
   final VoidCallback? onPressed;
-  final Widget icon, label;
+  final Widget icon;
+  final Widget label;
 
   @override
   State<ProminentButton> createState() => _ProminentButtonState();
@@ -689,7 +695,8 @@ class SkeletonBlock extends StatelessWidget {
     this.radius = badgeBorderRadius,
     this.color,
   });
-  final double? width, height;
+  final double? width;
+  final double? height;
   final BorderRadius radius;
 
   /// [ColorScheme.surfaceContainerHigh] by default.
@@ -767,7 +774,8 @@ class ScrollEdgeFade extends StatefulWidget {
 }
 
 class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
-  final _before = ValueNotifier(false), _after = ValueNotifier(false);
+  final ValueNotifier<bool> _before = ValueNotifier(false);
+  final ValueNotifier<bool> _after = ValueNotifier(false);
 
   bool _update(ScrollMetrics metrics) {
     if (metrics.axis == Axis.vertical) {

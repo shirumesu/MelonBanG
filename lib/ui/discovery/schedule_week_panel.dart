@@ -41,7 +41,9 @@ class ScheduleWeekPanel extends StatelessWidget {
 
   /// Null where there is nowhere to go: before or after the weeks kept,
   /// or this week already.
-  final VoidCallback? onPrevious, onNext, onThisWeek;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+  final VoidCallback? onThisWeek;
   final ScheduleScope scope;
   final Map<ScheduleScope, int> scopeCounts;
   final ValueChanged<ScheduleScope> onScope;
@@ -51,7 +53,8 @@ class ScheduleWeekPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final first = days.first.date, last = days.last.date;
+    final first = days.first.date;
+    final last = days.last.date;
     return MelonPanel(
       padding: const EdgeInsets.fromLTRB(20, Gap.lg, 20, 0),
       child: Column(
@@ -232,7 +235,9 @@ class WeekStepper extends StatelessWidget {
     this.thisWeek = false,
     this.onThisWeek,
   });
-  final VoidCallback? onPrevious, onNext, onThisWeek;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+  final VoidCallback? onThisWeek;
   final bool thisWeek;
 
   @override

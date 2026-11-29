@@ -58,7 +58,7 @@ class _DanmakuLayerState extends State<DanmakuLayer>
   /// While the ticker rests, a position outside this range wakes it: a seek,
   /// or playback nearing the next comment.
   ({double from, double until}) quiet = _anyMove;
-  static const _anyMove = (
+  static const ({double from, double until}) _anyMove = (
     from: double.infinity,
     until: double.negativeInfinity,
   );

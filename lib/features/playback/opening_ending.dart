@@ -4,7 +4,8 @@ typedef ChapterSpan = ({double start, double end});
 /// The OP and ED chapters of a file, either of which may be missing.
 class OpeningEnding {
   const OpeningEnding({this.opening, this.ending});
-  final ChapterSpan? opening, ending;
+  final ChapterSpan? opening;
+  final ChapterSpan? ending;
 
   // Fansub and BD chapters name the songs OP/ED (or misspell them, as
   // `OPENIG`); Crunchyroll's, kept in many WEB-DL releases, name them

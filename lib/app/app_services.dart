@@ -5,9 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import '../integrations/bangumi/account.dart';
-import '../integrations/bangumi/community.dart';
-import '../integrations/catalog.dart';
 import '../core/content_cache.dart';
 import '../core/credentials.dart';
 import '../core/error_message.dart';
@@ -16,18 +13,17 @@ import '../core/notices.dart';
 import '../core/proxy.dart';
 import '../core/service_configuration.dart';
 import '../core/settings.dart';
-import '../core/store.dart';
 import '../core/storage_locations.dart';
-import '../features/tracking/tracking_repository.dart';
+import '../core/store.dart';
 import '../features/acquisition/release_search.dart';
 import '../features/acquisition/source_registry.dart';
 import '../features/danmaku/danmaku_controller.dart';
 import '../features/danmaku/danmaku_preferences.dart';
 import '../features/danmaku/danmaku_repository.dart';
 import '../features/discovery/discovery_controller.dart';
-import '../features/network/connectivity.dart';
 import '../features/downloads/download_repository.dart';
 import '../features/downloads/downloads_controller.dart';
+import '../features/network/connectivity.dart';
 import '../features/playback/play_ranking.dart';
 import '../features/playback/play_selection.dart';
 import '../features/playback/playback.dart';
@@ -40,14 +36,18 @@ import '../features/sync/library_sync.dart';
 import '../features/sync/settings_sync.dart';
 import '../features/tracking/subject_controller.dart';
 import '../features/tracking/tracking_controller.dart';
+import '../features/tracking/tracking_repository.dart';
 import '../features/update/app_update.dart';
 import '../features/update/uninstall.dart';
+import '../integrations/bangumi/account.dart';
+import '../integrations/bangumi/community.dart';
+import '../integrations/catalog.dart';
 import '../integrations/danmaku/bahamut.dart';
-import '../integrations/danmaku/iqiyi.dart';
-import '../integrations/danmaku/tencent.dart';
 import '../integrations/danmaku/bilibili.dart';
 import '../integrations/danmaku/dandanplay.dart';
+import '../integrations/danmaku/iqiyi.dart';
 import '../integrations/danmaku/melon.dart';
+import '../integrations/danmaku/tencent.dart';
 import '../integrations/melon_api/source_rules.dart';
 import '../integrations/sources/bilibili_account.dart';
 import '../integrations/sources/engines.dart';
@@ -193,8 +193,9 @@ class AppServices {
           return await account.accessToken();
         } on CredentialInteractionRequired {
           return null;
-        } on StateError {
-          return null;
+        } on Object catch (error) {
+          if (error is StateError) return null;
+          rethrow;
         }
       },
     );
@@ -400,14 +401,14 @@ class AppServices {
     }
     try {
       await _starting;
-    } catch (_) {
+    } on Object catch (_) {
       // The failed start already shows; what it did start still needs closing.
     }
     if (upload > Duration.zero) await _flushSync?.call(upload);
     api.close();
     try {
       await _restoringDownloads;
-    } catch (_) {
+    } on Object catch (_) {
       // The failure already shows on the downloads page, as [downloadIssue].
     }
     Object? failure;
@@ -415,7 +416,7 @@ class AppServices {
     for (final dispose in _dispose.reversed) {
       try {
         await dispose();
-      } catch (e, s) {
+      } on Object catch (e, s) {
         failure ??= e;
         stack ??= s;
       }

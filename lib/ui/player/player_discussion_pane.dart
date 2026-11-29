@@ -52,7 +52,7 @@ class _PlayerDiscussionPaneState extends State<PlayerDiscussionPane> {
         refresh: refresh,
       );
       if (mounted) setState(() => posts = result);
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => error = errorMessage(e));
     }
   }

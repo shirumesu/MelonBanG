@@ -24,8 +24,7 @@ class DandanplayDanmaku implements DanmakuSearch {
 
   @override
   String get description =>
-      '先按 Bangumi 条目对应，再按番名和集数搜索，最后按文件匹配；'
-      '包含弹弹play 关联的其他网站弹幕。';
+      '先按 Bangumi 条目对应，再按番名和集数搜索，最后按文件匹配；包含弹弹play 关联的其他网站弹幕。';
   @override
   String? get unconfigured =>
       configuration.hasDandanplay ? null : '此版本没有弹弹play 应用凭证';
@@ -43,7 +42,7 @@ class DandanplayDanmaku implements DanmakuSearch {
           .convert(utf8.encode('$appId$timestamp${uri.path}$appSecret'))
           .bytes,
     );
-    return api.map(
+    return await api.map(
       uri,
       method: body == null ? 'GET' : 'POST',
       body: body,
@@ -96,7 +95,7 @@ class DandanplayDanmaku implements DanmakuSearch {
         episode.number,
         special: episode.special,
       );
-    } catch (_) {
+    } on Object catch (_) {
       // Mapping availability is independent of episode search.
     }
     if (match.empty && !episode.special) {
@@ -238,7 +237,7 @@ class DandanplayDanmaku implements DanmakuSearch {
       throw StateError('弹弹play弹幕获取失败：${value['errorMessage'] ?? '未知错误'}');
     }
     final rows = objects(value['comments']);
-    return Isolate.run(
+    return await Isolate.run(
       () => sortedComments(
         rows.map((c) {
           final fields = '${c['p']}'.split(',');

@@ -1,10 +1,9 @@
-import '../../domain/resource_title.dart';
-
 import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
-import '../../domain/torrent_identity.dart';
+import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
+import '../../domain/torrent_identity.dart';
 import '../../domain/transfer.dart';
 import '../downloads/download_repository.dart';
 import 'resource_metadata.dart';
@@ -98,7 +97,7 @@ class ReleaseSearch {
           }
           emit();
         }
-      } catch (_) {
+      } on Object catch (_) {
         // Optional site metadata must never discard usable RSS downloads.
         if (current()) {
           progress[source.id] = progress[source.id]!.copyWith(
@@ -140,7 +139,7 @@ class ReleaseSearch {
               );
             }
             succeeded = true;
-          } catch (e) {
+          } on Object catch (e) {
             failures[source.id] = e;
             state = progress[source.id]!;
             state = state.copyWith(
@@ -190,7 +189,7 @@ class ReleaseSearch {
     final release = candidate.release;
     episodeId ??= candidate.episodeId;
     if (release.locator.startsWith('magnet:')) {
-      return downloads.addMagnet(
+      return await downloads.addMagnet(
         release.locator,
         method: method,
         subjectId: candidate.subjectId,
@@ -206,7 +205,7 @@ class ReleaseSearch {
       tooLarge: '种子文件过大，可能不是种子',
       cancel: cancel,
     );
-    return downloads.addTorrent(
+    return await downloads.addTorrent(
       bytes,
       release.title,
       method: method,

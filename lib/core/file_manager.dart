@@ -41,7 +41,7 @@ Future<void> showInFileManager(String path, {bool select = false}) async {
       if (shown.exitCode == 0) return;
     }
     await Process.start('xdg-open', [
-      select ? p.dirname(path) : path,
+      if (select) p.dirname(path) else path,
     ], mode: ProcessStartMode.detached);
   } else {
     // Explorer exits with 1 even when it opened the window.

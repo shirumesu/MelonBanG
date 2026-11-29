@@ -20,15 +20,16 @@ class ContentCache {
   final ApiClient api;
   final AppStore store;
   static const retention = Duration(days: 120);
-  static const maxImageBytes = 100 * 1024 * 1024;
-  static const _trimSlackBytes = 4 * 1024 * 1024;
+  static const int maxImageBytes = 100 * 1024 * 1024;
+  static const int _trimSlackBytes = 4 * 1024 * 1024;
   static const _missingFor = Duration(minutes: 30);
   final _requests = <String, Future<Uint8List>>{};
   final _downloads = <String, _ImageQueue>{};
   final _missing = <String, DateTime>{};
   final _touched = <String>{};
   final _available = StreamController<String>.broadcast();
-  Timer? _timer, _touchTimer;
+  Timer? _timer;
+  Timer? _touchTimer;
   Future<void>? _cleaning;
   bool _closed = false;
   int _generation = 0;
@@ -50,7 +51,7 @@ class ContentCache {
       try {
         return await _loadImage(url);
       } finally {
-        _requests.remove(url);
+        unawaited(_requests.remove(url));
       }
     });
   }
@@ -80,7 +81,7 @@ class ContentCache {
     );
     if (rows.isNotEmpty) {
       _touch(url);
-      return _publish(url, rows.single['bytes'] as Uint8List);
+      return _publish(url, rows.single['bytes']! as Uint8List);
     }
     if (_missing[url]?.isAfter(DateTime.now()) ?? false) {
       throw MissingImage(url);
@@ -88,10 +89,10 @@ class ContentCache {
     final Uint8List bytes;
     try {
       bytes = await _download(url);
-    } on ApiException catch (error) {
+    } on ApiException catch (error, stackTrace) {
       if (error.status != 404 && error.status != 410) rethrow;
       _missing[url] = DateTime.now().add(_missingFor);
-      throw MissingImage(url);
+      Error.throwWithStackTrace(MissingImage(url), stackTrace);
     }
     // A clear action also discards downloads that were already in flight.
     if (bytes.length <= maxImageBytes) {
@@ -108,8 +109,8 @@ class ContentCache {
         if (total == null) {
           total =
               (await tx.rawQuery(
-                'SELECT COALESCE(SUM(length(bytes)), 0) AS total FROM cached_images',
-              )).single['total']
+                    'SELECT COALESCE(SUM(length(bytes)), 0) AS total FROM cached_images',
+                  )).single['total']!
                   as int;
         } else {
           total += bytes.length;
@@ -118,8 +119,8 @@ class ContentCache {
           await _trimImages(tx);
           total =
               (await tx.rawQuery(
-                'SELECT COALESCE(SUM(length(bytes)), 0) AS total FROM cached_images',
-              )).single['total']
+                    'SELECT COALESCE(SUM(length(bytes)), 0) AS total FROM cached_images',
+                  )).single['total']!
                   as int;
         }
         _imageBytes = total;
@@ -186,12 +187,12 @@ class ContentCache {
             'SELECT COALESCE((SELECT SUM(length(bytes)) FROM cached_images),0) '
             '+ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM documents WHERE scope=?),0) AS bytes',
             ['catalog'],
-          )).single['bytes']
+          )).single['bytes']!
           as int;
 
   Future<int> _trimImages(DatabaseExecutor tx) => tx.rawDelete(
-    'DELETE FROM cached_images WHERE url IN ('
-    'SELECT url FROM ('
+    'DELETE FROM cached_images WHERE url IN ( '
+    'SELECT url FROM ( '
     'SELECT url, SUM(length(bytes)) OVER (ORDER BY accessed DESC, url) AS retained '
     'FROM cached_images) WHERE retained>?)',
     [maxImageBytes],
@@ -241,11 +242,13 @@ class ContentCache {
     }
     await _cleaning;
     // Each request's caller gets its error; closing only waits for them.
-    await Future.wait(
-      _requests.values.toList().map(
-        (request) => request.then<void>((_) {}, onError: (Object _) {}),
-      ),
-    );
+    for (final request in _requests.values.toList()) {
+      try {
+        await request;
+      } on Object catch (_) {
+        // Callers receive errors on their own futures.
+      }
+    }
     await _flushTouched();
     await _available.close();
   }

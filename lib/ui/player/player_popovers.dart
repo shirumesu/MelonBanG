@@ -21,7 +21,8 @@ class HoverPopover extends StatefulWidget {
     this.borderRadius = controlBorderRadius,
   });
   final ValueChanged<bool> onPopupChanged;
-  final Widget Function(HoverPopoverState popover) anchor, popover;
+  final Widget Function(HoverPopoverState popover) anchor;
+  final Widget Function(HoverPopoverState popover) popover;
   final void Function(PointerSignalEvent)? onPointerSignal;
   final BorderRadius borderRadius;
 
@@ -35,7 +36,9 @@ class HoverPopoverState extends State<HoverPopover>
   late final _fade = AnimationController(vsync: this);
   Timer? _timer;
   bool open = false;
-  bool _overAnchor = false, _overPopover = false, _held = false;
+  bool _overAnchor = false;
+  bool _overPopover = false;
+  bool _held = false;
 
   /// The popover up now; another control takes over from it at once rather
   /// than both showing while one fades.
@@ -74,9 +77,11 @@ class HoverPopoverState extends State<HoverPopover>
     if (!open) return;
     setState(() => open = false);
     widget.onPopupChanged(false);
-    _fade.reverse().whenComplete(() {
-      if (mounted && !open) _portal.hide();
-    });
+    unawaited(
+      _fade.reverse().whenComplete(() {
+        if (mounted && !open) _portal.hide();
+      }),
+    );
   }
 
   void toggle() => open ? close() : _show();
@@ -228,9 +233,11 @@ class _AnchoredPanelState extends State<AnchoredPanel>
         _fade.forward();
       });
     } else {
-      _fade.reverse().whenComplete(() {
-        if (mounted && !widget.open) _portal.hide();
-      });
+      unawaited(
+        _fade.reverse().whenComplete(() {
+          if (mounted && !widget.open) _portal.hide();
+        }),
+      );
     }
   }
 
@@ -392,7 +399,7 @@ class OverlayChoice extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     height: 28,
     padding: const EdgeInsets.all(2),
-    decoration: BoxDecoration(
+    decoration: const BoxDecoration(
       color: overlayFill,
       borderRadius: badgeBorderRadius,
     ),

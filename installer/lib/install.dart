@@ -8,7 +8,11 @@ const appVersion = String.fromEnvironment('MELONBANG_VERSION');
 
 const channel = MethodChannel('melonbang/setup');
 
-final tar = p.join(Platform.environment['SystemRoot']!, 'System32', 'tar.exe');
+final String tar = p.join(
+  Platform.environment['SystemRoot']!,
+  'System32',
+  'tar.exe',
+);
 
 Future<void> openLink(String target) =>
     channel.invokeMethod('open', {'target': target});
@@ -24,7 +28,7 @@ Future<bool> isRunning(String directory) async =>
 
 /// Application support holds settings, the storage.json bootstrap and,
 /// unless they were moved, the data folder.
-final support = p.join(
+final String support = p.join(
   Platform.environment['APPDATA']!,
   'app.melonbang',
   'melonbang',
@@ -33,7 +37,7 @@ final support = p.join(
 /// The app's storage.json bootstrap, empty before its first launch.
 Future<Map<String, Object?>> storage() async {
   final bootstrap = File(p.join(support, 'storage.json'));
-  if (!await bootstrap.exists()) return <String, Object?>{};
+  if (!bootstrap.existsSync()) return <String, Object?>{};
   return jsonDecode(await bootstrap.readAsString()) as Map<String, Object?>;
 }
 
@@ -43,9 +47,9 @@ String mediaIn(Map<String, Object?> storage) =>
 
 /// The app has stored nothing yet, so its media location can still be chosen,
 /// as its first launch would otherwise ask.
-Future<bool> fresh() async =>
-    !await File(p.join(support, 'storage.json')).exists() &&
-    !await Directory(p.join(support, 'native')).exists();
+bool fresh() =>
+    !File(p.join(support, 'storage.json')).existsSync() &&
+    !Directory(p.join(support, 'native')).existsSync();
 
 /// Registers the program's rounded font from its [directory] of font files.
 Future<void> loadFonts(String directory) async {
@@ -114,18 +118,17 @@ class Installer {
 
   Future<String?> pick(String current) async {
     final picked = await _pickFolder(current);
-    return picked == null ? null : target(picked);
+    return picked == null ? null : await target(picked);
   }
 
   Future<String?> pickMedia(String current, String location) async {
     final picked = await _pickFolder(current);
-    return picked == null ? null : mediaTarget(picked, location);
+    return picked == null ? null : await mediaTarget(picked, location);
   }
 
-  Future<String?> _pickFolder(String current) async {
+  Future<String?> _pickFolder(String current) {
     var initial = current;
-    while (!await Directory(initial).exists() &&
-        p.dirname(initial) != initial) {
+    while (!Directory(initial).existsSync() && p.dirname(initial) != initial) {
       initial = p.dirname(initial);
     }
     return channel.invokeMethod<String>('pickFolder', {'initial': initial});
@@ -150,13 +153,13 @@ class Installer {
   Future<bool> _ownable(String location, String media) async {
     final folder = Directory(location);
     return !p.equals(location, media) &&
-        (!await folder.exists() ||
-            await isInstalled(location) ||
+        (!folder.existsSync() ||
+            isInstalled(location) ||
             await folder.list().every((entry) => p.equals(entry.path, media)));
   }
 
-  Future<bool> isInstalled(String location) =>
-      File(p.join(location, 'melonbang.exe')).exists();
+  bool isInstalled(String location) =>
+      File(p.join(location, 'melonbang.exe')).existsSync();
 
   /// The media folder for [chosen] next to an install at [location], by the
   /// app's own rules (`storageTarget`): a drive's root or a folder that
@@ -178,7 +181,7 @@ class Installer {
 
   /// Whether [path] exists and holds files other than Explorer metadata.
   Future<bool> hasOtherFiles(String path) async =>
-      await Directory(path).exists() && !await _empty(path);
+      Directory(path).existsSync() && !await _empty(path);
 
   /// Whether [path] holds nothing but files Explorer leaves in folders it
   /// shows, as the app's `isEmptyFolder` counts it.
@@ -193,10 +196,10 @@ class Installer {
 
   Future<void> install(
     String location, {
-    String? media,
     required bool desktop,
     required bool startMenu,
     required void Function(double progress, String file) onProgress,
+    String? media,
   }) async {
     final executable = p.join(location, 'melonbang.exe');
     if (await isRunning(location)) {
@@ -213,7 +216,7 @@ class Installer {
     if (media != null) await _recordMedia(media);
     // An update the previous version had prepared would replace this one.
     final pending = Directory(p.join(location, '.pending'));
-    if (await pending.exists()) await pending.delete(recursive: true);
+    if (pending.existsSync()) await pending.delete(recursive: true);
 
     final (:entries, :bytes) = await contents;
     final extracting = await Process.start(tar, [
@@ -249,7 +252,7 @@ class Installer {
           'target': executable,
           'directory': location,
         });
-      } else if (await File(link).exists()) {
+      } else if (File(link).existsSync()) {
         await File(link).delete();
       }
     }

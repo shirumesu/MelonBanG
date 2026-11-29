@@ -44,13 +44,20 @@ class Bot extends StatefulWidget {
 // Drawing space: a 200 box, ring centre (100, 104), outer radius 64,
 // standing on y 168. Proportions follow the 1024 icon, where the ring's
 // outer radius is 268.
-const _centreX = 100.0, _centreY = 104.0, _radius = 64.0, _ground = 168.0;
-const _k = _radius / 268;
-const _hole = 186 * _k, _flesh = _hole + 11 * _k;
-const _arrowHeight = 268 * _k, _arrowWidth = 232 * _k;
+const _centreX = 100.0;
+const _centreY = 104.0;
+const _radius = 64.0;
+const _ground = 168.0;
+const double _k = _radius / 268;
+const double _hole = 186 * _k;
+const double _flesh = _hole + 11 * _k;
+const double _arrowHeight = 268 * _k;
+const double _arrowWidth = 232 * _k;
 
-const _coral = Color(0xffff6b81), _coralLight = Color(0xffff8e9e);
-const _coralDark = Color(0xffde4d66), _fleshColour = Color(0xffeef9e6);
+const _coral = Color(0xffff6b81);
+const _coralLight = Color(0xffff8e9e);
+const _coralDark = Color(0xffde4d66);
+const _fleshColour = Color(0xffeef9e6);
 const _deep = Color(0xff0f5c46);
 
 /// Dashes on the ring, as start and end angles in degrees.
@@ -73,15 +80,15 @@ Path _polar(double Function(double angle) radius) {
   final path = Path();
   for (var a = 0; a < 360; a += 3) {
     final point =
-        Offset(_centreX, _centreY) +
+        const Offset(_centreX, _centreY) +
         Offset.fromDirection(_rad(a.toDouble()), radius(a.toDouble()));
     a == 0 ? path.moveTo(point.dx, point.dy) : path.lineTo(point.dx, point.dy);
   }
   return path..close();
 }
 
-final _ringOuter = _polar((a) => _radius + _lumps(a, 8, 92, 15 * _k));
-final _fleshEdge = _polar((a) => _flesh + _lumps(a, 22, 92, 9 * _k));
+final Path _ringOuter = _polar((a) => _radius + _lumps(a, 8, 92, 15 * _k));
+final Path _fleshEdge = _polar((a) => _flesh + _lumps(a, 22, 92, 9 * _k));
 
 /// The play arrow, a chevron with a notched back, centred on its area at
 /// the origin; corners rounded by quadratic curves.
@@ -94,8 +101,10 @@ final Path _arrow = () {
     const Offset(notch * _arrowWidth, 0),
   ];
   // The centroid of the two triangles either side of the notch-tip line.
-  final centroid = (2 * _arrowWidth + notch * _arrowWidth) / 3;
-  final shifted = [for (final p in points) p - Offset(centroid - 6 * _k, 0)];
+  const centroid = (2 * _arrowWidth + notch * _arrowWidth) / 3;
+  final shifted = [
+    for (final p in points) p - const Offset(centroid - 6 * _k, 0),
+  ];
   const radii = [
     _arrowHeight * 0.19,
     _arrowHeight * 0.25,
@@ -104,7 +113,9 @@ final Path _arrow = () {
   ];
   final path = Path();
   for (var i = 0; i < 4; i++) {
-    final p = shifted[i], a = shifted[(i + 3) % 4], b = shifted[(i + 1) % 4];
+    final p = shifted[i];
+    final a = shifted[(i + 3) % 4];
+    final b = shifted[(i + 1) % 4];
     final start = p + (a - p) / (a - p).distance * radii[i];
     final end = p + (b - p) / (b - p).distance * radii[i];
     i == 0 ? path.moveTo(start.dx, start.dy) : path.lineTo(start.dx, start.dy);
@@ -120,17 +131,24 @@ class _Pose {
   _Pose(this.colour);
 
   Color colour;
-  double dx = 0, dy = 0, sx = 1, sy = 1, turn = 0, scale = 1;
+  double dx = 0;
+  double dy = 0;
+  double sx = 1;
+  double sy = 1;
+  double turn = 0;
+  double scale = 1;
 
   /// How far the dashes have travelled round the ring, in degrees, and
   /// how fast they travel in degrees per second.
-  double spin = 0, spinSpeed = 0;
+  double spin = 0;
+  double spinSpeed = 0;
 
   /// 0 for the play arrow, 1 for pause bars.
   double pause = 0;
 
   /// The arrow's forward push and its scale.
-  double nudge = 0, pulse = 1;
+  double nudge = 0;
+  double pulse = 1;
 
   /// The share of the ring still drawn, unwinding clockwise.
   double sweep = 1;
@@ -201,7 +219,9 @@ double _mix(double a, double b, double k) => a + (b - a) * k;
 
 class _BotState extends State<Bot> with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_tick);
-  Duration _now = Duration.zero, _last = Duration.zero, _modeAt = Duration.zero;
+  Duration _now = Duration.zero;
+  Duration _last = Duration.zero;
+  Duration _modeAt = Duration.zero;
   late _Pose _pose;
   Offset _look = Offset.zero;
   bool _still = false;
@@ -345,7 +365,7 @@ class _BotPainter extends CustomPainter {
     }
     canvas
       ..drawPath(
-        _ringOuter.shift(Offset(0, 16 * _k)),
+        _ringOuter.shift(const Offset(0, 16 * _k)),
         Paint()
           ..color = _deep.withValues(alpha: 0.22)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 20 * _k),
@@ -373,7 +393,7 @@ class _BotPainter extends CustomPainter {
       )
       ..drawPath(_fleshEdge, Paint()..color = _fleshColour);
 
-    final mid = (_radius + _flesh) / 2;
+    const mid = (_radius + _flesh) / 2;
     final dash = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -436,13 +456,13 @@ class _BotPainter extends CustomPainter {
         ..translate(arrowCentre.dx, arrowCentre.dy)
         ..scale(pose.pulse * play)
         ..drawPath(
-          _arrow.shift(Offset(4 * _k, 10 * _k)),
+          _arrow.shift(const Offset(4 * _k, 10 * _k)),
           Paint()
             ..color = const Color(0x38b23a52)
             ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9 * _k),
         )
         ..drawPath(
-          _arrow.shift(Offset(7 * _k, 9 * _k)),
+          _arrow.shift(const Offset(7 * _k, 9 * _k)),
           Paint()..color = _coralDark,
         )
         ..drawPath(
@@ -464,7 +484,7 @@ class _BotPainter extends CustomPainter {
           width: _arrowHeight * 0.22,
           height: _arrowHeight * 0.82,
         ),
-        Radius.circular(_arrowHeight * 0.11),
+        const Radius.circular(_arrowHeight * 0.11),
       );
       canvas
         ..save()
@@ -474,7 +494,7 @@ class _BotPainter extends CustomPainter {
         final shifted = bar.shift(Offset(side * _arrowHeight * 0.2, 0));
         canvas
           ..drawRRect(
-            shifted.shift(Offset(7 * _k, 9 * _k)),
+            shifted.shift(const Offset(7 * _k, 9 * _k)),
             Paint()..color = _coralDark,
           )
           ..drawRRect(shifted, Paint()..color = _coral);

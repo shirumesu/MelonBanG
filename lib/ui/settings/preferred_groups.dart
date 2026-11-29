@@ -206,7 +206,6 @@ class _GroupKeysState extends State<_GroupKeys> {
                   color: Theme.of(context).colorScheme.primary
                       .withValues(alpha: .7),
                   width: 1.5,
-                  strokeAlign: BorderSide.strokeAlignInside,
                 )
               : null,
         ),

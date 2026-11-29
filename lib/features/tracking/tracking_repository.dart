@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../core/error_message.dart';
-import '../../domain/catalog.dart';
-import '../../domain/collection_edit.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/store.dart';
+import '../../domain/catalog.dart';
+import '../../domain/collection_edit.dart';
 
 /// A collection or progress edit Bangumi did not take; the local rows are
 /// back to how they were. [userMessage] is only the reason: the caller says
@@ -41,7 +41,14 @@ class TrackingRepository {
   /// Uploads the edits a previous run left queued; those that fail stay
   /// queued for the next pull or edit of their subject.
   void start() {
-    if (!_closed) unawaited(_uploadQueued().catchError((Object _) {}));
+    if (!_closed) {
+      unawaited(
+        _uploadQueued().catchError((Object _) {
+          // Failed uploads remain queued for the next pull or edit.
+          return;
+        }),
+      );
+    }
   }
 
   String _collection(String user) => 'collection:$user';
@@ -53,7 +60,12 @@ class TrackingRepository {
         ? await store.watchedEpisodeCounts(_episodes(user))
         : const <int, int>{};
     return items.map((item) {
-      item['watchedEpisodes'] ??= watched[item['subjectId']] ?? 0;
+      item['watchedEpisodes'] ??=
+          switch (item['subjectId']) {
+            final num id => watched[id.toInt()],
+            _ => null,
+          } ??
+          0;
       return catalog.card(item);
     }).toList();
   }
@@ -73,10 +85,13 @@ class TrackingRepository {
     // Public detail and personal progress are independent network requests.
     // A failed progress read keeps the saved progress and is retried on the
     // next visit.
-    final personal = refreshEntry(id, useCache: true).catchError((_) {});
+    final personal = refreshEntry(id, useCache: true).catchError((Object _) {
+      // Saved progress stays and will be retried on the next visit.
+      return;
+    });
     if (forPlayback) {
       unawaited(personal);
-      return _withProgress(
+      return await _withProgress(
         await catalog.subject(id, forPlayback: true),
         user,
         id,
@@ -85,7 +100,7 @@ class TrackingRepository {
     final detail = await catalog.subject(id, onAvailable: publish);
     await publish(detail);
     await personal;
-    return _withProgress(detail, user, id);
+    return await _withProgress(detail, user, id);
   }
 
   /// [detail] with the saved collection entry and episode progress.
@@ -131,7 +146,8 @@ class TrackingRepository {
     final user = account.userId;
     // The row is read in turn, after the subject's earlier edits wrote it.
     return _inOrder(user, subjectId, () async {
-      final status = change.status, comment = change.comment;
+      final status = change.status;
+      final comment = change.comment;
       final tags = change.tags;
       var score = change.score;
       final completeEpisodes = change.completeEpisodes;
@@ -158,7 +174,7 @@ class TrackingRepository {
         'tags': ?tags,
         'comment': ?comment,
       };
-      List<int> episodeIds = [];
+      var episodeIds = <int>[];
       if (completeEpisodes) {
         final detail = await catalog.subject(subjectId);
         episodeIds = detail.episodes
@@ -282,13 +298,23 @@ class TrackingRepository {
     final result = (_subjectQueues[key] ?? Future.value()).then((_) => task());
     // The caller gets [result]'s error; the queue only waits for it.
     final settled = result.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
+      (_) {
+        // Queue waits for completion only.
+        return;
+      },
+      onError: (Object _, StackTrace _) {
+        // Caller receives [result]'s error.
+        return;
+      },
     );
     _subjectQueues[key] = settled;
-    settled.then((_) {
-      if (identical(_subjectQueues[key], settled)) _subjectQueues.remove(key);
-    });
+    unawaited(
+      settled.then((_) {
+        if (identical(_subjectQueues[key], settled)) {
+          unawaited(_subjectQueues.remove(key));
+        }
+      }),
+    );
     return result;
   }
 
@@ -332,15 +358,20 @@ class TrackingRepository {
         await _send(object(row['body']));
         await store.acknowledge(sequence);
       }
-    } catch (e) {
+    } on Object catch (e, stackTrace) {
       if (before != null) {
         await store.restore(before, sequences);
         // A partly sent edit leaves Bangumi ahead of the restored rows.
-        unawaited(refreshEntry(subjectId).catchError((Object _) {}));
+        unawaited(
+          refreshEntry(subjectId).catchError((Object _) {
+            // Best-effort refresh after restoring local rows.
+            return;
+          }),
+        );
       }
       // The account may have just turned out locked or expired.
       _changed();
-      throw SyncFailure(_failure(e), e);
+      Error.throwWithStackTrace(SyncFailure(_failure(e), e), stackTrace);
     }
   }
 
@@ -423,7 +454,7 @@ class TrackingRepository {
       try {
         await _refreshCollection();
       } finally {
-        _collectionRefreshes.remove(user);
+        unawaited(_collectionRefreshes.remove(user));
       }
     });
   }
@@ -447,7 +478,7 @@ class TrackingRepository {
       'collectedAt': row['updated_at'],
       'status': CollectionStatus.fromRemote(number(row['type']).toInt()).key,
       'userScore': row['rate'],
-      'collectionTags': row['tags'] is List ? row['tags'] : [],
+      'collectionTags': row['tags'] is List ? row['tags'] : const <String>[],
       'comment': row['comment'] ?? '',
       'watchedEpisodes': row['ep_status'],
     };
@@ -519,7 +550,10 @@ class TrackingRepository {
     );
     _changed();
     // Edits left queued by an earlier run go up once Bangumi answers again.
-    await _uploadQueued().catchError((Object _) {});
+    await _uploadQueued().catchError((Object _) {
+      // Failed uploads stay queued for the next pull or edit.
+      return;
+    });
   }
 
   /// Pulls the collection entry and episode progress of [subjectId]; with
@@ -529,7 +563,10 @@ class TrackingRepository {
     final user = account.userId;
     final key = '$user:$subjectId';
     final active = _entryRefreshes[key];
-    if (active != null) return active;
+    if (active != null) {
+      await active;
+      return;
+    }
     final refreshedAt = _entryRefreshedAt[key];
     if (useCache &&
         refreshedAt != null &&
@@ -547,7 +584,7 @@ class TrackingRepository {
         _entryRefreshedAt[key] = DateTime.now();
       }
     } finally {
-      _entryRefreshes.remove(key);
+      unawaited(_entryRefreshes.remove(key));
     }
   }
 
@@ -706,7 +743,7 @@ class TrackingRepository {
       ].map((request) async {
         try {
           await request;
-        } catch (_) {
+        } on Object catch (_) {
           // The caller owns error reporting.
         }
       }),

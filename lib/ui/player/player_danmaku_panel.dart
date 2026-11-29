@@ -32,13 +32,16 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
 
   /// The source whose match is being changed.
   String? editing;
-  bool loading = false, searching = false;
-  String? loadError, searchError;
+  bool loading = false;
+  bool searching = false;
+  String? loadError;
+  String? searchError;
 
   /// Search results, then each opened group, as (group title, rows).
   List<(String, List<DanmakuCandidate>)> levels = [];
   String? _sessionId;
-  int _searchRequest = 0, _loadRequest = 0;
+  int _searchRequest = 0;
+  int _loadRequest = 0;
   Playback get playback => widget.playback;
   DanmakuController get danmaku => playback.danmaku;
   bool get busy => loading || searching;
@@ -52,17 +55,18 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
   }
 
   void refresh() {
-    final sessionId = playback.session?.id;
-    if (sessionId != _sessionId) {
-      _sessionId = sessionId;
-      _searchRequest++;
-      _loadRequest++;
-      editing = null;
-      levels = [];
-      loading = searching = false;
-      loadError = searchError = null;
-    }
-    setState(() {});
+    setState(() {
+      final sessionId = playback.session?.id;
+      if (sessionId != _sessionId) {
+        _sessionId = sessionId;
+        _searchRequest++;
+        _loadRequest++;
+        editing = null;
+        levels = [];
+        loading = searching = false;
+        loadError = searchError = null;
+      }
+    });
   }
 
   @override
@@ -96,7 +100,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     try {
       await action();
       if (mounted && ticket == _loadRequest) setState(() => editing = null);
-    } catch (error) {
+    } on Object catch (error) {
       if (mounted && ticket == _loadRequest) {
         setState(() => loadError = '弹幕加载失败：${errorMessage(error)}');
       }
@@ -126,20 +130,21 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
         mounted &&
         ticket == _searchRequest &&
         sessionId == playback.session?.id;
+    var currentGroup = group;
     setState(() {
       searching = true;
       searchError = null;
-      if (group == null) levels = [];
+      if (currentGroup == null) levels = [];
     });
     List<DanmakuCandidate> rows;
     try {
       rows = await fetch();
       while (current() && rows.length == 1 && rows.single.open != null) {
-        group = rows.single.title;
+        currentGroup = rows.single.title;
         rows = await rows.single.open!();
       }
-    } catch (error) {
-      if (current()) {
+    } on Object catch (error) {
+      if (mounted && current()) {
         setState(() {
           searching = false;
           searchError = '搜索失败：${errorMessage(error)}';
@@ -147,12 +152,12 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
       }
       return;
     }
-    if (!current()) return;
+    if (!mounted || !current()) return;
     setState(() {
       searching = false;
-      levels = [...levels, (group ?? '', rows)];
+      levels = [...levels, (currentGroup ?? '', rows)];
     });
-    if (group != null && rows.length == 1) {
+    if (currentGroup != null && rows.length == 1) {
       await load(() => danmaku.load(provider, rows.single.locator!));
     }
   }

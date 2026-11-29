@@ -216,7 +216,7 @@ class BilibiliEngine implements OnlineSourceEngine {
           ),
       ];
     }
-    return seasonEpisodes(subject, cancel: cancel);
+    return await seasonEpisodes(subject, cancel: cancel);
   }
 
   /// A season's episodes, labelled by number and the site's badge such as
@@ -295,9 +295,9 @@ class BilibiliEngine implements OnlineSourceEngine {
     final locator = ref.data['epId'] != null
         ? 'ep${ref.data['epId']}'
         : '${ref.data['bvid']}?p=${ref.data['page']}';
-    final allVideos = objects(
-      dash['video'],
-    ).where((track) => _mediaUrls(track).isNotEmpty).toList();
+    final allVideos = objects(dash['video'])
+        .where((track) => _mediaUrls(track).isNotEmpty)
+        .toList();
     int videoCodecRank(Json track) {
       final codecs = '${track['codecs'] ?? ''}'.toLowerCase();
       if (codecs.startsWith('hev1') || codecs.startsWith('hvc1')) return 3;
@@ -318,14 +318,16 @@ class BilibiliEngine implements OnlineSourceEngine {
         if (byCodec != 0) return byCodec;
         return number(b['bandwidth']).compareTo(number(a['bandwidth']));
       });
-    final allAudios = objects(
-      dash['audio'],
-    ).where((track) => _mediaUrls(track).isNotEmpty).toList();
+    final allAudios = objects(dash['audio'])
+        .where((track) => _mediaUrls(track).isNotEmpty)
+        .toList();
     final mp4aAudios = allAudios
         .where((track) => '${track['codecs']}'.startsWith('mp4a'))
         .toList();
     final audios = (mp4aAudios.isNotEmpty ? mp4aAudios : allAudios)
-      ..sort((a, b) => number(b['bandwidth']).compareTo(number(a['bandwidth'])));
+      ..sort(
+        (a, b) => number(b['bandwidth']).compareTo(number(a['bandwidth'])),
+      );
     if (videos.isEmpty || audios.isEmpty) {
       throw StateError('Bilibili 没有返回可播放的完整视频和音轨');
     }
@@ -378,7 +380,7 @@ String _mediaUrl(Json track) {
 List<String> _mediaUrls(Json track) => [
   for (final url in [
     track['baseUrl'],
-    if (track['backupUrl'] case final List backups) ...backups,
+    if (track['backupUrl'] case final List<Object?> backups) ...backups,
   ])
     if (url is String && url.isNotEmpty) url,
 ];
@@ -389,7 +391,8 @@ String _text(Object? value) => html.parseFragment('${value ?? ''}').text ?? '';
 /// "1:02:03" or "2:03".
 String _clock(int seconds) {
   String two(int value) => value.toString().padLeft(2, '0');
-  final minutes = seconds ~/ 60 % 60, hours = seconds ~/ 3600;
+  final minutes = seconds ~/ 60 % 60;
+  final hours = seconds ~/ 3600;
   return hours > 0
       ? '$hours:${two(minutes)}:${two(seconds % 60)}'
       : '$minutes:${two(seconds % 60)}';

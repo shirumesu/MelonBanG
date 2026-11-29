@@ -34,7 +34,8 @@ class SubjectPosterGrid extends StatefulWidget {
 
   /// Opens a poster's menu where it was secondary clicked.
   final PosterMenu? onMenu;
-  final bool tracking, statusBadge;
+  final bool tracking;
+  final bool statusBadge;
 
   /// Shows the user's own score instead of the public one.
   final bool personalScore;
@@ -58,9 +59,10 @@ class _SubjectPosterGridState extends State<SubjectPosterGrid> {
   @override
   void didUpdateWidget(SubjectPosterGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final before = oldWidget.items, after = widget.items;
+    final before = oldWidget.items;
+    final after = widget.items;
     if (before.length != after.length ||
-        Iterable.generate(after.length)
+        Iterable<int>.generate(after.length)
             .any((i) => before[i].id != after[i].id)) {
       _changedAt = DateTime.now();
     }
@@ -135,7 +137,8 @@ class PosterGridSkeleton extends StatelessWidget {
     this.level = 0,
   });
   final bool tracking;
-  final int rows, level;
+  final int rows;
+  final int level;
 
   @override
   Widget build(BuildContext context) => SkeletonGroup(
@@ -143,7 +146,7 @@ class PosterGridSkeleton extends StatelessWidget {
     child: LayoutBuilder(builder: _grid),
   );
 
-  Widget _grid(BuildContext context, BoxConstraints constraints) {
+  Widget _grid(BuildContext _, BoxConstraints constraints) {
     const spacing = posterSpacing;
     final columns = posterColumns(constraints.maxWidth, level);
     final width = (constraints.maxWidth - (columns - 1) * spacing.dx) / columns;
@@ -192,7 +195,8 @@ class _PosterMotion extends StatefulWidget {
     required this.entering,
     required this.child,
   });
-  final int index, columns;
+  final int index;
+  final int columns;
   final Offset stride;
   final Duration duration;
   final bool entering;
@@ -289,7 +293,9 @@ class SubjectPoster extends StatefulWidget {
   final Subject item;
   final ValueChanged<Subject> onOpen;
   final PosterMenu? onMenu;
-  final bool tracking, statusBadge, personalScore;
+  final bool tracking;
+  final bool statusBadge;
+  final bool personalScore;
 
   /// Set when a refresh just changed the subject: a ring lights the cover
   /// for a moment, once per value.
@@ -436,7 +442,7 @@ class _UpdateRingState extends State<UpdateRing>
     vsync: this,
     duration: const Duration(milliseconds: 2600),
   );
-  late final _opacity = TweenSequence<double>([
+  late final Animation<double> _opacity = TweenSequence<double>([
     TweenSequenceItem(
       tween: Tween(
         begin: 0.0,
@@ -524,7 +530,8 @@ class PosterLift extends StatelessWidget {
     required this.child,
     this.pressed = false,
   });
-  final bool raised, pressed;
+  final bool raised;
+  final bool pressed;
   final Widget child;
 
   @override

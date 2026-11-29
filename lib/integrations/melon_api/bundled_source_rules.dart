@@ -1,5 +1,6 @@
 // Bundled fallback for the declarative rules served by Melon API.
-const bundledSourceRules = r'''{
+const bundledSourceRules = r'''
+{
   "engine": 3,
   "version": "2026.11.23.1",
   "updatedAt": "2026-11-23T12:00:00Z",

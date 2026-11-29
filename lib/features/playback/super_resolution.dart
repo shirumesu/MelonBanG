@@ -50,7 +50,7 @@ Future<({List<String> files, String cache})> superResolutionShaders(
 
 Future<String> _copy(Directory folder, String name) async {
   final file = File(p.join(folder.path, name));
-  if (!await file.exists()) {
+  if (!file.existsSync()) {
     final data = await rootBundle.load('assets/shaders/$name');
     // Each copy writes its own partial file: turning the shaders on and
     // switching chains at once may copy the same shader twice.
@@ -65,7 +65,7 @@ Future<String> _copy(Directory folder, String name) async {
       } on FileSystemException {
         // A partial file left behind only takes space.
       }
-      if (!await file.exists()) rethrow;
+      if (!file.existsSync()) rethrow;
     }
   }
   return file.path;

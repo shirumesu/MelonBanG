@@ -9,8 +9,8 @@ import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/settings.dart';
 import '../../core/store.dart';
-import '../../domain/torrent_identity.dart';
 import '../../domain/bittorrent_settings.dart';
+import '../../domain/torrent_identity.dart';
 import '../../domain/transfer.dart';
 import 'records.dart';
 
@@ -27,7 +27,10 @@ class LibtorrentTransfer implements TorrentTransfer {
       unawaited(
         _apply(
           BitTorrentSettings.fromJson(object(preferences.get(settingsSetting))),
-        ).catchError((Object _) {}),
+        ).catchError((Object _) {
+          // Errors surface on affected tasks or initialize().
+          return;
+        }),
       );
     });
   }
@@ -90,7 +93,8 @@ class LibtorrentTransfer implements TorrentTransfer {
   final _uploaded = <String, int>{};
   final _streams = <int, String>{};
   final _clock = Stopwatch()..start();
-  int _lastTick = 0, _lastSaved = 0;
+  int _lastTick = 0;
+  int _lastSaved = 0;
 
   Future<void> saveSettings(BitTorrentSettings value) async {
     await ready;
@@ -150,22 +154,20 @@ class LibtorrentTransfer implements TorrentTransfer {
       if (await taskDeletedOutside(task, directory)) {
         await _discard(task);
         final folder = Directory('${task['savePath']}');
-        if (await folder.exists()) await folder.delete(recursive: true);
+        if (folder.existsSync()) await folder.delete(recursive: true);
         continue;
       }
       task['coverUrl'] ??= await cachedCover(store, task['subjectId'] as int?);
       task['manualPaused'] ??= task['status'] == 'paused';
       if (!settings.resumeOnStartup) task['manualPaused'] = true;
       task['peerCount'] = 0;
-      for (final key in [
+      const [
         'knownPeerCount',
         'trackerCount',
         'workingTrackers',
         'failedTrackers',
         'dhtNodes',
-      ]) {
-        task.remove(key);
-      }
+      ].forEach(task.remove);
       task['downloadSpeedBytesPerSecond'] = 0;
       task['uploadSpeedBytesPerSecond'] = 0;
       _files['${task['id']}'] = objects(task['files']);
@@ -190,7 +192,7 @@ class LibtorrentTransfer implements TorrentTransfer {
       if (attached++ % 8 == 0) await Future<void>.delayed(Duration.zero);
       try {
         _attach(task, restoring: true);
-      } catch (e) {
+      } on Object catch (e) {
         task['status'] = 'failed';
         task['errorMessage'] = errorMessage(e);
       }
@@ -204,7 +206,6 @@ class LibtorrentTransfer implements TorrentTransfer {
     await Directory(p.join(directory, 'metadata')).create(recursive: true);
     await lt.MelonLibtorrent.init(
       defaultSavePath: directory,
-      fetchTrackers: false,
       userAgent: 'Melonbang/1.0',
       peerFingerprint: '-MB1000-',
       handshakeClientVersion: 'Melonbang/1.0',
@@ -223,7 +224,8 @@ class LibtorrentTransfer implements TorrentTransfer {
     final shown = {for (final t in _tasks.values) t['id']: _shown(t)};
     var filesRead = false;
     for (final entry in _handles.entries.toList()) {
-      final id = entry.key, info = snapshot[entry.value];
+      final id = entry.key;
+      final info = snapshot[entry.value];
       final task = _tasks[id];
       if (info == null || task == null) continue;
       final wasComplete = task['complete'] == true;
@@ -331,12 +333,10 @@ class LibtorrentTransfer implements TorrentTransfer {
     _schedule();
     final periodic = now - _lastSaved >= 30000;
     for (final task in _tasks.values) {
-      final changing = const {
-        'downloading',
-        'metadata',
-        'seeding',
-        'checking',
-      }.contains(task['status']);
+      final changing = switch (task['status']) {
+        'downloading' || 'metadata' || 'seeding' || 'checking' => true,
+        _ => false,
+      };
       if ((periodic && (changing || task['persistenceError'] != null)) ||
           before[task['id']] != task['status']) {
         unawaited(
@@ -395,13 +395,17 @@ class LibtorrentTransfer implements TorrentTransfer {
   void _schedule() {
     if (_handles.isEmpty) return;
     final engine = lt.MelonLibtorrent.instance;
-    var downloading = 0, seeding = 0;
+    var downloading = 0;
+    var seeding = 0;
     final ordered = [
-      ..._tasks.values.where((task) => _streams.containsValue(task['id'])),
-      ..._tasks.values.where((task) => !_streams.containsValue(task['id'])),
+      ..._tasks.values.where((task) => _streams.containsValue('${task['id']}')),
+      ..._tasks.values.where(
+        (task) => !_streams.containsValue('${task['id']}'),
+      ),
     ];
     for (final task in ordered) {
-      final id = '${task['id']}', handle = _handles[id];
+      final id = '${task['id']}';
+      final handle = _handles[id];
       if (handle == null || _verifying.contains(id)) continue;
       var run = false;
       if (task['errorMessage'] != null) {
@@ -431,12 +435,8 @@ class LibtorrentTransfer implements TorrentTransfer {
             downloading++ < settings.activeDownloads;
         if (!run) {
           task['status'] = 'queued';
-        } else if ([
-          'queued',
-          'paused',
-          'failed',
-          'completed',
-        ].contains(task['status'])) {
+        } else if (task['status']
+            case 'queued' || 'paused' || 'failed' || 'completed') {
           task['status'] = 'metadata';
         }
       }
@@ -507,7 +507,7 @@ class LibtorrentTransfer implements TorrentTransfer {
     for (final task in _tasks.values)
       downloadTask({
         ...task,
-        'files': _files[task['id']] ?? const <Json>[],
+        'files': _files['${task['id']}'] ?? const <Json>[],
       }, CacheMethod.bt),
   ];
 
@@ -585,7 +585,7 @@ class LibtorrentTransfer implements TorrentTransfer {
           coverUrl: coverUrl,
           releaseGroups: releaseGroups,
         ).whenComplete(() {
-          _adding.remove(fingerprint);
+          unawaited(_adding.remove(fingerprint));
         }),
   );
 
@@ -700,7 +700,7 @@ class LibtorrentTransfer implements TorrentTransfer {
     final files = _files[id]!;
     _files[id] = task['files'] = [
       for (final file in files)
-        if (!fileIds.contains(file['id'])) file,
+        if (!fileIds.contains('${file['id']}')) file,
     ];
     task.addAll({
       'detached': true,
@@ -712,12 +712,12 @@ class LibtorrentTransfer implements TorrentTransfer {
       'peerCount': 0,
     });
     final resume = File(_resumePath(task));
-    if (await resume.exists()) await resume.delete();
+    if (resume.existsSync()) await resume.delete();
     _schedule();
     await _persist(id, task);
     _emit();
     for (final file in files) {
-      if (fileIds.contains(file['id'])) {
+      if (fileIds.contains('${file['id']}')) {
         await _deleteReleased('${file['path']}');
       }
     }
@@ -730,7 +730,7 @@ class LibtorrentTransfer implements TorrentTransfer {
     final file = File(path);
     for (var attempt = 1; ; attempt++) {
       try {
-        if (await file.exists()) await file.delete();
+        if (file.existsSync()) await file.delete();
         return;
       } on FileSystemException {
         if (attempt == 20) rethrow;
@@ -771,12 +771,12 @@ class LibtorrentTransfer implements TorrentTransfer {
     await ready;
     _requireOpen();
     final task = _tasks[id];
-    if (task == null) return Future.value();
+    if (task == null) return;
     final fingerprint = '${task['fingerprint']}';
-    return _removing.putIfAbsent(
+    await _removing.putIfAbsent(
       fingerprint,
       () => _remove(id).whenComplete(() {
-        _removing.remove(fingerprint);
+        unawaited(_removing.remove(fingerprint));
       }),
     );
   }
@@ -811,13 +811,16 @@ class LibtorrentTransfer implements TorrentTransfer {
     final folder = Directory(path);
     for (var attempt = 1; ; attempt++) {
       try {
-        if (await folder.exists()) await folder.delete(recursive: true);
+        if (folder.existsSync()) await folder.delete(recursive: true);
         return;
-      } on FileSystemException catch (error) {
+      } on FileSystemException catch (error, stackTrace) {
         if (attempt == 10) {
-          throw StateError(
-            '任务已删除，但文件夹没能删除（${errorMessage(error)}），'
-            '可以手动删除：$path',
+          Error.throwWithStackTrace(
+            StateError(
+              '任务已删除，但文件夹没能删除（${errorMessage(error)}），'
+              '可以手动删除：$path',
+            ),
+            stackTrace,
           );
         }
         await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -832,11 +835,11 @@ class LibtorrentTransfer implements TorrentTransfer {
     final metadata =
         task['metadataPath'] ??
         (task['kind'] == 'torrent' ? task['input'] : null);
-    if (metadata != null && await File('$metadata').exists()) {
+    if (metadata != null && File('$metadata').existsSync()) {
       await File('$metadata').delete();
     }
     final resume = File(_resumePath(task));
-    if (await resume.exists()) await resume.delete();
+    if (resume.existsSync()) await resume.delete();
   }
 
   void _requireOpen() {
@@ -985,7 +988,7 @@ class LibtorrentTransfer implements TorrentTransfer {
     try {
       await _loadingPreferences;
       await _restoring;
-    } catch (_) {
+    } on Object catch (_) {
       // The callers of [loadPreferences] and [initialize] have the failure;
       // an engine started before it is still disposed below.
     }
@@ -993,7 +996,7 @@ class LibtorrentTransfer implements TorrentTransfer {
       _adding.values.toList().map((operation) async {
         try {
           await operation;
-        } catch (_) {
+        } on Object catch (_) {
           // The caller receives add failures.
         }
       }),
@@ -1002,7 +1005,7 @@ class LibtorrentTransfer implements TorrentTransfer {
       _removing.values.toList().map((operation) async {
         try {
           await operation;
-        } catch (_) {
+        } on Object catch (_) {
           // The caller receives removal failures.
         }
       }),

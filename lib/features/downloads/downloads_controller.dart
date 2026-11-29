@@ -20,14 +20,16 @@ class DownloadsController {
   final Future<void> Function(String id) stopSeeding;
   late final StreamSubscription<TransferSnapshot> _subscription;
 
-  final snapshot = ValueNotifier(const TransferSnapshot());
+  final ValueNotifier<TransferSnapshot> snapshot = ValueNotifier(
+    const TransferSnapshot(),
+  );
 
   /// Tasks still fetching data.
-  final active = ValueNotifier(0);
+  final ValueNotifier<int> active = ValueNotifier(0);
 
   /// Bumped when a task appears, disappears, changes status or completes, so
   /// playable episodes may have changed.
-  final availability = ValueNotifier(0);
+  final ValueNotifier<int> availability = ValueNotifier(0);
 
   void _accept(TransferSnapshot value) {
     String signature(TransferSnapshot snapshot) => snapshot.tasks
@@ -74,13 +76,15 @@ class DownloadsController {
     final file = task.videos.firstOrNull ?? task.files.firstOrNull;
     if (file == null) throw StateError('还没有文件');
     for (final path in [file.path, '${file.path}.part']) {
-      if (await File(path).exists()) {
-        return showInFileManager(p.normalize(path), select: true);
+      if (File(path).existsSync()) {
+        await showInFileManager(p.normalize(path), select: true);
+        return;
       }
     }
     final folder = p.dirname(file.path);
-    if (await Directory(folder).exists()) {
-      return showInFileManager(p.normalize(folder));
+    if (Directory(folder).existsSync()) {
+      await showInFileManager(p.normalize(folder));
+      return;
     }
     throw StateError('文件尚未开始下载');
   }

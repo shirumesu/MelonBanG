@@ -65,7 +65,7 @@ class Appearance extends ChangeNotifier {
   }
   final Settings settings;
 
-  static const modeSetting = EnumSetting(
+  static const EnumSetting<ThemeChoice> modeSetting = EnumSetting(
     'theme-mode',
     ThemeChoice.values,
     ThemeChoice.light,
@@ -84,7 +84,7 @@ class Appearance extends ChangeNotifier {
     sync: SettingSync.synced,
     label: '外观 › 封面取色',
   );
-  static const byteUnitsSetting = EnumSetting(
+  static const EnumSetting<ByteUnits> byteUnitsSetting = EnumSetting(
     'byte-units',
     ByteUnits.values,
     ByteUnits.decimal,

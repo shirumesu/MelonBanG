@@ -116,7 +116,8 @@ class _Renderer {
   final _BBCodeState state;
   final BuildContext context;
   final TextStyle base;
-  int _tap = 0, _mask = 0;
+  int _tap = 0;
+  int _mask = 0;
 
   ColorScheme get scheme => Theme.of(context).colorScheme;
 
@@ -484,7 +485,8 @@ class _Renderer {
 
   /// A picture at most 360×240, opened large on a click.
   InlineSpan _image(String address, {required bool hidden}) {
-    const maxWidth = 360.0, maxHeight = 240.0;
+    const maxWidth = 360.0;
+    const maxHeight = 240.0;
     Widget frame(Widget child) =>
         ClipRRect(borderRadius: badgeBorderRadius, child: child);
     final placeholder = Container(
@@ -506,7 +508,6 @@ class _Renderer {
       );
     }
     return WidgetSpan(
-      alignment: PlaceholderAlignment.bottom,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: MouseRegion(
@@ -630,7 +631,8 @@ class _Tag extends _Node {
 class _Sticker extends _Node {
   const _Sticker(this.url, this.width, this.height, this.name);
   final String url;
-  final double width, height;
+  final double width;
+  final double height;
   final String name;
 }
 
@@ -706,7 +708,7 @@ class _Parser {
 
   static final _numberedSticker = RegExp(r'^\(bgm(\d+)\)');
   static final _characterSticker = RegExp(r'^\((musume|blake)_(\d{2,3})\)');
-  static final _letter = RegExp(r'[a-zA-Z]');
+  static final _letter = RegExp('[a-zA-Z]');
   static const _stickerHost = 'https://lain.bgm.tv';
 
   /// `(bgm01)`–`(bgm125)`, `(bgm200)`–`(bgm238)` and `(bgm500)`–`(bgm529)`.
@@ -803,7 +805,7 @@ class _Parser {
     pos++;
     final name = _tagName();
     if (_eof) throw const _Invalid();
-    var c = input[pos++];
+    final c = input[pos++];
     if (c != ']' && c != '=') throw const _Invalid();
     var value = '';
     if (c == '=') {

@@ -43,7 +43,10 @@ class HomePage extends StatelessWidget {
   final SchedulePreference scheduleFilter;
   final TrackingController personal;
   final ResumeController resume;
-  final VoidCallback onExplore, onCalendar, onRefresh, onOpenTracking;
+  final VoidCallback onExplore;
+  final VoidCallback onCalendar;
+  final VoidCallback onRefresh;
+  final VoidCallback onOpenTracking;
   final ActionFeedback feedback;
   final ValueChanged<Subject> onOpenSubject;
   final void Function(Subject subject, Episode episode) onPlayEpisode;
@@ -61,7 +64,8 @@ class HomePage extends StatelessWidget {
   );
 
   Widget _layout(BuildContext context, BoxConstraints constraints) {
-    final trending = discovery.trending, today = discovery.today;
+    final trending = discovery.trending;
+    final today = discovery.today;
     final trendingLoading = discovery.trendingLoading;
     final error = discovery.trendingError;
     final watching = personal.watching;
@@ -124,7 +128,8 @@ class HomePage extends StatelessWidget {
     bool inRange(Subject item) {
       if (from == null || airings[item.id] != null) return true;
       final dates = [
-        for (final episode in resume.watching[item.id]?.episodes ?? const [])
+        for (final episode
+            in resume.watching[item.id]?.episodes ?? const <Episode>[])
           if (episode.main) ?episode.aired,
       ];
       final latest = dates.isEmpty
@@ -214,7 +219,8 @@ class HomeSkeleton extends StatelessWidget {
     required this.onOpenTracking,
     required this.onCalendar,
   });
-  final VoidCallback onOpenTracking, onCalendar;
+  final VoidCallback onOpenTracking;
+  final VoidCallback onCalendar;
 
   @override
   Widget build(BuildContext context) => DelayedBusy(
@@ -246,9 +252,15 @@ class HomeSkeleton extends StatelessWidget {
       skeletonAtOnce: true,
       error: null,
       watchingIds: const {},
-      onOpen: (_) {},
+      onOpen: (_) {
+        // Skeleton items are non-interactive.
+        return;
+      },
       onCalendar: onCalendar,
-      onRetry: () {},
+      onRetry: () {
+        // Skeleton has no failed load to retry.
+        return;
+      },
     );
     return ListView(
       physics: const NeverScrollableScrollPhysics(),

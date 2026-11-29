@@ -54,7 +54,7 @@ class DanmakuLayout {
   /// width, so fullscreen reads like the window. Bilibili's engine scales
   /// duration with width the same way: 682 px of size-25 text in 3.8 s, and
   /// shows fixed comments for the same 3.8 s.
-  static const scrollSpeed = 682 / 3.8;
+  static const double scrollSpeed = 682 / 3.8;
   static const fixedLifetime = 3.8;
   static const horizontalGap = 20.0;
   static const verticalGap = 10.0;
@@ -101,16 +101,16 @@ class DanmakuLayout {
   List<PlacedDanmaku> update({
     required List<DanmakuComment> comments,
     required int revision,
-    List<DanmakuComment> sent = const [],
     required double time,
     required Size viewport,
     required double fontSize,
     required double area,
-    int density = 1,
     required double speed,
     required bool overlap,
     required bool shield,
     required Size Function(DanmakuComment) measure,
+    List<DanmakuComment> sent = const [],
+    int density = 1,
   }) {
     final configuration = (
       viewport,

@@ -46,7 +46,9 @@ class EpisodeGrid extends StatefulWidget {
 
   /// Whether the episode has a playable cache, shown as a primary outline.
   final bool Function(Episode) cached;
-  final ValueChanged<Episode> onSelect, onOpen, onPlay;
+  final ValueChanged<Episode> onSelect;
+  final ValueChanged<Episode> onOpen;
+  final ValueChanged<Episode> onPlay;
   final void Function(List<Episode> episodes, EpisodeStatus status) onMark;
   final ValueChanged<Episode?> onHover;
 
@@ -55,12 +57,19 @@ class EpisodeGrid extends StatefulWidget {
 }
 
 class _EpisodeGridState extends State<EpisodeGrid> {
-  static const _gap = 8.0, _minWidth = 40.0, _height = 32.0, _rows = 4;
+  static const _gap = 8.0;
+  static const _minWidth = 40.0;
+  static const _height = 32.0;
+  static const _rows = 4;
   static const _cancelMargin = 48.0;
 
   /// Main episodes past which the grid pages, and how many a page holds:
   /// a year-round show's thousand episodes would fill screens.
-  static const _pagedFrom = 100, _pageSize = 50;
+  static const _pagedFrom = 100;
+
+  /// Main episodes past which the grid pages, and how many a page holds:
+  /// a year-round show's thousand episodes would fill screens.
+  static const _pageSize = 50;
   bool expanded = false;
 
   /// The page chosen; until then the one holding [EpisodeGrid.nextId].
@@ -73,7 +82,8 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   /// Pending mark while a long press is held: the range between the pressed
   /// and the current episode, by id so it survives data refreshes.
   EpisodeStatus? dragStatus;
-  int? anchorId, currentId;
+  int? anchorId;
+  int? currentId;
   bool outside = false;
 
   /// Main episodes in order, then the specials by number as Bangumi lists
@@ -96,7 +106,8 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   Set<int> get dragIds {
     if (dragStatus == null) return const {};
     final ids = [for (final episode in ordered) episode.id];
-    final a = ids.indexOf(anchorId!), b = ids.indexOf(currentId!);
+    final a = ids.indexOf(anchorId!);
+    final b = ids.indexOf(currentId!);
     if (a < 0 || b < 0) return const {};
     return ids.sublist(math.min(a, b), math.max(a, b) + 1).toSet();
   }
@@ -232,7 +243,8 @@ class _EpisodeGridState extends State<EpisodeGrid> {
         final label = specials > 0 && !paged ? slots.length - specials - 1 : -1;
         final rows = (slots.length / columns).ceil();
         final collapsible = !paged && rows > _rows;
-        var first = 0, count = slots.length;
+        var first = 0;
+        var count = slots.length;
         if (collapsible && !expanded) {
           final next = slots.indexWhere((e) => e?.id == widget.nextId);
           final row = ((next < 0 ? 0 : next) ~/ columns - 1).clamp(
@@ -631,7 +643,8 @@ class EpisodeGridSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const gap = _EpisodeGridState._gap, height = _EpisodeGridState._height;
+    const gap = _EpisodeGridState._gap;
+    const height = _EpisodeGridState._height;
     final small = Theme.of(context).textTheme.bodySmall;
     return SkeletonGroup(
       label: '正在加载剧集',

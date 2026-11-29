@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../core/error_message.dart';
-import '../../domain/catalog.dart';
 import '../../core/network.dart';
-import '../../domain/resource_title.dart';
+import '../../domain/catalog.dart';
 import '../../domain/play_candidate.dart';
+import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../integrations/danmaku/matching.dart' show dubbedTitle;
 import 'source_registry.dart';
@@ -112,7 +112,7 @@ Future<List<PlayCandidate>> onlineCandidates(
           resultCount: found(),
           status: SearchStatus.ready,
         );
-      } catch (error) {
+      } on Object catch (error) {
         // A dropped search reports nothing more.
         if (operation.isCancelled) return;
         // The registry has noted the failure; the other sources go on.
@@ -163,7 +163,7 @@ final class OnlineRelease {
   /// `modum3u8  1080p  魔都资源`, as playing it names the source.
   String get sourceLabel => [
     if (entry.line.isNotEmpty)
-      int.tryParse(entry.line) == null ? entry.line : '线路 ${entry.line}',
+      if (int.tryParse(entry.line) == null) entry.line else '线路 ${entry.line}',
     ?quality,
     source.name,
   ].join('  ');
@@ -301,7 +301,7 @@ Future<OnlineReleaseResult> onlineReleases(
           resultCount: rows.length,
           status: SearchStatus.ready,
         );
-      } catch (error) {
+      } on Object catch (error) {
         cancel?.throwIfCancelled();
         progress[rule.id] = progress[rule.id]!.copyWith(
           completed: 1,
@@ -401,11 +401,11 @@ Map<int, PlayCandidate> onlineLineOptions(List<OnlinePart> parts) => {
 PlayCandidate _candidate(
   SourceInstance rule,
   SourceSubject site, {
-  String? label,
   required String line,
   required OnlineTarget target,
   required bool possibleMatch,
   required int order,
+  String? label,
 }) {
   final title = label == null ? site.title : '${site.title}  $label';
   final info = describeResource(title);

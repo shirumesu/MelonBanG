@@ -110,7 +110,8 @@ class PreparingView extends StatelessWidget {
 
   /// The download being started or streamed.
   final DownloadTask? task;
-  final VoidCallback onRetry, onChoose;
+  final VoidCallback onRetry;
+  final VoidCallback onChoose;
 
   /// Set in the immersive modes, where no title bar leads back.
   final VoidCallback? onExitFullScreen;
@@ -288,7 +289,9 @@ class FailureCard extends StatelessWidget {
   });
   final String reason;
   final VoidCallback onBack;
-  final VoidCallback? onRetry, onChoose, onExitFullScreen;
+  final VoidCallback? onRetry;
+  final VoidCallback? onChoose;
+  final VoidCallback? onExitFullScreen;
 
   /// What leaving the immersive mode is called.
   final String exitLabel;
@@ -343,8 +346,12 @@ class _RecoveryActions extends StatelessWidget {
     this.onExit,
     this.onBack,
   });
-  final VoidCallback? onRetry, onChoose, onExit, onBack;
-  final String chooseLabel, exitLabel;
+  final VoidCallback? onRetry;
+  final VoidCallback? onChoose;
+  final VoidCallback? onExit;
+  final VoidCallback? onBack;
+  final String chooseLabel;
+  final String exitLabel;
 
   @override
   Widget build(BuildContext context) => Wrap(

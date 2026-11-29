@@ -36,7 +36,7 @@ class PlayerVolumeControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) => HoverPopover(
     onPopupChanged: onPopupChanged,
-    onPointerSignal: _wheel,
+    onPointerSignal: (event) => unawaited(_wheel(event)),
     anchor: (_) => StreamBuilder<double>(
       stream: player.stream.volume,
       initialData: player.state.volume,
@@ -48,7 +48,7 @@ class PlayerVolumeControl extends StatelessWidget {
             ? Icons.volume_down_rounded
             : Icons.volume_up_rounded;
         return IconButton(
-          onPressed: playback.toggleMute,
+          onPressed: () => unawaited(playback.toggleMute()),
           // No tooltip: hovering raises the slider instead.
           icon: MotionSwap(
             value: icon,
@@ -87,7 +87,7 @@ class PlayerVolumeControl extends StatelessWidget {
                         '音量 ${value.round()}%',
                     onChangeStart: (_) => popover.hold(true),
                     onChangeEnd: (_) => popover.hold(false),
-                    onChanged: player.setVolume,
+                    onChanged: (value) => unawaited(player.setVolume(value)),
                   ),
                 ),
               ),

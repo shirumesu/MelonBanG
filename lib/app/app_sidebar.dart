@@ -23,13 +23,16 @@ class AppSidebar extends StatelessWidget {
     this.sourcesWarning = false,
     this.accountIssue,
   });
-  final String route, nickname;
-  final String? username, avatarUrl;
+  final String route;
+  final String nickname;
+  final String? username;
+  final String? avatarUrl;
 
   /// Why the signed-in account cannot sync, shown in place of its handle.
   final String? accountIssue;
   final String? selectedRoute;
-  final int watchingCount, downloadCount;
+  final int watchingCount;
+  final int downloadCount;
 
   /// Subscriptions waiting on the user, marked on 缓存 where they show:
   /// failed when one of them failed, a warning when episodes are only late.
@@ -287,7 +290,7 @@ class _CountBumpState extends State<_CountBump>
     vsync: this,
     duration: const Duration(milliseconds: 420),
   );
-  late final _scale = TweenSequence<double>([
+  late final Animation<double> _scale = TweenSequence<double>([
     TweenSequenceItem(
       tween: Tween(
         begin: 1.0,

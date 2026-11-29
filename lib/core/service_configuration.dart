@@ -35,16 +35,17 @@ class ServiceConfiguration {
     if (compiledBangumi && compiledDandanplay) return compiled;
 
     final file = _developmentFile();
-    if (file == null || !await file.exists()) return compiled;
+    if (file == null || !file.existsSync()) return compiled;
     final Map<String, dynamic> values;
     try {
       final decoded = jsonDecode(await file.readAsString());
       if (decoded is! Map<String, dynamic>) throw const FormatException();
       values = decoded;
-    } on FormatException {
+    } on FormatException catch (_, stackTrace) {
       // JSON parser errors can include registration secrets from the input.
-      throw const FormatException(
-        'Service configuration must be a JSON object.',
+      Error.throwWithStackTrace(
+        const FormatException('Service configuration must be a JSON object.'),
+        stackTrace,
       );
     }
     String value(String key, [String fallback = '']) {

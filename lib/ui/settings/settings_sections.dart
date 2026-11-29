@@ -1,12 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../domain/transfer.dart';
 import '../../features/appearance/appearance.dart';
 import '../../features/danmaku/danmaku_preferences.dart';
-import '../../features/playback/playback_preferences.dart';
-import '../../domain/transfer.dart';
 import '../../features/discovery/continue_range.dart';
+import '../../features/playback/playback_preferences.dart';
 import '../../features/subscriptions/subscription_preferences.dart';
 import '../core/motion.dart';
 import '../core/selection_controls.dart';
@@ -40,7 +41,7 @@ SettingsSection appearanceSection(
                   for (final choice in ThemeChoice.values) choice: choice.label,
                 },
                 value: appearance.mode,
-                onChanged: appearance.setMode,
+                onChanged: (mode) => unawaited(appearance.setMode(mode)),
               ),
             ),
           ),
@@ -68,7 +69,7 @@ SettingsSection appearanceSection(
             title: '封面取色',
             subtitle: '番剧详情和播放器使用这部番封面的颜色',
             value: appearance.coverColor,
-            onChanged: appearance.setCoverColor,
+            onChanged: (value) => unawaited(appearance.setCoverColor(value)),
           ),
         ),
       ),
@@ -88,7 +89,7 @@ SettingsSection appearanceSection(
                   for (final value in ContinueRange.values) value: value.label,
                 },
                 value: range.value,
-                onChanged: range.set,
+                onChanged: (value) => unawaited(range.set(value)),
               ),
             ),
           ),
@@ -109,7 +110,7 @@ SettingsSection appearanceSection(
                   for (final units in ByteUnits.values) units: units.label,
                 },
                 value: appearance.byteUnits,
-                onChanged: appearance.setByteUnits,
+                onChanged: (units) => unawaited(appearance.setByteUnits(units)),
               ),
             ),
           ),
@@ -209,7 +210,7 @@ SettingsSection playbackSection(PlaybackPreferences prefs) {
         subtitle: subtitle,
         help: help,
         value: value(),
-        onChanged: change,
+        onChanged: (v) => unawaited(change(v)),
       ),
     ),
   );
@@ -229,7 +230,7 @@ SettingsSection playbackSection(PlaybackPreferences prefs) {
         title: title,
         subtitle: subtitle,
         help: help,
-        trailing: _menu(options, value(), change),
+        trailing: _menu(options, value(), (v) => unawaited(change(v))),
       ),
     ),
   );
@@ -333,9 +334,11 @@ SettingsSection sourcesSection(
                     value: airing
                         ? prefs.airingPriority
                         : prefs.completedPriority,
-                    onChanged: airing
-                        ? prefs.setAiringPriority
-                        : prefs.setCompletedPriority,
+                    onChanged: (value) => unawaited(
+                      airing
+                          ? prefs.setAiringPriority(value)
+                          : prefs.setCompletedPriority(value),
+                    ),
                   ),
                 ),
               ),
@@ -349,7 +352,7 @@ SettingsSection sourcesSection(
               title: '记住每部番的来源',
               subtitle: '再看这部番时优先使用上次的线路或字幕组',
               value: prefs.rememberSource,
-              onChanged: prefs.setRememberSource,
+              onChanged: (value) => unawaited(prefs.setRememberSource(value)),
             ),
           ),
         ),
@@ -367,7 +370,8 @@ SettingsSection sourcesSection(
               title: '查找资源时只显示偏好字幕组',
               subtitle: '打开查找资源时先勾选偏好字幕组，可以在字幕组菜单里取消',
               value: prefs.onlyPreferredGroups,
-              onChanged: prefs.setOnlyPreferredGroups,
+              onChanged: (value) =>
+                  unawaited(prefs.setOnlyPreferredGroups(value)),
             ),
           ),
         ),
@@ -403,7 +407,7 @@ SettingsSection subscriptionSection(
                     method: method.label,
                 },
                 value: prefs.method,
-                onChanged: prefs.setMethod,
+                onChanged: (method) => unawaited(prefs.setMethod(method)),
               ),
             ),
           ),
@@ -424,7 +428,7 @@ SettingsSection subscriptionSection(
                     policy: policy.label,
                 },
                 value: prefs.revisions,
-                onChanged: prefs.setRevisions,
+                onChanged: (policy) => unawaited(prefs.setRevisions(policy)),
               ),
             ),
           ),
@@ -445,7 +449,8 @@ SettingsSection subscriptionSection(
                     value: value.label,
                 },
                 value: prefs.autoUnsubscribe,
-                onChanged: prefs.setAutoUnsubscribe,
+                onChanged: (value) =>
+                    unawaited(prefs.setAutoUnsubscribe(value)),
               ),
             ),
           ),
@@ -470,7 +475,7 @@ SettingsSection subscriptionSection(
                   for (final action in CloseAction.values) action: action.label,
                 },
                 value: prefs.closeAction,
-                onChanged: prefs.setCloseAction,
+                onChanged: (action) => unawaited(prefs.setCloseAction(action)),
               ),
             ),
           ),
@@ -486,7 +491,7 @@ SettingsSection subscriptionSection(
             title: '在看的番剧更新时提醒',
             subtitle: '订阅的番剧在缓存好后提醒',
             value: prefs.airingReminder,
-            onChanged: prefs.setAiringReminder,
+            onChanged: (value) => unawaited(prefs.setAiringReminder(value)),
           ),
         ),
       ),
@@ -500,7 +505,7 @@ SettingsSection subscriptionSection(
             title: '播放时缓存下一话',
             subtitle: '一话看了两分钟后，用同一字幕组或线路缓存已播出的下一话',
             value: playback.cacheNext,
-            onChanged: playback.setCacheNext,
+            onChanged: (value) => unawaited(playback.setCacheNext(value)),
           ),
         ),
       ),

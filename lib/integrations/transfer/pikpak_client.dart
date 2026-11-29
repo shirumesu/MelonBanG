@@ -51,7 +51,8 @@ class PikPakIndexedFile {
 /// A file in the drive, with its path below the folder it was listed from.
 class PikPakDriveFile {
   const PikPakDriveFile(this.id, this.path, this.size);
-  final String id, path;
+  final String id;
+  final String path;
   final int size;
   String get name => path.split('/').last;
 }
@@ -142,24 +143,28 @@ class PikPakClient {
   }
 
   Future<void> signIn(String username, String password) async {
-    username = username.trim();
-    if (username.isEmpty || password.isEmpty) {
+    final trimmedUsername = username.trim();
+    if (trimmedUsername.isEmpty || password.isEmpty) {
       throw const PikPakException('请输入 PikPak 账号和密码');
     }
     final generation = ++_generation;
-    if (_captchaAccount != username) {
+    if (_captchaAccount != trimmedUsername) {
       _clearCaptcha();
-      _captchaAccount = username;
+      _captchaAccount = trimmedUsername;
     }
     const action = 'POST:/v1/auth/signin';
     Future<Json> signIn({bool force = false}) async {
-      final captcha = await _captcha(action, username: username, force: force);
+      final captcha = await _captcha(
+        action,
+        username: trimmedUsername,
+        force: force,
+      );
       _checkGeneration(generation);
-      return _send(
+      return await _send(
         'POST',
         Uri.https(_auth, '/v1/auth/signin'),
         body: {
-          'username': username,
+          'username': trimmedUsername,
           'password': password,
           'client_id': _clientId,
         },
@@ -174,7 +179,7 @@ class PikPakClient {
       if (!_isCaptchaError(error)) rethrow;
       response = await signIn(force: true);
     }
-    await _saveTokens(response, username, generation);
+    await _saveTokens(response, trimmedUsername, generation);
     _scratch = null;
     _needsAuthorization = false;
     _clearCaptcha();
@@ -191,7 +196,9 @@ class PikPakClient {
 
   Future<void> _write(Json? value) {
     final next = _writes
-        .catchError((Object _) {})
+        .catchError((Object _) {
+          return;
+        })
         .then(
           (_) => credentials.write(
             'pikpak',
@@ -232,7 +239,7 @@ class PikPakClient {
       return;
     }
     final current = _refreshing;
-    if (current != null) return current;
+    if (current != null) return await current;
     final generation = _generation;
     final name = account!;
     final refreshToken = _tokens!['refresh_token'];
@@ -258,7 +265,9 @@ class PikPakClient {
           _tokens = null;
           _scratch = null;
           // Left in the keychain, it is rejected again next launch.
-          await _write(null).catchError((Object _) {});
+          await _write(null).catchError((Object _) {
+            return;
+          });
         }
         rethrow;
       }
@@ -295,7 +304,7 @@ class PikPakClient {
       return _captchaToken;
     }
     final current = _captchaRefreshing;
-    if (current != null) return current;
+    if (current != null) return await current;
     final operation = _initCaptcha(action, username);
     _captchaRefreshing = operation;
     try {
@@ -668,8 +677,11 @@ class PikPakClient {
     Json result;
     try {
       result = object(jsonDecode(utf8.decode(response.bodyBytes)));
-    } on FormatException {
-      throw const PikPakException('PikPak 返回的数据无法识别');
+    } on FormatException catch (_, stackTrace) {
+      Error.throwWithStackTrace(
+        const PikPakException('PikPak 返回的数据无法识别'),
+        stackTrace,
+      );
     }
     final code = pikPakInt(result['error_code']);
     if (response.statusCode >= 400 || code != 0 || result['error'] != null) {
@@ -679,7 +691,7 @@ class PikPakClient {
         'invalid_account_or_password' => '账号或密码不正确',
         'invalid_grant' => '登录已过期，请重新登录',
         _ when code == 4126 => '登录已过期，请重新登录',
-        _ when RegExp(r'[一-鿿]').hasMatch(described) => described,
+        _ when RegExp('[一-鿿]').hasMatch(described) => described,
         _ when response.statusCode == 429 => '请求太频繁，请稍后再试',
         _ when response.statusCode >= 500 => '服务暂时不可用，请稍后再试',
         _ => '请求没有成功，请稍后再试',
@@ -712,5 +724,5 @@ class PikPakClient {
 
 /// A whole number from PikPak's JSON, which sends some as strings;
 /// [fallback] when [value] is neither.
-int pikPakInt(dynamic value, {int fallback = 0}) =>
+int pikPakInt(Object? value, {int fallback = 0}) =>
     value is num ? value.toInt() : int.tryParse('$value') ?? fallback;

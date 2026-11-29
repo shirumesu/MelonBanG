@@ -91,7 +91,7 @@ class IqiyiDanmaku implements DanmakuSearch {
         if (object(doc['albumDocInfo']) case final album
             when album['videoDocType'] == 1 &&
                 album['siteId'] == 'iqiyi' &&
-                RegExp(r'^(动漫|电影)').hasMatch('${album['channel']}') &&
+                RegExp('^(动漫|电影)').hasMatch('${album['channel']}') &&
                 positiveId(album['albumId']) != null)
           _Album(
             id: '${album['albumId']}',
@@ -186,7 +186,7 @@ class IqiyiDanmaku implements DanmakuSearch {
       }
     }
     final texts = parts.nonNulls.toList();
-    return compute(_comments, texts);
+    return await compute(_comments, texts);
   }
 }
 
@@ -229,9 +229,11 @@ class _Album {
     this.total,
     this.year,
   });
-  final String id, title;
+  final String id;
+  final String title;
 
   /// A single video, whose album id is its tvid.
   final bool film;
-  final String? total, year;
+  final String? total;
+  final String? year;
 }

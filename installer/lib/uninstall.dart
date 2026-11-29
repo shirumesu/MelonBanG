@@ -32,10 +32,10 @@ class Uninstaller {
       storage['data'] as String? ?? p.join(support, 'native'),
       mediaIn(storage),
     ]) {
-      if (!await Directory(folder).exists() ||
+      if (!Directory(folder).existsSync() ||
           kept.any((other) => p.equals(other, folder)) ||
           (kept.any((other) => p.isWithin(other, folder)) &&
-              !await FileSystemEntity.isLink(folder))) {
+              !FileSystemEntity.isLinkSync(folder))) {
         continue;
       }
       kept.add(folder);
@@ -68,7 +68,7 @@ class Uninstaller {
     for (final folder in [places['desktop']!, places['programs']!]) {
       final link = File(p.join(folder, 'MelonBanG.lnk'));
       try {
-        if (await link.exists()) await link.delete();
+        if (link.existsSync()) await link.delete();
       } on FileSystemException {
         // A shortcut left behind only points at nothing.
       }
@@ -82,7 +82,7 @@ class Uninstaller {
       if (wipe)
         for (final folder in await data)
           if (!p.isWithin(location, folder) ||
-              await FileSystemEntity.isLink(folder))
+              FileSystemEntity.isLinkSync(folder))
             folder,
     ];
     // Links are removed with the folder holding them, never followed.
@@ -133,7 +133,7 @@ class Uninstaller {
     // Application support sits in a folder named after the company.
     final company = Directory(p.dirname(support));
     try {
-      if (wipe && await company.exists() && await company.list().isEmpty) {
+      if (wipe && company.existsSync() && await company.list().isEmpty) {
         await company.delete();
       }
     } on FileSystemException {

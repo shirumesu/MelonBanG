@@ -85,29 +85,33 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   void _loadSubject(int id) {
     if (!_requested.add(id)) return;
-    widget
-        .subjectOf(id)
-        .then(
-          (subject) {
-            if (mounted) setState(() => subjects[id] = subject);
-          },
-          onError: (_) {
-            // Offline: a rebuild a minute on asks again.
-            Future<void>.delayed(
-              const Duration(minutes: 1),
-              () => _requested.remove(id),
-            );
-          },
-        );
-    widget.hasProgress(id).then((value) {
-      if (value && mounted) setState(() => played.add(id));
-    }, onError: widget.onError);
+    unawaited(
+      widget
+          .subjectOf(id)
+          .then(
+            (subject) {
+              if (mounted) setState(() => subjects[id] = subject);
+            },
+            onError: (_) {
+              // Offline: a rebuild a minute on asks again.
+              Future<void>.delayed(
+                const Duration(minutes: 1),
+                () => _requested.remove(id),
+              );
+            },
+          ),
+    );
+    unawaited(
+      widget.hasProgress(id).then((value) {
+        if (value && mounted) setState(() => played.add(id));
+      }, onError: widget.onError),
+    );
   }
 
   Future<void> _perform(Future<void> Function() action) async {
     try {
       await action();
-    } catch (e) {
+    } on Object catch (e) {
       widget.onError(e);
     }
   }
@@ -181,7 +185,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     Future<void> attempt(Future<void> Function() action) async {
       try {
         await action();
-      } catch (e) {
+      } on Object catch (e) {
         failure ??= e;
       }
     }
@@ -282,11 +286,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
           contextMenuItem('clear', '取消选择'),
         ],
       );
+      if (!mounted) return;
       switch (choice) {
-        case 'delete':
-          await _removeSelected(snapshot);
         case 'clear':
           setState(selection.clear);
+        case 'delete':
+          await _removeSelected(snapshot);
       }
       return;
     }
@@ -544,7 +549,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             Padding(
               key: ValueKey('subscription:${subscription.subjectId}'),
               padding: const EdgeInsets.only(bottom: Gap.md),
-              child: _waiting(context, subscription),
+              child: _waiting(subscription),
             ),
           if (group.$2.isNotEmpty) ...[
             PageSliver(
@@ -637,7 +642,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
         subject != null &&
         ready.any((task) => episodeFiles(subject, task).isNotEmpty);
     final choose = !episodic && first != null && first.videos.length > 1;
-    final VoidCallback? onPressed = first == null
+    final onPressed = first == null
         ? null
         : episodic
         ? () => _perform(() => widget.onPlaySubject(subject))
@@ -760,7 +765,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     ];
     final loneIssues = [
       if (lone != null && !open) ...[
-        if ((lone.errorMessage ?? lone.persistenceError) case final issue?)
+        if (lone.errorMessage ?? lone.persistenceError case final issue?)
           InlineIssue(issue),
         if (stalledHint(lone) case final hint?)
           InlineIssue(hint, tone: NoticeTone.warning),
@@ -944,7 +949,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   /// A subscribed show with nothing cached yet: its state and the way to
   /// its subscription.
-  Widget _waiting(BuildContext context, Subscription subscription) {
+  Widget _waiting(Subscription subscription) {
     final id = subscription.subjectId;
     final (status, button) = _subscription(id)!;
     return MelonPanel(
@@ -1087,13 +1092,13 @@ class DownloadsSkeleton extends StatelessWidget {
     builder: (context, shown) => PageScroll(
       children: [
         const SectionTitle(title: '缓存'),
-        if (shown) SkeletonGroup(label: '正在恢复缓存任务', child: _body(context)),
+        if (shown) SkeletonGroup(label: '正在恢复缓存任务', child: _body()),
       ],
     ),
   );
 
-  Widget _body(BuildContext context) {
-    final title = const TextStyle(
+  Widget _body() {
+    const title = TextStyle(
       fontSize: FontSize.emphasis,
       fontWeight: FontWeight.w700,
     );

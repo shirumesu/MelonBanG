@@ -76,7 +76,10 @@ String? transferDetails(DownloadTask task, ByteUnits units) {
     if (!task.complete && swarm.trackers != null) ...[
       '发现 ${swarm.knownPeers ?? 0} 个节点',
       'Tracker ${swarm.workingTrackers ?? 0}/${swarm.trackers} 可用',
-      (swarm.dhtNodes ?? 0) < 0 ? 'DHT 已关闭' : 'DHT ${swarm.dhtNodes ?? 0} 个节点',
+      if ((swarm.dhtNodes ?? 0) < 0)
+        'DHT 已关闭'
+      else
+        'DHT ${swarm.dhtNodes ?? 0} 个节点',
     ],
     if (active) '${swarm.peers} 个连接',
     if (active) '↑ ${units.rate(task.uploadSpeed)}',

@@ -71,7 +71,7 @@ class BahamutDanmaku implements DanmakuSearch {
   @override
   Future<List<DanmakuCandidate>> search(String title) async {
     if (RegExp(r'sn=(\d+)').firstMatch(title)?[1] case final sn?) {
-      return _anime(sn);
+      return await _anime(sn);
     }
     return [
       for (final anime in await _search(
@@ -141,7 +141,7 @@ class BahamutDanmaku implements DanmakuSearch {
       }),
     );
     final rows = objects(object(value['data'])['danmu']);
-    return Isolate.run(
+    return await Isolate.run(
       () => sortedComments(
         rows.map(
           (c) => DanmakuComment.parse(

@@ -33,7 +33,8 @@ class CacheSelection {
   }) {
     final anchor = _anchor;
     if (range && anchor != null && _anchorEntry == entry) {
-      final from = rows.indexOf(anchor), to = rows.indexOf(pick);
+      final from = rows.indexOf(anchor);
+      final to = rows.indexOf(pick);
       if (from >= 0 && to >= 0) {
         if (!toggle) _picks.clear();
         _picks.addAll(rows.sublist(math.min(from, to), math.max(from, to) + 1));

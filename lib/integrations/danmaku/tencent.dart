@@ -111,7 +111,7 @@ class TencentDanmaku implements DanmakuSearch {
         if ('${object(item['doc'])['id'] ?? ''}' case final cid
             when cid.length == 15 && !cid.startsWith('sdp') && seen.add(cid))
           if (object(item['videoInfo']) case final info
-              when const {1, 3}.contains(info['videoType']))
+              when info['videoType'] == 1 || info['videoType'] == 3)
             (
               cid: cid,
               title: _plain('${info['title'] ?? ''}'),
@@ -250,13 +250,13 @@ class TencentDanmaku implements DanmakuSearch {
     final rows = [
       for (final segment in segments) ...objects(segment['barrage_list']),
     ];
-    return compute(_comments, rows);
+    return await compute(_comments, rows);
   }
 }
 
 /// [text] with highlight tags removed and spaces collapsed.
 String _plain(String text) => text
-    .replaceAll(RegExp(r'<[^>]+>'), '')
+    .replaceAll(RegExp('<[^>]+>'), '')
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 

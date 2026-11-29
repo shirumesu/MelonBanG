@@ -39,7 +39,10 @@ class RememberedSource {
 
   /// `online`, `bt` or `pikpak`.
   final String family;
-  final String provider, line, key, label;
+  final String provider;
+  final String line;
+  final String key;
+  final String label;
 
   /// 2 for the same site and line or group and quality, 1 for the same site
   /// or the same release group, otherwise 0.
@@ -73,7 +76,9 @@ class ReleaseTaste {
     this.forms = const {},
   });
   final List<String> groups;
-  final Set<String> qualities, languages, forms;
+  final Set<String> qualities;
+  final Set<String> languages;
+  final Set<String> forms;
 
   /// 0 when [info] meets every selection, 1 when it states nothing for
   /// some, 2 when it fails one.
@@ -130,11 +135,11 @@ List<PlayCandidate> rankPlayCandidates(
     for (final c in result)
       c: [
         tier(c),
-        c.possibleMatch ? 1 : 0,
+        if (c.possibleMatch) 1 else 0,
         -c.health,
         -affinity(c),
-        c.continuityKey == continuity ? 0 : 1,
-        singleEpisode && described[c]!.batch ? 1 : 0,
+        if (c.continuityKey == continuity) 0 else 1,
+        if (singleEpisode && described[c]!.batch) 1 else 0,
         preference(c),
         taste.fit(described[c]!),
         -scores[c.id]!,
@@ -142,7 +147,8 @@ List<PlayCandidate> rankPlayCandidates(
       ],
   };
   result.sort((a, b) {
-    final x = keys[a]!, y = keys[b]!;
+    final x = keys[a]!;
+    final y = keys[b]!;
     for (var i = 0; i < x.length; i++) {
       final value = x[i].compareTo(y[i]);
       if (value != 0) return value;
@@ -197,7 +203,7 @@ Map<String, double> resourceScores(
         switch (candidate.target) {
           ReleaseTarget(candidate: ReleaseCandidate(:final release)) =>
             releaseBytes(release),
-          _ => null,
+          DownloadTarget() || OnlineTarget() => null,
         },
       ),
   };

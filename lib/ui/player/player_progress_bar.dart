@@ -21,10 +21,13 @@ class PlayerProgressBar extends StatefulWidget {
     required this.onDragEnd,
     this.marks = const [],
   });
-  final double position, duration;
+  final double position;
+  final double duration;
   final List<(double, double)> available;
   final List<({double at, String label})> marks;
-  final ValueChanged<double> onDragStart, onDragChanged, onDragEnd;
+  final ValueChanged<double> onDragStart;
+  final ValueChanged<double> onDragChanged;
+  final ValueChanged<double> onDragEnd;
 
   @override
   State<PlayerProgressBar> createState() => _PlayerProgressBarState();
@@ -180,7 +183,8 @@ class _ProgressPainter extends CustomPainter {
     required this.marks,
     required this.emphasis,
   });
-  final double played, emphasis;
+  final double played;
+  final double emphasis;
   final List<(double, double)> available;
   final double? hover;
   final List<double> marks;

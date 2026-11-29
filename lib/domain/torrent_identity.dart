@@ -14,7 +14,8 @@ String magnetInfoHash(Uri uri) {
     final encoded = match[1]!;
     if (encoded.length == 40) return encoded.toLowerCase();
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-    var buffer = 0, bits = 0;
+    var buffer = 0;
+    var bits = 0;
     final bytes = <int>[];
     for (final character in encoded.toUpperCase().split('')) {
       buffer = (buffer << 5) | alphabet.indexOf(character);
@@ -60,16 +61,18 @@ String _identity(String locator) {
       return magnetInfoHash(uri);
     } on FormatException {
       // No BT info hash: keep the locator distinct below.
-    } on ArgumentError {
+    } on Object catch (error) {
       // Decoding a site's malformed percent-encoding.
-      return locator;
+      if (error is ArgumentError) return locator;
+      rethrow;
     }
   }
   final String filename;
   try {
     filename = uri.pathSegments.lastOrNull ?? '';
-  } on ArgumentError {
-    return locator;
+  } on Object catch (error) {
+    if (error is ArgumentError) return locator;
+    rethrow;
   }
   if (filename.endsWith('.torrent')) {
     final hash = filename.substring(0, filename.length - 8).toLowerCase();
@@ -166,7 +169,10 @@ class _BencodeReader {
       take();
     } else if (peek == 105) {
       take();
-      while (take() != 101) {}
+      while (peek != 101) {
+        take();
+      }
+      take();
     } else {
       string();
     }

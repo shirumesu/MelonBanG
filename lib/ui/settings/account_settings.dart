@@ -104,7 +104,9 @@ class _BangumiRow extends StatelessWidget {
     required this.onSaveCredentials,
   });
   final TrackingController personal;
-  final VoidCallback onAccountAction, onCancelSignIn, onUnlock;
+  final VoidCallback onAccountAction;
+  final VoidCallback onCancelSignIn;
+  final VoidCallback onUnlock;
   final VoidCallback onSaveCredentials;
 
   bool get signedIn =>
@@ -259,7 +261,12 @@ class _SyncRowState extends State<_SyncRow> {
   void initState() {
     super.initState();
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {
+          // Refresh the relative sync timestamp.
+          return;
+        });
+      }
     });
   }
 
@@ -345,8 +352,10 @@ class _ServiceRow extends StatelessWidget {
 
   /// The service's own app icon, from `assets/images/services`.
   final String logo;
-  final String name, status;
-  final Widget? badge, expanded;
+  final String name;
+  final String status;
+  final Widget? badge;
+  final Widget? expanded;
   final Color? statusColor;
   final Widget action;
 
@@ -366,7 +375,6 @@ class _ServiceRow extends StatelessWidget {
                 logo,
                 width: 36,
                 height: 36,
-                filterQuality: FilterQuality.medium,
                 excludeFromSemantics: true,
               ),
             ),
@@ -407,8 +415,10 @@ class _PikPakRowState extends State<_PikPakRow> {
   final username = TextEditingController();
   final password = TextEditingController();
   final passwordFocus = FocusNode();
-  bool open = false, busy = false;
-  String? error, captcha;
+  bool open = false;
+  bool busy = false;
+  String? error;
+  String? captcha;
 
   PikPakTransfer get pikpak => widget.pikpak;
 
@@ -428,7 +438,7 @@ class _PikPakRowState extends State<_PikPakRow> {
     });
     try {
       await action();
-    } catch (failure) {
+    } on Object catch (failure) {
       if (mounted) {
         setState(() {
           if (failure is SourceVerificationRequired) {
@@ -530,7 +540,7 @@ class _PikPakRowState extends State<_PikPakRow> {
                   ),
                   const SizedBox(height: Gap.lg),
                   FilledButton(
-                    onPressed: busy ? null : login,
+                    onPressed: busy ? null : () => unawaited(login()),
                     child: Text(busy ? '连接中…' : '登录 PikPak'),
                   ),
                 ],
@@ -573,7 +583,8 @@ class _BilibiliRowState extends State<_BilibiliRow> {
   BilibiliQr? qr;
   BilibiliQrState state = BilibiliQrState.waiting;
   Timer? timer;
-  bool busy = false, polling = false;
+  bool busy = false;
+  bool polling = false;
   String? error;
 
   BilibiliAccount get account => widget.account;
@@ -589,7 +600,7 @@ class _BilibiliRowState extends State<_BilibiliRow> {
   Future<void> check() async {
     try {
       await account.refresh();
-    } catch (failure) {
+    } on Object catch (failure) {
       if (mounted) setState(() => error = errorMessage(failure));
     }
   }
@@ -608,7 +619,7 @@ class _BilibiliRowState extends State<_BilibiliRow> {
     });
     try {
       await action();
-    } catch (failure) {
+    } on Object catch (failure) {
       if (mounted) setState(() => error = errorMessage(failure));
     } finally {
       if (mounted) setState(() => busy = false);
@@ -643,7 +654,7 @@ class _BilibiliRowState extends State<_BilibiliRow> {
       if (next == BilibiliQrState.signedIn || next == BilibiliQrState.expired) {
         timer?.cancel();
       }
-    } catch (failure) {
+    } on Object catch (failure) {
       // Shown under the code while the timer keeps asking.
       if (mounted) setState(() => error = errorMessage(failure));
     } finally {
@@ -693,7 +704,7 @@ class _BilibiliRowState extends State<_BilibiliRow> {
           : code != null
           ? TextButton(onPressed: cancel, child: const Text('取消'))
           : OutlinedButton(
-              onPressed: busy ? null : start,
+              onPressed: busy ? null : () => unawaited(start()),
               child: Text(busy ? '获取二维码…' : '扫码登录'),
             ),
       expanded: code == null && error == null
@@ -748,7 +759,7 @@ class _BilibiliRowState extends State<_BilibiliRow> {
               if (expired) ...[
                 const SizedBox(height: Gap.md),
                 FilledButton.icon(
-                  onPressed: busy ? null : start,
+                  onPressed: busy ? null : () => unawaited(start()),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: const Text('刷新二维码'),
                 ),

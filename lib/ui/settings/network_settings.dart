@@ -32,8 +32,7 @@ SettingsSection networkSection({
                 title: '网络代理',
                 subtitle: proxy.describe(),
                 help:
-                    '自动检测：有系统代理就用系统代理；没有时，检测到 TUN 模式就直接连接，'
-                    '否则找 Clash、v2rayN 等软件常用的本机端口（7890、7897、10808 等）\n'
+                    '自动检测：有系统代理就用系统代理；没有时，检测到 TUN 模式就直接连接，否则找 Clash、v2rayN 等软件常用的本机端口（7890、7897、10808 等）\n'
                     '作用于 Bangumi、资源站、弹幕、PikPak、更新和在线播放\n'
                     'BT 下载与做种不走这里的代理\n'
                     'TUN 模式会接管所有流量，BT 没速度时给 MelonBanG 加直连规则\n'
@@ -43,7 +42,7 @@ SettingsSection networkSection({
                     for (final mode in ProxyMode.values) mode: mode.label,
                   },
                   value: proxy.mode,
-                  onSelected: proxy.setMode,
+                  onSelected: (mode) => unawaited(proxy.setMode(mode)),
                 ),
               ),
               if (proxy.mode == ProxyMode.custom) ...[
@@ -74,7 +73,9 @@ SettingsSection networkSection({
                   '代理软件没在运行时临时直连，不会记住\n'
                   '5 秒内连接没建立视为连不上',
               trailing: TextButton(
-                onPressed: sites.isEmpty ? null : proxy.routes.clear,
+                onPressed: sites.isEmpty
+                    ? null
+                    : () => unawaited(proxy.routes.clear()),
                 child: const Text('清空'),
               ),
             );
@@ -108,7 +109,7 @@ class _ProxyAddressState extends State<_ProxyAddress> {
   void initState() {
     super.initState();
     focus.addListener(() {
-      if (!focus.hasFocus) save();
+      if (!focus.hasFocus) unawaited(save());
     });
   }
 
@@ -119,9 +120,10 @@ class _ProxyAddressState extends State<_ProxyAddress> {
     if (input.text.trim() != widget.proxy.address) {
       // An invalid one is dropped: the field that would say why is gone.
       unawaited(
-        widget.proxy
-            .setAddress(input.text)
-            .catchError((Object _) {}, test: (e) => e is FormatException),
+        widget.proxy.setAddress(input.text).catchError((Object _) {
+          // Invalid address draft is discarded on deactivate.
+          return;
+        }, test: (e) => e is FormatException),
       );
     }
     super.deactivate();
@@ -251,7 +253,7 @@ class _ConnectivityState extends State<_Connectivity> {
             // the rest.
             subtitle: route.startsWith('经由') ? '当前$route' : null,
             trailing: FilledButton.icon(
-              onPressed: check.running ? null : check.runAll,
+              onPressed: check.running ? null : () => unawaited(check.runAll()),
               icon: check.running
                   ? const BusyIndicator()
                   : const Icon(Icons.network_check, size: 18),

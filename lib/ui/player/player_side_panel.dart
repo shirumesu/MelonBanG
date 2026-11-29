@@ -40,8 +40,8 @@ class PlayerSidePanel extends StatefulWidget {
     required this.onMarkEpisode,
     required this.onOpenSubject,
     required this.onError,
-    this.remembered,
     required this.onForgetSource,
+    this.remembered,
   });
   final Playback playback;
   final SubjectCommunitySource community;
@@ -80,7 +80,7 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
   Future<void> mark(Episode episode, bool watched) async {
     try {
       await widget.onMarkEpisode(episode, watched);
-    } catch (e) {
+    } on Object catch (e) {
       widget.onError(e);
     }
   }

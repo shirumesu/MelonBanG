@@ -15,7 +15,8 @@ class SettingConflict {
   final String? field;
 
   /// Each side's value; null where that side removed it (back to default).
-  final Object? local, remote;
+  final Object? local;
+  final Object? remote;
 
   String get id => field == null ? key : '$key.$field';
 }
@@ -65,7 +66,9 @@ SettingsMerge mergeSettings({
   final merged = <String, Object?>{};
   final conflicts = <SettingConflict>[];
   for (final key in {...base.keys, ...local.keys, ...remote.keys}) {
-    final b = base[key], l = local[key], r = remote[key];
+    final b = base[key];
+    final l = local[key];
+    final r = remote[key];
     if (sameJson(l, r) || sameJson(r, b)) {
       merged[key] = l;
     } else if (sameJson(l, b)) {
@@ -77,7 +80,9 @@ SettingsMerge mergeSettings({
       final fields = <String, Object?>{};
       final baseFields = (b as Map?) ?? const {};
       for (final field in {...baseFields.keys, ...l.keys, ...r.keys}) {
-        final fb = baseFields[field], fl = l[field], fr = r[field];
+        final fb = baseFields[field];
+        final fl = l[field];
+        final fr = r[field];
         if (sameJson(fl, fr) || sameJson(fr, fb)) {
           fields['$field'] = fl;
         } else if (sameJson(fl, fb)) {

@@ -31,7 +31,7 @@ ThemeData playerTheme(ThemeData base) {
 }
 
 /// Outlined buttons on the dark overlay: a faint fill with a light edge.
-final overlayOutlinedButtonStyle = OutlinedButton.styleFrom(
+final ButtonStyle overlayOutlinedButtonStyle = OutlinedButton.styleFrom(
   foregroundColor: Colors.white,
   backgroundColor: overlayFill,
   side: const BorderSide(color: overlayOutline),

@@ -49,11 +49,15 @@ final class SourceInstance {
     );
   }
 
-  final String id, name, engine;
+  final String id;
+  final String name;
+  final String engine;
   final SourceKind kind;
   final List<String> baseUrls;
-  final String? website, description;
-  final bool manualOnly, disabled;
+  final String? website;
+  final String? description;
+  final bool manualOnly;
+  final bool disabled;
   final int minEngine;
   final Json config;
   bool get supported => minEngine <= sourceEngineVersion;
@@ -115,9 +119,12 @@ final class SourceSubject {
     this.direct = false,
     this.data = const {},
   });
-  final String id, title;
-  final int? year, episodeTotal;
-  final String? line, description;
+  final String id;
+  final String title;
+  final int? year;
+  final int? episodeTotal;
+  final String? line;
+  final String? description;
 
   /// The entry is a single upload whose parts must be chosen explicitly.
   final bool choosePart;
@@ -154,7 +161,8 @@ final class SourceEpisode {
     this.description,
     this.part,
   });
-  final String label, line;
+  final String label;
+  final String line;
   final String? description;
 
   /// The name an uploader gave this part of an upload, which may state the
@@ -184,7 +192,8 @@ final class ResolvedStream {
     this.danmakuProvider,
     this.danmakuLocator,
   });
-  final String url, sourceId;
+  final String url;
+  final String sourceId;
   final StreamFormat format;
   final Map<String, String> headers;
 
@@ -193,7 +202,10 @@ final class ResolvedStream {
 
   /// Separate audio track played alongside the video at [url].
   final String? audioUrl;
-  final String? line, quality, danmakuProvider, danmakuLocator;
+  final String? line;
+  final String? quality;
+  final String? danmakuProvider;
+  final String? danmakuLocator;
 
   ResolvedStream withPlaylist(String value) => ResolvedStream(
     url: url,
@@ -220,8 +232,11 @@ final class TorrentRelease {
     this.detailUrl,
     this.releaseGroups = const [],
   });
-  final String title, locator;
-  final String? publishedAt, sizeLabel, detailUrl;
+  final String title;
+  final String locator;
+  final String? publishedAt;
+  final String? sizeLabel;
+  final String? detailUrl;
   final int? sizeBytes;
 
   /// Authoritative groups from site metadata, never parsed from the title.
@@ -300,7 +315,9 @@ final class ReleaseCandidate {
     this.coverUrl,
     this.otherSources = const [],
   });
-  final String candidateId, sourceId, sourceName;
+  final String candidateId;
+  final String sourceId;
+  final String sourceName;
   final TorrentRelease release;
   final int subjectId;
   final int? episodeId;
@@ -351,10 +368,15 @@ final class SourceProgress {
     this.message,
     this.metadataMessage,
   });
-  final String sourceId, sourceName;
+  final String sourceId;
+  final String sourceName;
   final SearchStatus status;
-  final int resultCount, completed, failed, total;
-  final String? message, metadataMessage;
+  final int resultCount;
+  final int completed;
+  final int failed;
+  final int total;
+  final String? message;
+  final String? metadataMessage;
 
   SourceProgress copyWith({
     SearchStatus? status,

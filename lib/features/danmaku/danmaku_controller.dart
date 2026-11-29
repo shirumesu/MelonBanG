@@ -17,7 +17,8 @@ enum DanmakuStatus { idle, loading, ready, unmatched, error }
 
 class DanmakuSourceState {
   DanmakuSourceState(this.id, this.label, {required this.enabled});
-  final String id, label;
+  final String id;
+  final String label;
   bool enabled;
   DanmakuStatus status = DanmakuStatus.idle;
   int count = 0;
@@ -129,10 +130,10 @@ class DanmakuController extends ChangeNotifier {
             final saved = current.matchKey == null
                 ? null
                 : await repository.savedLocator(current.matchKey!, source.id);
-            if (saved != null) return load(saved);
+            if (saved != null) return await load(saved);
             if (current.embedded case (final id, final locator)
                 when id == source.id) {
-              return load(locator);
+              return await load(locator);
             }
             // A stream opened on its own names neither an episode nor a
             // file to match by.
@@ -149,26 +150,25 @@ class DanmakuController extends ChangeNotifier {
                 final ep = await query.episode();
                 if (!ep.special) {
                   final to = ep.number;
-                  if (to == from) return load(locator);
+                  if (to == from) return await load(locator);
                   DanmakuCandidate? row;
                   try {
                     row = await follower.follow(locator, from, to);
-                  } catch (_) {
+                  } on Object catch (_) {
                     // The video picked before may be gone; matching on its
                     // own can still find this episode.
                   }
                   if (row != null) {
-                    return load(row.locator!, followed: row.title);
+                    return await load(row.locator!, followed: row.title);
                   }
-                  missed =
-                      '之前为第 ${from % 1 == 0 ? from.toInt() : from} 集选的视频里'
-                      '没有找到唯一的第 '
-                      '${to % 1 == 0 ? to.toInt() : to} 集，请手动匹配';
+                  final fromLabel = from % 1 == 0 ? from.toInt() : from;
+                  final toLabel = to % 1 == 0 ? to.toInt() : to;
+                  missed = '之前为第 $fromLabel 集选的视频里没有找到唯一的第 $toLabel 集，请手动匹配';
                 }
               }
             }
             final match = await provider.match(query);
-            if (match.locator case final locator?) return load(locator);
+            if (match.locator case final locator?) return await load(locator);
             throw _NoMatch(
               missed != null && match.candidates.isEmpty
                   ? DanmakuMatch.none(missed)
@@ -204,7 +204,7 @@ class DanmakuController extends ChangeNotifier {
     final Subject subject;
     try {
       subject = await repository.catalog.subject(subjectId);
-    } catch (_) {
+    } on Object catch (_) {
       return rows; // Unchecked rows beat none while the catalogue is away.
     }
     final episode = subject.episodes
@@ -238,6 +238,7 @@ class DanmakuController extends ChangeNotifier {
           : max(1, (duration / length).round());
       return count / episodes;
     }
+
     final uploads = kept.where((row) => row.site?.choosePart ?? false).toList()
       ..sort((a, b) {
         if (episode != null) {
@@ -306,7 +307,7 @@ class DanmakuController extends ChangeNotifier {
       source
         ..status = DanmakuStatus.unmatched
         ..message = e.message;
-    } catch (e) {
+    } on Object catch (e) {
       if (!current()) return;
       source
         ..status = DanmakuStatus.error
@@ -321,21 +322,26 @@ class DanmakuController extends ChangeNotifier {
     String locator,
   ) async {
     final subjectId = target.subjectId;
-    if (subjectId == null || repository.matcher(provider) is! DanmakuFollower) {
-      return;
+    if (subjectId == null) return;
+    if (repository.matcher(provider) case DanmakuFollower()) {
+      final DanmakuEpisode episode;
+      try {
+        episode = await repository.episode(target);
+      } on DanmakuUnmatched {
+        return; // No episode number for others to follow from.
+      }
+      await repository.saveFollowed(
+        subjectId,
+        provider,
+        locator,
+        episode.number,
+      );
     }
-    final DanmakuEpisode episode;
-    try {
-      episode = await repository.episode(target);
-    } on DanmakuUnmatched {
-      return; // No episode number for others to follow from.
-    }
-    await repository.saveFollowed(subjectId, provider, locator, episode.number);
   }
 
   /// Whether any source takes comments.
   bool get sendable =>
-      repository.matchers.any((provider) => provider is DanmakuSender);
+      repository.matchers.whereType<DanmakuSender>().isNotEmpty;
 
   /// What the viewer may still send, once known.
   DanmakuQuota? quota;
@@ -364,12 +370,12 @@ class DanmakuController extends ChangeNotifier {
     if (_target == null) return '播放视频后发送弹幕';
     final senders = [
       for (final source in sources)
-        if (repository.matcher(source.id) is DanmakuSender) source,
+        if (repository.matcher(source.id) case final DanmakuSender provider)
+          (source, provider),
     ];
     if (senders.isEmpty) return '暂不能发送弹幕';
-    final sender = senders.first;
-    if ((repository.matcher(sender.id) as DanmakuSender).unavailable
-        case final reason?) {
+    final (sender, provider) = senders.first;
+    if (provider.unavailable case final reason?) {
       return reason;
     }
     if (quota case DanmakuQuota(:final limit, remaining: <= 0)) {
@@ -390,7 +396,7 @@ class DanmakuController extends ChangeNotifier {
     try {
       _applyQuota(await sender.quota());
       notifyListeners();
-    } catch (_) {
+    } on Object catch (_) {
       // Sending reports the limit itself.
     }
   }
@@ -418,10 +424,10 @@ class DanmakuController extends ChangeNotifier {
     final sender = repository.matcher(source.id) as DanmakuSender;
     try {
       _applyQuota(await sender.send(source.locator!, comment));
-    } on DanmakuSendRejected catch (e) {
+    } on DanmakuSendRejected catch (e, stackTrace) {
       if (e.quota case final value?) _applyQuota(value);
       notifyListeners();
-      throw StateError(e.message);
+      Error.throwWithStackTrace(StateError(e.message), stackTrace);
     }
     if (!identical(_target, target)) {
       notifyListeners();

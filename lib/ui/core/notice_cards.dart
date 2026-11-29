@@ -150,9 +150,11 @@ class _NoticeTile extends StatefulWidget {
     required this.onGone,
   });
   final ShownNotice entry;
-  final bool leaving, glass;
+  final bool leaving;
+  final bool glass;
   final ValueChanged<bool> onHold;
-  final VoidCallback onClose, onGone;
+  final VoidCallback onClose;
+  final VoidCallback onGone;
 
   @override
   State<_NoticeTile> createState() => _NoticeTileState();
@@ -181,7 +183,7 @@ class _NoticeTileState extends State<_NoticeTile>
     super.didChangeDependencies();
     controller
       ..duration = motionDuration(context, 240)
-      ..reverseDuration = motionDuration(context, 180);
+      ..reverseDuration = motionDuration(context);
     if (!started) {
       started = true;
       if (!widget.leaving) {
@@ -201,9 +203,11 @@ class _NoticeTileState extends State<_NoticeTile>
     super.didUpdateWidget(oldWidget);
     if (widget.leaving && !oldWidget.leaving) {
       countdown.stop();
-      controller.reverse().whenComplete(() {
-        if (mounted) widget.onGone();
-      });
+      unawaited(
+        controller.reverse().whenComplete(() {
+          if (mounted) widget.onGone();
+        }),
+      );
     } else if (!widget.leaving) {
       // The stack rebuilds whenever a card's time stops, runs again or
       // starts over.
@@ -216,7 +220,7 @@ class _NoticeTileState extends State<_NoticeTile>
     final total = entry.notice.duration.inMicroseconds;
     countdown.value = entry.left.inMicroseconds / total;
     if (entry.running) {
-      unawaited(countdown.animateTo(0, duration: entry.left));
+      countdown.animateTo(0, duration: entry.left);
     }
   }
 
@@ -390,7 +394,7 @@ class NoticeCard extends StatelessWidget {
     final body = Stack(
       children: [
         AnimatedSize(
-          duration: motionDuration(context, 180),
+          duration: motionDuration(context),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: open == null

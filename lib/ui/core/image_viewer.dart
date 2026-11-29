@@ -37,7 +37,8 @@ class _ImageViewer extends StatefulWidget {
     required this.aspectRatio,
     required this.browsable,
   });
-  final String address, label;
+  final String address;
+  final String label;
   final String? original;
   final double aspectRatio;
   final bool browsable;

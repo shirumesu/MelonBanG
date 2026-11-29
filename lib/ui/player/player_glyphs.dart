@@ -133,7 +133,7 @@ class _GlyphPainter extends CustomPainter {
   }
 
   /// Six teeth around a ring, centred on the origin.
-  static final _cog = () {
+  static final Path _cog = () {
     var cog = Path()
       ..addOval(Rect.fromCircle(center: Offset.zero, radius: 6.4));
     for (var i = 0; i < 6; i++) {

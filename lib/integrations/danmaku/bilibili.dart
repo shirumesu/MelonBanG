@@ -226,7 +226,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
           ),
       ];
     } else {
-      final bvid = RegExp(r'BV[a-zA-Z0-9]+').firstMatch(locator)![0]!;
+      final bvid = RegExp('BV[a-zA-Z0-9]+').firstMatch(locator)![0]!;
       final value = await _engine.request('/x/web-interface/view', {
         'bvid': bvid,
       });
@@ -292,7 +292,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
         orElse: () => throw StateError('未找到 Bilibili 章节'),
       );
     } else {
-      final bv = RegExp(r'BV[a-zA-Z0-9]+').firstMatch(locator)?[0];
+      final bv = RegExp('BV[a-zA-Z0-9]+').firstMatch(locator)?[0];
       if (bv == null) throw const FormatException('请输入 BV 号、EP 号或播放链接');
       final response = await _engine.request('/x/web-interface/view', {
         'bvid': bv,
@@ -318,7 +318,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
       final deflated =
           xml.headers['content-encoding']?.toLowerCase() == 'deflate';
       comments.addAll(await compute(_decodeXml, (bytes, deflated)));
-    } catch (_) {
+    } on Object catch (_) {
       // The segments below can still hold the comments.
     }
     // Six-minute segments over the whole episode, two at a time: Bilibili
@@ -337,18 +337,19 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
             }),
             headers: _engine.apiHeaders,
           );
-          return compute(_parseSegment, response.bodyBytes);
+          return await compute(_parseSegment, response.bodyBytes);
         },
       );
-      for (final segment in segments) {
-        comments.addAll(segment);
-      }
-    } catch (e) {
+      segments.forEach(comments.addAll);
+    } on Object catch (e, stackTrace) {
       if (comments.isEmpty) {
-        throw StateError('B 站弹幕获取失败：${errorMessage(e)}');
+        Error.throwWithStackTrace(
+          StateError('B 站弹幕获取失败：${errorMessage(e)}'),
+          stackTrace,
+        );
       }
     }
-    return compute(sortedComments, comments);
+    return await compute(sortedComments, comments);
   }
 }
 

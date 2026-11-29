@@ -449,9 +449,9 @@ ReleaseSurvey surveyReleases(
   Subject subject,
   Iterable<ReleaseCandidate> candidates,
 ) {
-  final spellings = <String, int>{},
-      qualities = <String, int>{},
-      subtitles = <String, int>{};
+  final spellings = <String, int>{};
+  final qualities = <String, int>{};
+  final subtitles = <String, int>{};
   void add(Map<String, int> counts, Iterable<String> values) {
     for (final value in values) {
       counts[value] = (counts[value] ?? 0) + 1;

@@ -39,7 +39,8 @@ class _StarRatingState extends State<StarRating> {
 
   /// The star last tapped and how many taps there were, so each tap gives
   /// that star a small bounce.
-  int popped = 0, pops = 0;
+  int popped = 0;
+  int pops = 0;
 
   /// Whether the stars have keyboard focus and show its ring.
   bool highlighted = false;
@@ -184,7 +185,8 @@ class _Star extends StatelessWidget {
   });
   final Color color;
   final double size;
-  final bool lifted, pop;
+  final bool lifted;
+  final bool pop;
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
@@ -277,7 +279,8 @@ class TagAdder extends StatefulWidget {
     required this.onBlocked,
     required this.onSave,
   });
-  final List<String> tags, popular;
+  final List<String> tags;
+  final List<String> popular;
   final bool blocked;
   final VoidCallback onBlocked;
 

@@ -40,33 +40,34 @@ class SubscriptionPreferences extends ChangeNotifier {
   final String Function() subtitleLanguage;
 
   /// Staying in the tray is up to each computer.
-  static const closeActionSetting = EnumSetting(
+  static const EnumSetting<CloseAction> closeActionSetting = EnumSetting(
     'closeAction',
     CloseAction.values,
     CloseAction.background,
     sync: SettingSync.local,
   );
-  static const methodSetting = EnumSetting(
+  static const EnumSetting<CacheMethod> methodSetting = EnumSetting(
     'subscriptionMethod',
     [CacheMethod.bt, CacheMethod.pikpak],
     CacheMethod.bt,
     sync: SettingSync.synced,
     label: '订阅与缓存 › 缓存到',
   );
-  static const revisionsSetting = EnumSetting(
+  static const EnumSetting<RevisionPolicy> revisionsSetting = EnumSetting(
     'subscriptionRevisions',
     RevisionPolicy.values,
     RevisionPolicy.skip,
     sync: SettingSync.synced,
     label: '订阅与缓存 › 修正版',
   );
-  static const autoUnsubscribeSetting = EnumSetting(
-    'subscriptionAutoEnd',
-    AutoUnsubscribe.values,
-    AutoUnsubscribe.finished,
-    sync: SettingSync.synced,
-    label: '订阅与缓存 › 自动取消订阅',
-  );
+  static const EnumSetting<AutoUnsubscribe> autoUnsubscribeSetting =
+      EnumSetting(
+        'subscriptionAutoEnd',
+        AutoUnsubscribe.values,
+        AutoUnsubscribe.finished,
+        sync: SettingSync.synced,
+        label: '订阅与缓存 › 自动取消订阅',
+      );
 
   /// Whether a new episode of a show being watched, and not subscribed,
   /// is told when it airs.

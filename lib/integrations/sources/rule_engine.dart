@@ -7,7 +7,7 @@ import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/sources.dart';
 
-List<dynamic> array(dynamic value) => value is List ? value : [];
+List<Object?> array(Object? value) => value is List<Object?> ? value : [];
 
 /// Shared HTTP mechanics of declarative rules: ordered base-URL fallback,
 /// `{field}` templates, verification detection, extraction and decoding.
@@ -30,7 +30,10 @@ abstract class HttpRuleEngine implements SourceEngine {
 
   /// Rejects a response body that does not carry the expected payload, so
   /// the next base URL is tried.
-  void validate(String body) {}
+  void validate(String body) {
+    // Subclasses override to reject invalid response bodies.
+    return;
+  }
 
   static final _strongChallenge = RegExp(
     r'cf-chl-|challenge-platform|Attention Required!\s*\|\s*Cloudflare'
@@ -38,7 +41,7 @@ abstract class HttpRuleEngine implements SourceEngine {
     caseSensitive: false,
   );
   static final _weakChallenge = RegExp(
-    r'人机验证|安全验证|cf-turnstile|g-recaptcha|h-captcha',
+    '人机验证|安全验证|cf-turnstile|g-recaptcha|h-captcha',
     caseSensitive: false,
   );
 
@@ -56,13 +59,15 @@ abstract class HttpRuleEngine implements SourceEngine {
   }) async {
     final bases = <String>{?_base, ...instance.baseUrls};
     Object? issue;
+    StackTrace? issueStack;
     SourceVerificationRequired? verification;
     for (final base in bases) {
       final Uri uri;
       try {
         uri = Uri.parse(base).resolve(template('${step['url']}', values));
-      } on FormatException catch (error) {
+      } on FormatException catch (error, stackTrace) {
         issue = error;
+        issueStack = stackTrace;
         continue;
       }
       try {
@@ -85,39 +90,44 @@ abstract class HttpRuleEngine implements SourceEngine {
       } on SourceVerificationRequired catch (error) {
         // Another mirror may not challenge.
         verification ??= error;
-      } on ApiException catch (error) {
+      } on ApiException catch (error, stackTrace) {
         if (error.status == 403 || error.status == 429) {
           verification ??= SourceVerificationRequired(uri.toString());
         } else {
           issue = error;
+          issueStack = stackTrace;
         }
-      } catch (error) {
+      } on Object catch (error, stackTrace) {
         cancel?.throwIfCancelled();
         issue = error;
+        issueStack = stackTrace;
       }
     }
     // A challenge is what the user can act on, ahead of a mirror that is
     // merely down.
-    throw verification ?? issue ?? StateError('视频源没有可用域名');
+    if (verification != null) throw verification;
+    if (issue != null) Error.throwWithStackTrace(issue, issueStack!);
+    throw StateError('视频源没有可用域名');
   }
 
   /// Applies the rule's decode chain and checks for a direct media address.
   ResolvedStream stream(String address, StreamRef ref) {
+    var current = address;
     for (final decoder in array(config['decode'])) {
-      address = switch ('$decoder') {
-        'base64' => utf8.decode(base64.decode(address)),
-        'unescape' => unescapeAddress(address),
-        'url' => Uri.decodeComponent(address),
-        'json' => '${jsonDecode(address)}',
+      current = switch ('$decoder') {
+        'base64' => utf8.decode(base64.decode(current)),
+        'unescape' => unescapeAddress(current),
+        'url' => Uri.decodeComponent(current),
+        'json' => '${jsonDecode(current)}',
         _ => throw FormatException('不支持的解码步骤：$decoder'),
       };
     }
-    final uri = Uri.tryParse(address);
+    final uri = Uri.tryParse(current);
     if (uri == null || !['https', 'http'].contains(uri.scheme)) {
       throw StateError('站点没有返回直链，无法静态解析');
     }
     return ResolvedStream(
-      url: address,
+      url: current,
       format: uri.path.toLowerCase().contains('.m3u8')
           ? StreamFormat.hls
           : StreamFormat.file,
@@ -149,7 +159,7 @@ abstract class HttpRuleEngine implements SourceEngine {
         .toList();
   }
 
-  dynamic extract(dynamic input, dynamic specification) {
+  Object? extract(Object? input, Object? specification) {
     final spec = object(specification);
     final path = '${spec['path'] ?? ''}';
     switch (spec['type']) {
@@ -158,7 +168,7 @@ abstract class HttpRuleEngine implements SourceEngine {
         final nodes = path.isEmpty && input is Element
             ? [input]
             : root.querySelectorAll(path);
-        dynamic value(Element node) => spec['attribute'] != null
+        String? value(Element node) => spec['attribute'] != null
             ? node.attributes['${spec['attribute']}']
             : node.text.trim();
         return spec['all'] == true || spec['nodes'] == true
@@ -179,7 +189,9 @@ abstract class HttpRuleEngine implements SourceEngine {
             ? matches.map((m) => m.group(group)).toList()
             : matches.firstOrNull?.group(group);
       case 'jsonpath':
-        var values = <dynamic>[input is String ? jsonDecode(input) : input];
+        var values = <Object?>[
+          if (input is String) jsonDecode(input) else input,
+        ];
         for (final token
             in path
                 .replaceFirst(RegExp(r'^\$\.?'), '')
@@ -187,19 +199,19 @@ abstract class HttpRuleEngine implements SourceEngine {
                 .split('.')
                 .where((e) => e.isNotEmpty)) {
           values = values
-              .expand((value) {
+              .expand<Object?>((value) {
                 if (token == '*') {
                   return value is List
                       ? value
                       : value is Map
                       ? value.values
-                      : <dynamic>[];
+                      : const <Object?>[];
                 }
-                if (value is Map) return [value[token]];
+                if (value is Map) return <Object?>[value[token]];
                 final index = int.tryParse(token);
                 return value is List && index != null && index < value.length
-                    ? [value[index]]
-                    : <dynamic>[];
+                    ? <Object?>[value[index]]
+                    : const <Object?>[];
               })
               .where((value) => value != null)
               .toList();
@@ -239,7 +251,7 @@ String? titleStem(String name) =>
 
 String unescapeAddress(String input) {
   final unicode = input.replaceAllMapped(
-    RegExp(r'%u([a-fA-F0-9]{4})'),
+    RegExp('%u([a-fA-F0-9]{4})'),
     (m) => String.fromCharCode(int.parse(m[1]!, radix: 16)),
   );
   return Uri.decodeComponent(unicode);

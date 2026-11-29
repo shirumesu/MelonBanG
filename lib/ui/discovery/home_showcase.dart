@@ -184,7 +184,8 @@ class _Spotlight extends StatelessWidget {
   final int direction;
   final int rank;
   final ValueChanged<Subject> onOpen;
-  final VoidCallback onPrevious, onNext;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
 
   @override
   Widget build(BuildContext context) {

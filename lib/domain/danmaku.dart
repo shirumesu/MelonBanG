@@ -200,7 +200,8 @@ class DanmakuQuota {
     required this.remaining,
     this.wait = Duration.zero,
   });
-  final int limit, remaining;
+  final int limit;
+  final int remaining;
 
   /// Until the next comment may go.
   final Duration wait;

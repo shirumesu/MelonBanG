@@ -38,7 +38,7 @@ int? preferredGroupIndex(Iterable<String> credited, List<String> preferred) {
   return null;
 }
 
-final _rebroadcast = RegExp(r'重映|重播|补档|再放送|数码重制');
+final _rebroadcast = RegExp('重映|重播|补档|再放送|数码重制');
 final _revision = RegExp(
   r'(?:(?<![a-z0-9])|(?<=\d))v([2-9])(?![a-z0-9])',
   caseSensitive: false,

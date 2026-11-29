@@ -54,7 +54,8 @@ class ChartView {
   /// weeks, whose heat no longer moves much.
   final DateTime? updatedAt;
   final VoidCallback onRetry;
-  final VoidCallback? onPrevious, onNext;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
 }
 
 /// The week's top ten shows by heat, with 完整榜单 for all of them. Rows
@@ -235,8 +236,11 @@ class _ChartDialog extends StatelessWidget {
   final ValueListenable<ChartView> view;
   final ValueChanged<Subject> onOpen;
 
-  static const _rank = 32.0, _moveWidth = 40.0, _heat = 56.0;
-  static const _number = 80.0, _score = 48.0;
+  static const _rank = 32.0;
+  static const _moveWidth = 40.0;
+  static const _heat = 56.0;
+  static const _number = 80.0;
+  static const _score = 48.0;
   static const _gap = SizedBox(width: Gap.lg);
 
   @override
@@ -692,7 +696,8 @@ class _SideRow extends StatelessWidget {
   final VoidCallback onTap;
   final Subject item;
   final String detail;
-  final Widget? leading, trailing;
+  final Widget? leading;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => InkWell(

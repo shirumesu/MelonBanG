@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -30,9 +31,9 @@ class CoverColors {
           _sourceColor,
         );
         return ColorScheme.fromSeed(seedColor: Color(source)).primary;
-      } catch (_) {
+      } on Object catch (_) {
         // A failed read can succeed on the next visit.
-        _seeds.remove(address);
+        unawaited(_seeds.remove(address));
         return null;
       }
     });

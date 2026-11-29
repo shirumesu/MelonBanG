@@ -52,7 +52,9 @@ class CountdownCard extends StatelessWidget {
     this.ease = 300,
   });
 
-  final String title, detail, confirm;
+  final String title;
+  final String detail;
+  final String confirm;
   final int seconds;
 
   /// The part of the countdown left, from 1 to 0.
@@ -60,7 +62,8 @@ class CountdownCard extends StatelessWidget {
 
   /// Milliseconds the ring takes to reach a new [remaining].
   final int ease;
-  final VoidCallback onConfirm, onCancel;
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {

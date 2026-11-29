@@ -44,11 +44,11 @@ SettingsSection downloadsSection({
             SettingsGroup([
               item(
                 '下载速度 下载 限速 不限速 限制速度',
-                (context, form) => form.speed(context, 'downloadKiB', '下载速度'),
+                (context, form) => form.speed('downloadKiB', '下载速度'),
               ),
               item(
                 '上传速度 上传 限速 不限速 限制速度',
-                (context, form) => form.speed(context, 'uploadKiB', '上传速度'),
+                (context, form) => form.speed('uploadKiB', '上传速度'),
               ),
               item(
                 '同时下载 任务',
@@ -150,7 +150,10 @@ class _BitTorrentRow extends StatefulWidget {
 }
 
 class _BitTorrentRowState extends State<_BitTorrentRow> {
-  late final form = _BitTorrentForm.acquire(widget.settings, widget.onSave);
+  late final _BitTorrentForm form = _BitTorrentForm.acquire(
+    widget.settings,
+    widget.onSave,
+  );
 
   @override
   void didChangeDependencies() {
@@ -192,9 +195,14 @@ class _BitTorrentForm extends ChangeNotifier {
   /// The settings the page last handed a form, and what forms saved since:
   /// a form made again before the page is rebuilt, such as when the search
   /// brings the rows back, starts from what was saved, not the older copy.
-  static BitTorrentSettings? _seen, _saved;
+  static BitTorrentSettings? _seen;
 
-  static _BitTorrentForm acquire(
+  /// The settings the page last handed a form, and what forms saved since:
+  /// a form made again before the page is rebuilt, such as when the search
+  /// brings the rows back, starts from what was saved, not the older copy.
+  static BitTorrentSettings? _saved;
+
+  factory _BitTorrentForm.acquire(
     BitTorrentSettings settings,
     Future<void> Function(BitTorrentSettings) onSave,
   ) {
@@ -348,7 +356,7 @@ class _BitTorrentForm extends ChangeNotifier {
     _saving = _saving.then((_) async {
       try {
         await onSave(settings);
-      } catch (failure) {
+      } on Object catch (failure) {
         error = '保存失败：${errorMessage(failure)}';
         _changed();
       }
@@ -431,7 +439,7 @@ class _BitTorrentForm extends ChangeNotifier {
     onChanged: (value) => change(() => draft[key] = value),
   );
 
-  Widget speed(BuildContext context, String key, String title) => SettingRow(
+  Widget speed(String key, String title) => SettingRow(
     title: title,
     trailing: Wrap(
       spacing: Gap.sm,
@@ -443,7 +451,7 @@ class _BitTorrentForm extends ChangeNotifier {
           width: 180,
           child: MelonSegmentedControl<bool>(
             options: const {false: '不限速', true: '限制速度'},
-            value: limited[key]!,
+            value: limited[key],
             onChanged: (value) => change(() {
               limited[key] = value;
               if (value && (double.tryParse(fields[key]!.text) ?? 0) <= 0) {

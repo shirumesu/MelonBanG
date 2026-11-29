@@ -2,19 +2,19 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../core/error_message.dart';
-import '../../domain/catalog.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
-import '../acquisition/resource_metadata.dart';
-import '../../domain/resource_title.dart';
 import '../../core/store.dart';
+import '../../domain/catalog.dart';
 import '../../domain/play_candidate.dart';
 import '../../domain/playback_session.dart';
+import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../domain/torrent_identity.dart';
 import '../../domain/transfer.dart';
 import '../acquisition/online_candidates.dart';
 import '../acquisition/release_search.dart';
+import '../acquisition/resource_metadata.dart';
 import '../acquisition/source_registry.dart';
 import '../acquisition/title_matching.dart';
 import '../downloads/download_repository.dart';
@@ -118,12 +118,14 @@ class PlaySelectionRepository {
     // The subject's own last choice outranks the global priority.
     final preferred = await remembered(subjectId);
     cancel?.throwIfCancelled();
-    if (preferred != null) onlineFirst = preferred.family == 'online';
+    final preferOnline = preferred != null
+        ? preferred.family == 'online'
+        : onlineFirst;
     // The taste is read on each ranking: the resource page ranks again as
     // the preferred groups are dragged in its group filter.
     List<PlayCandidate> ranked() => rankPlayCandidates(
       found.values,
-      onlineFirst: onlineFirst,
+      onlineFirst: preferOnline,
       language: language,
       remembered: preferred,
       continuity: useContinuity ? continuity[subjectId] : null,
@@ -187,7 +189,7 @@ class PlaySelectionRepository {
         if (media.incomplete && task.cloud && !registry.isEnabled('pikpak')) {
           continue;
         }
-        if (!media.incomplete && !await File(media.file.path).exists()) {
+        if (!media.incomplete && !File(media.file.path).existsSync()) {
           continue;
         }
         final info = describeResource(
@@ -217,11 +219,12 @@ class PlaySelectionRepository {
             instant: true,
           ),
         ]);
-      } on StateError {
+      } on Object catch (e) {
+        if (e is! StateError) rethrow;
         // A task awaiting metadata cannot supply a playable file yet.
       }
     }
-    final Future<void> onlineRequest = includeOnline
+    final onlineRequest = includeOnline
         ? onlineCandidates(
             registry,
             subject,
@@ -239,10 +242,13 @@ class PlaySelectionRepository {
         cloud.available &&
         registry.isEnabled('pikpak');
     // Torrents by info hash: checked against the index, and held there.
-    final checked = <String>{}, held = <String>{};
+    final checked = <String>{};
+    final held = <String>{};
     final cloudChecks = <Future<void>>[];
     // Lookups at a time; a page of results at once would flood the API.
-    var cloudDone = 0, cloudFailed = 0, cloudSlots = 8;
+    var cloudDone = 0;
+    var cloudFailed = 0;
+    var cloudSlots = 8;
     String? cloudIssue;
     final cloudTurns = <Completer<void>>[];
     var sourcesDone = false;
@@ -282,7 +288,7 @@ class PlaySelectionRepository {
           held.add(hash);
           add([_releaseCandidate(release, order, kind: PlayKind.pikpak)]);
         }
-      } catch (error) {
+      } on Object catch (error) {
         cloudFailed++;
         cloudIssue = errorMessage(error);
       } finally {
@@ -404,7 +410,7 @@ class PlaySelectionRepository {
           !describeCandidate(c).batch &&
           switch (c.target) {
             OnlineTarget(:final ref) => ref != null,
-            _ => true,
+            DownloadTarget() || ReleaseTarget() => true,
           },
       onProgress: onProgress,
       cancel: cancel,
@@ -414,7 +420,7 @@ class PlaySelectionRepository {
           allowed(c) &&
           switch (c.target) {
             OnlineTarget(:final ref) => ref != null,
-            _ => true,
+            DownloadTarget() || ReleaseTarget() => true,
           },
     );
     return (
@@ -447,7 +453,7 @@ class PlaySelectionRepository {
       case OnlineTarget():
         throw StateError('请先选择分 P');
       case DownloadTarget(:final downloadId, :final fileId):
-        return library.fromDownload(
+        return await library.fromDownload(
           downloadId,
           fileId: fileId,
           subjectId: subjectId,
@@ -486,16 +492,17 @@ class PlaySelectionRepository {
             subjectId: subjectId,
             episodeId: episodeId,
           );
-        } on StateError catch (e) {
+        } on Object catch (e) {
+          if (e is! StateError) rethrow;
           final current = downloads.snapshot().task(id);
           if (current == null ||
               current.status == DownloadStatus.failed ||
               e is MultipleVideos) {
             rethrow;
           }
-          if (!await Future.any([changes.moveNext(), cancelled.future])) {
-            throw StateError('下载已停止');
-          }
+        }
+        if (!await Future.any([changes.moveNext(), cancelled.future])) {
+          throw StateError('下载已停止');
         }
       }
     } finally {

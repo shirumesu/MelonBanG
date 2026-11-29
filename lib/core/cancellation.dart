@@ -15,7 +15,10 @@ class RequestCancellation {
   void Function() listen(void Function() listener) {
     if (_cancelled) {
       listener();
-      return () {};
+      return () {
+        // Already cancelled; nothing to unregister.
+        return;
+      };
     }
     _listeners.add(listener);
     return () => _listeners.remove(listener);

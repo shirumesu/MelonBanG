@@ -183,11 +183,7 @@ class _RelationsSkeleton extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: Gap.xs),
                 child: Row(
                   children: [
-                    const SkeletonBlock(
-                      width: 40,
-                      height: 54,
-                      radius: badgeBorderRadius,
-                    ),
+                    const SkeletonBlock(width: 40, height: 54),
                     const SizedBox(width: Gap.md),
                     Expanded(
                       child: Column(

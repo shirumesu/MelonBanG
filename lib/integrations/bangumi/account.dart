@@ -4,12 +4,12 @@ import 'dart:io';
 
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../domain/catalog.dart';
+import '../../core/credentials.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
-import '../../core/credentials.dart';
 import '../../core/service_configuration.dart';
 import '../../core/store.dart';
+import '../../domain/catalog.dart';
 import '../melon_api/bangumi_token.dart';
 
 class AccountRepository implements Account {
@@ -139,7 +139,7 @@ class AccountRepository implements Account {
     final authorization = Completer<String>();
     _authorization = authorization;
     _callback = server;
-    server.listen((request) async {
+    Future<void> handleCallback(HttpRequest request) async {
       if (request.uri.path != redirect.path ||
           request.uri.queryParameters['state'] != state) {
         request.response.statusCode = 400;
@@ -157,11 +157,13 @@ class AccountRepository implements Account {
         );
       }
       // The browser may have gone already; the sign-in does not depend on it.
-      await request.response.close().catchError(
-        (Object _) {},
-        test: (error) => error is IOException,
-      );
-    });
+      await request.response.close().catchError((Object _) {
+        // Ignore broken client sockets on callback response close.
+        return;
+      }, test: (error) => error is IOException);
+    }
+
+    server.listen((request) => unawaited(handleCallback(request)));
     try {
       // Attach the timeout before opening the browser so cancellation is observed.
       final codeFuture = authorization.future.timeout(
@@ -244,9 +246,12 @@ class AccountRepository implements Account {
     final String? saved;
     try {
       saved = await credentials.read('account');
-    } catch (_) {
+    } on Object catch (_, stackTrace) {
       _unlockDeclined = true;
-      throw StateError('没有获得钥匙串授权，无法同步到 Bangumi');
+      Error.throwWithStackTrace(
+        StateError('没有获得钥匙串授权，无法同步到 Bangumi'),
+        stackTrace,
+      );
     }
     if (_closed || generation != _signInGeneration) throw StateError('登录已取消');
     _restoreNeedsAuthorization = _unlockDeclined = false;
@@ -279,7 +284,7 @@ class AccountRepository implements Account {
       }
       return '${_bundle!['access_token']}';
     }
-    return _refresh ?? _startRenew(ahead: false);
+    return await (_refresh ?? _startRenew(ahead: false));
   }
 
   Future<String> _startRenew({required bool ahead}) {
@@ -308,7 +313,10 @@ class AccountRepository implements Account {
       await _rememberProfile();
       _notify();
     });
-    _credentialWrites = writing.catchError((Object _) {});
+    _credentialWrites = writing.catchError((Object _) {
+      // Errors are surfaced to the caller awaiting [writing].
+      return;
+    });
     return writing;
   }
 
@@ -320,8 +328,8 @@ class AccountRepository implements Account {
     if (!_unsaved || bundle == null) return;
     try {
       await _saveBundle(bundle, () => !_closed && identical(_bundle, bundle));
-    } catch (_) {
-      throw StateError('登录信息没能保存到钥匙串');
+    } on Object catch (_, stackTrace) {
+      Error.throwWithStackTrace(StateError('登录信息没能保存到钥匙串'), stackTrace);
     }
   }
 
@@ -337,7 +345,7 @@ class AccountRepository implements Account {
         'grant_type': 'refresh_token',
         'refresh_token': '${old['refresh_token']}',
       });
-    } on ApiException catch (e) {
+    } on ApiException catch (e, stackTrace) {
       // invalid_grant: the refresh token expired or was already used, and only
       // a new sign-in recovers. Other refusals, such as a misconfigured
       // client, are not the user's login.
@@ -346,7 +354,7 @@ class AccountRepository implements Account {
         _expired = true;
         _notify();
       }
-      throw StateError('Bangumi 登录已过期，请重新登录');
+      Error.throwWithStackTrace(StateError('Bangumi 登录已过期，请重新登录'), stackTrace);
     }
     if (_closed || !identical(_bundle, old)) throw StateError('账号已经切换');
     final bundle = <String, dynamic>{...old, ...token, 'user': old['user']};
@@ -355,7 +363,7 @@ class AccountRepository implements Account {
     _bundle = bundle;
     try {
       await _saveBundle(bundle, () => !_closed && identical(_bundle, bundle));
-    } catch (_) {
+    } on Object catch (_) {
       // A refused write shows as [credentialsUnsaved].
     }
     return '${token['access_token']}';
@@ -431,7 +439,10 @@ class AccountRepository implements Account {
       await credentials.write('account', null);
       await store.remove('account', 'profile');
     });
-    _credentialWrites = deleting.catchError((Object _) {});
+    _credentialWrites = deleting.catchError((Object _) {
+      // Errors are surfaced to the caller awaiting [deleting].
+      return;
+    });
     await deleting;
   }
 

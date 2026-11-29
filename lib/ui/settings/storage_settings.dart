@@ -57,7 +57,7 @@ Future<String> storageTarget(String chosen, {required bool media}) async {
       (Platform.isMacOS && p.dirname(target) == '/Volumes');
   if (root ||
       (!media &&
-          await Directory(target).exists() &&
+          Directory(target).existsSync() &&
           !await isEmptyFolder(target))) {
     target = p.join(target, media ? 'MelonBanG Media' : 'MelonBanG');
   }
@@ -88,7 +88,8 @@ class _StorageSettings extends StatefulWidget {
   });
   final StorageLocations? storage;
   final VoidCallback onExit;
-  final String dataDirectory, mediaDirectory;
+  final String dataDirectory;
+  final String mediaDirectory;
   final Future<void> Function() onClearCache;
   final Future<int> Function() readCacheSize;
   @override
@@ -100,7 +101,8 @@ class _StorageSettingsState extends State<_StorageSettings> {
   String? error;
   StorageUsage? usage;
   int? cacheBytes;
-  String? usageIssue, cacheIssue;
+  String? usageIssue;
+  String? cacheIssue;
   bool measuring = false;
   int measurement = 0;
   final cleanup = ActionFeedback();
@@ -120,7 +122,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
   @override
   void initState() {
     super.initState();
-    refreshUsage();
+    unawaited(refreshUsage());
   }
 
   @override
@@ -128,35 +130,36 @@ class _StorageSettingsState extends State<_StorageSettings> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.dataDirectory != widget.dataDirectory ||
         oldWidget.mediaDirectory != widget.mediaDirectory) {
-      refreshUsage();
+      unawaited(refreshUsage());
+    }
+  }
+
+  Future<(T?, String?)> _measure<T>(Future<T> Function() run) async {
+    try {
+      return (await run(), null);
+    } on Object catch (e) {
+      return (null, errorMessage(e));
     }
   }
 
   Future<void> refreshUsage() async {
     final request = ++measurement;
     setState(() => measuring = true);
-    (StorageUsage?, int?) values;
-    (AsyncError?, AsyncError?) errors = (null, null);
-    try {
-      values = await (
-        StorageUsage.measure(widget.dataDirectory, widget.mediaDirectory),
-        widget.readCacheSize(),
-      ).wait;
-    } on ParallelWaitError<
-      (StorageUsage?, int?),
-      (AsyncError?, AsyncError?)
-    > catch (failure) {
-      values = failure.values;
-      errors = failure.errors;
-    }
+    final (
+      (measuredUsage, measuredUsageIssue),
+      (measuredCache, measuredCacheIssue),
+    ) = await (
+      _measure(
+        () => StorageUsage.measure(widget.dataDirectory, widget.mediaDirectory),
+      ),
+      _measure(widget.readCacheSize),
+    ).wait;
     if (!mounted || request != measurement) return;
-    String? issue(AsyncError? error) =>
-        error == null ? null : errorMessage(error.error);
     setState(() {
-      usage = values.$1;
-      cacheBytes = values.$2;
-      usageIssue = issue(errors.$1);
-      cacheIssue = issue(errors.$2);
+      usage = measuredUsage;
+      cacheBytes = measuredCache;
+      usageIssue = measuredUsageIssue;
+      cacheIssue = measuredCacheIssue;
       measuring = false;
     });
   }
@@ -182,7 +185,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
       }
       final nonEmpty =
           media &&
-          await Directory(selected).exists() &&
+          Directory(selected).existsSync() &&
           !await isEmptyFolder(selected);
       await widget.storage!.check(
         dataPath: media ? null : selected,
@@ -272,7 +275,21 @@ class _StorageSettingsState extends State<_StorageSettings> {
         mediaPath: media ? selected : null,
         allowNonEmptyMedia: media,
       );
-    } catch (e) {
+    } on Object catch (e) {
+      error = errorMessage(e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _cancelMove(StorageLocations storage) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await storage.cancel();
+    } on Object catch (e) {
       error = errorMessage(e);
     } finally {
       if (mounted) setState(() => busy = false);
@@ -344,25 +361,11 @@ class _StorageSettingsState extends State<_StorageSettings> {
                 ),
               if (copy?.error != null)
                 OutlinedButton(
-                  onPressed: busy ? null : storage.prepare,
+                  onPressed: busy ? null : () => unawaited(storage.prepare()),
                   child: const Text('重试'),
                 ),
               TextButton(
-                onPressed: busy
-                    ? null
-                    : () async {
-                        setState(() {
-                          busy = true;
-                          error = null;
-                        });
-                        try {
-                          await storage.cancel();
-                        } catch (e) {
-                          error = errorMessage(e);
-                        } finally {
-                          if (mounted) setState(() => busy = false);
-                        }
-                      },
+                onPressed: busy ? null : () => unawaited(_cancelMove(storage)),
                 child: const Text('取消迁移'),
               ),
             ],
@@ -390,7 +393,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
           IconButton(
             tooltip: '刷新空间用量',
             visualDensity: VisualDensity.compact,
-            onPressed: measuring ? null : refreshUsage,
+            onPressed: measuring ? null : () => unawaited(refreshUsage()),
             icon: const Icon(Icons.refresh, size: 18),
           ),
           const SizedBox(width: Gap.xs),
@@ -428,12 +431,15 @@ class _StorageSettingsState extends State<_StorageSettings> {
             runningLabel: '清理中',
             successLabel: '已清理',
             icon: Icons.cleaning_services_outlined,
-            onPressed: clearCache,
+            onPressed: () => unawaited(clearCache()),
           ),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: FeedbackIssue(feedback: cleanup, onRetry: clearCache),
+          child: FeedbackIssue(
+            feedback: cleanup,
+            onRetry: () => unawaited(clearCache()),
+          ),
         ),
         divider,
         location(false),
@@ -478,13 +484,13 @@ class _StorageSetupState extends State<StorageSetup> {
   @override
   void initState() {
     super.initState();
-    measure();
+    unawaited(measure());
   }
 
   Future<void> measure() async {
     final measured = media;
     final hasFiles =
-        await Directory(measured).exists() && !await isEmptyFolder(measured);
+        Directory(measured).existsSync() && !await isEmptyFolder(measured);
     if (mounted && measured == media) setState(() => nonEmpty = hasFiles);
     final DiskSpace result;
     try {
@@ -509,7 +515,7 @@ class _StorageSetupState extends State<StorageSetup> {
         error = null;
       });
       await measure();
-    } catch (e) {
+    } on Object catch (e) {
       if (mounted) setState(() => error = errorMessage(e));
     }
   }
@@ -524,7 +530,7 @@ class _StorageSetupState extends State<StorageSetup> {
         await widget.storage.choose(media, allowNonEmpty: true);
       }
       widget.onDone();
-    } catch (e) {
+    } on Object catch (e) {
       if (!mounted) return;
       setState(() {
         busy = false;
@@ -575,7 +581,7 @@ class _StorageSetupState extends State<StorageSetup> {
                     ],
                     const SizedBox(height: Gap.md),
                     OutlinedButton.icon(
-                      onPressed: busy ? null : pick,
+                      onPressed: busy ? null : () => unawaited(pick()),
                       icon: const Icon(Icons.folder_open_outlined),
                       label: const Text('更改位置'),
                     ),
@@ -592,7 +598,7 @@ class _StorageSetupState extends State<StorageSetup> {
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton(
-                  onPressed: busy ? null : confirm,
+                  onPressed: busy ? null : () => unawaited(confirm()),
                   child: const Text('开始使用'),
                 ),
               ),

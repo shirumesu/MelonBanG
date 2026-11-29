@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/cancellation.dart';
 import '../../core/error_message.dart';
+import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../domain/play_candidate.dart';
 import '../../domain/resource_title.dart';
@@ -17,19 +18,18 @@ import '../../features/acquisition/resource_results.dart';
 import '../../features/acquisition/title_matching.dart';
 import '../../features/playback/play_ranking.dart';
 import '../../features/playback/resource_search.dart';
-import '../../core/notices.dart';
 import '../core/action_feedback.dart';
-import '../core/notice_cards.dart';
-import '../core/external_link.dart';
 import '../core/byte_units.dart';
+import '../core/external_link.dart';
 import '../core/motion.dart';
+import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
-import 'resource_batch_dialog.dart';
 import 'group_filter.dart';
+import 'resource_batch_dialog.dart';
 import 'resource_labels.dart';
 import 'resource_widgets.dart';
 
@@ -68,13 +68,17 @@ class ResourceSearchView extends StatefulWidget {
 }
 
 class _ResourceSearchViewState extends State<ResourceSearchView> {
-  final keyword = TextEditingController(),
-      episodeQuery = TextEditingController();
-  final queryFocus = FocusNode(), episodeFocus = FocusNode();
-  final excluded = <String>{}, expandedTitles = <String>{};
+  final keyword = TextEditingController();
+  final episodeQuery = TextEditingController();
+  final queryFocus = FocusNode();
+  final episodeFocus = FocusNode();
+  final excluded = <String>{};
+  final expandedTitles = <String>{};
   final excludedProviders = <String>{};
-  final qualities = <String>{}, groups = <String>{};
-  final languages = <String>{}, subtitleForms = <String>{};
+  final qualities = <String>{};
+  final groups = <String>{};
+  final languages = <String>{};
+  final subtitleForms = <String>{};
 
   /// Downloads started here, by candidate id.
   final adding = <String>{};
@@ -87,7 +91,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   final parts = <String, Future<List<SourceEpisode>>>{};
 
   /// Result rows the list showed when last built, by entry id.
-  var shownEntries = <String>{};
+  Set<String> shownEntries = <String>{};
 
   /// The version a series in several shows, by entry key.
   final versionOf = <String, String>{};
@@ -98,7 +102,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   bool showUnstated = false;
   String? opening;
   PageStorageBucket? storage;
-  bool formRestored = false, restoringForm = false;
+  bool formRestored = false;
+  bool restoringForm = false;
   late final String storageId;
   ResourceSearchController get controller => widget.search;
   ResourceSearchState get state => controller.state;
@@ -114,7 +119,12 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     keyword.addListener(saveForm);
     episodeQuery.addListener(saveForm);
     downloadChanges = controller.downloads.changes.stream.listen((_) {
-      if (downloadTasks.isNotEmpty) setState(() {});
+      if (downloadTasks.isNotEmpty) {
+        setState(() {
+          // Rebuild to reflect updated download task snapshots.
+          return;
+        });
+      }
     });
   }
 
@@ -144,7 +154,9 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   void restoreForm() {
     formRestored = true;
     final saved = storage?.readState(context, identifier: storageId);
-    final form = saved is Map ? saved : const {};
+    final form = saved is Map<Object?, Object?>
+        ? saved
+        : const <Object?, Object?>{};
     final terms = state.terms;
     restoringForm = true;
     keyword.text =
@@ -201,7 +213,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
 
   @override
   void dispose() {
-    downloadChanges.cancel();
+    unawaited(downloadChanges.cancel());
     keyword.dispose();
     episodeQuery.dispose();
     queryFocus.dispose();
@@ -226,7 +238,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       );
     } on RequestCancelled {
       // A newer search replaced this one.
-    } catch (error) {
+    } on Object catch (error) {
       if (mounted) {
         showMessage(
           NoticesScope.of(context),
@@ -283,11 +295,12 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           method: method,
           episode: episode,
         ),
-        _ => controller.saveOnline(candidate, episode: episode),
+        OnlineTarget() ||
+        DownloadTarget() => controller.saveOnline(candidate, episode: episode),
       };
       if (mounted) setState(() => downloadTasks[id] = task.id);
       return true;
-    } catch (error) {
+    } on Object catch (error) {
       if (mounted) {
         setState(() => downloadErrors[id] = '添加失败：${errorMessage(error)}');
       }
@@ -346,7 +359,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     setState(() => opening = candidate.id);
     try {
       await widget.onPlay(candidate, target);
-    } catch (error) {
+    } on Object catch (error) {
       if (mounted) {
         showMessage(
           NoticesScope.of(context),
@@ -445,12 +458,14 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   /// holding the most episodes; a failed read shows in its expanded row.
   Future<void> downloadOnline(PlayCandidate parent) async {
     final id = parent.id;
-    final future = parts[id] ??= controller.entries(parent);
-    setState(() {});
+    late final Future<List<SourceEpisode>> future;
+    setState(() {
+      future = parts[id] ??= controller.entries(parent);
+    });
     final List<SourceEpisode> rows;
     try {
       rows = await future;
-    } catch (_) {
+    } on Object catch (_) {
       if (mounted) changeForm(() => expandedTitles.add(id));
       return;
     }
@@ -584,20 +599,21 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                       children: [
                         if (i > 0)
                           const Divider(height: 1, indent: 16, endIndent: 16),
-                        entry.series
-                            ? _seriesRow(results, entry)
-                            : switch (entry.members.single) {
-                                final member &&
-                                    (
-                                      PlayCandidate(
-                                        target: OnlineTarget(chooseFrom: _?),
-                                      ),
-                                      _,
-                                      _,
-                                    ) =>
-                                  _onlineRow(results, member),
-                                final member => _resultRow(results, member),
-                              },
+                        if (entry.series)
+                          _seriesRow(results, entry)
+                        else
+                          switch (entry.members.single) {
+                            final member &&
+                                (
+                                  PlayCandidate(
+                                    target: OnlineTarget(chooseFrom: _?),
+                                  ),
+                                  _,
+                                  _,
+                                ) =>
+                              _onlineRow(results, member),
+                            final member => _resultRow(results, member),
+                          },
                       ],
                     ),
                   ),
@@ -639,9 +655,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       ),
       actions: [
         if (aliases.isNotEmpty)
-          includedAliases.isEmpty
-              ? ('全部勾选', () => changeForm(() => excluded.removeAll(aliases)))
-              : ('全部取消', () => changeForm(() => excluded.addAll(aliases))),
+          if (includedAliases.isEmpty)
+            ('全部勾选', () => changeForm(() => excluded.removeAll(aliases)))
+          else
+            ('全部取消', () => changeForm(() => excluded.addAll(aliases))),
       ],
     );
     final sourceRegistry = controller.sources;
@@ -686,7 +703,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             TextButton(
               onPressed: () {
                 sourceRegistry.retry(rule.id);
-                search();
+                unawaited(search());
               },
               child: const Text('重试'),
             ),
@@ -737,7 +754,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             final keywordField = TextField(
               controller: keyword,
               focusNode: queryFocus,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() {
+                // Recompute alias list against the updated keyword.
+                return;
+              }),
               onSubmitted: (_) => search(),
               decoration: InputDecoration(
                 hintText: '资源关键词',
@@ -751,7 +771,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             final episodeField = TextField(
               controller: episodeQuery,
               focusNode: episodeFocus,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() {
+                // Refresh button labels against the updated episode query.
+                return;
+              }),
               onSubmitted: (_) => search(),
               decoration: const InputDecoration(
                 hintText: '如 01 / S01E01',
@@ -763,7 +786,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             final button = Tooltip(
               message: searchBusy ? '停止当前搜索，按新的关键词重新搜索' : '搜索资源',
               child: FilledButton(
-                onPressed: search,
+                onPressed: () => unawaited(search()),
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
@@ -911,7 +934,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                     child: TextButton.icon(
                       onPressed: () {
                         episodeQuery.clear();
-                        search();
+                        unawaited(search());
                       },
                       icon: const Icon(Icons.download_rounded, size: 17),
                       label: const Text('批量下载'),
@@ -1137,7 +1160,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
 
   /// Why no result shows, with the action that brings some back.
   Widget _emptyResults(ResourceResults results) {
-    final candidates = state.candidates, sources = state.sites;
+    final candidates = state.candidates;
+    final sources = state.sites;
     final providersFailed =
         sources.isNotEmpty &&
         sources.every((e) => e.status == SearchStatus.error) &&
@@ -1185,7 +1209,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                 ? clearFilters
                 : () {
                     if (!providersFailed) episodeQuery.clear();
-                    search();
+                    unawaited(search());
                   },
             actionLabel: allProvidersExcluded
                 ? '显示全部资源站'
@@ -1249,7 +1273,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           showLabel: wide,
           onPressed: () => downloadOne(candidate, episode: target),
         ),
-        _ => null,
+        OnlineTarget(ref: null) || DownloadTarget() => null,
       },
     );
   }
