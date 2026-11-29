@@ -136,6 +136,7 @@ class MainFlutterWindow: NSWindow {
       var proxy: [String: Any] = ["exceptions": settings["ExceptionsList"] as? [String] ?? []]
       if let http = server("HTTP") { proxy["http"] = http }
       if let https = server("HTTPS") { proxy["https"] = https }
+      if let socks = server("SOCKS") { proxy["socks"] = "socks5://\(socks)" }
       result(proxy)
     case "keepAwake":
       let on = call.arguments as? Bool ?? false

@@ -58,9 +58,10 @@ class BahamutDanmaku implements DanmakuSearch {
     }
     if (candidates.length != 1) return null;
     final lists = await _episodeLists(candidates.values.single);
-    // List "0" is the main series; dubbed versions and specials reuse numbers.
+    // List "0" is the main series; "2" is specials (特别篇).
+    final listKey = episode.special ? '2' : '0';
     final episodes = {
-      for (final item in objects(lists['0']))
+      for (final item in objects(lists[listKey]))
         if (number(item['episode']) == episode.number)
           ?positiveId(item['videoSn']),
     };

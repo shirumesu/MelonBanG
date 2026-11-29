@@ -332,7 +332,7 @@ class _ContinueSectionState extends State<ContinueSection> {
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: Gap.lg),
                       child: ScrollEdgeFade(
-                        child: ListView(
+                        child: ListView.builder(
                           key: const PageStorageKey('continue-queue'),
                           padding: const EdgeInsets.fromLTRB(
                             Gap.sm,
@@ -340,10 +340,17 @@ class _ContinueSectionState extends State<ContinueSection> {
                             Gap.sm,
                             0,
                           ),
-                          children: [
-                            ...readyRest.map(row),
-                            if (waitingRest.isNotEmpty) ...[
-                              Padding(
+                          itemCount:
+                              readyRest.length +
+                              (waitingRest.isEmpty
+                                  ? 0
+                                  : waitingRest.length + 1),
+                          itemBuilder: (context, index) {
+                            if (index < readyRest.length) {
+                              return row(readyRest[index]);
+                            }
+                            if (index == readyRest.length) {
+                              return Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   Gap.sm,
                                   Gap.sm,
@@ -369,10 +376,12 @@ class _ContinueSectionState extends State<ContinueSection> {
                                     ),
                                   ],
                                 ),
-                              ),
-                              ...waitingRest.map(row),
-                            ],
-                          ],
+                              );
+                            }
+                            return row(
+                              waitingRest[index - readyRest.length - 1],
+                            );
+                          },
                         ),
                       ),
                     ),

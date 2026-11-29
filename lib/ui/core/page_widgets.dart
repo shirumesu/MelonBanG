@@ -433,6 +433,8 @@ class EmptyState extends StatelessWidget {
     this.detail,
     this.action,
     this.actionLabel = '重试',
+    this.secondaryAction,
+    this.secondaryActionLabel,
   }) : compact = false,
        center = true;
 
@@ -444,12 +446,16 @@ class EmptyState extends StatelessWidget {
     this.detail,
     this.action,
     this.actionLabel = '重试',
+    this.secondaryAction,
+    this.secondaryActionLabel,
     this.center = true,
   }) : compact = true;
   final String text;
   final String? detail;
   final VoidCallback? action;
   final String actionLabel;
+  final VoidCallback? secondaryAction;
+  final String? secondaryActionLabel;
   final bool compact, center;
 
   @override
@@ -507,8 +513,20 @@ class EmptyState extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
-            if (action != null)
-              TextButton(onPressed: action, child: Text(actionLabel)),
+            if (action != null || secondaryAction != null)
+              Wrap(
+                spacing: Gap.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (action != null)
+                    TextButton(onPressed: action, child: Text(actionLabel)),
+                  if (secondaryAction != null && secondaryActionLabel != null)
+                    TextButton(
+                      onPressed: secondaryAction,
+                      child: Text(secondaryActionLabel!),
+                    ),
+                ],
+              ),
           ],
         ),
       ),

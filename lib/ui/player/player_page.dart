@@ -1477,25 +1477,31 @@ class PlayerPageState extends State<PlayerPage>
                                     offset: 8,
                                     milliseconds: 260,
                                     child: upcoming != null
-                                        ? CountdownCard(
-                                            title: '即将跳过 $upcoming',
-                                            detail:
-                                                '跳到 ${formatTime(playback.skipTarget!)}',
-                                            seconds: playback.skipCountdown,
-                                            // Five seconds of the media
-                                            // count down.
-                                            remaining:
-                                                ((playback.skipAt - now) / 5)
-                                                    .clamp(0, 1),
-                                            confirm: '立即跳过',
-                                            onConfirm: () {
-                                              playback.skipNow();
-                                              focus.requestFocus();
-                                            },
-                                            onCancel: () {
-                                              playback.cancelSkip();
-                                              focus.requestFocus();
-                                            },
+                                        ? ValueListenableBuilder<int>(
+                                            valueListenable:
+                                                playback.skipSeconds,
+                                            builder: (_, seconds, _) =>
+                                                CountdownCard(
+                                                  title: '即将跳过 $upcoming',
+                                                  detail:
+                                                      '跳到 ${formatTime(playback.skipTarget!)}',
+                                                  seconds: seconds,
+                                                  // Five seconds of the media
+                                                  // count down.
+                                                  remaining:
+                                                      ((playback.skipAt - now) /
+                                                              5)
+                                                          .clamp(0, 1),
+                                                  confirm: '立即跳过',
+                                                  onConfirm: () {
+                                                    playback.skipNow();
+                                                    focus.requestFocus();
+                                                  },
+                                                  onCancel: () {
+                                                    playback.cancelSkip();
+                                                    focus.requestFocus();
+                                                  },
+                                                ),
                                           )
                                         : SkipButton(
                                             label: label!,
@@ -1515,18 +1521,21 @@ class PlayerPageState extends State<PlayerPage>
                                 offset: 8,
                                 milliseconds: 260,
                                 child: switch (playback.autoplayTarget) {
-                                  final target? => CountdownCard(
-                                    title: '即将播放${target.episode.label}',
-                                    detail: target.sourceLabel,
-                                    seconds: playback.autoplaySeconds,
-                                    // Five seconds tick one at a time; the ring
-                                    // runs through each toward the next.
-                                    remaining:
-                                        (playback.autoplaySeconds - 1) / 5,
-                                    ease: 1000,
-                                    confirm: '立即播放',
-                                    onConfirm: playback.playAutoplay,
-                                    onCancel: playback.cancelAutoplay,
+                                  final target? => ValueListenableBuilder<int>(
+                                    valueListenable:
+                                        playback.autoplayCountdown,
+                                    builder: (_, seconds, _) => CountdownCard(
+                                      title: '即将播放${target.episode.label}',
+                                      detail: target.sourceLabel,
+                                      seconds: seconds,
+                                      // Five seconds tick one at a time; the ring
+                                      // runs through each toward the next.
+                                      remaining: (seconds - 1) / 5,
+                                      ease: 1000,
+                                      confirm: '立即播放',
+                                      onConfirm: playback.playAutoplay,
+                                      onCancel: playback.cancelAutoplay,
+                                    ),
                                   ),
                                   // As wide as the notices above it, and no
                                   // wider than the small window.

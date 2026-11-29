@@ -60,8 +60,11 @@ class StorageLocations {
       !await bootstrap.exists() && !await Directory(defaultData).exists();
 
   /// Where a fresh installation keeps its media, before anything is stored.
-  Future<void> choose(String mediaPath) async {
-    final (_, media) = await check(mediaPath: mediaPath);
+  Future<void> choose(String mediaPath, {bool allowNonEmpty = false}) async {
+    final (_, media) = await check(
+      mediaPath: mediaPath,
+      allowNonEmptyMedia: allowNonEmpty,
+    );
     await _save({'media': media});
   }
 
@@ -74,15 +77,21 @@ class StorageLocations {
   }
 
   /// The data and media folders after moving to [dataPath] or [mediaPath],
-  /// once each new one is known to be separate, empty and writable. Folders
-  /// created only to check are removed again.
-  Future<(String, String)> check({String? dataPath, String? mediaPath}) async {
+  /// once each new one is known to be separate, writable and (unless
+  /// [allowNonEmptyMedia] for media) empty. Folders created only to check
+  /// are removed again.
+  Future<(String, String)> check({
+    String? dataPath,
+    String? mediaPath,
+    bool allowNonEmptyMedia = false,
+  }) async {
     final nextData = p.normalize(p.absolute(dataPath ?? data));
     final nextMedia = p.normalize(p.absolute(mediaPath ?? media));
-    for (final target in [
-      if (nextData != data) nextData,
-      if (nextMedia != media) nextMedia,
-    ]) {
+    final targets = <(String, bool)>[
+      if (nextData != data) (nextData, false),
+      if (nextMedia != media) (nextMedia, allowNonEmptyMedia),
+    ];
+    for (final (target, allowNonEmpty) in targets) {
       for (final current in [data, media, bootstrap.parent.path]) {
         if (p.equals(target, current) ||
             p.isWithin(current, target) ||
@@ -94,7 +103,7 @@ class StorageLocations {
       final created = !await folder.exists();
       try {
         await folder.create(recursive: true);
-        if (!await isEmptyFolder(target)) {
+        if (!allowNonEmpty && !await isEmptyFolder(target)) {
           throw StateError('目标文件夹必须为空，避免覆盖现有文件');
         }
         final probe = File(p.join(target, '.melonbang-write-check'));
@@ -118,10 +127,15 @@ class StorageLocations {
 
   /// Plans a move. Folders on another volume start copying in the
   /// background; those on the same one move by renaming at the switch.
-  Future<void> schedule({String? dataPath, String? mediaPath}) async {
+  Future<void> schedule({
+    String? dataPath,
+    String? mediaPath,
+    bool allowNonEmptyMedia = false,
+  }) async {
     final (nextData, nextMedia) = await check(
       dataPath: dataPath,
       mediaPath: mediaPath,
+      allowNonEmptyMedia: allowNonEmptyMedia,
     );
     if (nextData == data && nextMedia == media) return;
     await Directory(media).create(recursive: true);
@@ -134,6 +148,7 @@ class StorageLocations {
         'data': nextData,
         'media': nextMedia,
         'id': newId(),
+        if (allowNonEmptyMedia) 'allowNonEmptyMedia': true,
         'rename': [
           if (nextData != data && await _sameVolume(data, nextData)) 'data',
           if (nextMedia != media && await _sameVolume(media, nextMedia))
@@ -193,23 +208,35 @@ class StorageLocations {
 
   /// Drops the pending move and the files copied for it so far.
   Future<void> cancel() async {
-    final plan = pending!;
+    final plan = pending;
+    if (plan == null) return;
     await _save({..._state}..remove('pending'));
     copy.value = null;
     await _copying;
-    for (final (source, target, _, _) in _trees(plan)) {
-      await _discard(source, target, '${plan['id']}');
+    for (final (source, target, _, _, _) in _trees(plan)) {
+      try {
+        await _discard(source, target, '${plan['id']}');
+      } on FileSystemException {
+        // The target drive may be unplugged; the move itself is already cancelled.
+      }
     }
   }
 
-  /// Each folder [plan] moves: (source, target, excluded, renamed).
-  List<(String, String, String?, bool)> _trees(Json plan) {
+  /// Each folder [plan] moves: (source, target, excluded, renamed, allowNonEmpty).
+  List<(String, String, String?, bool, bool)> _trees(Json plan) {
     final renamed = plan['rename'] as List;
+    final allowNonEmptyMedia = plan['allowNonEmptyMedia'] == true;
     return [
       if (plan['data'] != data)
-        (data, '${plan['data']}', media, renamed.contains('data')),
+        (data, '${plan['data']}', media, renamed.contains('data'), false),
       if (plan['media'] != media)
-        (media, '${plan['media']}', null, renamed.contains('media')),
+        (
+          media,
+          '${plan['media']}',
+          null,
+          renamed.contains('media'),
+          allowNonEmptyMedia,
+        ),
     ];
   }
 
@@ -222,8 +249,9 @@ class StorageLocations {
     required bool strict,
   }) => _copyTrees(
     [
-      for (final (source, target, excluded, renamed) in _trees(plan))
-        if (!renamed) (source, target, excluded),
+      for (final (source, target, excluded, renamed, allowNonEmpty)
+          in _trees(plan))
+        if (!renamed) (source, target, excluded, allowNonEmpty),
     ],
     '${plan['id']}',
     strict: strict,
@@ -252,7 +280,7 @@ class StorageLocations {
             : '正在完成迁移 ${done * 100 ~/ total}%：$file',
       ),
     );
-    for (final (source, target, excluded, renamed) in trees) {
+    for (final (source, target, excluded, renamed, _) in trees) {
       if (!renamed) continue;
       onProgress?.call('正在移动：${p.basename(source)}');
       await _rename(source, target, excluded);
@@ -314,7 +342,7 @@ class StorageLocations {
     await _save(
       {..._state, 'data': nextData, 'media': nextMedia}..remove('pending'),
     );
-    for (final (source, target, excluded, renamed) in trees) {
+    for (final (source, target, excluded, renamed, _) in trees) {
       if (renamed) continue;
       onProgress?.call('正在删除原位置的文件…');
       await _removeMoved(source, excluded);
@@ -368,7 +396,7 @@ const _manifestTemporary = '$_manifest.tmp';
 /// copied now, such as one being written, is left for later, and the pass
 /// stops once [cancelled]. Returns how many files were left.
 Future<int> _copyTrees(
-  List<(String, String, String?)> trees,
+  List<(String, String, String?, bool)> trees,
   String id, {
   required bool strict,
   required bool Function() cancelled,
@@ -377,13 +405,13 @@ Future<int> _copyTrees(
   final files = <(String, String, File, FileStat)>[];
   final manifests = <String, Json>{};
   var total = 0;
-  for (final (source, target, excluded) in trees) {
+  for (final (source, target, excluded, allowNonEmpty) in trees) {
     final marker = File(p.join(target, _marker));
     await Directory(target).create(recursive: true);
     if (await marker.exists()) {
       if (await marker.readAsString() != id) throw StateError('目标目录属于另一项迁移');
     } else {
-      if (!await isEmptyFolder(target)) {
+      if (!allowNonEmpty && !await isEmptyFolder(target)) {
         throw StateError('目标目录已包含其他文件，迁移已停止');
       }
       await marker.writeAsString(id, flush: true);
@@ -412,33 +440,33 @@ Future<int> _copyTrees(
         final stat = await entity.stat();
         files.add((target, relative, entity, stat));
         total += stat.size;
-      } else {
-        throw StateError('数据目录中包含链接，请先移除链接再迁移：${entity.path}');
+      } else if (entity is Link) {
+        final destination = Link(p.join(target, relative));
+        final linkTarget = await entity.target();
+        if (await destination.exists()) {
+          if (await destination.target() != linkTarget) {
+            await destination.update(linkTarget);
+          }
+        } else {
+          await destination.parent.create(recursive: true);
+          await destination.create(linkTarget);
+        }
+        copied[relative] = ['link', linkTarget];
       }
     }
     if (strict) {
-      // Gone from the source since an earlier pass, like a database journal.
-      // Only what this move copied is removed: anything else was put there
-      // meanwhile, by someone using the new folder, and stops the move.
-      final stale = await Directory(target)
-          .list(recursive: true, followLinks: false)
-          .where(
-            (entity) => !kept.contains(p.relative(entity.path, from: target)),
-          )
-          .toList();
-      for (final entity in stale) {
-        if (entity is! Directory &&
-            !copied.containsKey(p.relative(entity.path, from: target)) &&
-            !_systemFiles.contains(p.basename(entity.path))) {
-          throw StateError('新位置里有不是迁移复制的文件，请先移走再重新打开应用：${entity.path}');
+      // Remove only files this move itself copied that have since left the
+      // source; pre-existing files in a shared folder stay untouched.
+      for (final relative in copied.keys.toList()) {
+        if (kept.contains(relative)) continue;
+        final path = p.join(target, relative);
+        final type = await FileSystemEntity.type(path, followLinks: false);
+        if (type == FileSystemEntityType.file) {
+          await File(path).delete();
+        } else if (type == FileSystemEntityType.link) {
+          await Link(path).delete();
         }
-      }
-      for (final entity in stale) {
-        if (entity is! Directory) await entity.delete();
-      }
-      // Listed parents first, so reversed each folder comes before its parent.
-      for (final folder in stale.whereType<Directory>().toList().reversed) {
-        if (await folder.list().isEmpty) await folder.delete();
+        copied.remove(relative);
       }
     }
   }
@@ -555,8 +583,12 @@ Future<void> _rename(String source, String target, String? excluded) async {
     ).list(followLinks: false).toList()) {
       final destination = p.join(to, p.basename(entity.path));
       if (excluded != null && p.equals(entity.path, excluded)) continue;
-      if (excluded != null && p.isWithin(entity.path, excluded)) {
+      if ((excluded != null && p.isWithin(entity.path, excluded)) ||
+          (entity is Directory && await Directory(destination).exists())) {
         await move(entity.path, destination);
+        if (entity is Directory && await entity.list().isEmpty) {
+          await entity.delete();
+        }
       } else {
         await entity.rename(destination);
       }
@@ -593,11 +625,15 @@ Future<void> _removeMoved(String source, String? excluded) async {
   }
 }
 
-/// Removes what move [id] copied from [source] into [target]: files at the
-/// same place in the source, and folders left empty.
+/// Removes only what move [id] itself copied into [target], leaving any
+/// pre-existing files untouched.
 Future<void> _discard(String source, String target, String id) async {
   final marker = File(p.join(target, _marker));
   if (!await marker.exists() || await marker.readAsString() != id) return;
+  final manifestFile = File(p.join(target, _manifest));
+  final tracked = await manifestFile.exists()
+      ? object(jsonDecode(await manifestFile.readAsString())).keys.toSet()
+      : <String>{};
   final folders = <Directory>[];
   await for (final entity in Directory(
     target,
@@ -605,11 +641,10 @@ Future<void> _discard(String source, String target, String id) async {
     final relative = p.relative(entity.path, from: target);
     if (entity is Directory) {
       folders.add(entity);
-    } else if (entity is File &&
-        (relative == _marker ||
-            relative == _manifest ||
-            relative == _manifestTemporary ||
-            await File(p.join(source, relative)).exists())) {
+    } else if (relative == _marker ||
+        relative == _manifest ||
+        relative == _manifestTemporary ||
+        tracked.contains(relative)) {
       await entity.delete();
     }
   }

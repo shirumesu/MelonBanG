@@ -5,9 +5,15 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-/// The proxy servers the operating system is set to, as `host:port`.
+/// The proxy servers the operating system is set to, as `host:port` or
+/// `scheme://host:port`.
 class SystemProxy {
-  const SystemProxy({this.http, this.https, this.exceptions = const []});
+  const SystemProxy({
+    this.http,
+    this.https,
+    this.socks,
+    this.exceptions = const [],
+  });
 
   /// Used for plain HTTP; null when the system sends it directly.
   final String? http;
@@ -15,11 +21,14 @@ class SystemProxy {
   /// Used for HTTPS; null when the system sends it directly.
   final String? https;
 
+  /// Used for SOCKS5 when configured; null otherwise.
+  final String? socks;
+
   /// Hosts the system sends directly, in the system's own notation
   /// (`*.local`, `192.168.*`, `169.254/16`, `<local>`).
   final List<String> exceptions;
 
-  bool get enabled => http != null || https != null;
+  bool get enabled => http != null || https != null || socks != null;
 }
 
 /// Reads appearance and network settings of the operating system: macOS
@@ -90,6 +99,7 @@ abstract final class SystemSettings {
     return SystemProxy(
       http: value['http'] as String?,
       https: value['https'] as String?,
+      socks: value['socks'] as String?,
       exceptions: [
         for (final item in value['exceptions'] as List? ?? const []) '$item',
       ],
@@ -127,6 +137,10 @@ abstract final class SystemSettings {
       return SystemProxy(
         http: server('http'),
         https: server('https'),
+        socks: switch (server('socks')) {
+          final address? => 'socks5://$address',
+          null => null,
+        },
         // "['localhost', '127.0.0.0/8', '::1']"
         exceptions: [
           for (final match in RegExp(
@@ -141,15 +155,18 @@ abstract final class SystemSettings {
         environment[name] ?? environment[name.toUpperCase()];
     String? server(String name) {
       final value = variable(name)?.trim() ?? '';
+      if (value.isEmpty) return null;
       final uri = Uri.tryParse(value.contains('://') ? value : 'http://$value');
-      return uri == null || uri.host.isEmpty || !uri.hasPort
-          ? null
-          : '${uri.host}:${uri.port}';
+      if (uri == null || uri.host.isEmpty || !uri.hasPort) return null;
+      final auth = uri.userInfo.isEmpty ? '' : '${uri.userInfo}@';
+      final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+      return '${uri.scheme}://$auth$host:${uri.port}';
     }
 
     return SystemProxy(
       http: server('http_proxy'),
       https: server('https_proxy'),
+      socks: server('all_proxy'),
       exceptions: [
         for (final rule in (variable('no_proxy') ?? '').split(','))
           if (rule.trim().replaceFirst(RegExp(r'^\.'), '') case final host
@@ -164,7 +181,7 @@ abstract final class SystemSettings {
     if (_Registry.dword(key, 'ProxyEnable') != 1) return const SystemProxy();
     final server = _Registry.string(key, 'ProxyServer')?.trim() ?? '';
     if (server.isEmpty) return const SystemProxy();
-    String? http, https;
+    String? http, https, socks;
     if (server.contains('=')) {
       // Per protocol: "http=host:port;https=host:port;socks=host:port".
       for (final part in server.split(';')) {
@@ -175,13 +192,19 @@ abstract final class SystemSettings {
         if (address.isEmpty) continue;
         if (scheme == 'http') http = address;
         if (scheme == 'https') https = address;
+        if (scheme == 'socks') {
+          socks = address.contains('://') ? address : 'socks5://$address';
+        }
       }
+    } else if (server.toLowerCase().startsWith('socks')) {
+      socks = server;
     } else {
       http = https = server;
     }
     return SystemProxy(
       http: http,
       https: https,
+      socks: socks,
       exceptions: (_Registry.string(key, 'ProxyOverride') ?? '')
           .split(';')
           .map((e) => e.trim())

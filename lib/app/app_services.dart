@@ -175,7 +175,29 @@ class AppServices {
       configuration: configuration,
     );
     _dispose.add(account.close);
-    catalog = CatalogRepository(api, store, cache);
+    catalog = CatalogRepository(
+      api,
+      store,
+      cache,
+      isSignedIn: () =>
+          account.session != null &&
+          !account.needsAuthorization &&
+          !account.sessionExpired,
+      authToken: () async {
+        if (account.session == null ||
+            account.needsAuthorization ||
+            account.sessionExpired) {
+          return null;
+        }
+        try {
+          return await account.accessToken();
+        } on CredentialInteractionRequired {
+          return null;
+        } on StateError {
+          return null;
+        }
+      },
+    );
     _dispose.add(catalog.close);
     tracking = TrackingRepository(store, account, catalog);
     community = BangumiPrivateClient(account);
@@ -373,6 +395,7 @@ class AppServices {
   Future<void> _close(Duration upload) async {
     if (_starting == null) {
       api.close();
+      await proxy.close();
       return;
     }
     try {
@@ -398,5 +421,6 @@ class AppServices {
       }
     }
     if (failure != null) Error.throwWithStackTrace(failure, stack!);
+    await proxy.close();
   }
 }

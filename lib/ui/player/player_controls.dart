@@ -126,12 +126,12 @@ class PlayerControls extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageGutter),
-            // A download played as it arrives grows while paused too.
-            child: StreamBuilder<void>(
-              stream: playback.session?.streamId == null
-                  ? null
-                  : playback.downloads.changes.stream,
-              builder: (_, _) => StreamBuilder<Duration>(
+            // A download played as it arrives grows while paused too; only
+            // rebuild when this stream's ranges actually change.
+            child: StreamBuilder<List<(int, int)>?>(
+              stream: _streamRangesStream(),
+              initialData: _currentStreamRanges(),
+              builder: (_, ranges) => StreamBuilder<Duration>(
                 stream: player.stream.buffer,
                 initialData: player.state.buffer,
                 builder: (_, buffer) => _position(
@@ -142,6 +142,7 @@ class PlayerControls extends StatelessWidget {
                       current,
                       duration,
                       buffer.data!.inMilliseconds / 1000,
+                      ranges.data,
                     ),
                     marks: _marks,
                     onDragStart: onDragStart,
@@ -161,6 +162,43 @@ class PlayerControls extends StatelessWidget {
     ),
   );
 
+  List<(int, int)>? _currentStreamRanges() {
+    final session = playback.session;
+    if (session
+        case PlaybackSession(
+          :final downloadId?,
+          :final streamId?,
+          :final fileSize?,
+        )
+        when session.remote && fileSize > 0) {
+      return playback.downloads.streamedRanges(downloadId, streamId);
+    }
+    return null;
+  }
+
+  Stream<List<(int, int)>?>? _streamRangesStream() {
+    final session = playback.session;
+    if (session == null ||
+        !session.remote ||
+        session.downloadId == null ||
+        session.streamId == null ||
+        (session.fileSize ?? 0) <= 0) {
+      return null;
+    }
+    return playback.downloads.changes.stream
+        .map((_) => _currentStreamRanges())
+        .distinct(_sameRanges);
+  }
+
+  static bool _sameRanges(List<(int, int)>? a, List<(int, int)>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   /// What plays without waiting, as `[start, end)` seconds. mpv's [buffered]
   /// end only says what it read ahead into memory, at most media_kit's
   /// 32 MiB, so a complete file counts whole and a download played as it
@@ -169,18 +207,18 @@ class PlayerControls extends StatelessWidget {
     double current,
     double duration,
     double buffered,
+    List<(int, int)>? ranges,
   ) {
     final session = playback.session;
     if (session == null) return [(0, buffered)];
     if (!session.remote) return [(0, duration)];
     if (session
         case PlaybackSession(
-          :final downloadId?,
-          :final streamId?,
+          downloadId: _?,
+          streamId: _?,
           :final fileSize?,
         )
         when fileSize > 0) {
-      final ranges = playback.downloads.streamedRanges(downloadId, streamId);
       return [
         (current, buffered),
         for (final (start, end) in ranges ?? const <(int, int)>[])

@@ -124,6 +124,7 @@ class DanmakuEpisode {
     required this.title,
     required this.names,
     required this.number,
+    this.special = false,
   });
   final int subjectId;
   final String title;
@@ -131,6 +132,7 @@ class DanmakuEpisode {
   /// Catalogue title and aliases.
   final List<String> names;
   final double number;
+  final bool special;
 }
 
 class DanmakuFile {

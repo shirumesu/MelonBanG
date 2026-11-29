@@ -444,15 +444,16 @@ class AppStore {
     });
   });
 
-  /// Marks [episodeIds] watched and, for a signed-in [account], queues the
-  /// batch; returns the queued sequence.
+  /// Marks [episodeIds] with [status] and, for a signed-in [account], queues
+  /// the batch; returns the queued sequence.
   Future<int?> markEpisodes(
     String scope,
     String collectionScope,
     String account,
     int subjectId,
-    List<int> episodeIds,
-  ) => database.transaction((tx) async {
+    List<int> episodeIds, {
+    String status = 'watched',
+  }) => database.transaction((tx) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final id in episodeIds) {
       await tx.insert('documents', {
@@ -461,7 +462,7 @@ class AppStore {
         'body': jsonEncode({
           'subjectId': subjectId,
           'episodeId': id,
-          'status': 'watched',
+          'status': status,
         }),
         'updated': now,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -480,7 +481,7 @@ class AppStore {
         'kind': 'episodes',
         'subjectId': subjectId,
         'episodeIds': episodeIds,
-        'status': 'watched',
+        'status': status,
       }),
     });
   });

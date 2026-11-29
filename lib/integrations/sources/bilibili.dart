@@ -295,22 +295,37 @@ class BilibiliEngine implements OnlineSourceEngine {
     final locator = ref.data['epId'] != null
         ? 'ep${ref.data['epId']}'
         : '${ref.data['bvid']}?p=${ref.data['page']}';
-    final videos =
-        objects(dash['video'])
-            .where((track) => _mediaUrls(track).isNotEmpty)
-            .where((track) => '${track['codecs']}'.startsWith('avc1'))
-            .toList()
-          ..sort(
-            (a, b) => number(b['bandwidth']).compareTo(number(a['bandwidth'])),
-          );
-    final audios =
-        objects(dash['audio'])
-            .where((track) => _mediaUrls(track).isNotEmpty)
-            .where((track) => '${track['codecs']}'.startsWith('mp4a'))
-            .toList()
-          ..sort(
-            (a, b) => number(b['bandwidth']).compareTo(number(a['bandwidth'])),
-          );
+    final allVideos = objects(
+      dash['video'],
+    ).where((track) => _mediaUrls(track).isNotEmpty).toList();
+    int videoCodecRank(Json track) {
+      final codecs = '${track['codecs'] ?? ''}'.toLowerCase();
+      if (codecs.startsWith('hev1') || codecs.startsWith('hvc1')) return 3;
+      if (codecs.startsWith('avc1')) return 2;
+      if (codecs.startsWith('av01')) return 1;
+      return 0;
+    }
+
+    final videos = allVideos
+      ..sort((a, b) {
+        final byQuality = number(b['id']).compareTo(number(a['id']));
+        if (byQuality != 0) return byQuality;
+        final byPixels = (number(b['width']) * number(b['height'])).compareTo(
+          number(a['width']) * number(a['height']),
+        );
+        if (byPixels != 0) return byPixels;
+        final byCodec = videoCodecRank(b).compareTo(videoCodecRank(a));
+        if (byCodec != 0) return byCodec;
+        return number(b['bandwidth']).compareTo(number(a['bandwidth']));
+      });
+    final allAudios = objects(
+      dash['audio'],
+    ).where((track) => _mediaUrls(track).isNotEmpty).toList();
+    final mp4aAudios = allAudios
+        .where((track) => '${track['codecs']}'.startsWith('mp4a'))
+        .toList();
+    final audios = (mp4aAudios.isNotEmpty ? mp4aAudios : allAudios)
+      ..sort((a, b) => number(b['bandwidth']).compareTo(number(a['bandwidth'])));
     if (videos.isEmpty || audios.isEmpty) {
       throw StateError('Bilibili 没有返回可播放的完整视频和音轨');
     }

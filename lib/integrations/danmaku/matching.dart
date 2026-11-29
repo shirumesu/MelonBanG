@@ -3,10 +3,22 @@ import 'package:pinyin/pinyin.dart' show ChineseHelper;
 
 import '../../domain/danmaku.dart';
 
+final _punctuation = RegExp(r'[\s\p{P}\p{S}]', unicode: true);
+final _episodePattern = RegExp(r'^(?:第\s*)?(\d+(?:\.\d+)?)(?:\s*[話话集])?$');
+final _numberToken = RegExp(
+  r'\d{1,9}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]',
+);
+final _rangeJoiner = RegExp(r'^\s*[-~～〜至到—–]\s*$');
+final _bracketed = RegExp(r'[\[【（(][^\]】）)]*[\]】）)]');
+final _seasonPattern = RegExp(
+  r'第\s*([一二三四五六七八九十\d]+)\s*[季期部]|season\s*(\d+)|\bs(\d+)\b',
+  caseSensitive: false,
+);
+
 String normalizedTitle(String value) =>
     ChineseHelper.convertToSimplifiedChinese(
       html.parseFragment(value).text ?? '',
-    ).toLowerCase().replaceAll(RegExp(r'[\s\p{P}\p{S}]', unicode: true), '');
+    ).toLowerCase().replaceAll(_punctuation, '');
 
 String? positiveId(dynamic value) {
   final id = int.tryParse('$value');
@@ -14,8 +26,7 @@ String? positiveId(dynamic value) {
 }
 
 double? episodeNumber(String value) {
-  final match = RegExp(r'^(?:第\s*)?(\d+(?:\.\d+)?)(?:\s*[話话集])?$')
-      .firstMatch(value.trim());
+  final match = _episodePattern.firstMatch(value.trim());
   return match == null ? null : double.tryParse(match[1]!);
 }
 
@@ -49,13 +60,12 @@ T? followRow<T>(
 /// normalized text before it. Both ends of a range such as "1-3" are left
 /// out: such a row holds several episodes, or one episode's part.
 List<(String, int)> _numbers(String title) {
-  final matches = RegExp(r'\d{1,9}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]')
-      .allMatches(title)
-      .toList();
+  final matches = _numberToken.allMatches(title).toList();
   bool joined(int i) =>
       i + 1 < matches.length &&
-      RegExp(r'^\s*[-~～〜至到—–]\s*$')
-          .hasMatch(title.substring(matches[i].end, matches[i + 1].start));
+      _rangeJoiner.hasMatch(
+        title.substring(matches[i].end, matches[i + 1].start),
+      );
   return [
     for (var i = 0; i < matches.length; i++)
       if (!joined(i) && (i == 0 || !joined(i - 1)))
@@ -97,11 +107,8 @@ DanmakuMode? danmakuMode(int value) => switch (value) {
 /// bracketed marks such as `[日语版]`. `间谍过家家 第2季` and `间谍过家家
 /// 第二季` are both (间谍过家家, 2).
 (String, int) seasonedTitle(String title) {
-  var text = title.replaceAll(RegExp(r'[\[【（(][^\]】）)]*[\]】）)]'), ' ');
-  final season = RegExp(
-    r'第\s*([一二三四五六七八九十\d]+)\s*[季期部]|season\s*(\d+)|\bs(\d+)\b',
-    caseSensitive: false,
-  ).firstMatch(text);
+  var text = title.replaceAll(_bracketed, ' ');
+  final season = _seasonPattern.firstMatch(text);
   if (season != null) text = text.replaceRange(season.start, season.end, ' ');
   final number = season?[1] ?? season?[2] ?? season?[3];
   return (normalizedTitle(text), number == null ? 1 : _value(number));

@@ -22,7 +22,7 @@ SettingsSection networkSection({
   groups: [
     SettingsGroup([
       SettingsItem(
-        '代理 proxy 系统代理 http vpn 翻墙 梯子 代理地址 端口 自定义',
+        '代理 proxy 系统代理 http https socks5 vpn 翻墙 梯子 代理地址 端口 自定义',
         ListenableBuilder(
           listenable: proxy,
           builder: (context, _) => Column(
@@ -164,7 +164,7 @@ class _ProxyAddressState extends State<_ProxyAddress> {
         controller: input,
         focusNode: focus,
         decoration: InputDecoration(
-          hintText: '127.0.0.1:7890',
+          hintText: 'http:// 或 https:// 或 socks5://127.0.0.1:7890',
           errorText: error,
           errorMaxLines: 2,
         ),

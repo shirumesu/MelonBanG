@@ -91,11 +91,17 @@ class DandanplayDanmaku implements DanmakuSearch {
     }
     var match = const DanmakuMatch.none('');
     try {
-      match = await _matchBangumi(episode.subjectId, episode.number);
+      match = await _matchBangumi(
+        episode.subjectId,
+        episode.number,
+        special: episode.special,
+      );
     } catch (_) {
       // Mapping availability is independent of episode search.
     }
-    if (match.empty) match = await _matchTitles(episode.names, episode.number);
+    if (match.empty && !episode.special) {
+      match = await _matchTitles(episode.names, episode.number);
+    }
     if (match.empty && file != null) match = await _matchFile(file);
     return _found(match);
   }
@@ -103,15 +109,25 @@ class DandanplayDanmaku implements DanmakuSearch {
   DanmakuMatch _found(DanmakuMatch match) =>
       match.empty ? const DanmakuMatch.none('未匹配到唯一章节') : match;
 
-  Future<DanmakuMatch> _matchBangumi(int subjectId, double episode) async {
+  Future<DanmakuMatch> _matchBangumi(
+    int subjectId,
+    double episode, {
+    bool special = false,
+  }) async {
     if (!episode.isFinite || episode <= 0) return const DanmakuMatch.none('');
     final value = await _request('/api/v2/bangumi/bgmtv/$subjectId');
     if (value['success'] != true) {
       throw StateError('弹弹play条目映射失败：${value['errorMessage'] ?? '未知错误'}');
     }
     final bangumi = object(value['bangumi']);
+    bool matchesNumber(String raw) {
+      if (!special) return episodeNumber(raw) == episode;
+      final sp = _specialEpisodeNumber.firstMatch(raw.trim());
+      return sp != null && double.tryParse(sp[1]!) == episode;
+    }
+
     final candidates = objects(bangumi['episodes'])
-        .where((item) => episodeNumber('${item['episodeNumber']}') == episode)
+        .where((item) => matchesNumber('${item['episodeNumber']}'))
         .where((item) => positiveId(item['episodeId']) != null)
         .map((item) => {...item, 'animeTitle': bangumi['animeTitle']})
         .toList();
@@ -119,6 +135,11 @@ class DandanplayDanmaku implements DanmakuSearch {
       ...candidates,
     ]);
   }
+
+  static final _specialEpisodeNumber = RegExp(
+    r'^(?:SP|S|OVA|OAD)\s*0*(\d+(?:\.\d+)?)$',
+    caseSensitive: false,
+  );
 
   Future<DanmakuMatch> _matchTitles(
     Iterable<String> names,

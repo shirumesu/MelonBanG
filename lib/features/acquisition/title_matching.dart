@@ -39,7 +39,7 @@ import '../../domain/transfer.dart';
       .nonNulls
       .first;
   return (
-    title.replaceAll(RegExp(r'[^a-z0-9\u3040-\u30ff\u3400-\u9fff]'), ''),
+    title.replaceAll(_nonAlnum, ''),
     raw == null
         ? null
         : int.tryParse(raw) ??
@@ -65,6 +65,15 @@ import '../../domain/transfer.dart';
   );
 }
 
+final _nonAlnum = RegExp(r'[^a-z0-9\u3040-\u30ff\u3400-\u9fff]');
+final _batchRange = RegExp(r'^(\d+)–(\d+)');
+final _uploadRange = RegExp(
+  r'(\d{1,3})\s*[-–~～至到]\s*(\d{1,3})\s*(?:[集话\]】)）])',
+);
+final _uploadTotal = RegExp(r'全\s*(\d{1,3})\s*[集话]');
+final _uploadEpisode = RegExp(
+  r'第\s*(\d{1,3})\s*[集话]|(?<![A-Z])EP\s*(\d{1,3})(?!\d)',
+);
 final _statedSeason = RegExp(
   r'第\s*([一二三四五六七八九十\d]+)\s*[季期]|season\s*(\d+)'
   r'|(\d+)(?:st|nd|rd|th)\s*season|(?<![a-z0-9])s(\d{1,2})(?![a-z0-9])',
@@ -72,6 +81,10 @@ final _statedSeason = RegExp(
 final _endingSeason = RegExp(
   r'(?<=\s)(\d{1,2})\s*$|(?<![a-z])(ii|iii|iv|ⅱ|ⅲ|ⅳ)\s*$',
 );
+
+Set<String> _bigrams(String value) => {
+  for (var i = 0; i < value.length - 1; i++) value.substring(i, i + 2),
+};
 
 /// Dice similarity of the best catalogue name, penalizing season mismatch and
 /// adjusted by year and episode count. Calibrated thresholds: .84 automatic,
@@ -82,30 +95,39 @@ double sourceMatchScore(
   Iterable<String> names,
 ) {
   var best = 0.0;
+  // Pre-normalize catalogue names and bigrams once across all titles/aliases.
+  final expectedList = [
+    for (final name in names)
+      () {
+        final (text, season) = normalizeSourceTitle(name);
+        return (text, season, text.length < 2 ? null : _bigrams(text));
+      }(),
+  ];
   // An alias, often the original name alone, has the season the site's
   // title states.
   final stated = _normalize(site.title).$2;
   for (final title in [site.title, ...site.aliases]) {
     final (text, season) = _normalize(title);
-    final target = (text, season ?? stated ?? 1);
-    for (final name in names) {
-      final expected = normalizeSourceTitle(name);
-      double dice(String a, String b) {
-        if (a == b) return 1;
-        if (a.length < 2 || b.length < 2) return 0;
-        final left = <String>{
-          for (var i = 0; i < a.length - 1; i++) a.substring(i, i + 2),
-        };
-        final right = <String>{
-          for (var i = 0; i < b.length - 1; i++) b.substring(i, i + 2),
-        };
-        return 2 *
-            left.intersection(right).length /
-            (left.length + right.length);
+    final targetSeason = season ?? stated ?? 1;
+    final targetBigrams = text.length < 2 ? null : _bigrams(text);
+    for (final (expectedText, expectedSeason, expectedBigrams) in expectedList) {
+      final double sim;
+      if (expectedText == text) {
+        sim = 1;
+      } else if (expectedBigrams == null || targetBigrams == null) {
+        sim = 0;
+      } else {
+        var overlap = 0;
+        final (smaller, larger) =
+            expectedBigrams.length <= targetBigrams.length
+            ? (expectedBigrams, targetBigrams)
+            : (targetBigrams, expectedBigrams);
+        for (final gram in smaller) {
+          if (larger.contains(gram)) overlap++;
+        }
+        sim = 2 * overlap / (expectedBigrams.length + targetBigrams.length);
       }
-
-      final score =
-          dice(expected.$1, target.$1) - (expected.$2 != target.$2 ? .4 : 0);
+      final score = sim - (expectedSeason != targetSeason ? .4 : 0);
       if (score > best) best = score;
     }
   }
@@ -195,7 +217,7 @@ List<Episode> batchEpisodes(Subject subject, ResourceTitleInfo info) {
   if (info.season != null && season != null && info.season != season) {
     return const [];
   }
-  final range = RegExp(r'^(\d+)–(\d+)').firstMatch(info.episodeLabel!)!;
+  final range = _batchRange.firstMatch(info.episodeLabel!)!;
   bool within(double? number) =>
       number != null &&
       number >= int.parse(range[1]!) &&
@@ -267,7 +289,7 @@ bool releaseMayHold(Subject subject, Episode episode, ResourceTitleInfo info) {
   final label = info.episodeLabel;
   if (label == null || label == '剧场版') return true;
   if (label.startsWith('特别篇')) return !episode.main;
-  final range = RegExp(r'^(\d+)–(\d+)').firstMatch(label)!;
+  final range = _batchRange.firstMatch(label)!;
   bool within(double? number) =>
       number != null &&
       number >= int.parse(range[1]!) &&
@@ -323,19 +345,25 @@ bool uploadMatches(
   final duration = upload.durationSeconds;
   if (duration != null && duration < (length ?? 240) * 3 ~/ 4) return false;
   final stated = _normalize(upload.title).$2;
-  final text = _sounds(_normalize([upload.title, ...upload.tags].join(' ')).$1);
-  return names.any((name) {
+  final normalized = _normalize([upload.title, ...upload.tags].join(' ')).$1;
+  List<Set<String>>? textSounds;
+  for (final name in names) {
     final (expected, season) = normalizeSourceTitle(name);
     if (expected.isEmpty || (stated != null && stated != season)) {
-      return false;
+      continue;
     }
+    if (normalized.contains(expected)) return true;
     final allowed = expected.length >= 10
         ? 2
         : expected.length >= 5
         ? 1
         : 0;
-    return _closestDistance(_sounds(expected), text) <= allowed;
-  });
+    textSounds ??= _sounds(normalized);
+    if (_closestDistance(_sounds(expected), textSounds) <= allowed) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// [episode]'s length in seconds, else the subject's first known one.
@@ -351,21 +379,17 @@ int uploadNamesEpisode(String title, Episode episode) {
   final text = simplifiedChinese(title).toUpperCase();
   final numbers = {episode.sort, ?episode.absolute};
   var other = false;
-  for (final match in RegExp(
-    r'(\d{1,3})\s*[-–~～至到]\s*(\d{1,3})\s*(?:[集话\]】)）])',
-  ).allMatches(text)) {
+  for (final match in _uploadRange.allMatches(text)) {
     final from = int.parse(match[1]!), to = int.parse(match[2]!);
     if (numbers.any((number) => number >= from && number <= to)) return 0;
     other = true;
   }
-  for (final match in RegExp(r'全\s*(\d{1,3})\s*[集话]').allMatches(text)) {
+  for (final match in _uploadTotal.allMatches(text)) {
     final total = int.parse(match[1]!);
     if (numbers.any((number) => number <= total)) return 0;
     other = true;
   }
-  for (final match in RegExp(
-    r'第\s*(\d{1,3})\s*[集话]|(?<![A-Z])EP\s*(\d{1,3})(?!\d)',
-  ).allMatches(text)) {
+  for (final match in _uploadEpisode.allMatches(text)) {
     if (numbers.contains(double.parse(match[1] ?? match[2]!))) return 0;
     other = true;
   }

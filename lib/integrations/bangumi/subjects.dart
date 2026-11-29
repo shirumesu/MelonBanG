@@ -5,8 +5,9 @@ import '../../domain/catalog.dart';
 /// Public Bangumi v0 subject reads, mapped to the stored catalogue shapes
 /// that `Subject.fromJson` and saved detail documents use.
 class BangumiSubjects {
-  BangumiSubjects(this.api);
+  BangumiSubjects(this.api, {this.authToken});
   final ApiClient api;
+  final Future<String?> Function()? authToken;
   static const _origin = 'https://api.bgm.tv';
   static const _episodePage = 200;
 
@@ -29,25 +30,43 @@ class BangumiSubjects {
       ?query.region,
       ...query.genres,
     ];
-    final response = object(
-      await api.json(
-        Uri.parse('$_origin/v0/search/subjects?limit=$limit&offset=$offset'),
-        method: 'POST',
-        body: {
-          'keyword': query.keyword,
-          'sort': query.order.name,
-          'filter': {
-            'type': [2],
-            'nsfw': false,
-            if (query.tag case final tag?) 'tag': [tag],
-            if (metaTags.isNotEmpty) 'meta_tags': metaTags,
-            if (query.airDates.isNotEmpty) 'air_date': query.airDates,
-            // Unranked subjects would otherwise lead the ranking.
-            if (query.order == SubjectSort.rank) 'rank': ['>0'],
-          },
-        },
-      ),
+    final uri = Uri.parse(
+      '$_origin/v0/search/subjects?limit=$limit&offset=$offset',
     );
+    final body = {
+      'keyword': query.keyword,
+      'sort': query.order.name,
+      'filter': {
+        'type': [2],
+        'nsfw': true,
+        if (query.tag case final tag?) 'tag': [tag],
+        if (metaTags.isNotEmpty) 'meta_tags': metaTags,
+        if (query.airDates.isNotEmpty) 'air_date': query.airDates,
+        // Unranked subjects would otherwise lead the ranking.
+        if (query.order == SubjectSort.rank) 'rank': ['>0'],
+      },
+    };
+    final token = await authToken?.call();
+    final Json response;
+    if (token != null && token.isNotEmpty) {
+      Json? authed;
+      try {
+        authed = object(
+          await api.json(
+            uri,
+            method: 'POST',
+            body: body,
+            headers: {'Authorization': 'Bearer $token'},
+          ),
+        );
+      } on ApiException catch (e) {
+        if (e.status != 401 && e.status != 403) rethrow;
+      }
+      response =
+          authed ?? object(await api.json(uri, method: 'POST', body: body));
+    } else {
+      response = object(await api.json(uri, method: 'POST', body: body));
+    }
     final data = objects(response['data']).map(_subject).toList();
     final total = number(response['total']).toInt();
     return {
@@ -238,6 +257,7 @@ class BangumiSubjects {
       'score': ?_positive(rating['score']),
       'rank': ?_positive(rating['rank']),
       'ratingCount': ?_positive(rating['total']),
+      if (subject['nsfw'] == true) 'nsfw': true,
       'tags': [
         for (final tag in objects(subject['tags']))
           if (_text(tag['name']) != null)

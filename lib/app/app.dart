@@ -864,9 +864,9 @@ class _MelonAppState extends State<MelonApp>
         request.cancel();
         closeWindow();
       case WindowFocusedEvent():
-        // System colours and proxy settings can change while the app runs.
+        // System colours and system proxy settings can change while the app runs.
         unawaited(appearance.refreshSystemAccent());
-        unawaited(service.proxy.refresh());
+        unawaited(service.proxy.refresh(probeLocal: false));
       case WindowEnteredFullScreenEvent():
         fullScreenChanged(true);
       case WindowExitedFullScreenEvent():
@@ -986,6 +986,17 @@ class _MelonAppState extends State<MelonApp>
   void restartToUpdate() {
     restartForUpdate = true;
     quit();
+  }
+
+  /// Cancels a failed pending storage move and relaunches into the original
+  /// folders so the user is never locked out on startup.
+  Future<void> cancelMigrationAndRelaunch() async {
+    try {
+      await service.storage?.cancel();
+    } catch (_) {
+      // Even if cleanup of the target failed, storage.json has dropped pending.
+    }
+    relaunch();
   }
 
   /// Quits and opens the app again, since partly started services cannot be
@@ -1596,6 +1607,10 @@ class _MelonAppState extends State<MelonApp>
               detail: startError,
               action: relaunch,
               actionLabel: '重新启动',
+              secondaryAction: service.storage?.pending != null
+                  ? () => unawaited(cancelMigrationAndRelaunch())
+                  : null,
+              secondaryActionLabel: '取消迁移并重启',
             );
     }
     switch (target) {

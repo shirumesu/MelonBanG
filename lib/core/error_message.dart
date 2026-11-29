@@ -18,22 +18,34 @@ abstract interface class UserFacingError implements Exception {
 String errorMessage(Object error) => _clean(switch (error) {
   String() => error,
   UserFacingError() => error.userMessage,
-  TimeoutException(:final message) => _own(message) ?? '连接超时，请检查网络后重试',
-  HttpException(:final message) when _own(message) != null => message,
+  TimeoutException(:final message) => _detail(message) ?? '连接超时，请检查网络后重试',
+  HttpException(:final message) when _detail(message) != null => message,
   SocketException() ||
   TlsException() ||
   HttpException() ||
   http.ClientException() => switch (networkFailure(error)) {
     final reason? => '网络连接失败：$reason',
-    null => '网络连接失败，请检查网络后重试',
+    null => '网络连接失败（${_short('$error')}）',
   },
-  FileSystemException(:final osError) => fileFailure(osError?.errorCode),
-  FormatException(:final message) => _own(message) ?? '收到的数据无法识别',
-  StateError(:final message) => _own(message) ?? _unexpected,
-  ArgumentError(:final message) => _own('$message') ?? _unexpected,
-  PlatformException() || MissingPluginException() => '系统功能暂时无法使用',
-  Error() => _unexpected,
-  _ => _own('$error'.replaceFirst(RegExp(r'^Exception: '), '')) ?? _unexpected,
+  FileSystemException(:final osError, :final message) => _withDetail(
+    fileFailure(osError?.errorCode),
+    osError?.message ?? message,
+  ),
+  FormatException(:final message) => _detail(message) ?? '收到的数据无法识别',
+  StateError(:final message) => _detail(message) ?? _unexpected,
+  ArgumentError(:final message) => _detail('$message') ?? _unexpected,
+  PlatformException(:final code, :final message) => _withDetail(
+    '系统功能暂时无法使用',
+    message ?? code,
+  ),
+  MissingPluginException(:final message) => _withDetail(
+    '系统功能暂时无法使用',
+    message,
+  ),
+  Error() => _detail('$error') ?? _unexpected,
+  _ =>
+    _detail('$error'.replaceFirst(RegExp(r'^Exception:\s*'), '')) ??
+        _unexpected,
 });
 
 const _unexpected = '出了点问题，请重试';
@@ -41,11 +53,28 @@ const _unexpected = '出了点问题，请重试';
 String? _own(String? message) =>
     message != null && _chinese.hasMatch(message) ? message : null;
 
-/// [message] without the addresses and status codes diagnostics carry.
+String? _detail(String? message) {
+  if (message == null) return null;
+  final trimmed = message.trim();
+  if (trimmed.isEmpty || trimmed == 'null') return null;
+  return _short(trimmed);
+}
+
+String _withDetail(String summary, String? detail) {
+  final text = _detail(detail);
+  if (text == null || summary.contains(text)) return summary;
+  return '$summary（$text）';
+}
+
+String _short(String text) {
+  final singleLine = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return singleLine.length <= 160
+      ? singleLine
+      : '${singleLine.substring(0, 159)}…';
+}
+
 String _clean(String message) {
   final text = message
-      .replaceAll(RegExp(r'\s*[（(]\s*HTTP\s*\d{3}\s*[)）]'), '')
-      .replaceAll(RegExp(r'https?://\S+'), '')
       .replaceAll(RegExp(r'[：:，,\s]+$'), '')
       .trim();
   return text.isEmpty ? _unexpected : text;

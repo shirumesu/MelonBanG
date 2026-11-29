@@ -202,13 +202,10 @@ class ApiException implements UserFacingError {
   /// The service's own Chinese reason, else what the status means.
   @override
   String get userMessage {
-    if (reason case final text? when RegExp(r'[一-鿿]').hasMatch(text)) {
-      return text;
-    }
     final name = serviceName(host);
     // Latin names stand apart from the Chinese after them.
     final service = RegExp(r'[A-Za-z]$').hasMatch(name) ? '$name ' : name;
-    return switch (status) {
+    final base = switch (status) {
       401 => '$service登录已失效，请重新登录',
       403 => '$service拒绝了这次访问',
       404 => '内容不存在或已被删除',
@@ -216,6 +213,13 @@ class ApiException implements UserFacingError {
       >= 500 => '$service暂时无法访问，请稍后再试',
       _ => '$service没有接受这次请求',
     };
+    final detail = reason?.trim();
+    if (detail != null && detail.isNotEmpty) {
+      return RegExp(r'[一-鿿]').hasMatch(detail)
+          ? '$detail（HTTP $status）'
+          : '$base（HTTP $status：$detail）';
+    }
+    return '$base（HTTP $status）';
   }
 }
 
@@ -380,11 +384,24 @@ class ApiClient {
         _checkResponse(await http.Response.fromStream(streamed), uri);
       }
       final text = StringBuffer();
+      var nextCheck = 16384;
       await for (final chunk in streamed.stream.transform(
         const Utf8Decoder(allowMalformed: true),
       )) {
         text.write(chunk);
+        if (end is String) {
+          if (text.length >= end.length &&
+              '$text'.contains(
+                end,
+                (text.length - chunk.length - end.length).clamp(0, text.length),
+              )) {
+            break;
+          }
+          continue;
+        }
+        if (text.length < nextCheck) continue;
         if (end.allMatches('$text').isNotEmpty) break;
+        nextCheck = nextCheck < 262144 ? nextCheck * 2 : text.length + 262144;
       }
       return '$text';
     },

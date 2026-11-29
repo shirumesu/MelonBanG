@@ -32,10 +32,22 @@ abstract class HttpRuleEngine implements SourceEngine {
   /// the next base URL is tried.
   void validate(String body) {}
 
-  static final _challenge = RegExp(
-    r'cf-chl-|captcha|人机验证|安全验证|Just a moment',
+  static final _strongChallenge = RegExp(
+    r'cf-chl-|challenge-platform|Attention Required!\s*\|\s*Cloudflare'
+    r'|<title>\s*(?:Just a moment|请稍候|人机验证|安全验证|访问验证)',
     caseSensitive: false,
   );
+  static final _weakChallenge = RegExp(
+    r'人机验证|安全验证|cf-turnstile|g-recaptcha|h-captcha',
+    caseSensitive: false,
+  );
+
+  static bool _isChallengePage(String body) {
+    final trimmed = body.trimLeft();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) return false;
+    if (_strongChallenge.hasMatch(body)) return true;
+    return body.length < 32768 && _weakChallenge.hasMatch(body);
+  }
 
   Future<(String, Uri)> request(
     Json step,
@@ -64,7 +76,7 @@ abstract class HttpRuleEngine implements SourceEngine {
         );
         // A few stray bytes outside UTF-8 must not fail the whole page.
         final body = utf8.decode(response.bodyBytes, allowMalformed: true);
-        if (_challenge.hasMatch(body) && !body.trimLeft().startsWith('{')) {
+        if (_isChallengePage(body)) {
           throw SourceVerificationRequired(uri.toString());
         }
         validate(body);

@@ -21,6 +21,7 @@ class ContentCache {
   final AppStore store;
   static const retention = Duration(days: 120);
   static const maxImageBytes = 100 * 1024 * 1024;
+  static const _trimSlackBytes = 4 * 1024 * 1024;
   static const _missingFor = Duration(minutes: 30);
   final _requests = <String, Future<Uint8List>>{};
   final _downloads = <String, _ImageQueue>{};
@@ -31,6 +32,7 @@ class ContentCache {
   Future<void>? _cleaning;
   bool _closed = false;
   int _generation = 0;
+  int? _imageBytes;
   int get generation => _generation;
 
   /// Addresses whose bytes have just been read, so views that failed earlier
@@ -59,6 +61,7 @@ class ContentCache {
 
   /// Drops stored bytes that turned out to be unusable.
   Future<void> discard(String url) async {
+    _imageBytes = null;
     await store.database.delete(
       'cached_images',
       where: 'url=?',
@@ -101,7 +104,25 @@ class ContentCache {
           'saved': saved,
           'accessed': saved,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
-        await _trimImages(tx);
+        var total = _imageBytes;
+        if (total == null) {
+          total =
+              (await tx.rawQuery(
+                'SELECT COALESCE(SUM(length(bytes)), 0) AS total FROM cached_images',
+              )).single['total']
+                  as int;
+        } else {
+          total += bytes.length;
+        }
+        if (total > maxImageBytes + _trimSlackBytes) {
+          await _trimImages(tx);
+          total =
+              (await tx.rawQuery(
+                'SELECT COALESCE(SUM(length(bytes)), 0) AS total FROM cached_images',
+              )).single['total']
+                  as int;
+        }
+        _imageBytes = total;
       });
     }
     return _publish(url, bytes);
@@ -208,6 +229,7 @@ class ContentCache {
       return images + catalog + (expiredOnly ? await _trimImages(tx) : 0);
     });
     if (removed > 0) await store.database.execute('VACUUM');
+    _imageBytes = expiredOnly ? null : 0;
   }
 
   Future<void> close() async {

@@ -146,22 +146,25 @@ class DanmakuController extends ChangeNotifier {
             )) {
               if (await repository.followed(subjectId, source.id)
                   case (final locator, final from)?) {
-                final to = (await query.episode()).number;
-                if (to == from) return load(locator);
-                DanmakuCandidate? row;
-                try {
-                  row = await follower.follow(locator, from, to);
-                } catch (_) {
-                  // The video picked before may be gone; matching on its
-                  // own can still find this episode.
+                final ep = await query.episode();
+                if (!ep.special) {
+                  final to = ep.number;
+                  if (to == from) return load(locator);
+                  DanmakuCandidate? row;
+                  try {
+                    row = await follower.follow(locator, from, to);
+                  } catch (_) {
+                    // The video picked before may be gone; matching on its
+                    // own can still find this episode.
+                  }
+                  if (row != null) {
+                    return load(row.locator!, followed: row.title);
+                  }
+                  missed =
+                      '之前为第 ${from % 1 == 0 ? from.toInt() : from} 集选的视频里'
+                      '没有找到唯一的第 '
+                      '${to % 1 == 0 ? to.toInt() : to} 集，请手动匹配';
                 }
-                if (row != null) {
-                  return load(row.locator!, followed: row.title);
-                }
-                missed =
-                    '之前为第 ${from % 1 == 0 ? from.toInt() : from} 集选的视频里'
-                    '没有找到唯一的第 '
-                    '${to % 1 == 0 ? to.toInt() : to} 集，请手动匹配';
               }
             }
             final match = await provider.match(query);
@@ -227,9 +230,14 @@ class DanmakuController extends ChangeNotifier {
     // episode, then by comments per episode they span, so a full-season
     // compilation is not ranked by its whole count.
     final length = episodeLength(subject, episode);
-    double perEpisode(SourceSubject site) =>
-        site.danmakuCount! /
-        (length == null ? 1 : max(1, (site.durationSeconds! / length).round()));
+    double perEpisode(SourceSubject site) {
+      final count = site.danmakuCount ?? 0;
+      final duration = site.durationSeconds;
+      final episodes = length == null || duration == null || duration <= 0
+          ? 1
+          : max(1, (duration / length).round());
+      return count / episodes;
+    }
     final uploads = kept.where((row) => row.site?.choosePart ?? false).toList()
       ..sort((a, b) {
         if (episode != null) {

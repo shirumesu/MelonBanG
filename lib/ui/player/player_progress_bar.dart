@@ -62,6 +62,9 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
           ? hovered.at / widget.duration * width
           : hoverX ?? (widget.position / widget.duration) * width;
       final bubbleWidth = hovered == null ? 56.0 : 112.0;
+      final mergedAvailable = enabled
+          ? _mergeNormalized(widget.available, widget.duration)
+          : const <(double, double)>[];
       return Semantics(
         slider: true,
         label: '播放进度',
@@ -116,15 +119,7 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
                           played: enabled
                               ? widget.position / widget.duration
                               : 0,
-                          available: enabled
-                              ? [
-                                  for (final (start, end) in widget.available)
-                                    (
-                                      start / widget.duration,
-                                      end / widget.duration,
-                                    ),
-                                ]
-                              : const [],
+                          available: mergedAvailable,
                           hover: hoverX == null ? null : hoverX! / width,
                           marks: [
                             for (final mark in marks) mark.at / widget.duration,
@@ -204,23 +199,10 @@ class _ProgressPainter extends CustomPainter {
     );
     RRect bar(double fraction) => span(0, fraction);
     canvas.drawRRect(bar(1), Paint()..color = Colors.white24);
-    // Overlapping ranges are merged first, or their overlaps would show
-    // lighter through the translucent fill.
-    final ranges = [
-      for (final range in available)
-        if (range.$2 > range.$1) range,
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
     final fill = Paint()..color = Colors.white38;
-    (double, double)? run;
-    for (final (start, end) in ranges) {
-      if (run != null && start <= run.$2) {
-        run = (run.$1, math.max(run.$2, end));
-        continue;
-      }
-      if (run != null) canvas.drawRRect(span(run.$1, run.$2), fill);
-      run = (start, end);
+    for (final (start, end) in available) {
+      canvas.drawRRect(span(start, end), fill);
     }
-    if (run != null) canvas.drawRRect(span(run.$1, run.$2), fill);
     if (hover case final hover? when hover > played) {
       canvas.drawRRect(bar(hover), Paint()..color = Colors.white30);
     }
@@ -256,6 +238,33 @@ class _ProgressPainter extends CustomPainter {
     }
     return true;
   }
+}
+
+/// Normalizes and merges overlapping `[start, end)` ranges once before painting.
+List<(double, double)> _mergeNormalized(
+  List<(double, double)> available,
+  double duration,
+) {
+  final ranges = <(double, double)>[
+    for (final (start, end) in available)
+      if (end > start) (start / duration, end / duration),
+  ];
+  if (ranges.length <= 1) return ranges;
+  ranges.sort((a, b) => a.$1.compareTo(b.$1));
+  final merged = <(double, double)>[];
+  var (curStart, curEnd) = ranges.first;
+  for (var i = 1; i < ranges.length; i++) {
+    final (start, end) = ranges[i];
+    if (start <= curEnd) {
+      if (end > curEnd) curEnd = end;
+    } else {
+      merged.add((curStart, curEnd));
+      curStart = start;
+      curEnd = end;
+    }
+  }
+  merged.add((curStart, curEnd));
+  return merged;
 }
 
 String formatTime(double seconds) {

@@ -145,7 +145,7 @@ class Playback extends ChangeNotifier {
         if (!opening) unawaited(_preferTracks(tracks));
       }),
     );
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 10), (_) {
       unawaited(saveProgress());
     });
     // A forced demuxer must not outlive its file: setting the option back to
@@ -228,7 +228,9 @@ class Playback extends ChangeNotifier {
   Episode? autoplayEndEpisode;
   String? autoplayMessage;
   NoticeTone autoplayTone = NoticeTone.info;
-  int autoplaySeconds = 0;
+  final autoplayCountdown = ValueNotifier<int>(0);
+  int get autoplaySeconds => autoplayCountdown.value;
+  set autoplaySeconds(int value) => autoplayCountdown.value = value;
   PlaybackSession? session;
   String? uri;
   String? error, notice;
@@ -282,7 +284,9 @@ class Playback extends ChangeNotifier {
   /// The OP or ED (`OP`, `ED`) about to be skipped, [skipCountdown]
   /// seconds from now; null when none is coming.
   String? upcomingSkip;
-  int skipCountdown = 0;
+  final skipSeconds = ValueNotifier<int>(0);
+  int get skipCountdown => skipSeconds.value;
+  set skipCountdown(int value) => skipSeconds.value = value;
   ChapterSpan? _upcoming;
   double _skipAt = 0;
 
@@ -893,16 +897,15 @@ class Playback extends ChangeNotifier {
     upcomingSkip = label;
     // A song the file starts with still gets its five seconds.
     _skipAt = math.max(span.start, position + 5);
-    skipCountdown = 0;
-    _count(position);
+    skipCountdown = ((_skipAt - position) / player.state.rate).ceil();
+    notifyListeners();
   }
 
-  /// Updates [skipCountdown] in real seconds, notifying when it changes.
+  /// Updates [skipCountdown] in real seconds without rebuilding the full page.
   void _count(double position) {
     final left = ((_skipAt - position) / player.state.rate).ceil();
     if (left == skipCountdown) return;
     skipCountdown = left;
-    notifyListeners();
   }
 
   void _passed(ChapterSpan span) {
@@ -1190,8 +1193,6 @@ class Playback extends ChangeNotifier {
         autoplaySeconds--;
         if (autoplaySeconds <= 0) {
           unawaited(playAutoplay());
-        } else {
-          notifyListeners();
         }
       });
     } catch (e) {
@@ -1306,6 +1307,8 @@ class Playback extends ChangeNotifier {
     await _buffering.close();
     await _playing.close();
     await _errors.close();
+    autoplayCountdown.dispose();
+    skipSeconds.dispose();
   }
 }
 

@@ -280,7 +280,14 @@ class SubscriptionController extends ChangeNotifier {
         final subscription = due.first.$1;
         _soon.remove(subscription.subjectId);
         await check(subscription.subjectId);
-        if (due.length > 1) await Future.delayed(const Duration(seconds: 30));
+        if (due.length > 1) {
+          final manual = _roundLeft != null || _asked.isNotEmpty;
+          await Future.delayed(
+            manual
+                ? const Duration(milliseconds: 500)
+                : const Duration(seconds: 3),
+          );
+        }
       }
     } finally {
       _pumping = false;

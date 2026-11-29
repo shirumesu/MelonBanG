@@ -164,8 +164,7 @@ class Installer {
   /// install folder its downloads one, which updates leave in place.
   Future<String> mediaTarget(String chosen, String location) async {
     var media = p.normalize(chosen);
-    if (p.dirname(media) == media ||
-        await Directory(media).exists() && !await _empty(media)) {
+    if (p.dirname(media) == media) {
       media = p.join(media, 'MelonBanG Media');
     }
     final downloads = p.join(location, 'downloads');
@@ -176,6 +175,10 @@ class Installer {
     }
     return downloads;
   }
+
+  /// Whether [path] exists and holds files other than Explorer metadata.
+  Future<bool> hasOtherFiles(String path) async =>
+      await Directory(path).exists() && !await _empty(path);
 
   /// Whether [path] holds nothing but files Explorer leaves in folders it
   /// shows, as the app's `isEmptyFolder` counts it.
@@ -263,9 +266,6 @@ class Installer {
     final folder = Directory(media);
     try {
       await folder.create(recursive: true);
-      if (!await _empty(media)) {
-        throw const InstallError('下载位置必须是空文件夹，请重新选择');
-      }
       final probe = File(p.join(media, '.melonbang-write-check'));
       await probe.writeAsString('');
       await probe.delete();

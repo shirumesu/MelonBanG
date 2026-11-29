@@ -243,16 +243,15 @@ class TrackingRepository {
     );
   }
 
-  /// Marks several episodes at once; watched uses Bangumi's batch endpoint.
+  /// Marks several episodes at once using Bangumi's batch endpoint.
   Future<void> setEpisodes(
     int subjectId,
     List<int> episodeIds,
     EpisodeStatus status,
   ) async {
-    if (status != EpisodeStatus.watched || episodeIds.length == 1) {
-      for (final id in episodeIds) {
-        await setEpisode(subjectId, id, status);
-      }
+    if (episodeIds.isEmpty) return;
+    if (episodeIds.length == 1) {
+      await setEpisode(subjectId, episodeIds.single, status);
       return;
     }
     if (_closed) throw StateError('收藏服务已关闭');
@@ -271,6 +270,7 @@ class TrackingRepository {
           user,
           subjectId,
           episodeIds,
+          status: status.key,
         ),
       ],
     );
@@ -357,10 +357,11 @@ class TrackingRepository {
         body: collectionMutationFields(input),
       );
     } else if (input['kind'] == 'episodes') {
+      final status = EpisodeStatus.parse('${input['status'] ?? 'watched'}');
       await account.request(
         '/v0/users/-/collections/${input['subjectId']}/episodes',
         method: 'PATCH',
-        body: {'episode_id': input['episodeIds'], 'type': 2},
+        body: {'episode_id': input['episodeIds'], 'type': status.remoteValue},
       );
     } else {
       await account.request(

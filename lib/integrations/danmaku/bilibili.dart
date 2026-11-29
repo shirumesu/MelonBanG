@@ -52,6 +52,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
   @override
   Future<DanmakuMatch> match(DanmakuQuery query) async {
     final episode = await query.episode();
+    if (episode.special) return const DanmakuMatch.none('特别篇请手动匹配');
     final locator = await _locator(episode);
     return locator == null
         ? const DanmakuMatch.none('未匹配到官方番剧或章节')

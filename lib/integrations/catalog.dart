@@ -29,11 +29,17 @@ typedef _Load = Future<({dynamic value, String? etag})> Function(Json? cached);
 /// covers come directly from Bangumi; Melon API supplies only the trending
 /// list, broadcast schedule and regional aliases.
 class CatalogRepository implements Catalog {
-  CatalogRepository(this.api, this.store, this.cache)
-    : bangumi = BangumiSubjects(api);
+  CatalogRepository(
+    this.api,
+    this.store,
+    this.cache, {
+    Future<String?> Function()? authToken,
+    this.isSignedIn,
+  }) : bangumi = BangumiSubjects(api, authToken: authToken);
   final ApiClient api;
   final AppStore store;
   final ContentCache cache;
+  final bool Function()? isSignedIn;
   final BangumiSubjects bangumi;
 
   final _requests = <String, Future<dynamic>>{};
@@ -188,9 +194,10 @@ class CatalogRepository implements Catalog {
       );
     }
 
+    final authScope = isSignedIn?.call() == true ? 'auth' : 'guest';
     final response = object(
       await _cached(
-        'search:${query.key}:10:$offset',
+        'search:$authScope:${query.key}:10:$offset',
         (_) async => (
           value: await bangumi.search(query, limit: 10, offset: offset),
           etag: null,

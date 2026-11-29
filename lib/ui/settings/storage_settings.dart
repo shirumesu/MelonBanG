@@ -56,7 +56,9 @@ Future<String> storageTarget(String chosen, {required bool media}) async {
       p.dirname(target) == target ||
       (Platform.isMacOS && p.dirname(target) == '/Volumes');
   if (root ||
-      await Directory(target).exists() && !await isEmptyFolder(target)) {
+      (!media &&
+          await Directory(target).exists() &&
+          !await isEmptyFolder(target))) {
     target = p.join(target, media ? 'MelonBanG Media' : 'MelonBanG');
   }
   final installation = AppUninstall.installation;
@@ -73,6 +75,7 @@ Future<String> storageTarget(String chosen, {required bool media}) async {
 }
 
 const _syncedNote = '此位置在网盘同步文件夹中，下载时会占用网络并可能损坏文件，建议更换';
+const _nonEmptyMediaNote = '此文件夹已有其他文件，将直接使用并保留原有文件，不会删除它们。';
 
 class _StorageSettings extends StatefulWidget {
   const _StorageSettings({
@@ -177,9 +180,14 @@ class _StorageSettingsState extends State<_StorageSettings> {
       if (p.equals(picked, current) || p.equals(selected, current)) {
         throw StateError(media ? '媒体缓存已经在这个位置' : '应用数据已经在这个位置');
       }
+      final nonEmpty =
+          media &&
+          await Directory(selected).exists() &&
+          !await isEmptyFolder(selected);
       await widget.storage!.check(
         dataPath: media ? null : selected,
         mediaPath: media ? selected : null,
+        allowNonEmptyMedia: media,
       );
       final (space, source) = await (
         DiskSpace.of(selected),
@@ -229,6 +237,10 @@ class _StorageSettingsState extends State<_StorageSettings> {
                 '${needed == null ? '' : '，迁移约需 ${units.format(needed)}'}',
                 style: small,
               ),
+            if (nonEmpty) ...[
+              const SizedBox(height: Gap.sm),
+              const InlineIssue(_nonEmptyMediaNote, tone: NoticeTone.warning),
+            ],
             if (media && space.system) ...[
               const SizedBox(height: Gap.sm),
               const InlineIssue(
@@ -258,6 +270,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
       await widget.storage!.schedule(
         dataPath: media ? null : selected,
         mediaPath: media ? selected : null,
+        allowNonEmptyMedia: media,
       );
     } catch (e) {
       error = errorMessage(e);
@@ -458,6 +471,7 @@ class StorageSetup extends StatefulWidget {
 class _StorageSetupState extends State<StorageSetup> {
   late String media = widget.storage.media;
   DiskSpace? space;
+  bool nonEmpty = false;
   bool busy = false;
   String? error;
 
@@ -469,6 +483,9 @@ class _StorageSetupState extends State<StorageSetup> {
 
   Future<void> measure() async {
     final measured = media;
+    final hasFiles =
+        await Directory(measured).exists() && !await isEmptyFolder(measured);
+    if (mounted && measured == media) setState(() => nonEmpty = hasFiles);
     final DiskSpace result;
     try {
       result = await DiskSpace.of(measured);
@@ -488,6 +505,7 @@ class _StorageSetupState extends State<StorageSetup> {
       setState(() {
         media = selected;
         space = null;
+        nonEmpty = false;
         error = null;
       });
       await measure();
@@ -502,7 +520,9 @@ class _StorageSetupState extends State<StorageSetup> {
       error = null;
     });
     try {
-      if (media != widget.storage.media) await widget.storage.choose(media);
+      if (media != widget.storage.media) {
+        await widget.storage.choose(media, allowNonEmpty: true);
+      }
       widget.onDone();
     } catch (e) {
       if (!mounted) return;
@@ -542,6 +562,13 @@ class _StorageSetupState extends State<StorageSetup> {
                         '${space.system ? '（系统盘）' : ''}',
                         style: text.bodySmall,
                       ),
+                    if (nonEmpty) ...[
+                      const SizedBox(height: Gap.xs),
+                      const InlineIssue(
+                        _nonEmptyMediaNote,
+                        tone: NoticeTone.warning,
+                      ),
+                    ],
                     if (cloudSynced(media)) ...[
                       const SizedBox(height: Gap.xs),
                       const InlineIssue(_syncedNote, tone: NoticeTone.warning),

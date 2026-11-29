@@ -35,6 +35,7 @@ class TencentDanmaku implements DanmakuSearch {
   @override
   Future<DanmakuMatch> match(DanmakuQuery query) async {
     final episode = await query.episode();
+    if (episode.special) return const DanmakuMatch.none('特别篇请手动匹配');
     final titles = searchTitles(episode);
     final wanted = titles.map(seasonedTitle).toSet();
     final series = <String>{};

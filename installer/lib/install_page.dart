@@ -28,6 +28,7 @@ class _InstallPageState extends State<InstallPage> {
 
   /// Where downloads go, once the media page has been shown.
   String? media;
+  bool mediaNonEmpty = false;
   double progress = 0;
   String current = '';
   String? error;
@@ -61,7 +62,15 @@ class _InstallPageState extends State<InstallPage> {
 
   Future<void> browseMedia() async {
     final picked = await installer.pickMedia(media!, location.text.trim());
-    if (picked != null) setState(() => media = picked);
+    if (picked == null) return;
+    final nonEmpty = await installer.hasOtherFiles(picked);
+    if (mounted) {
+      setState(() {
+        media = picked;
+        mediaNonEmpty = nonEmpty;
+        error = null;
+      });
+    }
   }
 
   Future<void> next() async {
@@ -331,6 +340,25 @@ class _InstallPageState extends State<InstallPage> {
             ),
           ),
         ),
+        if (mediaNonEmpty) ...[
+          const SizedBox(height: 10),
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(Icons.warning_amber_rounded, size: 15, color: gold),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '此文件夹已有其他文件，将直接使用并保留原有文件，不会删除它们。',
+                  style: TextStyle(fontSize: 12, height: 1.6, color: ink),
+                ),
+              ),
+            ],
+          ),
+        ],
         if (inside) ...[
           const SizedBox(height: 10),
           const Row(

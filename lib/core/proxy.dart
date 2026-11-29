@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'network_routes.dart';
+import 'proxy_bridge.dart';
 import 'system_settings.dart';
 import 'settings.dart';
 
@@ -16,31 +17,58 @@ export 'network_routes.dart';
 enum ProxyMode {
   auto('自动检测'),
   system('使用系统代理'),
-  custom('自定义 HTTP 代理');
+  custom('自定义代理');
 
   const ProxyMode(this.label);
   final String label;
 }
 
-/// An HTTP proxy server; `user:password@` is optional.
+enum ProxyScheme { http, https, socks5 }
+
+/// An HTTP, HTTPS or SOCKS5 proxy server; `user:password@` is optional.
 class ProxyServer {
-  const ProxyServer(this.host, this.port, {this.userInfo = ''});
+  const ProxyServer(
+    this.host,
+    this.port, {
+    this.scheme = ProxyScheme.http,
+    this.userInfo = '',
+  });
   final String host;
   final int port;
+  final ProxyScheme scheme;
 
   /// `user:password`, percent-encoded as in the address.
   final String userInfo;
 
-  /// `host:port`, `http://host:port` or `http://user:pass@host:port`; throws
-  /// a [FormatException] with the reason otherwise.
+  bool get needsBridge => scheme != ProxyScheme.http;
+
+  /// `host:port`, `http://…`, `https://…`, `socks5://…`, `socks5h://…` or
+  /// `socks://…` (with optional `user:pass@`); throws a [FormatException]
+  /// with the reason otherwise.
   static ProxyServer parse(String text) {
     var value = text.trim();
     if (value.isEmpty) throw const FormatException('请填写代理地址');
-    final scheme = RegExp(r'^([a-z][a-z0-9+.-]*)://').firstMatch(value);
-    if (scheme != null && scheme[1] != 'http') {
-      throw const FormatException('只支持 HTTP 代理，例如 http://127.0.0.1:7890');
+    final match = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(value);
+    final rawScheme = match?[1]?.toLowerCase();
+    final ProxyScheme scheme;
+    if (rawScheme == null || rawScheme == 'http') {
+      scheme = ProxyScheme.http;
+    } else if (rawScheme == 'https') {
+      scheme = ProxyScheme.https;
+    } else if (rawScheme == 'socks5' ||
+        rawScheme == 'socks5h' ||
+        rawScheme == 'socks') {
+      scheme = ProxyScheme.socks5;
+    } else {
+      throw const FormatException(
+        '只支持 HTTP、HTTPS 或 SOCKS5 代理，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080',
+      );
     }
-    if (scheme == null) value = 'http://$value';
+    if (match == null) {
+      value = 'http://$value';
+    } else {
+      value = '$rawScheme://${value.substring(match.end)}';
+    }
     final uri = Uri.tryParse(value);
     if (uri == null || uri.host.isEmpty) {
       if ('@'.allMatches(value).length > 1) {
@@ -59,11 +87,14 @@ class ProxyServer {
     if (uri.path.isNotEmpty && uri.path != '/') {
       throw const FormatException('代理地址不能带路径');
     }
-    final server = ProxyServer(uri.host, uri.port, userInfo: uri.userInfo);
+    final server = ProxyServer(
+      uri.host,
+      uri.port,
+      scheme: scheme,
+      userInfo: uri.userInfo,
+    );
     if (server.userInfo.isNotEmpty) {
-      // Dart's proxy directive takes the account as it is, split at the
-      // first colon, and separates proxies with semicolons.
-      final (user, password) = server._credentials;
+      final (user, password) = server.decodedCredentials;
       if (user.isEmpty || password.isEmpty) {
         throw const FormatException(
           '账号需要同时填写用户名和密码，例如 http://用户名:密码@127.0.0.1:7890',
@@ -72,15 +103,15 @@ class ProxyServer {
       if (user.contains(':')) {
         throw const FormatException('用户名不能包含冒号');
       }
-      if ('$user$password'.contains(';')) {
-        throw const FormatException('用户名和密码不能包含分号');
+      if (!server.needsBridge && '$user$password'.contains(';')) {
+        throw const FormatException('HTTP 代理用户名和密码不能包含分号');
       }
     }
     return server;
   }
 
   /// The user name and password, decoded.
-  (String, String) get _credentials {
+  (String, String) get decodedCredentials {
     final colon = userInfo.indexOf(':');
     String decode(String part) {
       try {
@@ -105,16 +136,18 @@ class ProxyServer {
   /// decoded: Dart sends it as written.
   String get directive {
     if (userInfo.isEmpty) return 'PROXY $_hostPort';
-    final (user, password) = _credentials;
+    final (user, password) = decodedCredentials;
     return 'PROXY $user:$password@$_hostPort';
   }
 
   /// The proxy as mpv's `http-proxy` option takes it; FFmpeg decodes the
   /// percent-encoded account itself.
-  String get url => 'http://${userInfo.isEmpty ? '' : '$userInfo@'}$_hostPort';
+  String get url =>
+      '${scheme.name}://${userInfo.isEmpty ? '' : '$userInfo@'}$_hostPort';
 
   @override
-  String toString() => '$host:$port';
+  String toString() =>
+      scheme == ProxyScheme.http ? '$host:$port' : '${scheme.name}://$host:$port';
 }
 
 /// What automatic mode found, looked for in this order.
@@ -176,6 +209,8 @@ class NetworkProxy extends ChangeNotifier {
   AutoRoute _autoRoute = AutoRoute.detecting;
   ProxyServer? _local;
   Future<void>? _refreshing;
+  late final ProxyBridge _bridge = ProxyBridge(() => _bridgedUpstream);
+  ProxyServer? _bridgedUpstream;
 
   /// The custom server, or null while [address] is invalid.
   ProxyServer? get custom {
@@ -186,12 +221,43 @@ class NetworkProxy extends ChangeNotifier {
     }
   }
 
+  Future<void> _syncBridge() async {
+    final upstream = _activeBridgedUpstream();
+    _bridgedUpstream = upstream;
+    if (upstream != null) {
+      await _bridge.ensureStarted();
+    }
+  }
+
+  ProxyServer? _activeBridgedUpstream() {
+    final candidate = switch (mode) {
+      ProxyMode.custom => custom,
+      ProxyMode.system => _systemCandidate(),
+      ProxyMode.auto => _autoRoute == AutoRoute.system ? _systemCandidate() : null,
+    };
+    return candidate != null && candidate.needsBridge ? candidate : null;
+  }
+
+  ProxyServer? _systemCandidate() {
+    for (final raw in [system.https, system.http, system.socks]) {
+      if (raw == null) continue;
+      try {
+        final server = ProxyServer.parse(raw);
+        if (server.needsBridge) return server;
+      } on FormatException {
+        continue;
+      }
+    }
+    return null;
+  }
+
   /// Starts routing requests, then looks for the proxy. A local port slow
   /// to answer holds the window back no more than a second; requests sent
   /// before it answers go direct.
   Future<void> initialize() async {
     _installed = this;
     HttpOverrides.global = _ProxyOverrides(this);
+    await _syncBridge();
     await Future.any([
       refresh(),
       Future<void>.delayed(const Duration(seconds: 1)),
@@ -199,30 +265,41 @@ class NetworkProxy extends ChangeNotifier {
   }
 
   /// Rereads the system proxy and, in automatic mode, looks again for a TUN
-  /// and a local proxy: any of them can change while the app runs.
-  Future<void> refresh() =>
-      _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+  /// and a local proxy when [probeLocal] is true.
+  Future<void> refresh({bool probeLocal = true}) => _refreshing ??= _refresh(
+    probeLocal: probeLocal,
+  ).whenComplete(() => _refreshing = null);
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({required bool probeLocal}) async {
     final next = await SystemSettings.proxy();
     var changed =
         next.http != system.http ||
         next.https != system.https ||
+        next.socks != system.socks ||
         !listEquals(next.exceptions, system.exceptions);
+    final systemTurnedOff = system.enabled && !next.enabled;
     system = next;
     if (mode == ProxyMode.auto) {
-      final (route, local) = next.enabled
-          ? (AutoRoute.system, null)
-          : await _detect();
-      changed |= route != _autoRoute || '$local' != '$_local';
-      _autoRoute = route;
-      _local = local;
+      if (next.enabled) {
+        changed |= _autoRoute != AutoRoute.system || _local != null;
+        _autoRoute = AutoRoute.system;
+        _local = null;
+      } else if (probeLocal ||
+          systemTurnedOff ||
+          _autoRoute == AutoRoute.detecting) {
+        final (route, local) = await _detect();
+        changed |= route != _autoRoute || '$local' != '$_local';
+        _autoRoute = route;
+        _local = local;
+      }
     }
+    await _syncBridge();
     if (changed) notifyListeners();
   }
 
   Future<void> setMode(ProxyMode value) async {
     await settings.set(modeSetting, value);
+    await _syncBridge();
     notifyListeners();
     if (value == ProxyMode.system || value == ProxyMode.auto) await refresh();
   }
@@ -342,6 +419,7 @@ class NetworkProxy extends ChangeNotifier {
   Future<void> setAddress(String value) async {
     ProxyServer.parse(value);
     await settings.set(addressSetting, value.trim());
+    await _syncBridge();
     notifyListeners();
   }
 
@@ -351,7 +429,20 @@ class NetworkProxy extends ChangeNotifier {
       routes.sendsDirect(uri.host) ? null : configuredFor(uri);
 
   /// The server the proxy setting names for [uri], whatever was learned.
+  /// HTTPS and SOCKS5 proxies resolve through the local loopback HTTP bridge.
   ProxyServer? configuredFor(Uri uri) {
+    final raw = _rawConfiguredFor(uri);
+    if (raw == null || !raw.needsBridge) return raw;
+    _bridgedUpstream = raw;
+    final bridgePort = _bridge.port;
+    if (bridgePort == null) {
+      unawaited(_bridge.ensureStarted());
+      return null;
+    }
+    return ProxyServer('127.0.0.1', bridgePort);
+  }
+
+  ProxyServer? _rawConfiguredFor(Uri uri) {
     if (_loopback(uri.host)) return null;
     switch (mode) {
       case ProxyMode.custom:
@@ -374,8 +465,8 @@ class NetworkProxy extends ChangeNotifier {
       return null;
     }
     final address = uri.scheme == 'https'
-        ? system.https ?? system.http
-        : system.http ?? system.https;
+        ? system.https ?? system.http ?? system.socks
+        : system.http ?? system.https ?? system.socks;
     if (address == null) return null;
     try {
       return ProxyServer.parse(address);
@@ -385,18 +476,23 @@ class NetworkProxy extends ChangeNotifier {
   }
 
   /// What the current setting means, for the settings page.
-  String describe() => switch (mode) {
-    ProxyMode.custom => custom == null ? '代理地址无效，暂时直接连接' : '经由 ${custom!}',
-    ProxyMode.system =>
-      !system.enabled ? '系统未设置代理，直接连接' : '经由 ${system.https ?? system.http}',
-    ProxyMode.auto => switch ((_autoRoute, _local)) {
-      (AutoRoute.detecting, _) => '正在检测代理',
-      (AutoRoute.system, _) => '经由系统代理 ${system.https ?? system.http}',
-      (AutoRoute.tun, _) => '检测到 TUN 模式，直接连接',
-      (AutoRoute.local, final server?) => '经由本机代理 $server',
-      _ => '未检测到代理，直接连接',
-    },
-  };
+  String describe() {
+    final systemLabel = system.https ?? system.http ?? system.socks;
+    return switch (mode) {
+      ProxyMode.custom => custom == null ? '代理地址无效，暂时直接连接' : '经由 ${custom!}',
+      ProxyMode.system =>
+        !system.enabled ? '系统未设置代理，直接连接' : '经由 $systemLabel',
+      ProxyMode.auto => switch ((_autoRoute, _local)) {
+        (AutoRoute.detecting, _) => '正在检测代理',
+        (AutoRoute.system, _) => '经由系统代理 $systemLabel',
+        (AutoRoute.tun, _) => '检测到 TUN 模式，直接连接',
+        (AutoRoute.local, final server?) => '经由本机代理 $server',
+        _ => '未检测到代理，直接连接',
+      },
+    };
+  }
+
+  Future<void> close() => _bridge.close();
 
   static bool _loopback(String host) {
     final name = host.toLowerCase();
