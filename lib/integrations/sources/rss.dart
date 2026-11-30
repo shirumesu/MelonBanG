@@ -6,6 +6,7 @@ import 'package:xml/xml.dart';
 
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../core/web_address.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../domain/torrent_identity.dart';
@@ -286,10 +287,7 @@ String? _webPage(Uri base, String? link) {
   final uri = link == null ? null : Uri.tryParse(link);
   if (uri == null) return null;
   final page = base.resolveUri(uri);
-  return (page.isScheme('http') || page.isScheme('https')) &&
-          page.host.isNotEmpty
-      ? page.toString()
-      : null;
+  return page.isWebAddress ? page.toString() : null;
 }
 
 bool _isTorrentLocator(String? value) {

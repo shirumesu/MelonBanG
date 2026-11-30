@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/web_address.dart';
 import 'cached_image.dart';
 import 'external_link.dart';
 import 'image_viewer.dart';
@@ -842,9 +843,7 @@ class _Parser {
 
   static bool _web(String? address) {
     final uri = Uri.tryParse(address?.trim() ?? '');
-    return uri != null &&
-        (uri.scheme == 'http' || uri.scheme == 'https') &&
-        uri.host.isNotEmpty;
+    return uri != null && uri.isWebAddress;
   }
 
   static bool _valid(_Tag node) {
