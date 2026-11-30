@@ -22,7 +22,8 @@ enum SettingsSyncStatus {
   syncing,
 
   /// Settings changed differently here and elsewhere; [SettingsSync.conflicts]
-  /// waits for the user to pick, and syncing pauses until then.
+  /// waits for the user to pick. Until then each side keeps its own value
+  /// of those, and everything else syncs as usual.
   conflict,
   failed,
 }
@@ -108,7 +109,9 @@ class SettingsPart implements SyncPart {
 /// Each sync merges the cloud copy three ways with the copy this device last
 /// agreed on ([mergeSettings]), applies the result and uploads it if it
 /// differs, naming the revision it was based on; when another device got in
-/// first, the merge runs again on its copy. One account is expected on one
+/// first, the merge runs again on its copy. A conflict the user has not
+/// settled holds back only its own value: the cloud keeps its side, this
+/// device keeps its own, and the rest goes up. One account is expected on one
 /// device at a time, so it syncs at start, on sign-in, on each synced change
 /// and as the app quits ([flush]); nothing polls, and a failed upload is
 /// retried with the next sync.
@@ -138,7 +141,10 @@ class SettingsSync extends ChangeNotifier {
   );
 
   /// The copy this device and the cloud last agreed on: `user`, `rev`,
-  /// `data` and `at` (milliseconds).
+  /// `data` (the cloud copy at `rev`), `at` (milliseconds) and `held`, the
+  /// conflicts left waiting, each with the value both sides agreed on
+  /// before it (`key`, `field`, `value`): `data` already holds the cloud's
+  /// side there, and the next merge must still see both sides as changed.
   static const baseSetting = JsonSetting(
     'sync-settings-base',
     sync: SettingSync.local,
@@ -172,7 +178,9 @@ class SettingsSync extends ChangeNotifier {
   SettingsSyncStatus status = SettingsSyncStatus.off;
   String? error;
 
-  /// Settings waiting for the user to pick a side.
+  /// Settings waiting for the user to pick a side. The same list as long
+  /// as the same conflicts wait, so a sync that finds them again does not
+  /// ask again.
   List<SettingConflict> get conflicts => _pending ?? const [];
   List<SettingConflict>? _pending;
 
@@ -233,12 +241,17 @@ class SettingsSync extends ChangeNotifier {
     final base = _base;
     if (base == null) return;
     final data = _map(base['data'])..removeWhere((key, _) => keys(key));
+    final held = [
+      for (final entry in objects(base['held']))
+        if (!keys('${entry['key']}')) entry,
+    ];
     // Without the revision the next sync reads the whole cloud copy: the
     // base no longer is it, so an unchanged answer would lose the part.
     await settings.set(baseSetting, {
       for (final MapEntry(:key, :value) in base.entries)
-        if (key != 'rev') key: value,
+        if (key != 'rev' && key != 'held') key: value,
       'data': data,
+      if (held.isNotEmpty) 'held': held,
     });
   }
 
@@ -249,16 +262,13 @@ class SettingsSync extends ChangeNotifier {
     return _start();
   }
 
-  /// Settles [conflicts]: the ids in [useRemote] take the cloud's value, the
-  /// rest keep this device's, then syncing carries on. The next sync merges
+  /// Settles the [shown] conflicts: the ids in [useRemote] take the cloud's
+  /// value, the rest keep this device's, then syncs them. The sync merges
   /// what both sides hold by then: a change made here meanwhile stays, and a
-  /// conflicting setting changed again on either side is asked about again
-  /// rather than settled by a pick between older values.
-  Future<void> resolve(Set<String> useRemote) {
-    final pending = _pending;
-    if (pending == null) return Future.value();
-    _pending = null;
-    for (final conflict in pending) {
+  /// conflict that changed on either side since it was shown, or appeared
+  /// after, is asked about rather than settled by this pick.
+  Future<void> resolve(List<SettingConflict> shown, Set<String> useRemote) {
+    for (final conflict in shown) {
       _picked[conflict.id] = (
         conflict: conflict,
         useRemote: useRemote.contains(conflict.id),
@@ -338,7 +348,7 @@ class SettingsSync extends ChangeNotifier {
       _again = false;
       final report = _report;
       _report = false;
-      if (_closed || !enabled || userId() == null || _pending != null) {
+      if (_closed || !enabled || userId() == null) {
         _refreshStatus();
         return;
       }
@@ -346,11 +356,6 @@ class SettingsSync extends ChangeNotifier {
       notifyListeners();
       try {
         await _sync();
-        if (_pending != null) {
-          status = SettingsSyncStatus.conflict;
-          notifyListeners();
-          return;
-        }
         _settled();
       } on Object catch (failure) {
         _failed(failure, report: report || _report);
@@ -361,7 +366,9 @@ class SettingsSync extends ChangeNotifier {
 
   void _settled() {
     if (_closed) return;
-    status = SettingsSyncStatus.idle;
+    status = _pending == null
+        ? SettingsSyncStatus.idle
+        : SettingsSyncStatus.conflict;
     error = null;
     notifyListeners();
   }
@@ -399,8 +406,9 @@ class SettingsSync extends ChangeNotifier {
       );
       _checkUser(user);
       final local = await _local();
+      final agreed = _ownedOf(_withHeld(baseData, base?['held']));
       final found = mergeSettings(
-        base: _ownedOf(baseData),
+        base: agreed,
         local: local,
         remote: _ownedOf(remote.data),
         atomic: (key) => _partOf(key).atomic(key),
@@ -430,15 +438,48 @@ class SettingsSync extends ChangeNotifier {
               if (part.owns(conflict.key)) conflict,
           ]);
         }
-        _pending = merge.conflicts;
-        return;
       }
-      if (await _finish(user, local, merge.merged, remote)) {
+      if (await _finish(user, local, merge, remote, agreed)) {
         _picked.clear();
+        _wait(merge.conflicts);
         return;
       }
     }
     throw StateError('云端设置一直在变化，稍后再试');
+  }
+
+  /// Leaves [conflicts] waiting for the user, keeping the list already
+  /// waiting when it holds the same ones.
+  void _wait(List<SettingConflict> conflicts) {
+    final pending = _pending;
+    final same =
+        pending != null &&
+        pending.length == conflicts.length &&
+        conflicts.indexed.every((entry) {
+          final (index, conflict) = entry;
+          final waiting = pending[index];
+          return waiting.id == conflict.id &&
+              sameJson(waiting.local, conflict.local) &&
+              sameJson(waiting.remote, conflict.remote);
+        });
+    if (!same) _pending = conflicts.isEmpty ? null : conflicts;
+  }
+
+  /// [data] with the value each [held] conflict was merged against.
+  static Map<String, Object?> _withHeld(
+    Map<String, Object?> data,
+    Object? held,
+  ) {
+    var result = data;
+    for (final json in objects(held)) {
+      result = withValueAt(
+        result,
+        '${json['key']}',
+        json['field'] as String?,
+        json['value'],
+      );
+    }
+    return result;
   }
 
   /// The side the user picked for [conflict], if they picked between these
@@ -459,18 +500,23 @@ class SettingsSync extends ChangeNotifier {
     if (userId() != user) throw StateError('账号已经切换');
   }
 
-  /// Applies [merged] here and uploads it to [user]'s copy against
+  /// Applies [merge] here and uploads it to [user]'s copy against
   /// [remote]'s revision. Only what the merge changed from [local], the
   /// values it was merged from, is applied: a change made here since
-  /// stays. Returns false when another device uploaded first: [remote]
-  /// becomes the base and the caller merges again with the newer copy.
+  /// stays. A conflict still waiting keeps this device's value here and
+  /// the cloud's there, and is remembered with its value in [agreed]
+  /// (see [baseSetting]). Returns false when another device uploaded
+  /// first: [remote] becomes the base and the caller merges again with the
+  /// newer copy.
   Future<bool> _finish(
     String user,
     Map<String, Object?> local,
-    Map<String, Object?> merged,
+    SettingsMerge merge,
     _Remote remote,
+    Map<String, Object?> agreed,
   ) async {
     _checkUser(user);
+    final merged = merge.merged;
     final changes = {
       for (final key in {...local.keys, ...merged.keys})
         if (!sameJson(local[key], merged[key])) key: merged[key],
@@ -485,13 +531,29 @@ class SettingsSync extends ChangeNotifier {
     }
     // What this device does not sync (a part turned off here, a setting
     // this version does not know) stays in the cloud copy as it was.
-    final upload = {
+    var upload = {
       for (final MapEntry(:key, :value) in remote.data.entries)
         if (!_owned(key)) key: value,
       ...await _local(),
     };
+    final held = [
+      for (final conflict in merge.conflicts)
+        {
+          'key': conflict.key,
+          'field': conflict.field,
+          'value': valueAt(agreed, conflict.key, conflict.field),
+        },
+    ];
+    for (final conflict in merge.conflicts) {
+      upload = withValueAt(
+        upload,
+        conflict.key,
+        conflict.field,
+        conflict.remote,
+      );
+    }
     if (sameJson(upload, remote.data)) {
-      await _remember(user, remote.rev, remote.data);
+      await _remember(user, remote.rev, remote.data, held);
       return true;
     }
     final bearer = await token();
@@ -509,11 +571,11 @@ class SettingsSync extends ChangeNotifier {
     if (response.statusCode == 412) {
       // Merged into this device already: the old cloud copy is now what
       // both agree on, and the newer one merges against it.
-      await _remember(user, remote.rev, remote.data);
+      await _remember(user, remote.rev, remote.data, held);
       return false;
     }
     final saved = _Remote.fromJson(_decode(response.bodyBytes));
-    await _remember(user, saved.rev, upload);
+    await _remember(user, saved.rev, upload, held);
     return true;
   }
 
@@ -535,13 +597,18 @@ class SettingsSync extends ChangeNotifier {
     return _Remote.fromJson(_decode(response.bodyBytes));
   }
 
-  Future<void> _remember(String user, int rev, Map<String, Object?> data) =>
-      settings.set(baseSetting, {
-        'user': user,
-        'rev': rev,
-        'data': data,
-        'at': DateTime.now().millisecondsSinceEpoch,
-      });
+  Future<void> _remember(
+    String user,
+    int rev,
+    Map<String, Object?> data,
+    List<Json> held,
+  ) => settings.set(baseSetting, {
+    'user': user,
+    'rev': rev,
+    'data': data,
+    'at': DateTime.now().millisecondsSinceEpoch,
+    if (held.isNotEmpty) 'held': held,
+  });
 
   static Json _decode(List<int> bytes) =>
       object(jsonDecode(utf8.decode(bytes)));

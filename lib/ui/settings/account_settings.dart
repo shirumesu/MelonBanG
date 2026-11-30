@@ -299,7 +299,7 @@ class _SyncRowState extends State<_SyncRow> {
       SettingsSyncStatus.signedOut => ('登录 Bangumi 后，设置在登录同一账号的设备间同步', null),
       SettingsSyncStatus.syncing => ('正在同步…', null),
       SettingsSyncStatus.conflict => (
-        '${sync.conflicts.length} 项设置在这台和其他设备上改得不一样，选好保留哪边后继续同步',
+        '${sync.conflicts.length} 项在这台和其他设备上改得不一样，选好保留哪边后同步这几项',
         NoticeTone.warning,
       ),
       SettingsSyncStatus.failed => ('同步失败：${sync.error!}', NoticeTone.failed),
@@ -320,7 +320,8 @@ class _SyncRowState extends State<_SyncRow> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (sync.status == SettingsSyncStatus.conflict)
+          // Syncing carries on while a choice waits; the button stays.
+          if (sync.conflicts.isNotEmpty)
             FilledButton(
               onPressed: () => showSyncConflicts(context, sync),
               child: const Text('选择'),

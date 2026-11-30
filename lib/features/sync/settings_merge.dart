@@ -32,27 +32,56 @@ class SettingsMerge {
   /// [merged] with each conflict in [useRemote] (by [SettingConflict.id])
   /// taking the remote value instead.
   Map<String, Object?> resolve(Set<String> useRemote) {
-    final result = {
-      for (final MapEntry(:key, :value) in merged.entries)
-        key: value is Map ? {...value} : value,
-    };
+    var result = merged;
     for (final conflict in conflicts) {
       if (!useRemote.contains(conflict.id)) continue;
-      if (conflict.field case final field?) {
-        final target = (result[conflict.key] as Map?) ?? <String, Object?>{};
-        if (conflict.remote == null) {
-          target.remove(field);
-        } else {
-          target[field] = conflict.remote;
-        }
-        result[conflict.key] = target;
-      } else {
-        result[conflict.key] = conflict.remote;
-      }
+      result = withValueAt(
+        result,
+        conflict.key,
+        conflict.field,
+        conflict.remote,
+      );
     }
-    result.removeWhere((_, value) => value == null);
     return result;
   }
+}
+
+/// The value at [key], or at its object's [field].
+Object? valueAt(Map<String, Object?> values, String key, String? field) =>
+    switch ((field, values[key])) {
+      (null, final value) => value,
+      (final field?, final Map<Object?, Object?> object) => object[field],
+      _ => null,
+    };
+
+/// A copy of [values] with [value] at [key], or at its object's [field]
+/// (making it an object if it was not); null removes it.
+Map<String, Object?> withValueAt(
+  Map<String, Object?> values,
+  String key,
+  String? field,
+  Object? value,
+) {
+  final result = {...values};
+  if (field != null) {
+    final target = {
+      ...?switch (values[key]) {
+        final Map<Object?, Object?> object => object,
+        _ => null,
+      },
+    };
+    if (value == null) {
+      target.remove(field);
+    } else {
+      target[field] = value;
+    }
+    result[key] = target;
+  } else if (value == null) {
+    result.remove(key);
+  } else {
+    result[key] = value;
+  }
+  return result;
 }
 
 /// [atomic] keys compare their objects as a whole: a record whose fields

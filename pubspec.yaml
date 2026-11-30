@@ -53,6 +53,7 @@ dependencies:
   material_color_utilities: ^0.13.0
   qr_flutter: ^4.1.0
   leak_tracker: 11.0.2
+  markdown: ^7.3.1
 
 flutter:
   config:

@@ -8,6 +8,7 @@ import '../../core/web_address.dart';
 import 'cached_image.dart';
 import 'external_link.dart';
 import 'image_viewer.dart';
+import 'text_blocks.dart';
 import 'theme.dart';
 
 /// Bangumi BBCode as Bangumi shows it: stickers and images inline, spoilers
@@ -186,45 +187,16 @@ class _Renderer {
   }
 
   Widget _block(_Node node, TextStyle style) {
-    const gap = EdgeInsets.symmetric(vertical: Gap.xs);
     Widget column(List<Widget> children) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     );
     switch (node) {
       case _Code(:final text):
-        return Container(
-          margin: gap,
-          padding: const EdgeInsets.all(Gap.sm),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHigh,
-            borderRadius: badgeBorderRadius,
-          ),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Text(
-              text.replaceFirst(RegExp(r'^\n'), ''),
-              style: style.copyWith(
-                fontSize: (style.fontSize ?? 13) - 1,
-                height: 1.45,
-                fontFamily: 'Menlo',
-                fontFamilyFallback: const ['Consolas', 'monospace'],
-              ),
-            ),
-          ),
-        );
+        return CodeBlock(text.replaceFirst(RegExp(r'^\n'), ''), style: style);
       case _Tag(name: 'quote', :final children):
-        final quoted = style.copyWith(color: scheme.onSurfaceVariant);
-        return Container(
-          margin: gap,
-          padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.sm, Gap.sm),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow,
-            borderRadius: badgeBorderRadius,
-            border: Border(
-              left: BorderSide(color: scheme.outlineVariant, width: 3),
-            ),
-          ),
+        final quoted = style.copyWith(color: QuoteBlock.quoteColor(context));
+        return QuoteBlock(
           child: DefaultTextStyle.merge(
             style: quoted,
             child: column(blocks(children, quoted)),

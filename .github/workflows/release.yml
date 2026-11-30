@@ -203,6 +203,19 @@ jobs:
             echo "CHANGELOG.md is for ${heading#\# }, not $version." >&2
             exit 1
           fi
+          # The app splits the notes at these headings and shows the
+          # sections newer than the installed version: each must name one,
+          # and this release's comes first.
+          sections=$(grep '^## ' CHANGELOG.md || true)
+          if [[ "$(head -n 1 <<<"$sections")" != "## $version" ]]; then
+            echo "CHANGELOG.md must start its sections with ## $version (rename ## Unreleased)." >&2
+            exit 1
+          fi
+          others=$(grep -vE '^## [0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<<"$sections" || true)
+          if [[ -n "$others" ]]; then
+            printf 'Every ## heading in CHANGELOG.md must be a version:\n%s\n' "$others" >&2
+            exit 1
+          fi
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
           {
             tail -n +2 CHANGELOG.md

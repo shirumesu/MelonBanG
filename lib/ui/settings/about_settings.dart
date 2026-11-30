@@ -8,11 +8,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/error_message.dart';
 import '../../core/notices.dart';
+import '../../domain/app_version.dart';
 import '../../features/update/app_update.dart';
 import '../../features/update/uninstall.dart';
 import '../../integrations/github/app_releases.dart';
 import '../core/action_feedback.dart';
 import '../core/external_link.dart';
+import '../core/markdown_text.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
@@ -153,7 +155,7 @@ class _AboutCard extends StatelessWidget {
             const Divider(height: 1, indent: 20, endIndent: 20),
             Padding(
               padding: const EdgeInsets.all(20),
-              child: _ReleaseNotes(release.notes),
+              child: MarkdownText(release.notes),
             ),
           ],
           const Divider(height: 1, indent: 20, endIndent: 20),
@@ -324,7 +326,9 @@ class _AboutLink extends StatelessWidget {
   );
 }
 
-/// This version's notes: the CHANGELOG.md its release shows, bundled.
+/// The notes of this version and the earlier ones of its cycle, from the
+/// bundled CHANGELOG.md; a build made before release leaves out what is not
+/// released yet.
 void _showChangelog(BuildContext context) => showMelonDialog<void>(
   context: context,
   builder: (context) => Dialog(
@@ -336,11 +340,17 @@ void _showChangelog(BuildContext context) => showMelonDialog<void>(
         children: [
           const Padding(
             padding: EdgeInsets.fromLTRB(Gap.xl, Gap.lg, Gap.md, Gap.xs),
-            child: DialogHeader('${AppUpdate.version} 更新内容'),
+            child: DialogHeader('更新日志'),
           ),
           Flexible(
             child: FutureBuilder(
-              future: rootBundle.loadString('CHANGELOG.md'),
+              future: rootBundle
+                  .loadString('CHANGELOG.md')
+                  .then(
+                    (text) => Changelog.parse(
+                      text,
+                    ).notes(through: SemanticVersion.parse(AppUpdate.version)),
+                  ),
               builder: (context, notes) => switch (notes) {
                 AsyncSnapshot(:final error?) => Padding(
                   padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xl),
@@ -354,8 +364,7 @@ void _showChangelog(BuildContext context) => showMelonDialog<void>(
                       Gap.xl,
                       Gap.xl,
                     ),
-                    // Its heading names the version, which the title shows.
-                    child: _ReleaseNotes(data.split('\n').skip(1).join('\n')),
+                    child: MarkdownText(data),
                   ),
                 ),
                 _ => const SizedBox.shrink(),
@@ -367,56 +376,6 @@ void _showChangelog(BuildContext context) => showMelonDialog<void>(
     ),
   ),
 );
-
-/// A release's CHANGELOG.md: headings, `-` items and paragraphs, with links
-/// and emphasis reduced to their text and GitHub alert markers dropped.
-class _ReleaseNotes extends StatelessWidget {
-  const _ReleaseNotes(this.notes);
-  final String notes;
-
-  static String _plain(String text) => text
-      .replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!)
-      .replaceAll(RegExp(r'\*\*|`'), '');
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final lines = notes.split('\n');
-    return SelectionArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final raw in lines)
-            if (raw.trim() case final line
-                when line.isNotEmpty && !line.startsWith('> [!'))
-              if (line.startsWith('## '))
-                Padding(
-                  padding: const EdgeInsets.only(top: Gap.md, bottom: Gap.xs),
-                  child: Text(line.substring(3), style: text.titleSmall),
-                )
-              else if (line.startsWith('### '))
-                Padding(
-                  padding: const EdgeInsets.only(top: Gap.sm, bottom: 2),
-                  child: Text(line.substring(4), style: text.labelLarge),
-                )
-              else if (line.startsWith('- '))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
-                  child: Text(
-                    '•  ${_plain(line.substring(2))}',
-                    style: text.bodySmall,
-                  ),
-                )
-              else
-                Text(
-                  _plain(line.replaceFirst(RegExp(r'^>\s?'), '')),
-                  style: text.bodySmall,
-                ),
-        ],
-      ),
-    );
-  }
-}
 
 class _UninstallRow extends StatelessWidget {
   const _UninstallRow({required this.uninstall, required this.onUninstall});

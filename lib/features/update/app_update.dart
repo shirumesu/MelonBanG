@@ -10,6 +10,7 @@ import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/settings.dart';
+import '../../domain/app_version.dart';
 import '../../integrations/github/app_releases.dart';
 import 'uninstall.dart';
 

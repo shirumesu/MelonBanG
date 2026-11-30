@@ -5,20 +5,25 @@ import '../core/motion.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
-/// Asks which side each conflicting setting keeps, then lets sync carry on.
-/// Closing it with 稍后 leaves the choice waiting in Settings › 账户与同步.
+/// Asks which side each conflicting setting keeps, then syncs those.
+/// Closing it with 稍后 leaves the choice waiting in Settings › 账户与同步;
+/// everything else syncs meanwhile.
 Future<void> showSyncConflicts(BuildContext context, SettingsSync sync) async {
-  if (sync.conflicts.isEmpty) return;
+  final conflicts = sync.conflicts;
+  if (conflicts.isEmpty) return;
   final useRemote = await showMelonDialog<Set<String>>(
     context: context,
-    builder: (context) => _ConflictDialog(sync: sync),
+    builder: (context) => _ConflictDialog(sync: sync, conflicts: conflicts),
   );
-  if (useRemote != null) await sync.resolve(useRemote);
+  if (useRemote != null) await sync.resolve(conflicts, useRemote);
 }
 
 class _ConflictDialog extends StatefulWidget {
-  const _ConflictDialog({required this.sync});
+  const _ConflictDialog({required this.sync, required this.conflicts});
   final SettingsSync sync;
+
+  /// The conflicts as the dialog opened; sync carries on meanwhile.
+  final List<SettingConflict> conflicts;
 
   @override
   State<_ConflictDialog> createState() => _ConflictDialogState();
@@ -31,7 +36,7 @@ class _ConflictDialogState extends State<_ConflictDialog> {
   @override
   Widget build(BuildContext context) {
     final sync = widget.sync;
-    final conflicts = sync.conflicts;
+    final conflicts = widget.conflicts;
     final theme = Theme.of(context);
 
     return AlertDialog(
@@ -42,7 +47,7 @@ class _ConflictDialogState extends State<_ConflictDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('选择每项要保留的版本，其余设置已合并', style: theme.textTheme.bodySmall),
+            Text('选择每项要保留的版本，其余内容已同步', style: theme.textTheme.bodySmall),
             const SizedBox(height: Gap.lg),
             Flexible(
               child: SingleChildScrollView(
