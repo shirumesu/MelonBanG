@@ -1421,167 +1421,88 @@ bool get _modifierHeld {
       keyboard.isShiftPressed;
 }
 
-/// The side panel folding out from the video's right edge.
-class _FoldOut extends StatefulWidget {
+/// The side panel folding out from the video's right edge; under reduced
+/// motion it appears and goes at once.
+class _FoldOut extends StatelessWidget {
   const _FoldOut({required this.open, required this.child});
   final bool open;
   final Widget child;
 
   @override
-  State<_FoldOut> createState() => _FoldOutState();
-}
-
-class _FoldOutState extends State<_FoldOut>
-    with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(
-    vsync: this,
-    value: widget.open ? 1 : 0,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncDurations();
-  }
-
-  @override
-  void didUpdateWidget(_FoldOut oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncDurations();
-    if (widget.open == oldWidget.open) return;
-    if (widget.open) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  void _syncDurations() {
-    _controller
-      ..duration = motionDuration(context, 240)
-      ..reverseDuration = motionDuration(context, 160);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ExcludeFocus(
-    excluding: !widget.open,
-    child: IgnorePointer(
-      ignoring: !widget.open,
-      child: AnimatedBuilder(
-        animation: _controller,
-        child: widget.child,
-        builder: (_, child) {
-          final t = _controller.value;
-          final reversing =
-              _controller.status == AnimationStatus.reverse ||
-              _controller.status == AnimationStatus.dismissed;
-          final factor = reversing
-              ? MotionCurves.exit.transform(t)
-              : MotionCurves.standard.transform(t);
-          return Offstage(
-            offstage: factor == 0,
-            child: ClipRect(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                widthFactor: factor,
-                child: child,
+  Widget build(BuildContext context) {
+    final reduced = motionReduced(context);
+    return ExcludeFocus(
+      excluding: !open,
+      child: IgnorePointer(
+        ignoring: !open,
+        child: MotionToggle(
+          shown: open,
+          enter: 240,
+          exit: 160,
+          child: child,
+          builder: (_, animation, child) {
+            final t = animation.value;
+            final factor = reduced
+                ? (open ? 1.0 : 0.0)
+                : motionReversing(animation)
+                ? MotionCurves.exit.transform(t)
+                : MotionCurves.standard.transform(t);
+            return Offstage(
+              offstage: factor == 0,
+              child: ClipRect(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: factor,
+                  child: child,
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
-/// The resource sheet rising and fading in over the video.
-class _RiseIn extends StatefulWidget {
+/// The resource sheet rising and fading in over the video; under reduced
+/// motion it only fades. Closed, it stays in the tree offstage, so the
+/// sheet keeps its state.
+class _RiseIn extends StatelessWidget {
   const _RiseIn({required this.open, required this.child});
   final bool open;
   final Widget child;
 
   @override
-  State<_RiseIn> createState() => _RiseInState();
-}
-
-class _RiseInState extends State<_RiseIn> with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(
-    vsync: this,
-    value: widget.open ? 1 : 0,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncDurations();
-  }
-
-  @override
-  void didUpdateWidget(_RiseIn oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncDurations();
-    if (widget.open == oldWidget.open) return;
-    if (widget.open) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  void _syncDurations() {
-    final reduced = motionReduced(context);
-    _controller
-      ..duration = Duration(milliseconds: reduced ? 100 : 240)
-      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 160);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final reduced = motionReduced(context);
     return ExcludeFocus(
-      excluding: !widget.open,
+      excluding: !open,
       child: IgnorePointer(
-        ignoring: !widget.open,
-        child: AnimatedBuilder(
-          animation: _controller,
-          child: widget.child,
-          builder: (_, child) {
-            final t = _controller.value;
-            if (t == 0 && !widget.open) {
-              return Offstage(child: child);
-            }
-            if (reduced) {
-              return Opacity(
-                opacity: Curves.easeOut.transform(t),
-                child: child,
-              );
-            }
-            final reversing =
-                _controller.status == AnimationStatus.reverse ||
-                _controller.status == AnimationStatus.dismissed;
-            final opacity = reversing
+        ignoring: !open,
+        child: MotionToggle(
+          shown: open,
+          enter: 240,
+          exit: 160,
+          child: child,
+          builder: (_, animation, child) {
+            final t = animation.value;
+            final reversing = motionReversing(animation);
+            final opacity = reduced
+                ? Curves.easeOut.transform(t)
+                : reversing
                 ? MotionCurves.exit.transform(t)
                 : Curves.easeOut.transform((t / 0.62).clamp(0.0, 1.0));
-            final p = reversing
-                ? MotionCurves.exit.transform(t)
-                : MotionCurves.standard.transform(t);
-            return Opacity(
-              opacity: opacity,
-              child: Transform.translate(
-                offset: Offset(0, 24 * (1 - p)),
-                child: child,
+            final p = reduced || !reversing
+                ? MotionCurves.standard.transform(t)
+                : MotionCurves.exit.transform(t);
+            return Offstage(
+              offstage: t == 0 && !open,
+              child: Opacity(
+                opacity: opacity,
+                child: Transform.translate(
+                  offset: Offset(0, reduced ? 0 : 24 * (1 - p)),
+                  child: child,
+                ),
               ),
             );
           },

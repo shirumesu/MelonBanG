@@ -1071,7 +1071,8 @@ class MelonMenuAnchor extends StatelessWidget {
         margin: _margin,
         maxHeight: maxHeight,
         footer: footer,
-        anchor: _anchorOf(context),
+        // Read when the menu opens: by then the anchor may have scrolled.
+        anchor: () => context.mounted ? _anchorOf(context) : null,
         children: menuChildren,
       ),
     ],
@@ -1096,49 +1097,34 @@ class _MenuPanel extends StatefulWidget {
   final EdgeInsets margin;
   final double maxHeight;
   final Widget? footer;
-  final Rect? anchor;
+  final Rect? Function() anchor;
   final List<Widget> children;
 
   @override
   State<_MenuPanel> createState() => _MenuPanelState();
 }
 
-class _MenuPanelState extends State<_MenuPanel>
-    with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(vsync: this);
+class _MenuPanelState extends State<_MenuPanel> {
+  bool _resolved = false;
   MotionDirection _direction = MotionDirection.down;
   Alignment _alignment = Alignment.topLeft;
 
+  /// Which way the panel grows, settled once as it opens: up when the
+  /// anchor sits low, from the right when it sits at the right edge.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_controller.isAnimating || _controller.isCompleted) return;
-    _resolveOrigin(MediaQuery.sizeOf(context));
-    _controller.duration = Duration(
-      milliseconds: motionReduced(context) ? 100 : 230,
-    );
-    _controller.forward();
-  }
-
-  void _resolveOrigin(Size window) {
-    final rect = widget.anchor;
-    if (rect == null || window.isEmpty) {
-      _direction = MotionDirection.down;
-      _alignment = Alignment.topLeft;
-      return;
-    }
+    if (_resolved) return;
+    _resolved = true;
+    final window = MediaQuery.sizeOf(context);
+    final rect = widget.anchor();
+    if (rect == null || window.isEmpty) return;
     final below = window.height - rect.bottom;
     final up = below < 220 && rect.top > below;
     final right =
         window.width - rect.left < 240 && rect.right > window.width * 0.5;
     _direction = up ? MotionDirection.up : MotionDirection.down;
     _alignment = Alignment(right ? 1 : -1, up ? 1 : -1);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
   }
 
   @override
@@ -1172,10 +1158,17 @@ class _MenuPanelState extends State<_MenuPanel>
           );
     return Padding(
       padding: widget.margin,
-      child: DirectionalEntrance(
-        animation: _controller,
-        direction: _direction,
-        alignment: _alignment,
+      child: MotionToggle(
+        shown: true,
+        appear: true,
+        enter: 230,
+        exit: 230,
+        builder: (context, animation, child) => DirectionalEntrance(
+          animation: animation,
+          direction: _direction,
+          alignment: _alignment,
+          child: child!,
+        ),
         child: Material(
           color: style.backgroundColor!.resolve(none),
           shadowColor: style.shadowColor!.resolve(none),
@@ -1211,40 +1204,23 @@ class _MenuPanelState extends State<_MenuPanel>
   }
 }
 
-class _SubmenuEntrance extends StatefulWidget {
+class _SubmenuEntrance extends StatelessWidget {
   const _SubmenuEntrance({required this.child});
   final Widget child;
 
   @override
-  State<_SubmenuEntrance> createState() => _SubmenuEntranceState();
-}
-
-class _SubmenuEntranceState extends State<_SubmenuEntrance>
-    with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(vsync: this);
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_controller.isAnimating || _controller.isCompleted) return;
-    _controller.duration = Duration(
-      milliseconds: motionReduced(context) ? 100 : 230,
-    );
-    _controller.forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => DirectionalEntrance(
-    animation: _controller,
-    direction: MotionDirection.down,
-    alignment: Alignment.topLeft,
-    spec: DirectionalSpec.submenu,
-    child: widget.child,
+  Widget build(BuildContext context) => MotionToggle(
+    shown: true,
+    appear: true,
+    enter: 230,
+    exit: 230,
+    child: child,
+    builder: (context, animation, child) => DirectionalEntrance(
+      animation: animation,
+      direction: MotionDirection.down,
+      alignment: Alignment.topLeft,
+      spec: DirectionalSpec.submenu,
+      child: child!,
+    ),
   );
 }

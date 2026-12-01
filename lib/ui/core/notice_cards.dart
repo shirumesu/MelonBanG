@@ -257,9 +257,7 @@ class _NoticeTileState extends State<_NoticeTile>
         if (reduced) {
           return Opacity(opacity: Curves.easeOut.transform(t), child: child);
         }
-        final reversing =
-            controller.status == AnimationStatus.reverse ||
-            controller.status == AnimationStatus.dismissed;
+        final reversing = motionReversing(controller);
         final opacity = reversing
             ? MotionCurves.exit.transform(t)
             : Curves.easeOut.transform((t / 0.36).clamp(0.0, 1.0));

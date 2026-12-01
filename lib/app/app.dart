@@ -1369,6 +1369,7 @@ class _MelonAppState extends State<MelonApp>
                   : motionDuration(context, 300),
               curve: Curves.easeInOut,
               child: BackdropRecedeSurface(
+                enabled: route != 'player',
                 child: Scaffold(
                   body: Column(
                     children: [

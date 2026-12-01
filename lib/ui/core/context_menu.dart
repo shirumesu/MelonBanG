@@ -122,7 +122,7 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
     );
     return themes.wrap(
       CustomSingleChildLayout(
-        delegate: _ContextMenuLayout(position),
+        delegate: _ContextMenuLayout(position, up: up, left: left),
         child: DirectionalEntrance(
           animation: animation,
           direction: direction,
@@ -134,9 +134,13 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   }
 }
 
+/// Opens toward the side the entrance grows to ([up], [left]), turning to
+/// the other only where the menu would not fit.
 class _ContextMenuLayout extends SingleChildLayoutDelegate {
-  _ContextMenuLayout(this.position);
+  _ContextMenuLayout(this.position, {required this.up, required this.left});
   final Offset position;
+  final bool up;
+  final bool left;
   static const _margin = 8.0;
 
   @override
@@ -150,28 +154,25 @@ class _ContextMenuLayout extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    var x = position.dx;
-    if (x + childSize.width > size.width - _margin) {
-      x = position.dx - childSize.width;
+    double side(double at, double extent, double room, bool before) {
+      final ahead = at, behind = at - extent;
+      final fitsAhead = ahead + extent <= room - _margin;
+      final fitsBehind = behind >= _margin;
+      final start = before
+          ? (fitsBehind || !fitsAhead ? behind : ahead)
+          : (fitsAhead || !fitsBehind ? ahead : behind);
+      return start.clamp(_margin, math.max(_margin, room - extent - _margin));
     }
-    var y = position.dy;
-    if (y + childSize.height > size.height - _margin) {
-      y = position.dy - childSize.height;
-    }
+
     return Offset(
-      x.clamp(
-        _margin,
-        math.max(_margin, size.width - childSize.width - _margin),
-      ),
-      y.clamp(
-        _margin,
-        math.max(_margin, size.height - childSize.height - _margin),
-      ),
+      side(position.dx, childSize.width, size.width, left),
+      side(position.dy, childSize.height, size.height, up),
     );
   }
 
   @override
-  bool shouldRelayout(_ContextMenuLayout old) => old.position != position;
+  bool shouldRelayout(_ContextMenuLayout old) =>
+      old.position != position || old.up != up || old.left != left;
 }
 
 /// An entry of a context menu. With [checked] set, every entry of the menu
