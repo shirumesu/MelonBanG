@@ -55,7 +55,7 @@ class ConnectivityCheck extends ChangeNotifier {
       'bangumi-api',
       'Bangumi API',
       'Bangumi',
-      Uri.https('api.bgm.tv', '/v0/subjects/8'),
+      Uri.https('api.bgm.tv', '/v0/me'),
     ),
     ProbeTarget('bangumi-web', 'Bangumi 网站与登录', 'Bangumi', Uri.https('bgm.tv')),
     ProbeTarget(

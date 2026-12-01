@@ -218,7 +218,7 @@ class _SegmentIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedPositioned(
-    duration: dragging ? Duration.zero : motionDuration(context, 220),
+    duration: dragging ? Duration.zero : motionDuration(context, 200),
     curve: MotionCurves.standard,
     left: left,
     top: 3,
@@ -1115,7 +1115,7 @@ class _MenuPanelState extends State<_MenuPanel>
     if (_controller.isAnimating || _controller.isCompleted) return;
     _resolveOrigin(MediaQuery.sizeOf(context));
     _controller.duration = Duration(
-      milliseconds: motionReduced(context) ? 100 : 360,
+      milliseconds: motionReduced(context) ? 100 : 230,
     );
     _controller.forward();
   }
@@ -1228,7 +1228,7 @@ class _SubmenuEntranceState extends State<_SubmenuEntrance>
     super.didChangeDependencies();
     if (_controller.isAnimating || _controller.isCompleted) return;
     _controller.duration = Duration(
-      milliseconds: motionReduced(context) ? 100 : 360,
+      milliseconds: motionReduced(context) ? 100 : 230,
     );
     _controller.forward();
   }

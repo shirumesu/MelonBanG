@@ -55,23 +55,22 @@ SettingsSection networkSection({
         ),
       ),
       SettingsItem(
-        '直连 分流 记住 网站 自动切换 连不上 回退',
+        '直连 代理 分流 记住 网站 自动切换 连不上 回退',
         ListenableBuilder(
           listenable: proxy.routes,
           builder: (context, _) {
-            final sites = proxy.routes.direct.keys.toList().reversed.toList();
+            final sites = proxy.routes.proxied.keys.toList().reversed.toList();
             return SettingRow(
-              title: '改为直连的网站',
+              title: '改为经由代理的网站',
               subtitle: sites.isEmpty
                   ? '暂无'
                   : sites.length <= 4
                   ? sites.join('、')
                   : '${sites.take(4).join('、')} 等 ${sites.length} 个',
               help:
-                  '使用代理时，请求默认经由代理，由代理软件自己的规则分流\n'
-                  '某个网站经代理连不上、直连能连上时，自动改为直连并记在这台设备上；'
-                  '之后直连连不上时会再试代理\n'
-                  '代理软件没在运行时临时直连，不会记住\n'
+                  '请求默认直接连接，不经过代理\n'
+                  '某个网站直连不上或被拦截、经由代理能访问时，自动改为经由代理并记在这台设备上；'
+                  '之后经代理失败时会再试直连\n'
                   '5 秒内连接没建立视为连不上',
               trailing: TextButton(
                 onPressed: sites.isEmpty
@@ -416,7 +415,7 @@ class _ConnectivityHeader extends StatelessWidget {
       title: '检查各项服务能否连接',
       // Only a proxy in use is worth a line; the proxy row above says
       // the rest.
-      subtitle: route.startsWith('经由') ? '当前$route' : null,
+      subtitle: route.contains('经由') ? route : null,
       trailing: FilledButton.icon(
         onPressed: check.running ? null : () => unawaited(check.runAll()),
         icon: check.running

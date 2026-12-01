@@ -32,25 +32,25 @@ String siteOf(String host) {
       : labels.sublist(labels.length - keep).join('.');
 }
 
-/// Sites the proxy cannot reach that answer directly, learned when a request
-/// through the proxy failed to connect and the same one sent direct went
-/// through. Other sites go the proxy setting's way, so the proxy app's own
-/// rules still decide. Never synced: it is this device's network.
+/// Sites that cannot be reached directly and answer through the proxy,
+/// learned when a direct request failed (or was blocked) and the same one
+/// through the proxy went through. Other sites connect directly by default.
+/// Never synced: it is this device's network.
 class NetworkRoutes extends ChangeNotifier {
   NetworkRoutes(this.settings) {
     for (final MapEntry(:key, :value) in object(
       settings.get(setting),
     ).entries) {
       if (value is int) {
-        _direct[key] = DateTime.fromMillisecondsSinceEpoch(value * 1000);
+        _proxied[key] = DateTime.fromMillisecondsSinceEpoch(value * 1000);
       }
     }
   }
   final Settings settings;
 
-  /// Site → when it was found to need a direct connection, in seconds.
+  /// Site → when it was found to need the proxy, in seconds.
   static const setting = JsonSetting(
-    'network-direct-sites',
+    'network-proxied-sites',
     sync: SettingSync.local,
   );
 
@@ -58,39 +58,39 @@ class NetworkRoutes extends ChangeNotifier {
   /// attempt to learn again.
   static const limit = 200;
 
-  final _direct = <String, DateTime>{};
+  final _proxied = <String, DateTime>{};
 
-  /// The sites sent direct and when each was learned, oldest first.
-  Map<String, DateTime> get direct => Map.unmodifiable(_direct);
+  /// The sites sent through the proxy and when each was learned, oldest first.
+  Map<String, DateTime> get proxied => Map.unmodifiable(_proxied);
 
-  bool sendsDirect(String host) => _direct.containsKey(siteOf(host));
+  bool usesProxy(String host) => _proxied.containsKey(siteOf(host));
 
-  /// Remembers that [host]'s site connects only direct, or, with [direct]
-  /// false, again through the proxy.
-  void learn(String host, {required bool direct}) {
+  /// Remembers that [host]'s site needs the proxy, or, with [proxied] false,
+  /// connects directly again.
+  void learn(String host, {required bool proxied}) {
     final site = siteOf(host);
-    if (_direct.containsKey(site) == direct) return;
-    if (direct) {
-      _direct[site] = DateTime.now();
-      while (_direct.length > limit) {
-        _direct.remove(_direct.keys.first);
+    if (_proxied.containsKey(site) == proxied) return;
+    if (proxied) {
+      _proxied[site] = DateTime.now();
+      while (_proxied.length > limit) {
+        _proxied.remove(_proxied.keys.first);
       }
     } else {
-      _direct.remove(site);
+      _proxied.remove(site);
     }
     unawaited(_save());
     notifyListeners();
   }
 
   Future<void> clear() async {
-    if (_direct.isEmpty) return;
-    _direct.clear();
+    if (_proxied.isEmpty) return;
+    _proxied.clear();
     notifyListeners();
     await _save();
   }
 
   Future<void> _save() => settings.set(setting, {
-    for (final MapEntry(:key, :value) in _direct.entries)
+    for (final MapEntry(:key, :value) in _proxied.entries)
       key: value.millisecondsSinceEpoch ~/ 1000,
   });
 }

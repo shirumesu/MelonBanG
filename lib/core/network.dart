@@ -81,25 +81,65 @@ class RoutedClient extends http.BaseClient {
     final server = proxy?.configuredFor(request.url);
     if (proxy == null || server == null) return await _direct.send(request);
     final host = request.url.host;
-    final direct = proxy.routes.sendsDirect(host);
+    final useProxy = proxy.routes.usesProxy(host);
     final again = _copy(request);
     try {
-      return await (direct ? _direct : _proxied).send(request);
+      final response = await (useProxy ? _proxied : _direct).send(request);
+      if (again != null && _retryStatus(response.statusCode)) {
+        return await _fallbackOnStatus(
+          proxy,
+          host,
+          useProxy: useProxy,
+          first: response,
+          again: again,
+        );
+      }
+      return response;
     } catch (error, stack) {
       if (again == null || !_unreachable(error)) rethrow;
-      final proxyDown = !direct && _proxyDown(error);
+      final proxyDown = useProxy && _proxyDown(error);
       if (proxyDown) unawaited(proxy.refresh());
       final http.StreamedResponse response;
       try {
-        response = await (direct ? _proxied : _direct).send(again);
+        response = await (useProxy ? _direct : _proxied).send(again);
       } on Object catch (_) {
         // Neither way connects: the way the site was expected to work
         // says why.
         Error.throwWithStackTrace(error, stack);
       }
-      if (!proxyDown) proxy.routes.learn(host, direct: !direct);
+      if (!proxyDown) proxy.routes.learn(host, proxied: !useProxy);
       return response;
     }
+  }
+
+  /// Statuses that indicate the current route is blocked or its gateway failed.
+  static bool _retryStatus(int status) =>
+      status == 403 ||
+      status == 451 ||
+      status == 502 ||
+      status == 503 ||
+      status == 504;
+
+  Future<http.StreamedResponse> _fallbackOnStatus(
+    NetworkProxy proxy,
+    String host, {
+    required bool useProxy,
+    required http.StreamedResponse first,
+    required http.BaseRequest again,
+  }) async {
+    final http.StreamedResponse second;
+    try {
+      second = await (useProxy ? _direct : _proxied).send(again);
+    } on Object catch (_) {
+      return first;
+    }
+    if (_retryStatus(second.statusCode) || second.statusCode >= 500) {
+      second.stream.drain<void>().ignore();
+      return first;
+    }
+    first.stream.drain<void>().ignore();
+    proxy.routes.learn(host, proxied: !useProxy);
+    return second;
   }
 
   /// Whether [error] left the request unanswered: no connection, a refused

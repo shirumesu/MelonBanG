@@ -41,8 +41,8 @@ class _HelpHintState extends State<HelpHint>
     _open = true;
     final reduced = motionReduced(context);
     _anim
-      ..duration = Duration(milliseconds: reduced ? 100 : 140)
-      ..reverseDuration = const Duration(milliseconds: 100);
+      ..duration = Duration(milliseconds: reduced ? 100 : 130)
+      ..reverseDuration = const Duration(milliseconds: 90);
     _portal.show();
     _anim.forward();
   }

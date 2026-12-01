@@ -66,8 +66,8 @@ class HoverPopoverState extends State<HoverPopover>
     _portal.show();
     final reduced = motionReduced(context);
     _fade
-      ..duration = Duration(milliseconds: reduced ? 100 : 360)
-      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 140)
+      ..duration = Duration(milliseconds: reduced ? 100 : 220)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 120)
       ..forward();
     widget.onPopupChanged(true);
   }
@@ -244,8 +244,8 @@ class _AnchoredPanelState extends State<AnchoredPanel>
     if (widget.open == oldWidget.open) return;
     final reduced = motionReduced(context);
     _fade
-      ..duration = Duration(milliseconds: reduced ? 100 : 320)
-      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 150);
+      ..duration = Duration(milliseconds: reduced ? 100 : 240)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 130);
     if (widget.open) {
       // The transport builds this inside a LayoutBuilder, and the overlay
       // cannot change during layout.

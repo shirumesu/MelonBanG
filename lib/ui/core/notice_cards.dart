@@ -178,8 +178,8 @@ class _NoticeTileState extends State<_NoticeTile>
     super.didChangeDependencies();
     final reduced = motionReduced(context);
     controller
-      ..duration = Duration(milliseconds: reduced ? 100 : 440)
-      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 150);
+      ..duration = Duration(milliseconds: reduced ? 100 : 300)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 140);
     if (!started) {
       started = true;
       if (!widget.leaving) {

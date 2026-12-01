@@ -423,10 +423,10 @@ class NetworkProxy extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The server requests to [uri] go through, or null for a direct one: the
-  /// proxy setting's, except for a site learned to connect only direct.
+  /// The server requests to [uri] go through, or null for a direct one:
+  /// direct by default, and the configured proxy for a site learned to need it.
   ProxyServer? serverFor(Uri uri) =>
-      routes.sendsDirect(uri.host) ? null : configuredFor(uri);
+      routes.usesProxy(uri.host) ? configuredFor(uri) : null;
 
   /// The server the proxy setting names for [uri], whatever was learned.
   /// HTTPS and SOCKS5 proxies resolve through the local loopback HTTP bridge.
@@ -479,13 +479,15 @@ class NetworkProxy extends ChangeNotifier {
   String describe() {
     final systemLabel = system.https ?? system.http ?? system.socks;
     return switch (mode) {
-      ProxyMode.custom => custom == null ? '代理地址无效，暂时直接连接' : '经由 ${custom!}',
-      ProxyMode.system => !system.enabled ? '系统未设置代理，直接连接' : '经由 $systemLabel',
+      ProxyMode.custom =>
+        custom == null ? '代理地址无效，暂时直接连接' : '默认直连，连不上时经由 ${custom!}',
+      ProxyMode.system =>
+        !system.enabled ? '系统未设置代理，直接连接' : '默认直连，连不上时经由 $systemLabel',
       ProxyMode.auto => switch ((_autoRoute, _local)) {
         (AutoRoute.detecting, _) => '正在检测代理',
-        (AutoRoute.system, _) => '经由系统代理 $systemLabel',
+        (AutoRoute.system, _) => '默认直连，连不上时经由系统代理 $systemLabel',
         (AutoRoute.tun, _) => '检测到 TUN 模式，直接连接',
-        (AutoRoute.local, final server?) => '经由本机代理 $server',
+        (AutoRoute.local, final server?) => '默认直连，连不上时经由本机代理 $server',
         _ => '未检测到代理，直接连接',
       },
     };

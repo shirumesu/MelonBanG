@@ -53,24 +53,24 @@ abstract final class MotionCurves {
   static const Curve exit = Curves.easeOutCubic;
   static const Curve exitForward = Curves.easeInCubic;
   static const Curve panelSpring = SpringCurve(
-    stiffness: 560,
-    damping: 32.2,
-    durationSeconds: 0.36,
+    stiffness: 1050,
+    damping: 44.1,
+    durationSeconds: 0.26,
   );
   static const Curve previewSpring = SpringCurve(
-    stiffness: 600,
-    damping: 26,
-    durationSeconds: 0.54,
+    stiffness: 1100,
+    damping: 37.1,
+    durationSeconds: 0.34,
   );
   static const Curve previewActionSpring = SpringCurve(
-    stiffness: 640,
-    damping: 38,
-    durationSeconds: 0.36,
+    stiffness: 1200,
+    damping: 52,
+    durationSeconds: 0.24,
   );
   static const Curve toastSpring = SpringCurve(
-    stiffness: 600,
-    damping: 30,
-    durationSeconds: 0.44,
+    stiffness: 1100,
+    damping: 42,
+    durationSeconds: 0.30,
   );
 }
 
@@ -285,8 +285,8 @@ class _BackdropRecedeSurfaceState extends State<BackdropRecedeSurface>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 360),
-    reverseDuration: const Duration(milliseconds: 220),
+    duration: const Duration(milliseconds: 260),
+    reverseDuration: const Duration(milliseconds: 160),
   );
   late final _curve = CurvedAnimation(
     parent: _controller,
@@ -472,7 +472,7 @@ class MotionReveal extends StatefulWidget {
     required this.child,
     this.axis = Axis.vertical,
     this.alignment = Alignment.topLeft,
-    this.milliseconds = 280,
+    this.milliseconds = 240,
   });
 
   final bool visible;
@@ -1090,12 +1090,13 @@ class _MotionSelectionState<T> extends State<MotionSelection<T>> {
           if (rect != null)
             AnimatedPositioned.fromRect(
               rect: rect,
-              duration: _slide ? motionDuration(context, 280) : Duration.zero,
-              curve: Curves.easeOutCubic,
+              duration: _slide ? motionDuration(context, 240) : Duration.zero,
+              curve: MotionCurves.standard,
               child: IgnorePointer(
                 child: AnimatedOpacity(
                   opacity: widget.selected == null ? 0 : 1,
-                  duration: motionDuration(context, 160),
+                  duration: motionOpacityDuration(context, 140),
+                  curve: Curves.easeOut,
                   child: widget.highlight,
                 ),
               ),
@@ -1117,7 +1118,7 @@ class ExpandChevron extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedRotation(
     turns: open ? .5 : 0,
-    duration: motionDuration(context, open ? 280 : 200),
+    duration: motionDuration(context, open ? 240 : 180),
     curve: MotionCurves.standard,
     child: Icon(Icons.expand_more_rounded, size: size, color: color),
   );
@@ -1339,8 +1340,8 @@ class PreviewActionAppear extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (motionReduced(context)) return child;
-    const delay = 60;
-    const duration = 360;
+    const delay = 45;
+    const duration = 240;
     const total = delay + duration;
     const start = delay / total;
     return TweenAnimationBuilder<double>(
@@ -1471,11 +1472,11 @@ class _MelonDialogRoute<T> extends PopupRoute<T> {
 
   @override
   Duration get transitionDuration =>
-      Duration(milliseconds: style.reduced ? 100 : (style.preview ? 540 : 360));
+      Duration(milliseconds: style.reduced ? 100 : (style.preview ? 340 : 260));
 
   @override
   Duration get reverseTransitionDuration =>
-      Duration(milliseconds: style.reduced ? 100 : (style.preview ? 160 : 150));
+      Duration(milliseconds: style.reduced ? 100 : (style.preview ? 150 : 140));
 
   @override
   void install() {
@@ -1534,7 +1535,7 @@ class _MelonDialogRoute<T> extends PopupRoute<T> {
   Widget _panelTransition(Widget child, double t, bool reversing) {
     final opacity = reversing
         ? MotionCurves.exit.transform(t)
-        : Curves.easeOut.transform((t / 0.22).clamp(0.0, 1.0));
+        : Curves.easeOut.transform((t / 0.31).clamp(0.0, 1.0));
     final p = reversing
         ? MotionCurves.exit.transform(t)
         : MotionCurves.panelSpring.transform(t);
@@ -1557,7 +1558,7 @@ class _MelonDialogRoute<T> extends PopupRoute<T> {
   ) {
     final opacity = reversing
         ? MotionCurves.exit.transform(t)
-        : Curves.easeOut.transform((t / 0.20).clamp(0.0, 1.0));
+        : Curves.easeOut.transform((t / 0.26).clamp(0.0, 1.0));
     final p = reversing
         ? MotionCurves.exit.transform(t)
         : MotionCurves.previewSpring.transform(t);

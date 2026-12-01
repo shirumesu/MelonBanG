@@ -333,8 +333,8 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     _visible = visible;
     final reduced = motionReduced(context);
     _anim
-      ..duration = Duration(milliseconds: reduced ? 100 : 360)
-      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 140);
+      ..duration = Duration(milliseconds: reduced ? 100 : 230)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 120);
     if (visible) {
       suggestions.show();
       _anim.forward();

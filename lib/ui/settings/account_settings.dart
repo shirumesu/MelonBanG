@@ -378,8 +378,8 @@ class _ServiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedSize(
-      duration: motionDuration(context, 220),
-      curve: Curves.easeOutCubic,
+      duration: motionDuration(context, 240),
+      curve: MotionCurves.standard,
       alignment: Alignment.topCenter,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

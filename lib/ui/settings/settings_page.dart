@@ -114,8 +114,8 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => current = jumping = id);
     await Scrollable.ensureVisible(
       target,
-      duration: motionDuration(context, 260),
-      curve: Curves.easeOutCubic,
+      duration: motionDuration(context, 240),
+      curve: MotionCurves.standard,
     );
     if (!mounted) return;
     setState(() {

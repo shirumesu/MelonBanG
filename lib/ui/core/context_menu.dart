@@ -82,11 +82,11 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
 
   @override
   Duration get transitionDuration =>
-      Duration(milliseconds: reduced ? 100 : 360);
+      Duration(milliseconds: reduced ? 100 : 230);
 
   @override
   Duration get reverseTransitionDuration =>
-      Duration(milliseconds: reduced ? 100 : 140);
+      Duration(milliseconds: reduced ? 100 : 120);
 
   @override
   Widget buildPage(

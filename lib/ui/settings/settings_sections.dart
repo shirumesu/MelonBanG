@@ -144,7 +144,7 @@ class _AccentPicker extends StatelessWidget {
             radius: 20,
             child: AnimatedContainer(
               duration: motionDuration(context, 200),
-              curve: Curves.easeOutCubic,
+              curve: MotionCurves.standard,
               width: 30,
               height: 30,
               padding: const EdgeInsets.all(3),

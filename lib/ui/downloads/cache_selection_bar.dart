@@ -75,8 +75,8 @@ class _CacheSelectionBarState extends State<CacheSelectionBar>
   void _syncDurations() {
     final reduced = motionReduced(context);
     _controller
-      ..duration = Duration(milliseconds: reduced ? 100 : 310)
-      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 140);
+      ..duration = Duration(milliseconds: reduced ? 100 : 220)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 120);
   }
 
   @override
