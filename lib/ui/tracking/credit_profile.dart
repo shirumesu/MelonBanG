@@ -25,7 +25,7 @@ Future<void> showCreditProfile(
   required Credit credit,
   required bool character,
   required ValueChanged<Subject> onOpenSubject,
-}) => showMelonDialog<void>(
+}) => showMelonPreviewDialog<void>(
   context: context,
   builder: (context) => _CreditBrowser(
     catalog: catalog,
@@ -195,21 +195,35 @@ class _CreditBrowserState extends State<_CreditBrowser> {
 
   Widget _pageSwitcher(_Page current, Duration duration) => AnimatedSwitcher(
     duration: duration,
-    switchInCurve: Curves.easeOutCubic,
-    switchOutCurve: Curves.easeInCubic,
+    reverseDuration: motionOpacityDuration(context),
     layoutBuilder: (shown, leaving) =>
         Stack(alignment: Alignment.topLeft, children: [...leaving, ?shown]),
     transitionBuilder: (child, animation) {
       final incoming = child.key == ObjectKey(current);
-      final side = incoming == forward ? .06 : -.06;
-      return FadeTransition(
-        opacity: animation,
-        child: SlideTransition(
-          position: animation.drive(
-            Tween(begin: Offset(side, 0), end: Offset.zero),
-          ),
-          child: child,
-        ),
+      final reduced = motionReduced(context);
+      final side = incoming == forward ? 1.0 : -1.0;
+      return AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, child) {
+          final t = animation.value;
+          if (reduced) {
+            return Opacity(opacity: Curves.easeOut.transform(t), child: child);
+          }
+          final opacity = incoming
+              ? Curves.easeOut.transform((t / 0.67).clamp(0.0, 1.0))
+              : MotionCurves.exit.transform(t);
+          final p = incoming
+              ? MotionCurves.standard.transform(t)
+              : MotionCurves.exit.transform(t);
+          return Opacity(
+            opacity: opacity,
+            child: Transform.translate(
+              offset: Offset(16 * side * (1 - p), 0),
+              child: child,
+            ),
+          );
+        },
       );
     },
     child: _ProfileView(

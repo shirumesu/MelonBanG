@@ -64,8 +64,11 @@ class HoverPopoverState extends State<HoverPopover>
     _shown = this;
     setState(() => open = true);
     _portal.show();
-    _fade.duration = motionDuration(context, 140);
-    _fade.forward();
+    final reduced = motionReduced(context);
+    _fade
+      ..duration = Duration(milliseconds: reduced ? 100 : 360)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 140)
+      ..forward();
     widget.onPopupChanged(true);
   }
 
@@ -164,13 +167,29 @@ class HoverPopoverState extends State<HoverPopover>
             child: AnimatedBuilder(
               animation: _fade,
               builder: (context, child) {
-                final value = Curves.easeOutCubic.transform(_fade.value);
+                final reduced = motionReduced(context);
+                final frame = evaluateDirectional(
+                  _fade,
+                  direction: MotionDirection.up,
+                  spec: DirectionalSpec.menu,
+                  reduced: reduced,
+                );
+                final glass = OverlayGlass(
+                  borderRadius: widget.borderRadius,
+                  visibility: frame.opacity,
+                  child: child!,
+                );
+                if (reduced) return glass;
                 return Transform.translate(
-                  offset: Offset(0, 4 * (1 - value)),
-                  child: OverlayGlass(
-                    borderRadius: widget.borderRadius,
-                    visibility: value,
-                    child: child!,
+                  offset: frame.offset,
+                  child: Transform(
+                    alignment: Alignment.bottomCenter,
+                    transform: Matrix4.diagonal3Values(
+                      frame.scaleX,
+                      frame.scaleY,
+                      1,
+                    ),
+                    child: glass,
                   ),
                 );
               },
@@ -223,7 +242,10 @@ class _AnchoredPanelState extends State<AnchoredPanel>
   void didUpdateWidget(AnchoredPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.open == oldWidget.open) return;
-    _fade.duration = motionDuration(context);
+    final reduced = motionReduced(context);
+    _fade
+      ..duration = Duration(milliseconds: reduced ? 100 : 320)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 150);
     if (widget.open) {
       // The transport builds this inside a LayoutBuilder, and the overlay
       // cannot change during layout.
@@ -277,14 +299,22 @@ class _AnchoredPanelState extends State<AnchoredPanel>
       child: AnimatedBuilder(
         animation: _fade,
         builder: (context, _) {
-          final value = Curves.easeOutCubic.transform(_fade.value);
+          final reduced = motionReduced(context);
+          final frame = evaluateDirectional(
+            _fade,
+            direction: MotionDirection.up,
+            spec: DirectionalSpec.panel,
+            reduced: reduced,
+          );
           // The panel fades its own glass ([OverlayGlass.visibility]).
+          final body = SizedBox(width: 312, child: widget.panel(frame.opacity));
+          if (reduced) return body;
           return Transform.translate(
-            offset: Offset(0, 5 * (1 - value)),
-            child: Transform.scale(
-              scale: .98 + .02 * value,
+            offset: frame.offset,
+            child: Transform(
               alignment: Alignment.bottomCenter,
-              child: SizedBox(width: 312, child: widget.panel(value)),
+              transform: Matrix4.diagonal3Values(frame.scaleX, frame.scaleY, 1),
+              child: body,
             ),
           );
         },

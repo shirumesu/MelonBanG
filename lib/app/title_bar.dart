@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -152,7 +153,6 @@ class _RestartToUpdate extends StatelessWidget {
       visible: update.phase == UpdatePhase.ready,
       axis: Axis.horizontal,
       alignment: Alignment.centerRight,
-      milliseconds: 280,
       child: Tooltip(
         message: '新版本 ${update.readyVersion} 已下载',
         child: Padding(
@@ -260,9 +260,12 @@ class _CatalogueSearch extends StatefulWidget {
   State<_CatalogueSearch> createState() => _CatalogueSearchState();
 }
 
-class _CatalogueSearchState extends State<_CatalogueSearch> {
+class _CatalogueSearchState extends State<_CatalogueSearch>
+    with SingleTickerProviderStateMixin {
   final suggestions = OverlayPortalController();
   final anchor = LayerLink();
+  late final _anim = AnimationController(vsync: this);
+  bool _visible = false;
 
   String get typed => widget.controller.text.trim();
 
@@ -287,7 +290,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
   bool dismissed = false;
   late String _text = widget.controller.text;
 
-  bool get open => suggestions.isShowing;
+  bool get open => _visible;
 
   @override
   void initState() {
@@ -308,6 +311,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
 
   @override
   void dispose() {
+    _anim.dispose();
     widget.focusNode.removeListener(sync);
     widget.controller.removeListener(sync);
     super.dispose();
@@ -325,10 +329,21 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
       visible = focused && !dismissed && queries.isNotEmpty;
       if (!visible || highlight >= queries.length) highlight = -1;
     });
+    if (visible == _visible) return;
+    _visible = visible;
+    final reduced = motionReduced(context);
+    _anim
+      ..duration = Duration(milliseconds: reduced ? 100 : 360)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 140);
     if (visible) {
       suggestions.show();
+      _anim.forward();
     } else {
-      suggestions.hide();
+      unawaited(
+        _anim.reverse().whenComplete(() {
+          if (mounted && !_visible) suggestions.hide();
+        }),
+      );
     }
   }
 
@@ -425,13 +440,17 @@ class _CatalogueSearchState extends State<_CatalogueSearch> {
             offset: const Offset(0, 6),
             child: Align(
               alignment: Alignment.topLeft,
-              child: TextFieldTapRegion(
-                child: MotionAppear(
-                  offset: -4,
-                  milliseconds: 180,
-                  child: _SuggestionPanel(
-                    width: constraints.maxWidth,
-                    children: _suggestionRows(),
+              child: IgnorePointer(
+                ignoring: !_visible,
+                child: TextFieldTapRegion(
+                  child: DirectionalEntrance(
+                    animation: _anim,
+                    direction: MotionDirection.down,
+                    alignment: Alignment.topCenter,
+                    child: _SuggestionPanel(
+                      width: constraints.maxWidth,
+                      children: _suggestionRows(),
+                    ),
                   ),
                 ),
               ),

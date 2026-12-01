@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -613,7 +612,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       key: ValueKey(entry.id),
       index: i,
       enter: arriving.containsKey(entry.id),
-      delay: math.min(arriving[entry.id] ?? 0, 8) * 35,
+      delay: motionStaggerDelay(arriving[entry.id] ?? 0),
       child: LayoutBuilder(
         builder: (context, constraints) => Material(
           color: scheme.surface,

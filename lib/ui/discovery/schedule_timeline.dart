@@ -740,25 +740,18 @@ class _FoldedShows extends StatelessWidget {
                   ),
                 ],
               ),
-              AnimatedSize(
-                duration: motionDuration(context, 220),
-                curve: Curves.easeOutCubic,
+              MotionReveal(
+                visible: open,
                 alignment: Alignment.topCenter,
-                child: !open
-                    ? const SizedBox(width: double.infinity)
-                    : Padding(
-                        padding: const EdgeInsets.only(top: Gap.md),
-                        child: Column(
-                          children: [
-                            for (final (slot, fold) in folded)
-                              _FoldedRow(
-                                slot: slot,
-                                fold: fold,
-                                onOpen: onOpen,
-                              ),
-                          ],
-                        ),
-                      ),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: Gap.md),
+                  child: Column(
+                    children: [
+                      for (final (slot, fold) in folded)
+                        _FoldedRow(slot: slot, fold: fold, onOpen: onOpen),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),

@@ -610,6 +610,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
           key: ValueKey(id),
           index: index,
           enter: arriving.contains(id),
+          delay: motionStaggerDelay(index),
           child: Padding(
             padding: const EdgeInsets.only(bottom: Gap.md),
             child: _entry(context, snapshot, entries[index]),

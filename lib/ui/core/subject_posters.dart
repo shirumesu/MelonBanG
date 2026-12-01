@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -240,15 +238,15 @@ class _PosterMotionState extends State<_PosterMotion>
   }
 
   void _enter() {
-    _from = const Offset(0, 10);
+    _from = const Offset(0, 8);
     _fade = true;
     if (widget.duration == Duration.zero) return _run(Duration.zero, _curve);
     // Rows further down start a little later.
-    final delay = math.min(widget.index ~/ widget.columns, 4) * 25;
-    final total = 180 + delay;
+    final delay = motionStaggerDelay(widget.index ~/ widget.columns, cap: 4);
+    final total = 240 + delay;
     _run(
       Duration(milliseconds: total),
-      Interval(delay / total, 1, curve: Curves.easeOut),
+      Interval(delay / total, 1, curve: MotionCurves.standard),
     );
   }
 
@@ -272,10 +270,13 @@ class _PosterMotionState extends State<_PosterMotion>
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _controller,
     child: widget.child,
-    builder: (context, child) => Opacity(
-      opacity: _fade ? _curve.transform(_controller.value) : 1,
-      child: Transform.translate(offset: _offset, child: child),
-    ),
+    builder: (context, child) {
+      final p = _curve.transform(_controller.value);
+      return Opacity(
+        opacity: _fade ? (p / 0.58).clamp(0.0, 1.0) : 1,
+        child: Transform.translate(offset: _offset, child: child),
+      );
+    },
   );
 }
 
@@ -519,6 +520,7 @@ class _UpdateRingState extends State<UpdateRing>
   void _play() {
     if (!_pending || !(_shownPage?.value.enabled ?? false)) return;
     _pending = false;
+    if (motionReduced(context)) return;
     if (_shown.add((widget.mark, widget.id))) _controller.forward(from: 0);
   }
 

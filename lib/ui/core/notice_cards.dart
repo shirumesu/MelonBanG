@@ -163,11 +163,6 @@ class _NoticeTile extends StatefulWidget {
 class _NoticeTileState extends State<_NoticeTile>
     with TickerProviderStateMixin {
   late final controller = AnimationController(vsync: this);
-  late final curve = CurvedAnimation(
-    parent: controller,
-    curve: Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
-  );
 
   /// The share of its time the card has left, run down while it runs. It
   /// stands for the time itself, so reduced motion does not hurry it.
@@ -181,9 +176,10 @@ class _NoticeTileState extends State<_NoticeTile>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final reduced = motionReduced(context);
     controller
-      ..duration = motionDuration(context, 240)
-      ..reverseDuration = motionDuration(context);
+      ..duration = Duration(milliseconds: reduced ? 100 : 440)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 150);
     if (!started) {
       started = true;
       if (!widget.leaving) {
@@ -226,7 +222,6 @@ class _NoticeTileState extends State<_NoticeTile>
 
   @override
   void dispose() {
-    curve.dispose();
     controller.dispose();
     countdown.dispose();
     super.dispose();
@@ -235,36 +230,60 @@ class _NoticeTileState extends State<_NoticeTile>
   @override
   Widget build(BuildContext context) {
     final notice = widget.entry.notice;
-    return SizeTransition(
-      sizeFactor: curve,
-      alignment: AlignmentDirectional.topStart,
-      child: FadeTransition(
-        opacity: curve,
-        child: SlideTransition(
-          position: Tween(
-            begin: const Offset(.12, 0),
-            end: Offset.zero,
-          ).animate(curve),
-          child: Padding(
-            padding: const EdgeInsets.only(top: Gap.sm),
-            child: MouseRegion(
-              onEnter: (_) => widget.onHold(true),
-              onExit: (_) => widget.onHold(false),
-              child: NoticeCard(
-                title: notice.title,
-                detail: notice.detail,
-                tone: notice.tone,
-                actions: notice.actions,
-                onOpen: notice.onOpen,
-                onClose: widget.onClose,
-                // A card waiting on a decision has no time to run down.
-                remaining: notice.sticky ? null : countdown,
-                glass: widget.glass,
+    final reduced = motionReduced(context);
+    final card = Padding(
+      padding: const EdgeInsets.only(top: Gap.sm),
+      child: MouseRegion(
+        onEnter: (_) => widget.onHold(true),
+        onExit: (_) => widget.onHold(false),
+        child: NoticeCard(
+          title: notice.title,
+          detail: notice.detail,
+          tone: notice.tone,
+          actions: notice.actions,
+          onOpen: notice.onOpen,
+          onClose: widget.onClose,
+          // A card waiting on a decision has no time to run down.
+          remaining: notice.sticky ? null : countdown,
+          glass: widget.glass,
+        ),
+      ),
+    );
+    return AnimatedBuilder(
+      animation: controller,
+      child: card,
+      builder: (context, child) {
+        final t = controller.value.clamp(0.0, 1.0);
+        if (reduced) {
+          return Opacity(opacity: Curves.easeOut.transform(t), child: child);
+        }
+        final reversing =
+            controller.status == AnimationStatus.reverse ||
+            controller.status == AnimationStatus.dismissed;
+        final opacity = reversing
+            ? MotionCurves.exit.transform(t)
+            : Curves.easeOut.transform((t / 0.36).clamp(0.0, 1.0));
+        final p = reversing
+            ? MotionCurves.exit.transform(t)
+            : MotionCurves.toastSpring.transform(t);
+        final heightFactor = p.clamp(0.0, 1.08);
+        final scale = 0.96 + 0.04 * p;
+        return Align(
+          alignment: AlignmentDirectional.topStart,
+          heightFactor: heightFactor,
+          child: Opacity(
+            opacity: opacity,
+            child: Transform.translate(
+              offset: Offset(12 * (1 - p), 0),
+              child: Transform.scale(
+                scale: scale,
+                alignment: Alignment.centerRight,
+                child: child,
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

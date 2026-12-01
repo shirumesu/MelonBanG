@@ -118,15 +118,20 @@ class PausedPlayButton extends StatelessWidget {
               !failed &&
               !playback.frameStepping &&
               !menuOpen;
+          final reduced = motionReduced(context);
           return Center(
             child: IgnorePointer(
               ignoring: !paused,
               child: AnimatedOpacity(
                 opacity: paused ? 1 : 0,
-                duration: motionDuration(context, 150),
+                duration: motionOpacityDuration(context, paused ? 100 : 120),
+                curve: paused ? Curves.easeOut : MotionCurves.exitForward,
                 child: AnimatedScale(
-                  scale: paused ? 1 : .85,
-                  duration: motionDuration(context, 150),
+                  scale: paused || reduced ? 1 : .88,
+                  duration: motionDuration(context, paused ? 200 : 140),
+                  curve: paused
+                      ? MotionCurves.standard
+                      : MotionCurves.exitForward,
                   child: Material(
                     color: Colors.black45,
                     shape: const CircleBorder(),
@@ -173,13 +178,14 @@ class PlayerFeedbackToast extends StatelessWidget {
       // is not painted, so no blur runs under the video.
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: visible ? 1 : 0),
-        duration: motionDuration(context, visible ? 150 : 200),
+        duration: motionOpacityDuration(context, visible ? 120 : 160),
+        curve: visible ? Curves.easeOut : MotionCurves.exitForward,
         builder: (context, visibility, child) => Offstage(
           offstage: visibility == 0 && !visible,
           child: AnimatedScale(
-            scale: visible ? 1 : .94,
-            duration: motionDuration(context, 220),
-            curve: Curves.easeOutCubic,
+            scale: visible || motionReduced(context) ? 1 : .94,
+            duration: motionDuration(context, visible ? 220 : 140),
+            curve: visible ? MotionCurves.standard : MotionCurves.exitForward,
             child: OverlayGlass(visibility: visibility, child: child!),
           ),
         ),
@@ -232,29 +238,37 @@ class PlayerTitleBar extends StatelessWidget {
   final Episode? episode;
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: AnimatedOpacity(
-      opacity: visible ? 1 : 0,
-      duration: motionDuration(context),
-      curve: Curves.easeOutCubic,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(
-          pageGutter,
-          Gap.lg,
-          pageGutter,
-          Gap.xxl,
-        ),
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [overlayScrim, Colors.transparent],
+  Widget build(BuildContext context) {
+    final reduced = motionReduced(context);
+    return IgnorePointer(
+      child: AnimatedSlide(
+        offset: visible || reduced ? Offset.zero : const Offset(0, -.06),
+        duration: motionDuration(context, visible ? 200 : 140),
+        curve: visible ? MotionCurves.standard : MotionCurves.exitForward,
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: motionOpacityDuration(context, 140),
+          curve: visible ? Curves.easeOut : MotionCurves.exitForward,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(
+              pageGutter,
+              Gap.lg,
+              pageGutter,
+              Gap.xxl,
+            ),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [overlayScrim, Colors.transparent],
+              ),
+            ),
+            child: _Title(title: title, episode: episode),
           ),
         ),
-        child: _Title(title: title, episode: episode),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Title extends StatelessWidget {

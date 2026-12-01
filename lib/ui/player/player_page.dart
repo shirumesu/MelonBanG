@@ -1167,15 +1167,22 @@ class PlayerPageState extends State<PlayerPage>
     ),
   );
 
-  Widget controlsLayer(BuildContext context, BoxConstraints constraints) =>
-      ExcludeFocus(
-        excluding: !controlsShown,
-        child: IgnorePointer(
-          ignoring: !controlsShown,
+  Widget controlsLayer(BuildContext context, BoxConstraints constraints) {
+    final reduced = motionReduced(context);
+    return ExcludeFocus(
+      excluding: !controlsShown,
+      child: IgnorePointer(
+        ignoring: !controlsShown,
+        child: AnimatedSlide(
+          offset: controlsShown || reduced ? Offset.zero : const Offset(0, .06),
+          duration: motionDuration(context, controlsShown ? 200 : 140),
+          curve: controlsShown
+              ? MotionCurves.standard
+              : MotionCurves.exitForward,
           child: AnimatedOpacity(
             opacity: controlsShown ? 1 : 0,
-            duration: motionDuration(context),
-            curve: Curves.easeOutCubic,
+            duration: motionOpacityDuration(context, 140),
+            curve: controlsShown ? Curves.easeOut : MotionCurves.exitForward,
             child: MouseRegion(
               onEnter: (_) => hoverControls(hovered: true),
               onExit: (_) => hoverControls(hovered: false),
@@ -1190,7 +1197,9 @@ class PlayerPageState extends State<PlayerPage>
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 
   Widget playerControls(BoxConstraints constraints) => PlayerControls(
     playback: playback,
@@ -1413,65 +1422,173 @@ bool get _modifierHeld {
 }
 
 /// The side panel folding out from the video's right edge.
-class _FoldOut extends StatelessWidget {
+class _FoldOut extends StatefulWidget {
   const _FoldOut({required this.open, required this.child});
   final bool open;
   final Widget child;
 
   @override
+  State<_FoldOut> createState() => _FoldOutState();
+}
+
+class _FoldOutState extends State<_FoldOut>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    value: widget.open ? 1 : 0,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncDurations();
+  }
+
+  @override
+  void didUpdateWidget(_FoldOut oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncDurations();
+    if (widget.open == oldWidget.open) return;
+    if (widget.open) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  void _syncDurations() {
+    _controller
+      ..duration = motionDuration(context, 240)
+      ..reverseDuration = motionDuration(context, 160);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ExcludeFocus(
-    excluding: !open,
+    excluding: !widget.open,
     child: IgnorePointer(
-      ignoring: !open,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: open ? 1 : 0),
-        duration: motionDuration(context, 220),
-        curve: Curves.easeOutCubic,
-        builder: (_, value, child) => Offstage(
-          offstage: value == 0,
-          child: ClipRect(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              widthFactor: value,
-              child: child,
+      ignoring: !widget.open,
+      child: AnimatedBuilder(
+        animation: _controller,
+        child: widget.child,
+        builder: (_, child) {
+          final t = _controller.value;
+          final reversing =
+              _controller.status == AnimationStatus.reverse ||
+              _controller.status == AnimationStatus.dismissed;
+          final factor = reversing
+              ? MotionCurves.exit.transform(t)
+              : MotionCurves.standard.transform(t);
+          return Offstage(
+            offstage: factor == 0,
+            child: ClipRect(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: factor,
+                child: child,
+              ),
             ),
-          ),
-        ),
-        child: child,
+          );
+        },
       ),
     ),
   );
 }
 
 /// The resource sheet rising and fading in over the video.
-class _RiseIn extends StatelessWidget {
+class _RiseIn extends StatefulWidget {
   const _RiseIn({required this.open, required this.child});
   final bool open;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ExcludeFocus(
-    excluding: !open,
-    child: IgnorePointer(
-      ignoring: !open,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: open ? 1 : 0),
-        duration: motionDuration(context, 220),
-        curve: Curves.easeOutCubic,
-        builder: (_, value, child) => Offstage(
-          offstage: value == 0,
-          child: Opacity(
-            opacity: value,
-            child: Transform.translate(
-              offset: Offset(0, 32 * (1 - value)),
-              child: child,
-            ),
-          ),
-        ),
-        child: child,
-      ),
-    ),
+  State<_RiseIn> createState() => _RiseInState();
+}
+
+class _RiseInState extends State<_RiseIn> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    value: widget.open ? 1 : 0,
   );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncDurations();
+  }
+
+  @override
+  void didUpdateWidget(_RiseIn oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncDurations();
+    if (widget.open == oldWidget.open) return;
+    if (widget.open) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  void _syncDurations() {
+    final reduced = motionReduced(context);
+    _controller
+      ..duration = Duration(milliseconds: reduced ? 100 : 240)
+      ..reverseDuration = Duration(milliseconds: reduced ? 100 : 160);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = motionReduced(context);
+    return ExcludeFocus(
+      excluding: !widget.open,
+      child: IgnorePointer(
+        ignoring: !widget.open,
+        child: AnimatedBuilder(
+          animation: _controller,
+          child: widget.child,
+          builder: (_, child) {
+            final t = _controller.value;
+            if (t == 0 && !widget.open) {
+              return Offstage(child: child);
+            }
+            if (reduced) {
+              return Opacity(
+                opacity: Curves.easeOut.transform(t),
+                child: child,
+              );
+            }
+            final reversing =
+                _controller.status == AnimationStatus.reverse ||
+                _controller.status == AnimationStatus.dismissed;
+            final opacity = reversing
+                ? MotionCurves.exit.transform(t)
+                : Curves.easeOut.transform((t / 0.62).clamp(0.0, 1.0));
+            final p = reversing
+                ? MotionCurves.exit.transform(t)
+                : MotionCurves.standard.transform(t);
+            return Opacity(
+              opacity: opacity,
+              child: Transform.translate(
+                offset: Offset(0, 24 * (1 - p)),
+                child: child,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 /// Sits on the video's edge beside the side panel, so folding or unfolding

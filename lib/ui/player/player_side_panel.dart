@@ -70,6 +70,16 @@ class PlayerSidePanel extends StatefulWidget {
 }
 
 class _PlayerSidePanelState extends State<PlayerSidePanel> {
+  int _tabDirection = 1;
+
+  @override
+  void didUpdateWidget(PlayerSidePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tab != oldWidget.tab) {
+      _tabDirection = widget.tab.index > oldWidget.tab.index ? 1 : -1;
+    }
+  }
+
   Episode? get current => switch ((widget.subject, widget.session)) {
     (final subject?, PlaybackSession(:final episodeId?)) => subject.episode(
       episodeId,
@@ -118,11 +128,9 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
               ),
             ),
           Expanded(
-            child: MotionSwap(
+            child: MotionDirectionalSwitch(
               value: tab,
-              scale: 1,
-              milliseconds: 200,
-              alignment: Alignment.topCenter,
+              direction: _tabDirection,
               child: SizedBox.expand(child: _pane(tab, episode)),
             ),
           ),

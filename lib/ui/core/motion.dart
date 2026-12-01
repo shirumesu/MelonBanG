@@ -1,16 +1,354 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'pointer_lamp.dart';
 import 'theme.dart';
 
+bool motionReduced(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context);
+
 Duration motionDuration(BuildContext context, [int milliseconds = 180]) =>
-    MediaQuery.disableAnimationsOf(context)
+    motionReduced(context)
     ? Duration.zero
     : Duration(milliseconds: milliseconds);
+
+Duration motionOpacityDuration(
+  BuildContext context, [
+  int milliseconds = 120,
+]) => Duration(milliseconds: motionReduced(context) ? 100 : milliseconds);
+
+int motionStaggerDelay(int index, {int step = 30, int cap = 8}) =>
+    math.min(index, cap) * step;
+
+class SpringCurve extends Curve {
+  const SpringCurve({
+    required this.stiffness,
+    required this.damping,
+    required this.durationSeconds,
+  });
+  final double stiffness;
+  final double damping;
+  final double durationSeconds;
+
+  @override
+  double transformInternal(double t) => SpringSimulation(
+    SpringDescription(mass: 1, stiffness: stiffness, damping: damping),
+    0,
+    1,
+    0,
+  ).x(t * durationSeconds);
+}
+
+abstract final class MotionCurves {
+  static const Curve standard = Cubic(0.22, 1, 0.36, 1);
+  static const Curve menuBounce = Cubic(0.2, 1.45, 0.35, 1);
+  static const Curve gentleBounce = Cubic(0.2, 1.22, 0.35, 1);
+  static const Curve backdrop = Cubic(0.2, 0.9, 0.1, 1);
+  static const Curve exit = Curves.easeOutCubic;
+  static const Curve exitForward = Curves.easeInCubic;
+  static const Curve panelSpring = SpringCurve(
+    stiffness: 560,
+    damping: 32.2,
+    durationSeconds: 0.36,
+  );
+  static const Curve previewSpring = SpringCurve(
+    stiffness: 600,
+    damping: 26,
+    durationSeconds: 0.54,
+  );
+  static const Curve previewActionSpring = SpringCurve(
+    stiffness: 640,
+    damping: 38,
+    durationSeconds: 0.36,
+  );
+  static const Curve toastSpring = SpringCurve(
+    stiffness: 600,
+    damping: 30,
+    durationSeconds: 0.44,
+  );
+}
+
+enum MotionDirection { down, up, right, left }
+
+class DirectionalSpec {
+  const DirectionalSpec({
+    this.axisSquash = 0.86,
+    this.crossSquash = 0.96,
+    this.offset = 6,
+    this.curve = MotionCurves.menuBounce,
+    this.opacityShare = 0.48,
+  });
+  final double axisSquash;
+  final double crossSquash;
+  final double offset;
+  final Curve curve;
+  final double opacityShare;
+
+  static const menu = DirectionalSpec();
+  static const submenu = DirectionalSpec(
+    axisSquash: 0.88,
+    crossSquash: 0.98,
+    offset: 8,
+  );
+  static const panel = DirectionalSpec(
+    axisSquash: 0.90,
+    crossSquash: 0.97,
+    offset: 6,
+    curve: MotionCurves.gentleBounce,
+  );
+  static const tooltip = DirectionalSpec(
+    axisSquash: 0.97,
+    crossSquash: 0.97,
+    offset: 4,
+    curve: MotionCurves.standard,
+    opacityShare: 0.71,
+  );
+}
+
+typedef DirectionalFrame = ({
+  double opacity,
+  Offset offset,
+  double scaleX,
+  double scaleY,
+});
+
+DirectionalFrame evaluateDirectional(
+  Animation<double> animation, {
+  required MotionDirection direction,
+  required DirectionalSpec spec,
+  required bool reduced,
+}) {
+  final t = animation.value.clamp(0.0, 1.0);
+  final reversing =
+      animation.status == AnimationStatus.reverse ||
+      animation.status == AnimationStatus.dismissed;
+  if (reduced) {
+    return (
+      opacity: Curves.easeOut.transform(t),
+      offset: Offset.zero,
+      scaleX: 1,
+      scaleY: 1,
+    );
+  }
+  final opacity = reversing
+      ? MotionCurves.exit.transform(t)
+      : Curves.easeOut.transform((t / spec.opacityShare).clamp(0.0, 1.0));
+  final p = reversing
+      ? MotionCurves.exit.transform(t)
+      : spec.curve.transform(t);
+  final axisScale = spec.axisSquash + (1 - spec.axisSquash) * p;
+  final crossScale = spec.crossSquash + (1 - spec.crossSquash) * p;
+  final shift = spec.offset * (1 - p);
+  return switch (direction) {
+    MotionDirection.down => (
+      opacity: opacity,
+      offset: Offset(0, -shift),
+      scaleX: crossScale,
+      scaleY: axisScale,
+    ),
+    MotionDirection.up => (
+      opacity: opacity,
+      offset: Offset(0, shift),
+      scaleX: crossScale,
+      scaleY: axisScale,
+    ),
+    MotionDirection.right => (
+      opacity: opacity,
+      offset: Offset(-shift, 0),
+      scaleX: axisScale,
+      scaleY: crossScale,
+    ),
+    MotionDirection.left => (
+      opacity: opacity,
+      offset: Offset(shift, 0),
+      scaleX: axisScale,
+      scaleY: crossScale,
+    ),
+  };
+}
+
+class DirectionalEntrance extends StatelessWidget {
+  const DirectionalEntrance({
+    super.key,
+    required this.animation,
+    required this.direction,
+    required this.alignment,
+    this.spec = DirectionalSpec.menu,
+    required this.child,
+  });
+  final Animation<double> animation;
+  final MotionDirection direction;
+  final Alignment alignment;
+  final DirectionalSpec spec;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = motionReduced(context);
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final frame = evaluateDirectional(
+          animation,
+          direction: direction,
+          spec: spec,
+          reduced: reduced,
+        );
+        if (reduced) return Opacity(opacity: frame.opacity, child: child);
+        return Opacity(
+          opacity: frame.opacity,
+          child: Transform.translate(
+            offset: frame.offset,
+            child: Transform(
+              alignment: alignment,
+              transform: Matrix4.diagonal3Values(frame.scaleX, frame.scaleY, 1),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class BackdropRecedeController extends ChangeNotifier {
+  int _depth = 0;
+
+  bool get active => _depth > 0;
+
+  void push() {
+    _depth++;
+    if (_depth == 1) notifyListeners();
+  }
+
+  void pop() {
+    if (_depth == 0) return;
+    _depth--;
+    if (_depth == 0) notifyListeners();
+  }
+}
+
+class BackdropRecedeScope extends StatefulWidget {
+  const BackdropRecedeScope({super.key, required this.child});
+  final Widget child;
+
+  static BackdropRecedeController? maybeOf(BuildContext context) => context
+      .getInheritedWidgetOfExactType<_BackdropRecedeInherited>()
+      ?.controller;
+
+  @override
+  State<BackdropRecedeScope> createState() => _BackdropRecedeScopeState();
+}
+
+class _BackdropRecedeScopeState extends State<BackdropRecedeScope> {
+  final _controller = BackdropRecedeController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _BackdropRecedeInherited(controller: _controller, child: widget.child);
+}
+
+class _BackdropRecedeInherited extends InheritedWidget {
+  const _BackdropRecedeInherited({
+    required this.controller,
+    required super.child,
+  });
+  final BackdropRecedeController controller;
+
+  @override
+  bool updateShouldNotify(_BackdropRecedeInherited old) =>
+      old.controller != controller;
+}
+
+class BackdropRecedeSurface extends StatefulWidget {
+  const BackdropRecedeSurface({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<BackdropRecedeSurface> createState() => _BackdropRecedeSurfaceState();
+}
+
+class _BackdropRecedeSurfaceState extends State<BackdropRecedeSurface>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+    reverseDuration: const Duration(milliseconds: 220),
+  );
+  late final _curve = CurvedAnimation(
+    parent: _controller,
+    curve: MotionCurves.backdrop,
+    reverseCurve: MotionCurves.exit,
+  );
+  BackdropRecedeController? _recede;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = BackdropRecedeScope.maybeOf(context);
+    if (next != _recede) {
+      _recede?.removeListener(_sync);
+      _recede = next?..addListener(_sync);
+      _sync();
+    } else if (motionReduced(context) && _controller.value != 0) {
+      _controller.value = 0;
+    }
+  }
+
+  void _sync() {
+    if (!mounted) return;
+    if (motionReduced(context)) {
+      _controller.value = 0;
+      return;
+    }
+    if (_recede?.active ?? false) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _recede?.removeListener(_sync);
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _curve,
+    child: widget.child,
+    builder: (context, child) {
+      final v = _curve.value;
+      if (v <= 0) return child!;
+      return ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Transform.scale(
+          scale: 1 - 0.05 * v,
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 4 * v, sigmaY: 4 * v),
+            child: child,
+          ),
+        ),
+      );
+    },
+  );
+}
 
 /// How long a wait goes unmarked, so a quick answer shows no loader.
 const busyDelay = Duration(milliseconds: 300);
@@ -127,14 +465,14 @@ class BusyIndicator extends StatelessWidget {
 
 /// Unfolds its child along [axis] while fading it in; folded away, the child
 /// leaves the tree.
-class MotionReveal extends StatelessWidget {
+class MotionReveal extends StatefulWidget {
   const MotionReveal({
     super.key,
     required this.visible,
     required this.child,
     this.axis = Axis.vertical,
     this.alignment = Alignment.topLeft,
-    this.milliseconds = 220,
+    this.milliseconds = 280,
   });
 
   final bool visible;
@@ -144,38 +482,121 @@ class MotionReveal extends StatelessWidget {
   final int milliseconds;
 
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: visible ? 1 : 0, end: visible ? 1 : 0),
-    duration: motionDuration(context, milliseconds),
-    curve: Curves.easeInOutCubic,
-    child: IgnorePointer(
-      ignoring: !visible,
+  State<MotionReveal> createState() => _MotionRevealState();
+}
+
+class _MotionRevealState extends State<MotionReveal>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    value: widget.visible ? 1 : 0,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncDurations();
+  }
+
+  @override
+  void didUpdateWidget(MotionReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncDurations();
+    if (widget.visible == oldWidget.visible) return;
+    if (widget.visible) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  void _syncDurations() {
+    final reduced = motionReduced(context);
+    _controller.duration = Duration(
+      milliseconds: reduced ? 100 : widget.milliseconds,
+    );
+    _controller.reverseDuration = Duration(
+      milliseconds: reduced ? 100 : (widget.milliseconds * 0.72).round(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = motionReduced(context);
+    final hidden = IgnorePointer(
+      ignoring: !widget.visible,
       child: ExcludeFocus(
-        excluding: !visible,
-        child: ExcludeSemantics(excluding: !visible, child: child),
+        excluding: !widget.visible,
+        child: ExcludeSemantics(
+          excluding: !widget.visible,
+          child: widget.child,
+        ),
       ),
-    ),
-    builder: (context, value, child) => value == 0 && !visible
-        ? const SizedBox.shrink()
+    );
+    return AnimatedBuilder(
+      animation: _controller,
+      child: hidden,
+      builder: (context, child) {
+        final t = _controller.value;
+        if (t == 0 && !widget.visible) return const SizedBox.shrink();
+        if (reduced) {
+          return Opacity(
+            opacity: Curves.easeOut.transform(t),
+            child: widget.visible ? child : const SizedBox.shrink(),
+          );
+        }
+        final reversing =
+            _controller.status == AnimationStatus.reverse ||
+            _controller.status == AnimationStatus.dismissed;
+        final sizeFactor = reversing
+            ? MotionCurves.exit.transform(t)
+            : MotionCurves.standard.transform(t);
+        final contentT = reversing
+            ? Curves.easeOut.transform(((t - 0.35) / 0.65).clamp(0.0, 1.0))
+            : MotionCurves.standard.transform(
+                ((t - 0.14) / 0.62).clamp(0.0, 1.0),
+              );
+        final opacity = reversing
+            ? contentT
+            : Curves.easeOut.transform(((t - 0.14) / 0.50).clamp(0.0, 1.0));
+        final shift = 6 * (1 - contentT);
+        final offset = widget.axis == Axis.vertical
+            ? Offset(0, -shift)
+            : Offset(
+                widget.alignment == Alignment.centerRight ? shift : -shift,
+                0,
+              );
         // Clipped only while unfolding: settled, a child may paint past its
         // box, as a progress ring's stroke does by half its width.
-        : ClipRect(
-            clipBehavior: value < 1 ? Clip.hardEdge : Clip.none,
-            child: Align(
-              alignment: alignment,
-              widthFactor: axis == Axis.horizontal ? value : null,
-              heightFactor: axis == Axis.vertical ? value : null,
-              child: Opacity(opacity: value, child: child),
+        return ClipRect(
+          clipBehavior: sizeFactor < 1 ? Clip.hardEdge : Clip.none,
+          child: Align(
+            alignment: widget.alignment,
+            widthFactor: widget.axis == Axis.horizontal ? sizeFactor : null,
+            heightFactor: widget.axis == Axis.vertical ? sizeFactor : null,
+            child: Opacity(
+              opacity: opacity,
+              child: Transform.translate(offset: offset, child: child),
             ),
           ),
-  );
+        );
+      },
+    );
+  }
 }
 
 /// A page arriving: it brightens from 40% and rises 4 pixels, on the
 /// compositor alone.
 class PageEntrance extends StatefulWidget {
-  const PageEntrance({super.key, required this.child});
+  const PageEntrance({super.key, required this.child, this.direction = 0});
   final Widget child;
+  final int direction;
 
   @override
   State<PageEntrance> createState() => _PageEntranceState();
@@ -184,38 +605,46 @@ class PageEntrance extends StatefulWidget {
 class _PageEntranceState extends State<PageEntrance>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(vsync: this);
-  late final _curve = CurvedAnimation(
-    parent: _controller,
-    curve: Curves.easeOut,
-  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_controller.isAnimating || _controller.isCompleted) return;
-    _controller.duration = motionDuration(context);
+    _controller.duration = motionReduced(context)
+        ? const Duration(milliseconds: 100)
+        : const Duration(milliseconds: 240);
     _controller.forward();
   }
 
   @override
   void dispose() {
-    _curve.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: _curve.drive(Tween(begin: .4, end: 1)),
-    child: AnimatedBuilder(
-      animation: _curve,
+  Widget build(BuildContext context) {
+    final reduced = motionReduced(context);
+    return AnimatedBuilder(
+      animation: _controller,
       child: widget.child,
-      builder: (context, child) => Transform.translate(
-        offset: Offset(0, 4 * (1 - _curve.value)),
-        child: child,
-      ),
-    ),
-  );
+      builder: (context, child) {
+        final t = _controller.value;
+        if (reduced) {
+          return Opacity(opacity: Curves.easeOut.transform(t), child: child);
+        }
+        final opacity = Curves.easeOut.transform((t / 0.67).clamp(0.0, 1.0));
+        final p = MotionCurves.standard.transform(t);
+        final offset = widget.direction == 0
+            ? Offset(0, 8 * (1 - p))
+            : Offset(8 * widget.direction * (1 - p), 0);
+        return Opacity(
+          opacity: opacity,
+          child: Transform.translate(offset: offset, child: child),
+        );
+      },
+    );
+  }
 }
 
 /// Fades its child in once, rising [offset] pixels into place, when it is
@@ -226,30 +655,47 @@ class MotionAppear extends StatelessWidget {
     super.key,
     required this.child,
     this.offset = 6,
-    this.milliseconds = 220,
+    this.horizontalOffset = 0,
+    this.milliseconds = 240,
     this.delay = 0,
   });
   final Widget child;
   final double offset;
+  final double horizontalOffset;
   final int milliseconds;
   final int delay;
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
+    if (motionReduced(context)) {
+      return TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.easeOut,
+        child: child,
+        builder: (_, value, child) => Opacity(opacity: value, child: child),
+      );
+    }
     final total = milliseconds + delay;
+    final start = delay / total;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: Duration(milliseconds: total),
-      curve: Interval(delay / total, 1, curve: Curves.easeOutCubic),
       child: child,
-      builder: (context, value, child) => Opacity(
-        opacity: value,
-        child: Transform.translate(
-          offset: Offset(0, offset * (1 - value)),
-          child: child,
-        ),
-      ),
+      builder: (context, raw, child) {
+        final local = ((raw - start) / (1 - start)).clamp(0.0, 1.0);
+        final move = MotionCurves.standard.transform(local);
+        final opacity = Curves.easeOut.transform(
+          (local / 0.55).clamp(0.0, 1.0),
+        );
+        return Opacity(
+          opacity: opacity,
+          child: Transform.translate(
+            offset: Offset(horizontalOffset * (1 - move), offset * (1 - move)),
+            child: child,
+          ),
+        );
+      },
     );
   }
 }
@@ -272,23 +718,92 @@ class MotionSwap extends StatelessWidget {
   final AlignmentGeometry alignment;
 
   @override
-  Widget build(BuildContext context) => AnimatedSwitcher(
-    duration: motionDuration(context, milliseconds),
-    switchInCurve: Curves.easeOutCubic,
-    switchOutCurve: Curves.easeInCubic,
-    transitionBuilder: (child, animation) => FadeTransition(
-      opacity: animation,
-      child: scale == 1
-          ? child
-          : ScaleTransition(
-              scale: animation.drive(Tween(begin: scale, end: 1)),
-              child: child,
-            ),
-    ),
-    layoutBuilder: (current, previous) =>
-        Stack(alignment: alignment, children: [...previous, ?current]),
-    child: KeyedSubtree(key: ValueKey(value), child: child),
-  );
+  Widget build(BuildContext context) {
+    final reduced = motionReduced(context);
+    return AnimatedSwitcher(
+      duration: reduced
+          ? const Duration(milliseconds: 100)
+          : Duration(milliseconds: milliseconds),
+      reverseDuration: reduced
+          ? const Duration(milliseconds: 100)
+          : const Duration(milliseconds: 120),
+      switchInCurve: MotionCurves.standard,
+      switchOutCurve: MotionCurves.exit,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: scale == 1 || reduced
+            ? child
+            : ScaleTransition(
+                scale: animation.drive(Tween(begin: scale, end: 1)),
+                child: child,
+              ),
+      ),
+      layoutBuilder: (current, previous) =>
+          Stack(alignment: alignment, children: [...previous, ?current]),
+      child: KeyedSubtree(key: ValueKey(value), child: child),
+    );
+  }
+}
+
+/// Switches views along a horizontal travel [direction] (-1 or +1): outgoing
+/// fades in 120ms moving 8px away, incoming enters 8px from travel over 240ms.
+class MotionDirectionalSwitch extends StatelessWidget {
+  const MotionDirectionalSwitch({
+    super.key,
+    required this.value,
+    required this.direction,
+    required this.child,
+    this.alignment = Alignment.topCenter,
+  });
+  final Object? value;
+  final int direction;
+  final Widget child;
+  final AlignmentGeometry alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = motionReduced(context);
+    final currentKey = ValueKey(value);
+    return AnimatedSwitcher(
+      duration: reduced
+          ? const Duration(milliseconds: 100)
+          : const Duration(milliseconds: 240),
+      reverseDuration: reduced
+          ? const Duration(milliseconds: 100)
+          : const Duration(milliseconds: 120),
+      layoutBuilder: (current, previous) =>
+          Stack(alignment: alignment, children: [...previous, ?current]),
+      transitionBuilder: (child, animation) {
+        final incoming = child.key == currentKey;
+        return AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (context, child) {
+            final t = animation.value;
+            if (reduced) {
+              return Opacity(
+                opacity: Curves.easeOut.transform(t),
+                child: child,
+              );
+            }
+            final opacity = incoming
+                ? Curves.easeOut.transform((t / 0.67).clamp(0.0, 1.0))
+                : MotionCurves.exit.transform(t);
+            final p = incoming
+                ? MotionCurves.standard.transform(t)
+                : MotionCurves.exit.transform(t);
+            final dir = direction == 0 ? 1 : direction;
+            final dx = (incoming ? 8.0 : -8.0) * dir * (1 - p);
+            return Opacity(
+              opacity: opacity,
+              child: Transform.translate(offset: Offset(dx, 0), child: child),
+            );
+          },
+        );
+      },
+      child: KeyedSubtree(key: currentKey, child: child),
+    );
+  }
 }
 
 /// Counts to each new [value] instead of jumping, alongside the bars that
@@ -410,7 +925,7 @@ class _RenderSlide extends RenderProxyBox {
     return true;
   }
 
-  double get _offset => _from * (1 - Curves.easeOutCubic.transform(_t));
+  double get _offset => _from * (1 - MotionCurves.standard.transform(_t));
 
   void reorder() {
     _before = _settled;
@@ -602,8 +1117,8 @@ class ExpandChevron extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedRotation(
     turns: open ? .5 : 0,
-    duration: motionDuration(context, 240),
-    curve: Curves.easeOutCubic,
+    duration: motionDuration(context, open ? 280 : 200),
+    curve: MotionCurves.standard,
     child: Icon(Icons.expand_more_rounded, size: size, color: color),
   );
 }
@@ -778,15 +1293,75 @@ class ImageFadeIn extends StatelessWidget {
 Future<T?> showMelonDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
-}) => showDialog<T>(
+}) => _pushDialog<T>(context: context, builder: builder, preview: false);
+
+/// A window opened by clicking content: springs from the click point at
+/// scale 0.78 while the background recedes without bouncing.
+Future<T?> showMelonPreviewDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  Offset? origin,
+}) => _pushDialog<T>(
   context: context,
-  animationStyle: AnimationStyle(
-    duration: motionDuration(context, 220),
-    curve: Curves.easeOut,
-    reverseCurve: Curves.easeIn,
-  ),
-  builder: (context) => _DialogMotion(child: builder(context)),
+  builder: builder,
+  preview: true,
+  origin: origin ?? LampPointer.instance.position,
 );
+
+Future<T?> _pushDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  required bool preview,
+  Offset? origin,
+}) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  final reduced = motionReduced(context);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return navigator.push<T>(
+    _MelonDialogRoute<T>(
+      builder: builder,
+      themes: themes,
+      recede: BackdropRecedeScope.maybeOf(context),
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black.withValues(alpha: dark ? 0.44 : 0.28),
+      style: _DialogStyle(preview: preview, reduced: reduced, origin: origin),
+    ),
+  );
+}
+
+/// Staggers a preview window's own floating actions 60ms after the window,
+/// from scale 0.7 on a softer spring.
+class PreviewActionAppear extends StatelessWidget {
+  const PreviewActionAppear({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (motionReduced(context)) return child;
+    const delay = 60;
+    const duration = 360;
+    const total = delay + duration;
+    const start = delay / total;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: total),
+      child: child,
+      builder: (context, raw, child) {
+        final local = ((raw - start) / (1 - start)).clamp(0.0, 1.0);
+        final scale =
+            0.7 + 0.3 * MotionCurves.previewActionSpring.transform(local);
+        final opacity = Curves.easeOut.transform(
+          (local / 0.35).clamp(0.0, 1.0),
+        );
+        return Opacity(
+          opacity: opacity,
+          child: Transform.scale(scale: scale, child: child),
+        );
+      },
+    );
+  }
+}
 
 /// Asks to confirm [title], with [message] or [content]; [show] completes
 /// with true only when confirmed. [destructive] is for what cannot be undone:
@@ -861,15 +1436,146 @@ class DialogHeader extends StatelessWidget {
   );
 }
 
-class _DialogMotion extends StatelessWidget {
-  const _DialogMotion({required this.child});
-  final Widget child;
+class _DialogStyle {
+  const _DialogStyle({
+    required this.preview,
+    required this.reduced,
+    this.origin,
+  });
+  final bool preview;
+  final bool reduced;
+  final Offset? origin;
+}
+
+class _MelonDialogRoute<T> extends PopupRoute<T> {
+  _MelonDialogRoute({
+    required this.builder,
+    required this.themes,
+    required this.recede,
+    required this.barrierLabel,
+    required this.barrierColor,
+    required this.style,
+  });
+  final WidgetBuilder builder;
+  final CapturedThemes themes;
+  final BackdropRecedeController? recede;
+  @override
+  final String barrierLabel;
+  @override
+  final Color barrierColor;
+  final _DialogStyle style;
+  bool _receding = false;
 
   @override
-  Widget build(BuildContext context) => ScaleTransition(
-    scale: ModalRoute.of(context)!.animation!
-        .drive(CurveTween(curve: Curves.easeOutCubic))
-        .drive(Tween(begin: .95, end: 1)),
-    child: child,
-  );
+  bool get barrierDismissible => true;
+
+  @override
+  Duration get transitionDuration =>
+      Duration(milliseconds: style.reduced ? 100 : (style.preview ? 540 : 360));
+
+  @override
+  Duration get reverseTransitionDuration =>
+      Duration(milliseconds: style.reduced ? 100 : (style.preview ? 160 : 150));
+
+  @override
+  void install() {
+    super.install();
+    if (!style.reduced) {
+      _receding = true;
+      recede?.push();
+    }
+  }
+
+  void _releaseBackdrop() {
+    if (!_receding) return;
+    _receding = false;
+    recede?.pop();
+  }
+
+  @override
+  bool didPop(T? result) {
+    _releaseBackdrop();
+    return super.didPop(result);
+  }
+
+  @override
+  void dispose() {
+    _releaseBackdrop();
+    super.dispose();
+  }
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => themes.wrap(SafeArea(child: Builder(builder: builder)));
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final t = animation.value.clamp(0.0, 1.0);
+    if (style.reduced) {
+      return Opacity(opacity: Curves.easeOut.transform(t), child: child);
+    }
+    final reversing =
+        animation.status == AnimationStatus.reverse ||
+        animation.status == AnimationStatus.dismissed;
+    if (style.preview) {
+      return _previewTransition(context, child, t, reversing);
+    }
+    return _panelTransition(child, t, reversing);
+  }
+
+  Widget _panelTransition(Widget child, double t, bool reversing) {
+    final opacity = reversing
+        ? MotionCurves.exit.transform(t)
+        : Curves.easeOut.transform((t / 0.22).clamp(0.0, 1.0));
+    final p = reversing
+        ? MotionCurves.exit.transform(t)
+        : MotionCurves.panelSpring.transform(t);
+    final scale = reversing ? 0.96 + 0.04 * p : 0.94 + 0.06 * p;
+    final dy = (reversing ? 4.0 : 8.0) * (1 - p);
+    return Opacity(
+      opacity: opacity,
+      child: Transform.translate(
+        offset: Offset(0, dy),
+        child: Transform.scale(scale: scale, child: child),
+      ),
+    );
+  }
+
+  Widget _previewTransition(
+    BuildContext context,
+    Widget child,
+    double t,
+    bool reversing,
+  ) {
+    final opacity = reversing
+        ? MotionCurves.exit.transform(t)
+        : Curves.easeOut.transform((t / 0.20).clamp(0.0, 1.0));
+    final p = reversing
+        ? MotionCurves.exit.transform(t)
+        : MotionCurves.previewSpring.transform(t);
+    final scale = reversing ? 0.90 + 0.10 * p : 0.78 + 0.22 * p;
+    final alignment = _clickAlignment(context, style.origin);
+    return Opacity(
+      opacity: opacity,
+      child: Transform.scale(scale: scale, alignment: alignment, child: child),
+    );
+  }
+
+  static Alignment _clickAlignment(BuildContext context, Offset? click) {
+    if (click == null) return Alignment.center;
+    final size = MediaQuery.sizeOf(context);
+    if (size.width <= 0 || size.height <= 0) return Alignment.center;
+    return Alignment(
+      (click.dx / size.width * 2 - 1).clamp(-0.85, 0.85),
+      (click.dy / size.height * 2 - 1).clamp(-0.85, 0.85),
+    );
+  }
 }

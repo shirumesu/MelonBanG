@@ -1303,32 +1303,34 @@ class _MelonAppState extends State<MelonApp>
       builder: (context, child) => LampTracker(
         child: ThemeReveal(
           key: themeReveal,
-          child: ByteUnitsScope(
-            units: appearance.byteUnits,
-            child: NoticesScope(
-              notices: service.notices,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (ready)
-                    ContentCacheScope(
-                      cache: service.cache,
-                      child: SubjectCoverScope(
-                        covers: service.catalog,
-                        child: child!,
+          child: BackdropRecedeScope(
+            child: ByteUnitsScope(
+              units: appearance.byteUnits,
+              child: NoticesScope(
+                notices: service.notices,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (ready)
+                      ContentCacheScope(
+                        cache: service.cache,
+                        child: SubjectCoverScope(
+                          covers: service.catalog,
+                          child: child!,
+                        ),
+                      )
+                    else
+                      child!,
+                    // Over every page and dialog; the player shows them on
+                    // the video instead.
+                    if (route != 'player')
+                      Positioned(
+                        right: Gap.lg,
+                        bottom: Gap.lg,
+                        child: NoticeStack(notices: service.notices),
                       ),
-                    )
-                  else
-                    child!,
-                  // Over every page and dialog; the player shows them on
-                  // the video instead.
-                  if (route != 'player')
-                    Positioned(
-                      right: Gap.lg,
-                      bottom: Gap.lg,
-                      child: NoticeStack(notices: service.notices),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -1366,68 +1368,70 @@ class _MelonAppState extends State<MelonApp>
                   ? Duration.zero
                   : motionDuration(context, 300),
               curve: Curves.easeInOut,
-              child: Scaffold(
-                body: Column(
-                  children: [
-                    if (!fullScreen && !miniPlayer)
-                      AppTitleBar(
-                        window: window,
-                        immersive: route == 'player' && windowFullScreen,
-                        dark: dark,
-                        sidebarVisible: showSidebar,
-                        onBack: history.isEmpty ? null : goBack,
-                        onToggleSidebar: () => setState(() {
-                          if (route == 'player') {
-                            playerSidebarVisible = !playerSidebarVisible;
-                          } else {
-                            sidebarVisible = !sidebarVisible;
-                          }
-                        }),
-                        onToggleTheme: revealTheme,
-                        search: search,
-                        searchFocusNode: searchFocus,
-                        onSearch: (query) => searchSubjects(query: query),
-                        recentSearches: recentSearches,
-                        onClearRecentSearches: clearRecentSearches,
-                        update: ready ? service.update : null,
-                        onRestartToUpdate: restartToUpdate,
-                      ),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          if (!fullScreen &&
-                              !miniPlayer &&
-                              !(route == 'player' && windowFullScreen))
-                            MotionReveal(
-                              visible: showSidebar,
-                              axis: Axis.horizontal,
-                              child: SizedBox(
-                                width: sidebarWidth,
-                                child: sidebar(),
+              child: BackdropRecedeSurface(
+                child: Scaffold(
+                  body: Column(
+                    children: [
+                      if (!fullScreen && !miniPlayer)
+                        AppTitleBar(
+                          window: window,
+                          immersive: route == 'player' && windowFullScreen,
+                          dark: dark,
+                          sidebarVisible: showSidebar,
+                          onBack: history.isEmpty ? null : goBack,
+                          onToggleSidebar: () => setState(() {
+                            if (route == 'player') {
+                              playerSidebarVisible = !playerSidebarVisible;
+                            } else {
+                              sidebarVisible = !sidebarVisible;
+                            }
+                          }),
+                          onToggleTheme: revealTheme,
+                          search: search,
+                          searchFocusNode: searchFocus,
+                          onSearch: (query) => searchSubjects(query: query),
+                          recentSearches: recentSearches,
+                          onClearRecentSearches: clearRecentSearches,
+                          update: ready ? service.update : null,
+                          onRestartToUpdate: restartToUpdate,
+                        ),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            if (!fullScreen &&
+                                !miniPlayer &&
+                                !(route == 'player' && windowFullScreen))
+                              MotionReveal(
+                                visible: showSidebar,
+                                axis: Axis.horizontal,
+                                child: SizedBox(
+                                  width: sidebarWidth,
+                                  child: sidebar(),
+                                ),
+                              ),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  MotionReveal(
+                                    visible: busy && !fullScreen,
+                                    child: const LinearProgressIndicator(
+                                      minHeight: 2,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: PageStorage(
+                                      bucket: pageStorage,
+                                      child: pages(),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          Expanded(
-                            child: Column(
-                              children: [
-                                MotionReveal(
-                                  visible: busy && !fullScreen,
-                                  child: const LinearProgressIndicator(
-                                    minHeight: 2,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: PageStorage(
-                                    bucket: pageStorage,
-                                    child: pages(),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

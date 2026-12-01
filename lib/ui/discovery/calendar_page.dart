@@ -83,6 +83,7 @@ class _CalendarPageState extends State<CalendarPage> {
   int? day;
   ScheduleScope scope = ScheduleScope.all;
   bool foldOpen = false;
+  int _switchDirection = 1;
 
   /// Whether the week panel has scrolled under the compact bar, which then
   /// stands in for it.
@@ -170,7 +171,11 @@ class _CalendarPageState extends State<CalendarPage> {
   });
 
   void _selectDay(int? value) {
+    final previous = day;
     setState(() {
+      if (previous != null && value != null && value != previous) {
+        _switchDirection = value > previous ? 1 : -1;
+      }
       day = value;
       foldOpen = false;
     });
@@ -179,7 +184,12 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 
   void _selectScope(ScheduleScope value) {
-    setState(() => scope = value);
+    setState(() {
+      if (value != scope) {
+        _switchDirection = value.index > scope.index ? 1 : -1;
+      }
+      scope = value;
+    });
     PageStorage.maybeOf(context)
         ?.writeState(context, value, identifier: 'calendar-scope');
   }
@@ -390,7 +400,8 @@ class _CalendarPageState extends State<CalendarPage> {
     int selected,
     ScheduleFilterMenu filter,
   ) {
-    final duration = motionDuration(context, 160);
+    final reduced = motionReduced(context);
+    final moveDuration = motionDuration(context, compact ? 160 : 140);
     return Positioned(
       top: Gap.sm,
       left: pageGutter,
@@ -400,25 +411,32 @@ class _CalendarPageState extends State<CalendarPage> {
         child: IgnorePointer(
           ignoring: !compact,
           child: AnimatedSlide(
-            offset: compact ? Offset.zero : const Offset(0, -.25),
-            duration: duration,
-            curve: Curves.easeOutCubic,
-            child: AnimatedOpacity(
-              opacity: compact ? 1 : 0,
-              duration: duration,
-              child: ScheduleCompactBar(
-                days: days,
-                selected: selected,
-                onSelect: (value) {
-                  _selectDay(value);
-                  _revealBody();
-                },
-                scope: scope,
-                onScope: (value) {
-                  _selectScope(value);
-                  _revealBody();
-                },
-                filter: filter,
+            offset: compact || reduced ? Offset.zero : const Offset(0, -.12),
+            duration: moveDuration,
+            curve: compact ? MotionCurves.standard : MotionCurves.exitForward,
+            child: AnimatedScale(
+              scale: compact || reduced ? 1 : .97,
+              alignment: Alignment.topCenter,
+              duration: moveDuration,
+              curve: compact ? MotionCurves.standard : MotionCurves.exitForward,
+              child: AnimatedOpacity(
+                opacity: compact ? 1 : 0,
+                duration: motionOpacityDuration(context, compact ? 100 : 120),
+                curve: compact ? Curves.easeOut : MotionCurves.exitForward,
+                child: ScheduleCompactBar(
+                  days: days,
+                  selected: selected,
+                  onSelect: (value) {
+                    _selectDay(value);
+                    _revealBody();
+                  },
+                  scope: scope,
+                  onScope: (value) {
+                    _selectScope(value);
+                    _revealBody();
+                  },
+                  filter: filter,
+                ),
               ),
             ),
           ),
@@ -464,8 +482,9 @@ class _CalendarPageState extends State<CalendarPage> {
               text: '本日没有${scope == ScheduleScope.fresh ? '新番' : '跨季的番剧'}',
             );
     }
-    return PageEntrance(
-      key: ValueKey('${week.monday}:$selected:${scope.name}'),
+    return MotionDirectionalSwitch(
+      value: '${week.monday}:$selected:${scope.name}',
+      direction: _switchDirection,
       child: ScheduleTimeline(
         slots: shown,
         folded: quiet,

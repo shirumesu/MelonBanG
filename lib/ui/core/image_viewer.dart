@@ -18,7 +18,7 @@ Future<void> showImageViewer(
   String? original,
   double aspectRatio = .72,
   bool browsable = false,
-}) => showMelonDialog<void>(
+}) => showMelonPreviewDialog<void>(
   context: context,
   builder: (context) => _ImageViewer(
     address: address,
@@ -138,22 +138,24 @@ class _ImageViewerState extends State<_ImageViewer> {
             Positioned(
               top: Gap.sm,
               right: Gap.sm,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: Gap.xs,
-                children: [
-                  if (widget.browsable)
+              child: PreviewActionAppear(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: Gap.xs,
+                  children: [
+                    if (widget.browsable)
+                      _ViewerButton(
+                        '在浏览器打开',
+                        Icons.open_in_new,
+                        () => openExternal(context, widget.address),
+                      ),
                     _ViewerButton(
-                      '在浏览器打开',
-                      Icons.open_in_new,
-                      () => openExternal(context, widget.address),
+                      '关闭',
+                      Icons.close,
+                      () => Navigator.pop(context),
                     ),
-                  _ViewerButton(
-                    '关闭',
-                    Icons.close,
-                    () => Navigator.pop(context),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

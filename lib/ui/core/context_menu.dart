@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
@@ -14,23 +16,162 @@ Future<T?> showContextMenu<T>(
   ShapeBorder? shape,
   EdgeInsetsGeometry? menuPadding,
 }) {
-  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-  return showMenu<T>(
-    context: context,
-    color: color ?? menuSurface(context),
-    shape: shape,
-    menuPadding: menuPadding,
-    popUpAnimationStyle: AnimationStyle(
-      duration: motionDuration(context, 150),
-      reverseDuration: motionDuration(context, 100),
-      curve: Curves.easeOutCubic,
+  final navigator = Navigator.of(context);
+  final themes = InheritedTheme.capture(from: context, to: navigator.context);
+  final popupTheme = PopupMenuTheme.of(context);
+  return navigator.push<T>(
+    _ContextMenuRoute<T>(
+      position: position,
+      items: items,
+      themes: themes,
+      reduced: motionReduced(context),
+      style: _ContextMenuStyle(
+        color: color ?? menuSurface(context),
+        shadowColor: popupTheme.shadowColor ?? Theme.of(context).shadowColor,
+        elevation: popupTheme.elevation ?? 4,
+        shape:
+            shape ??
+            popupTheme.shape ??
+            const RoundedRectangleBorder(borderRadius: panelBorderRadius),
+        padding:
+            menuPadding ??
+            popupTheme.menuPadding ??
+            const EdgeInsets.symmetric(vertical: Gap.xs),
+      ),
     ),
-    position: RelativeRect.fromRect(
-      position & const Size(1, 1),
-      Offset.zero & overlay.size,
-    ),
-    items: items,
   );
+}
+
+class _ContextMenuStyle {
+  const _ContextMenuStyle({
+    required this.color,
+    required this.shadowColor,
+    required this.elevation,
+    required this.shape,
+    required this.padding,
+  });
+  final Color color;
+  final Color shadowColor;
+  final double elevation;
+  final ShapeBorder shape;
+  final EdgeInsetsGeometry padding;
+}
+
+class _ContextMenuRoute<T> extends PopupRoute<T> {
+  _ContextMenuRoute({
+    required this.position,
+    required this.items,
+    required this.themes,
+    required this.reduced,
+    required this.style,
+  });
+  final Offset position;
+  final List<PopupMenuEntry<T>> items;
+  final CapturedThemes themes;
+  final bool reduced;
+  final _ContextMenuStyle style;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  Duration get transitionDuration =>
+      Duration(milliseconds: reduced ? 100 : 360);
+
+  @override
+  Duration get reverseTransitionDuration =>
+      Duration(milliseconds: reduced ? 100 : 140);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final size = MediaQuery.sizeOf(context);
+    final up = position.dy > size.height * 0.65;
+    final left = position.dx > size.width * 0.65;
+    final alignment = Alignment(left ? 1 : -1, up ? 1 : -1);
+    final direction = up ? MotionDirection.up : MotionDirection.down;
+    final panel = Material(
+      color: style.color,
+      shadowColor: style.shadowColor,
+      surfaceTintColor: Colors.transparent,
+      elevation: style.elevation,
+      shape: style.shape,
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicWidth(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 120, maxWidth: 280),
+          child: SingleChildScrollView(
+            padding: style.padding,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: items,
+            ),
+          ),
+        ),
+      ),
+    );
+    return themes.wrap(
+      CustomSingleChildLayout(
+        delegate: _ContextMenuLayout(position),
+        child: DirectionalEntrance(
+          animation: animation,
+          direction: direction,
+          alignment: alignment,
+          child: panel,
+        ),
+      ),
+    );
+  }
+}
+
+class _ContextMenuLayout extends SingleChildLayoutDelegate {
+  _ContextMenuLayout(this.position);
+  final Offset position;
+  static const _margin = 8.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(
+        Size(
+          math.max(0, constraints.maxWidth - 2 * _margin),
+          math.max(0, constraints.maxHeight - 2 * _margin),
+        ),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    var x = position.dx;
+    if (x + childSize.width > size.width - _margin) {
+      x = position.dx - childSize.width;
+    }
+    var y = position.dy;
+    if (y + childSize.height > size.height - _margin) {
+      y = position.dy - childSize.height;
+    }
+    return Offset(
+      x.clamp(
+        _margin,
+        math.max(_margin, size.width - childSize.width - _margin),
+      ),
+      y.clamp(
+        _margin,
+        math.max(_margin, size.height - childSize.height - _margin),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_ContextMenuLayout old) => old.position != position;
 }
 
 /// An entry of a context menu. With [checked] set, every entry of the menu

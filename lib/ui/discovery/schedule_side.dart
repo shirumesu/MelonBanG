@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -128,7 +126,7 @@ class WeeklyChartPanel extends StatelessWidget {
                       key: ValueKey(entry.slot.subject.id),
                       index: i,
                       enter: true,
-                      delay: i * 30,
+                      delay: motionStaggerDelay(i),
                       child: _ChartRow(
                         entry: entry,
                         comparable: view.comparable,
@@ -276,7 +274,7 @@ class _ChartDialog extends StatelessWidget {
             key: ValueKey(entries[index].slot.subject.id),
             index: index,
             enter: true,
-            delay: math.min(index, 12) * 25,
+            delay: motionStaggerDelay(index),
             child: _ChartDialogRow(
               entry: entries[index],
               comparable: view.comparable,

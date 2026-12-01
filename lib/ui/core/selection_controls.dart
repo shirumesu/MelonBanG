@@ -219,7 +219,7 @@ class _SegmentIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedPositioned(
     duration: dragging ? Duration.zero : motionDuration(context, 220),
-    curve: Curves.easeOutCubic,
+    curve: MotionCurves.standard,
     left: left,
     top: 3,
     bottom: 3,
@@ -813,26 +813,28 @@ class _FilterMenuCell<T> extends StatelessWidget {
         padding: WidgetStatePropertyAll(EdgeInsets.all(Gap.xs)),
       ),
       menuChildren: [
-        Row(
-          children: [
-            for (final finer in option.more)
-              SizedBox(
-                width: 34,
-                child: MenuItemButton(
-                  style: _pillStyle(
-                    scheme,
-                    selected.contains(finer.value),
-                    finerRadius,
-                  ),
-                  onPressed: () => onPick(finer.value),
-                  child: _CentredLabel(
-                    finer.label,
-                    width: 34,
-                    bold: selected.contains(finer.value),
+        _SubmenuEntrance(
+          child: Row(
+            children: [
+              for (final finer in option.more)
+                SizedBox(
+                  width: 34,
+                  child: MenuItemButton(
+                    style: _pillStyle(
+                      scheme,
+                      selected.contains(finer.value),
+                      finerRadius,
+                    ),
+                    onPressed: () => onPick(finer.value),
+                    child: _CentredLabel(
+                      finer.label,
+                      width: 34,
+                      bold: selected.contains(finer.value),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ],
       // Hovering opens the finer choices; a click picks the option itself.
@@ -1069,11 +1071,18 @@ class MelonMenuAnchor extends StatelessWidget {
         margin: _margin,
         maxHeight: maxHeight,
         footer: footer,
+        anchor: _anchorOf(context),
         children: menuChildren,
       ),
     ],
     builder: builder,
   );
+
+  static Rect? _anchorOf(BuildContext context) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
 }
 
 class _MenuPanel extends StatefulWidget {
@@ -1081,11 +1090,13 @@ class _MenuPanel extends StatefulWidget {
     required this.margin,
     required this.maxHeight,
     required this.footer,
+    required this.anchor,
     required this.children,
   });
   final EdgeInsets margin;
   final double maxHeight;
   final Widget? footer;
+  final Rect? anchor;
   final List<Widget> children;
 
   @override
@@ -1095,22 +1106,37 @@ class _MenuPanel extends StatefulWidget {
 class _MenuPanelState extends State<_MenuPanel>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(vsync: this);
-  late final _curve = CurvedAnimation(
-    parent: _controller,
-    curve: Curves.easeOutCubic,
-  );
+  MotionDirection _direction = MotionDirection.down;
+  Alignment _alignment = Alignment.topLeft;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_controller.isAnimating || _controller.isCompleted) return;
-    _controller.duration = motionDuration(context, 150);
+    _resolveOrigin(MediaQuery.sizeOf(context));
+    _controller.duration = Duration(
+      milliseconds: motionReduced(context) ? 100 : 360,
+    );
     _controller.forward();
+  }
+
+  void _resolveOrigin(Size window) {
+    final rect = widget.anchor;
+    if (rect == null || window.isEmpty) {
+      _direction = MotionDirection.down;
+      _alignment = Alignment.topLeft;
+      return;
+    }
+    final below = window.height - rect.bottom;
+    final up = below < 220 && rect.top > below;
+    final right =
+        window.width - rect.left < 240 && rect.right > window.width * 0.5;
+    _direction = up ? MotionDirection.up : MotionDirection.down;
+    _alignment = Alignment(right ? 1 : -1, up ? 1 : -1);
   }
 
   @override
   void dispose() {
-    _curve.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -1121,10 +1147,15 @@ class _MenuPanelState extends State<_MenuPanel>
     final none = <WidgetState>{};
     final list = SingleChildScrollView(
       padding: style.padding!.resolve(none),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: widget.children,
+      child: MotionAppear(
+        offset: _direction == MotionDirection.up ? -4 : 4,
+        milliseconds: 200,
+        delay: 25,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: widget.children,
+        ),
       ),
     );
     final footer = widget.footer;
@@ -1141,50 +1172,79 @@ class _MenuPanelState extends State<_MenuPanel>
           );
     return Padding(
       padding: widget.margin,
-      child: FadeTransition(
-        opacity: _curve,
-        child: AnimatedBuilder(
-          animation: _curve,
-          builder: (context, child) => Transform.translate(
-            offset: Offset(0, -4 * (1 - _curve.value)),
-            child: Transform.scale(
-              scale: .98 + .02 * _curve.value,
-              alignment: Alignment.topCenter,
-              child: child,
-            ),
-          ),
-          child: Material(
-            color: style.backgroundColor!.resolve(none),
-            shadowColor: style.shadowColor!.resolve(none),
-            surfaceTintColor: Colors.transparent,
-            elevation: style.elevation!.resolve(none)!,
-            shape: style.shape!.resolve(none),
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              child: footer == null
-                  ? list
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Its own Material keeps the hover of a row
-                        // scrolled half under the footer from showing
-                        // through it: ink paints on the nearest Material.
-                        Flexible(
-                          child: Material(
-                            type: MaterialType.transparency,
-                            clipBehavior: Clip.hardEdge,
-                            child: list,
-                          ),
+      child: DirectionalEntrance(
+        animation: _controller,
+        direction: _direction,
+        alignment: _alignment,
+        child: Material(
+          color: style.backgroundColor!.resolve(none),
+          shadowColor: style.shadowColor!.resolve(none),
+          surfaceTintColor: Colors.transparent,
+          elevation: style.elevation!.resolve(none)!,
+          shape: style.shape!.resolve(none),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: footer == null
+                ? list
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Its own Material keeps the hover of a row
+                      // scrolled half under the footer from showing
+                      // through it: ink paints on the nearest Material.
+                      Flexible(
+                        child: Material(
+                          type: MaterialType.transparency,
+                          clipBehavior: Clip.hardEdge,
+                          child: list,
                         ),
-                        footer,
-                      ],
-                    ),
-            ),
+                      ),
+                      footer,
+                    ],
+                  ),
           ),
         ),
       ),
     );
   }
+}
+
+class _SubmenuEntrance extends StatefulWidget {
+  const _SubmenuEntrance({required this.child});
+  final Widget child;
+
+  @override
+  State<_SubmenuEntrance> createState() => _SubmenuEntranceState();
+}
+
+class _SubmenuEntranceState extends State<_SubmenuEntrance>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller.isAnimating || _controller.isCompleted) return;
+    _controller.duration = Duration(
+      milliseconds: motionReduced(context) ? 100 : 360,
+    );
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => DirectionalEntrance(
+    animation: _controller,
+    direction: MotionDirection.down,
+    alignment: Alignment.topLeft,
+    spec: DirectionalSpec.submenu,
+    child: widget.child,
+  );
 }
