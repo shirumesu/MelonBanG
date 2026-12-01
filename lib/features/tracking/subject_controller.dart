@@ -66,25 +66,32 @@ class SubjectController extends ChangeNotifier {
     loading = waiting = false;
   }
 
-  Future<void> saveCollection(CollectionChange change) => _save(
-    (id) => tracking.setCollection(id, change),
-    (item) => item.copyWith(
-      collection: (item.collection ?? const SubjectCollection()).apply(change),
-      episodes: change.completeEpisodes
-          ? [
-              for (final episode in item.episodes)
-                if (episode.main)
-                  episode.withStatus(EpisodeStatus.watched)
-                else
-                  episode,
-            ]
-          : null,
-    ),
-  );
+  /// Saves [change], returning the episodes it marked
+  /// ([TrackingRepository.setCollection]).
+  Future<Map<int, EpisodeStatus>> saveCollection(CollectionChange change) =>
+      _save(
+        (id) => tracking.setCollection(id, change),
+        (item, marked) => item.copyWith(
+          collection: (item.collection ?? const SubjectCollection()).apply(
+            change,
+          ),
+          episodes: marked.isEmpty && change.episodes.isEmpty
+              ? null
+              : [
+                  for (final episode in item.episodes)
+                    if (change.episodes[episode.id] case final status?)
+                      episode.withStatus(status)
+                    else if (marked.containsKey(episode.id))
+                      episode.withStatus(EpisodeStatus.watched)
+                    else
+                      episode,
+                ],
+        ),
+      );
 
   Future<void> saveEpisodes(List<int> ids, EpisodeStatus status) => _save(
     (id) => tracking.setEpisodes(id, ids, status),
-    (item) => item.copyWith(
+    (item, _) => item.copyWith(
       episodes: [
         for (final episode in item.episodes)
           if (ids.contains(episode.id)) episode.withStatus(status) else episode,
@@ -92,22 +99,24 @@ class SubjectController extends ChangeNotifier {
     ),
   );
 
-  /// Saves the edit to Bangumi, then reflects it in the shown detail.
-  Future<void> _save(
-    Future<void> Function(int subjectId) write,
-    Subject Function(Subject) update,
+  /// Saves the edit to Bangumi, then reflects it and what [write] returns
+  /// in the shown detail.
+  Future<T> _save<T>(
+    Future<T> Function(int subjectId) write,
+    Subject Function(Subject, T) update,
   ) async {
     final subjectId = subject!.id;
     final ticket = _ticket;
     final user = tracking.account.userId;
-    await write(subjectId);
+    final result = await write(subjectId);
     if (ticket == _ticket &&
         subject?.id == subjectId &&
         user == tracking.account.userId) {
       _saveTicket++;
-      subject = update(subject!);
+      subject = update(subject!, result);
       notifyListeners();
     }
+    return result;
   }
 
   /// Reloads the shown detail after an edit; navigation or a newer edit wins.

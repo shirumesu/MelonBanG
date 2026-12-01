@@ -85,18 +85,21 @@ class CollectionMenu {
     }
   }
 
-  Future<bool> _save(Subject item, CollectionChange change) async {
+  /// Saves [change], returning the episodes it marked; null when it failed.
+  Future<Map<int, EpisodeStatus>?> _save(
+    Subject item,
+    CollectionChange change,
+  ) async {
     try {
-      await personal.saveCollection(item.id, change);
-      return true;
+      return await personal.saveCollection(item.id, change);
     } on Object catch (error) {
       onError(error);
-      return false;
+      return null;
     }
   }
 
   /// Moves the show to [status], with the way back; moving it to 看过 also
-  /// offers to mark the episodes left watched.
+  /// marks the main episodes watched, which the way back puts back.
   Future<void> _setStatus(
     BuildContext context,
     Subject item,
@@ -107,13 +110,18 @@ class CollectionMenu {
     final notices = NoticesScope.of(context);
     // 想看 clears the score on Bangumi; going back restores it.
     final score = item.collection?.score ?? 0;
-    if (!await _save(item, CollectionChange(status: status))) return;
-    final left = status == CollectionStatus.completed
-        ? (item.episodeTotal ?? 0) - (item.watchedEpisodes ?? 0)
-        : 0;
+    final marked = await _save(
+      item,
+      CollectionChange(
+        status: status,
+        completeEpisodes: status == CollectionStatus.completed,
+      ),
+    );
+    if (marked == null) return;
     notices.show(
       Notice(
         '「${item.title}」已改为${collectionLabels[status]}',
+        detail: marked.isEmpty ? null : '${marked.length} 话正片标为已看',
         key: ('collection-status', item.id),
         actions: [
           NoticeAction(
@@ -125,20 +133,10 @@ class CollectionMenu {
                 score: status == CollectionStatus.wish && score > 0
                     ? score
                     : null,
+                episodes: marked,
               ),
             ),
           ),
-          if (left > 0)
-            NoticeAction(
-              '剩余 $left 话标为已看',
-              () => _save(
-                item,
-                const CollectionChange(
-                  status: CollectionStatus.completed,
-                  completeEpisodes: true,
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -153,7 +151,7 @@ class CollectionMenu {
       draftKey: key,
     );
     if (change == null || change.isEmpty) return;
-    if (await _save(item, change)) {
+    if (await _save(item, change) != null) {
       CollectionDrafts.clear(key);
       showMessage(notices, '已保存「${item.title}」的收藏');
     }

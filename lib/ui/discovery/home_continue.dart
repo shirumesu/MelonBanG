@@ -7,6 +7,7 @@ import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../domain/episode_release.dart';
 import '../../features/discovery/continue_range.dart';
+import '../../features/playback/next_episode.dart';
 import '../../features/playback/playback_library.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
@@ -30,24 +31,16 @@ class _Watch {
     required this.airings,
     this.subscription,
   }) {
-    // Recorded episodes decide; without any, the watched count does.
-    final marked = episodes.any((e) => e.watched);
-    final counted = item.watchedEpisodes ?? 0;
-    watched = [
-      for (final (i, e) in episodes.indexed)
-        if (marked) e.watched else i < counted,
-    ];
+    final ids = detail?.watchedIds(item.watchedEpisodes ?? 0) ?? const <int>{};
+    watched = [for (final e in episodes) ids.contains(e.id)];
     aired = [for (final e in episodes) episodeAired(e, airings)];
-    // The one after the furthest watched: a gap before it is more often
-    // watched elsewhere than skipped. Past the last, the first unwatched.
-    final furthest = watched.lastIndexOf(true);
-    final following = furthest + 1 < episodes.length
-        ? furthest + 1
-        : watched.indexOf(false);
-    final resumed = episodes.indexWhere((e) => e.id == resume?.episodeId);
-    nextIndex = resumed >= 0 && (resumed == following || resume!.engaged)
-        ? resumed
-        : following;
+    offered = offeredNext(episodes);
+    // As the subject's play button chooses; once that is a watched one,
+    // nothing is left.
+    final next = nextEpisode(episodes, watched: ids, resume: resume);
+    nextIndex = next == null || ids.contains(next.id)
+        ? -1
+        : episodes.indexOf(next);
     release = nextIndex < 0 || aired[nextIndex]
         ? null
         : episodeRelease(episodes[nextIndex], airings);
@@ -65,11 +58,14 @@ class _Watch {
   final List<DateTime> airings;
 
   final SubscriptionMark? subscription;
-  late final List<Episode> episodes = [
-    ...?detail?.episodes.where((e) => e.main),
-  ];
+
+  /// In broadcast order, specials included.
+  late final List<Episode> episodes = [...?detail?.episodes];
   late final List<bool> watched;
   late final List<bool> aired;
+
+  /// Which [episodes] the play button can lead to ([offeredNext]).
+  late final List<bool> offered;
   late final int nextIndex;
 
   /// When the next episode airs, while it has not.
@@ -81,11 +77,16 @@ class _Watch {
   /// episodes load.
   bool get ready => detail == null || (nextIndex >= 0 && aired[nextIndex]);
 
-  /// Aired episodes not yet watched.
-  int get unwatched => [
-    for (final (i, value) in watched.indexed)
-      if (!value && aired[i]) i,
-  ].length;
+  /// Aired episodes not yet watched: the main ones, or once those are
+  /// all watched, the specials after the run.
+  int get unwatched {
+    final left = [
+      for (final (i, e) in episodes.indexed)
+        if (offered[i] && aired[i] && !watched[i]) e,
+    ];
+    final main = left.where((e) => e.main).length;
+    return main > 0 ? main : left.length;
+  }
 
   /// The saved position of the next episode, from 0 to 1.
   double? get resumed => switch (resume) {
@@ -1032,11 +1033,15 @@ class _EpisodeStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = accentOf(context).accent;
+    final main = [
+      for (final (i, e) in watch.episodes.indexed)
+        if (e.main) i,
+    ];
     // Watched episodes only: a part played of one further on would stand
     // alone as a stray mark; the episode list shows it.
     final fills = _Fills([
-      for (final watched in watch.watched)
-        if (watched) 1 else 0,
+      for (final i in main)
+        if (watch.watched[i]) 1 else 0,
     ]);
     return TweenAnimationBuilder<_Fills>(
       tween: _FillsTween(end: fills),
@@ -1046,7 +1051,7 @@ class _EpisodeStrip extends StatelessWidget {
         size: Size.fromHeight(height),
         painter: _StripPainter(
           fills: value.values,
-          aired: watch.aired,
+          aired: [for (final i in main) watch.aired[i]],
           watchedColor: accent,
           airedColor: accent.withValues(alpha: .28),
           pendingColor: Theme.of(context).colorScheme.outlineVariant,

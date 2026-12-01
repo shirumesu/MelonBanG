@@ -1049,8 +1049,9 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// The next aired main episode and how it would play: its cache, else
-  /// the source a click on it would pick, opened in the preparing player.
+  /// The next aired episode ([_nextAired]) and how it would play: its
+  /// cache, else the source a click on it would pick, opened in the
+  /// preparing player.
   Future<AutoplayTarget?> _prepareAutoplay(
     PlaybackSession session,
     RequestCancellation lookup,

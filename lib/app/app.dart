@@ -711,7 +711,7 @@ class _MelonAppState extends State<MelonApp>
     final left = await resume.resumeFor(item.id);
     final episode = nextEpisode(
       detail.episodes,
-      statusOf: (episode) => episode.status,
+      watched: detail.watchedIds(item.watchedEpisodes ?? 0),
       resume: left,
     );
     if (episode == null) throw StateError('「${item.title}」还没有剧集信息');

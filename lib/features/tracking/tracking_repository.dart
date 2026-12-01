@@ -110,21 +110,33 @@ class TrackingRepository {
   Future<Subject> _withProgress(Subject detail, String user, int id) async {
     if (user != account.userId) throw StateError('账号已经切换');
     final item = await store.get(_collection(user), '$id');
-    final progress = await store.list(_episodes(user), subjectId: id);
+    final episodes = await _recorded(detail.episodes, user, id);
     if (user != account.userId) throw StateError('账号已经切换');
-    final status = {for (final e in progress) e['episodeId']: e['status']};
     return detail.copyWith(
       collection: item == null ? null : Subject.fromJson(item).collection,
       clearCollection: item == null,
-      episodes: [
-        for (final episode in detail.episodes)
-          episode.withStatus(
-            status[episode.id] is String
-                ? EpisodeStatus.parse(status[episode.id] as String)
-                : EpisodeStatus.unwatched,
-          ),
-      ],
+      episodes: episodes,
     );
+  }
+
+  /// [episodes] of [subjectId] with the progress saved for [user].
+  Future<List<Episode>> _recorded(
+    List<Episode> episodes,
+    String user,
+    int subjectId,
+  ) async {
+    final status = {
+      for (final e in await store.list(_episodes(user), subjectId: subjectId))
+        e['episodeId']: e['status'],
+    };
+    return [
+      for (final episode in episodes)
+        episode.withStatus(
+          status[episode.id] is String
+              ? EpisodeStatus.parse(status[episode.id] as String)
+              : EpisodeStatus.unwatched,
+        ),
+    ];
   }
 
   /// A collection row in the shape Bangumi pulls are stored.
@@ -142,14 +154,25 @@ class TrackingRepository {
     'collectedAt': DateTime.now().toUtc().toIso8601String(),
   };
 
-  Future<void> setCollection(int subjectId, CollectionChange change) {
+  /// Saves [change] to [subjectId]'s entry. Returns the episodes it marked
+  /// watched, each with the status it had, for an undo's
+  /// [CollectionChange.episodes]: with [CollectionChange.completeEpisodes],
+  /// the main episodes not watched yet.
+  Future<Map<int, EpisodeStatus>> setCollection(
+    int subjectId,
+    CollectionChange change,
+  ) {
     final user = account.userId;
     // The row is read in turn, after the subject's earlier edits wrote it.
     return _inOrder(user, subjectId, () async {
       final status = change.status;
       final comment = change.comment;
       final tags = change.tags;
-      final completeEpisodes = change.completeEpisodes;
+      // What to mark, and what an undo puts back, are read from the
+      // records, which a subject not opened here may lack or have stale.
+      if (change.completeEpisodes) {
+        await refreshEntry(subjectId, useCache: true);
+      }
       final current =
           await store.get(_collection(user), '$subjectId') ??
           _row(await catalog.subject(subjectId));
@@ -161,16 +184,24 @@ class TrackingRepository {
         'tags': ?tags,
         'comment': ?comment,
       };
-      final episodeIds = completeEpisodes
-          ? await _mainEpisodeIds(user, subjectId)
-          : <int>[];
-      if (fields.isEmpty && !completeEpisodes) return;
+      final marked = change.completeEpisodes
+          ? await _unwatchedMain(user, subjectId)
+          : const <int, EpisodeStatus>{};
+      final episodes = <EpisodeStatus, List<int>>{};
+      for (final MapEntry(:key, :value) in {
+        for (final id in marked.keys) id: EpisodeStatus.watched,
+        ...change.episodes,
+      }.entries) {
+        (episodes[value] ??= []).add(key);
+      }
+      if (fields.isEmpty && episodes.isEmpty) return marked;
       await _apply(
         user,
         subjectId,
         [
           (_collection(user), '$subjectId'),
-          for (final id in episodeIds) (_episodes(user), '$id'),
+          for (final ids in episodes.values)
+            for (final id in ids) (_episodes(user), '$id'),
         ],
         () async => [
           if (fields.isNotEmpty)
@@ -197,16 +228,18 @@ class TrackingRepository {
                 'fields': {'type': 1},
               },
             ),
-          if (episodeIds.isNotEmpty)
+          for (final MapEntry(key: mark, value: ids) in episodes.entries)
             await store.markEpisodes(
               _episodes(user),
               _collection(user),
               user,
               subjectId,
-              episodeIds,
+              ids,
+              status: mark.key,
             ),
         ],
       );
+      return marked;
     });
   }
 
@@ -238,15 +271,22 @@ class TrackingRepository {
     return null;
   }
 
-  Future<List<int>> _mainEpisodeIds(String user, int subjectId) async {
+  /// The main episodes of [subjectId] not watched, each with its status.
+  Future<Map<int, EpisodeStatus>> _unwatchedMain(
+    String user,
+    int subjectId,
+  ) async {
     final detail = await catalog.subject(subjectId);
-    final ids = detail.episodes
-        .where((episode) => episode.main && episode.id > 0)
-        .map((episode) => episode.id)
-        .toSet()
-        .toList();
+    final episodes = await _recorded(
+      detail.episodes.where((e) => e.main && e.id > 0).toList(),
+      user,
+      subjectId,
+    );
     if (_closed || user != account.userId) throw StateError('账号已经切换');
-    return ids;
+    return {
+      for (final e in episodes)
+        if (!e.watched) e.id: e.status,
+    };
   }
 
   Future<void> setEpisode(
@@ -631,8 +671,9 @@ class TrackingRepository {
   }
 
   /// Whether the recorded progress still leaves [episodeId] of [subject] to
-  /// watch: the subject is collected, neither completed nor dropped, and no
-  /// main episode from it on is watched, by episode record or watched count.
+  /// watch: the subject is collected, neither completed nor dropped, and
+  /// neither the episode, a special too, nor a main episode broadcast after
+  /// it is watched ([Subject.watchedIds]).
   Future<bool> leavesUnwatched(Subject subject, int episodeId) async {
     final user = account.userId;
     final row = await store.get(_collection(user), '${subject.id}');
@@ -642,15 +683,14 @@ class TrackingRepository {
         status == CollectionStatus.dropped) {
       return false;
     }
-    final episodes = subject.episodes.where((e) => e.main).toList()
-      ..sort((a, b) => a.sort.compareTo(b.sort));
-    final index = episodes.indexWhere((e) => e.id == episodeId);
-    if (index < 0 || number(row['watchedEpisodes']) > index) return false;
-    final watched = {
-      for (final e in await store.list(_episodes(user), subjectId: subject.id))
-        if (e['status'] == EpisodeStatus.watched.key) e['episodeId'],
-    };
-    return !episodes.skip(index).any((e) => watched.contains(e.id));
+    final index = subject.episodes.indexWhere((e) => e.id == episodeId);
+    if (index < 0) return false;
+    final watched = subject
+        .copyWith(episodes: await _recorded(subject.episodes, user, subject.id))
+        .watchedIds(number(row['watchedEpisodes']).toInt());
+    return !subject.episodes
+        .skip(index)
+        .any((e) => (e.main || e.id == episodeId) && watched.contains(e.id));
   }
 
   /// Pulls whether and how [subjectId] is collected; an unchanged entry

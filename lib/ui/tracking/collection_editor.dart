@@ -256,9 +256,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
           semanticLabel: '收藏状态',
           onChanged: (value) => _update(
             status: value,
-            completeEpisodes: value == CollectionStatus.completed
-                ? null
-                : false,
+            completeEpisodes: value == CollectionStatus.completed,
           ),
         ),
       ),

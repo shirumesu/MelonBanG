@@ -98,8 +98,9 @@ class SubjectPage extends StatelessWidget {
         airings: airings,
         cachedEpisodeIds: resume.playableOf(subject?.id),
         onSaveCollection: (change) async {
-          await subjects.saveCollection(change);
+          final marked = await subjects.saveCollection(change);
           unawaited(subjects.reload().catchError(onError));
+          return marked;
         },
         onSaveEpisodes: (ids, status) async {
           await subjects.saveEpisodes(ids, status);
@@ -148,7 +149,11 @@ class _SubjectDetail extends StatefulWidget {
   final Catalog catalog;
   final PlaybackResume? resume;
   final Set<int>? cachedEpisodeIds;
-  final Future<void> Function(CollectionChange) onSaveCollection;
+
+  /// Saves the change, returning the episodes it marked
+  /// ([SubjectController.saveCollection]).
+  final Future<Map<int, EpisodeStatus>> Function(CollectionChange)
+  onSaveCollection;
   final Future<void> Function(List<int>, EpisodeStatus) onSaveEpisodes;
   final ValueChanged<Episode?> onFindResources;
   final ValueChanged<Episode> onPlayEpisode;
@@ -170,9 +175,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
 
   /// Fields that restore the collection before the last quick edit.
   CollectionChange? _undo;
-
-  /// Unwatched main episodes offered for completion after choosing 看过.
-  int _completeOffer = 0;
   int _nudges = 0;
   bool _savingCollection = false;
   bool _summaryExpanded = false;
@@ -232,7 +234,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       _selectedStatus = _feedback = _collectionError = _nudge = null;
       _undo = _hoverEpisode.value = null;
       _episodeError = null;
-      _completeOffer = 0;
       _savingCollection = _summaryExpanded = _infoExpanded = false;
       _tagsExpanded = false;
       _episodeOverrides.clear();
@@ -271,11 +272,12 @@ class _SubjectDetailState extends State<_SubjectDetail> {
 
   bool _aired(Episode episode) => episodeAired(episode, widget.airings);
 
+  /// Saves [fields], then says [label] and offers [undo], which also puts
+  /// back the episodes the save marked.
   Future<bool> _saveFields(
     CollectionChange fields, {
     required String label,
     CollectionChange? undo,
-    int completeOffer = 0,
   }) async {
     if (_savingCollection) return false;
     final subjectId = widget.subject?.id;
@@ -287,23 +289,20 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       _collectionError = _nudge = null;
       _feedback = '正在保存…';
       _undo = null;
-      _completeOffer = 0;
     });
     try {
-      await widget.onSaveCollection(fields);
+      final marked = await widget.onSaveCollection(fields);
       if (!mounted || widget.subject?.id != subjectId) return true;
       setState(() {
         _savingCollection = false;
-        _feedback = label;
-        _undo = undo;
-        _completeOffer = completeOffer;
+        _feedback = marked.isEmpty ? label : '$label，${marked.length} 话正片标为已看';
+        _undo = marked.isEmpty ? undo : undo?.restoring(marked);
       });
-      _feedbackTimer = Timer(Duration(seconds: completeOffer > 0 ? 10 : 5), () {
+      _feedbackTimer = Timer(const Duration(seconds: 5), () {
         if (mounted) {
           setState(() {
             _feedback = null;
             _undo = null;
-            _completeOffer = 0;
           });
         }
       });
@@ -334,13 +333,11 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     final previous = _status;
     if (status == previous) return;
     final previousScore = _collection.score;
-    final unwatched = status == CollectionStatus.completed
-        ? (widget.subject?.episodes ?? const <Episode>[])
-              .where((e) => e.main && !e.watched)
-              .length
-        : 0;
     await _saveFields(
-      CollectionChange(status: status),
+      CollectionChange(
+        status: status,
+        completeEpisodes: status == CollectionStatus.completed,
+      ),
       label: previous == null
           ? '已加入${collectionLabels[status]}'
           : '已改为${collectionLabels[status]}',
@@ -352,7 +349,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
                   ? previousScore
                   : null,
             ),
-      completeOffer: unwatched,
     );
   }
 
@@ -475,8 +471,14 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   EpisodeStatus _episodeStatus(Episode episode) =>
       _episodeOverrides[episode.id] ?? episode.status;
 
-  Episode? _nextEpisode(List<Episode> episodes) =>
-      nextEpisode(episodes, statusOf: _episodeStatus, resume: widget.resume);
+  Episode? _nextEpisode(List<Episode> episodes) => nextEpisode(
+    episodes,
+    watched: {
+      for (final e in episodes)
+        if (_episodeStatus(e) == EpisodeStatus.watched) e.id,
+    },
+    resume: widget.resume,
+  );
 
   bool _isResume(Episode episode) => resumesAt(widget.resume, episode);
 
@@ -1199,10 +1201,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       content = InlineIssue(_collectionError!);
     } else if (_nudge != null) {
       content = InlineIssue(_nudge!, tone: NoticeTone.warning);
-    } else if (_savingCollection ||
-        _feedback != null ||
-        _undo != null ||
-        _completeOffer > 0) {
+    } else if (_savingCollection || _feedback != null || _undo != null) {
       content = Wrap(
         spacing: Gap.xs,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -1220,19 +1219,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
                 unawaited(_saveFields(undo, label: '已撤销'));
               },
               child: const Text('撤销'),
-            ),
-          if (_completeOffer > 0 && !_savingCollection)
-            TextButton(
-              onPressed: () => unawaited(
-                _saveFields(
-                  const CollectionChange(
-                    status: CollectionStatus.completed,
-                    completeEpisodes: true,
-                  ),
-                  label: '已将全部正片标为已看',
-                ),
-              ),
-              child: Text('剩余 $_completeOffer 话标为已看'),
             ),
         ],
       );

@@ -294,6 +294,7 @@ class CollectionChange {
     this.tags,
     this.comment,
     this.completeEpisodes = false,
+    this.episodes = const {},
   });
   final CollectionStatus? status;
   final int? score;
@@ -302,12 +303,28 @@ class CollectionChange {
 
   /// Marks every main episode watched; only with [CollectionStatus.completed].
   final bool completeEpisodes;
+
+  /// Episodes to set to the status given each: what an undo puts back of
+  /// those [completeEpisodes] marked.
+  final Map<int, EpisodeStatus> episodes;
   bool get isEmpty =>
       status == null &&
       score == null &&
       tags == null &&
       comment == null &&
-      !completeEpisodes;
+      !completeEpisodes &&
+      episodes.isEmpty;
+
+  /// This change, also putting [previous] episodes back as they were.
+  CollectionChange restoring(Map<int, EpisodeStatus> previous) =>
+      CollectionChange(
+        status: status,
+        score: score,
+        tags: tags,
+        comment: comment,
+        completeEpisodes: completeEpisodes,
+        episodes: {...episodes, ...previous},
+      );
 }
 
 /// A catalogue subject: a list card, a schedule entry, a related subject, a
@@ -506,6 +523,19 @@ class Subject {
         .where((episode) => !skipExtras || !episode.extra)
         .lastOrNull;
   }
+
+  /// The episodes the progress has watched: by the episode records once
+  /// any episode has one, else the first [counted] main episodes, Bangumi's
+  /// count while the records are yet to be pulled. Bangumi counts every
+  /// recorded episode, specials included, so 9 watched specials and 2 main
+  /// episodes count 11, which says nothing of main episode 3.
+  Set<int> watchedIds(int counted) =>
+      episodes.any((e) => e.status != EpisodeStatus.unwatched)
+      ? {
+          for (final e in episodes)
+            if (e.watched) e.id,
+        }
+      : {for (final e in episodes.where((e) => e.main).take(counted)) e.id};
 
   /// This card with the sections [detail] has received so far, shown until
   /// the detail's own base metadata arrives.
