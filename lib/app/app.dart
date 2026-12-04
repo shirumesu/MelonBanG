@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../core/background.dart';
 import '../core/error_message.dart';
+import '../core/launch_at_login.dart';
 import '../core/network.dart';
 import '../core/notices.dart';
 import '../core/settings.dart';
@@ -51,6 +52,7 @@ import '../ui/player/player_page.dart';
 import '../ui/settings/about_settings.dart';
 import '../ui/settings/account_settings.dart';
 import '../ui/settings/downloads_settings.dart';
+import '../ui/settings/general_settings.dart';
 import '../ui/settings/network_settings.dart';
 import '../ui/settings/setting_rows.dart';
 import '../ui/settings/settings_page.dart';
@@ -76,10 +78,15 @@ class MelonApp extends StatefulWidget {
     required this.window,
     required this.service,
     required this.settings,
+    this.startHidden = false,
   });
   final Window window;
   final AppServices service;
   final Settings settings;
+
+  /// Started at sign-in: the window stays hidden while there are
+  /// subscriptions to check from the tray.
+  final bool startHidden;
   @override
   State<MelonApp> createState() => _MelonAppState();
 }
@@ -127,6 +134,8 @@ class _MelonAppState extends State<MelonApp>
   bool _miniMaximized = false;
 
   late final appearance = Appearance(widget.settings);
+
+  final launchAtLogin = LaunchAtLogin();
 
   /// Which shows the home page's 继续观看 lists.
   late final continueRange = ContinuePreference(widget.settings);
@@ -235,6 +244,8 @@ class _MelonAppState extends State<MelonApp>
       connectServices();
       setState(() => ready = true);
       syncTray();
+      // Started at sign-in, subscriptions keep going from the tray.
+      if (!service.subscriptions.active) revealStartedAtLogin();
       unawaited(perform(pullProgress));
       if (service.update.autoCheck) unawaited(perform(service.update.check));
       await Future.wait([
@@ -253,8 +264,14 @@ class _MelonAppState extends State<MelonApp>
       } else {
         if (!mounted) return;
         setState(() => startError = errorMessage(e));
+        revealStartedAtLogin();
       }
     }
+  }
+
+  /// Shows the window [MelonApp.startHidden] kept hidden.
+  void revealStartedAtLogin() {
+    if (widget.startHidden) showWindow();
   }
 
   /// On a first launch, waits until the download location is confirmed;
@@ -262,6 +279,7 @@ class _MelonAppState extends State<MelonApp>
   Future<bool> awaitStorageSetup() async {
     if (!(await (await service.locate())?.fresh ?? false)) return true;
     if (!mounted || closing) return false;
+    revealStartedAtLogin();
     setState(() => storageSetup = Completer());
     await storageSetup!.future;
     if (!mounted || closing) return false;
@@ -1258,6 +1276,7 @@ class _MelonAppState extends State<MelonApp>
     continueRange.dispose();
     scheduleFilter.dispose();
     trackingZoom.dispose();
+    launchAtLogin.dispose();
     tray?.hide();
     search.dispose();
     searchFocus.dispose();
@@ -1545,6 +1564,11 @@ class _MelonAppState extends State<MelonApp>
   }
 
   List<SettingsSection> settingsSections() => [
+    generalSection(
+      launchAtLogin: launchAtLogin,
+      onLaunchAtLogin: (value) => perform(() async => launchAtLogin.set(value)),
+      subscriptions: service.subscriptions.preferences,
+    ),
     accountSection(
       bangumi: BangumiAccountControls(
         personal: personal,

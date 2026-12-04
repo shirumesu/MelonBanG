@@ -2,6 +2,8 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
+
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -9,9 +11,10 @@ namespace {
 
 // Brings back the copy already running for this user, such as one waiting
 // in the tray when the shortcut is opened again, so that two processes
-// never share the database and the downloads. Returns whether one runs.
-// A separate MELONBANG_DATA_DIR keeps its own data, and may run beside it.
-bool ActivateRunningCopy() {
+// never share the database and the downloads; one started at sign-in leaves
+// it where it is. Returns whether one runs. A separate MELONBANG_DATA_DIR
+// keeps its own data, and may run beside it.
+bool ActivateRunningCopy(bool bring_forward) {
   if (::GetEnvironmentVariableW(L"MELONBANG_DATA_DIR", nullptr, 0) > 0) {
     return false;
   }
@@ -21,8 +24,10 @@ bool ActivateRunningCopy() {
   if (::GetLastError() != ERROR_ALREADY_EXISTS) return false;
   if (HWND window =
           ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"MelonBanG")) {
-    ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
-    ::SetForegroundWindow(window);
+    if (bring_forward) {
+      ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+      ::SetForegroundWindow(window);
+    }
     return true;
   }
   // No window means the other copy is past closing it and still shutting its
@@ -41,7 +46,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  if (ActivateRunningCopy()) {
+  std::vector<std::string> command_line_arguments =
+      GetCommandLineArguments();
+  // Started by the Run key at sign-in: Dart shows the window if it is needed.
+  const bool at_login =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--autostart") != command_line_arguments.end();
+
+  if (ActivateRunningCopy(!at_login)) {
     return EXIT_SUCCESS;
   }
 
@@ -51,12 +63,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
-
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, /*show_on_first_frame=*/!at_login);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"MelonBanG", origin, size)) {

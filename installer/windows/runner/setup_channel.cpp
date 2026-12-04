@@ -21,6 +21,14 @@ using flutter::EncodableValue;
 constexpr wchar_t kUninstallKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MelonBanG";
 
+// Where the app's 开机自启 puts itself, and where Task Manager records it
+// being switched off.
+constexpr wchar_t kRunKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kStartupApprovedKey[] =
+    L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved"
+    L"\\Run";
+
 std::wstring Wide(const std::string& text) {
   if (text.empty()) return L"";
   const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(),
@@ -221,6 +229,8 @@ void RegisterSetupChannel(flutter::BinaryMessenger* messenger, HWND window) {
       }
     } else if (method == "unregister") {
       RegDeleteTreeW(HKEY_CURRENT_USER, kUninstallKey);
+      RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, L"MelonBanG");
+      RegDeleteKeyValueW(HKEY_CURRENT_USER, kStartupApprovedKey, L"MelonBanG");
       result->Success();
     } else if (method == "open") {
       ShellExecuteW(window, L"open", Wide(Argument(*arguments, "target")).c_str(),

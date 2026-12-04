@@ -475,6 +475,10 @@ class NetworkProxy extends ChangeNotifier {
     }
   }
 
+  /// Whether automatic mode found a TUN: every connection then goes to the
+  /// proxy app, whose rules alone pick direct or proxy for each site.
+  bool get throughTun => mode == ProxyMode.auto && _autoRoute == AutoRoute.tun;
+
   /// What the current setting means, for the settings page.
   String describe() {
     final systemLabel = system.https ?? system.http ?? system.socks;
@@ -486,7 +490,7 @@ class NetworkProxy extends ChangeNotifier {
       ProxyMode.auto => switch ((_autoRoute, _local)) {
         (AutoRoute.detecting, _) => '正在检测代理',
         (AutoRoute.system, _) => '默认直连，连不上时经由系统代理 $systemLabel',
-        (AutoRoute.tun, _) => '检测到 TUN 模式，直接连接',
+        (AutoRoute.tun, _) => '检测到 TUN 模式，由代理软件的规则决定是否走代理',
         (AutoRoute.local, final server?) => '默认直连，连不上时经由本机代理 $server',
         _ => '未检测到代理，直接连接',
       },

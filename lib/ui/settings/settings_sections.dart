@@ -398,7 +398,6 @@ SettingsSection subscriptionSection(
       _cacheMethodItem(prefs),
       _revisionsItem(prefs),
       _autoUnsubscribeItem(prefs),
-      _closeActionItem(prefs),
     ], title: '订阅'),
     SettingsGroup([
       SettingsItem(
@@ -485,28 +484,6 @@ SettingsItem _autoUnsubscribeItem(SubscriptionPreferences prefs) =>
         ),
       ),
     );
-
-SettingsItem _closeActionItem(SubscriptionPreferences prefs) => SettingsItem(
-  '关闭窗口时 后台运行 留在后台 退出 托盘 菜单栏 订阅 自动缓存',
-  watch(
-    prefs,
-    (context) => SettingRow(
-      title: '关闭窗口时',
-      subtitle: prefs.closeAction == null
-          ? '有订阅时，第一次关闭窗口会问一次'
-          : '留在后台时继续检查并缓存订阅的新一话',
-      help:
-          '从托盘（Mac 的菜单栏或程序坞）回到窗口或退出\n'
-          '没有订阅时关闭窗口就退出',
-      trailing: _segmented<CloseAction>(
-        200,
-        {for (final action in CloseAction.values) action: action.label},
-        prefs.closeAction,
-        (action) => unawaited(prefs.setCloseAction(action)),
-      ),
-    ),
-  ),
-);
 
 SettingsSection danmakuSection(DanmakuPreferences prefs) {
   final rows = _DanmakuRows(prefs);

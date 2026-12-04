@@ -11,10 +11,11 @@ import 'app/app.dart';
 import 'app/app_services.dart';
 import 'app/settings_catalog.dart';
 import 'core/debug_diagnostics.dart';
+import 'core/launch_at_login.dart';
 import 'core/proxy.dart';
 import 'core/service_configuration.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   configureDebugDiagnostics();
   if (kReleaseMode) {
@@ -58,12 +59,19 @@ Future<void> main() async {
     ..backgroundColor = const Color(0xfff4f5f7).toNative()
     ..minimumSize = const Size(960, 640).toNative()
     ..setSize(const Size(1360, 860).toNative(), false)
-    ..center()
-    ..show()
-    ..focus();
+    ..center();
+  // Started at sign-in, the window waits until the app knows whether it has
+  // subscriptions to keep in the background.
+  final atLogin = arguments.contains(LaunchAtLogin.argument);
+  if (!atLogin) {
+    window
+      ..show()
+      ..focus();
+  }
   runApp(
     MelonApp(
       window: window,
+      startHidden: atLogin,
       service: AppServices(
         configuration: configuration,
         proxy: proxy,
