@@ -58,6 +58,11 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   final _feedback = ActionFeedback();
   final _commentFeedback = ActionFeedback();
   final _composer = TextEditingController();
+  final _composerFocus = FocusNode();
+
+  /// Set once publishing found text Bangumi cannot keep, so the hint then
+  /// follows each edit.
+  bool _composerChecked = false;
   bool _editing = false;
   bool _confirmDelete = false;
   late String _account = widget.client.userId;
@@ -87,6 +92,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     _feedback.dispose();
     _commentFeedback.dispose();
     _composer.dispose();
+    _composerFocus.dispose();
     super.dispose();
   }
 
@@ -248,6 +254,28 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     return null;
   });
 
+  void _startEditing(String text) => setState(() {
+    _composer.text = text;
+    _editing = true;
+    _composerChecked = _confirmDelete = false;
+  });
+
+  String? get _composerIssue {
+    if (_composer.text.runes.length > collectionCommentLimit) {
+      return '吐槽超过字数上限';
+    }
+    return _composerChecked ? collectionTextIssue(_composer.text) : null;
+  }
+
+  void _publishComment() {
+    if (collectionTextIssue(_composer.text) != null) {
+      setState(() => _composerChecked = true);
+      _composerFocus.requestFocus();
+      return;
+    }
+    unawaited(_saveComment(_composer.text));
+  }
+
   /// The user's own 吐槽: an input when empty, otherwise pinned above others.
   Widget _mine(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -277,8 +305,9 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
           ),
           FeedbackIssue(
             feedback: _commentFeedback,
-            onRetry: () =>
-                unawaited(_saveComment(_editing ? _composer.text : '')),
+            onRetry: _editing
+                ? _publishComment
+                : () => unawaited(_saveComment('')),
           ),
         ],
       ),
@@ -314,17 +343,19 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
         children: [
           TextField(
             controller: _composer,
+            focusNode: _composerFocus,
             autofocus: true,
             minLines: 3,
             maxLines: 8,
             onChanged: (_) => setState(() {
-              // Refresh character counter and submit button state.
+              // Refresh character counter, hint and submit button state.
               return;
             }),
             decoration: InputDecoration(
               hintText: '写一句吐槽…',
               counterText: '$length/$collectionCommentLimit',
-              errorText: length > collectionCommentLimit ? '吐槽超过字数上限' : null,
+              errorText: _composerIssue,
+              errorMaxLines: 2,
             ),
           ),
           const SizedBox(height: Gap.sm),
@@ -351,7 +382,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
                         length > collectionCommentLimit ||
                         _composer.text == comment
                     ? null
-                    : () => unawaited(_saveComment(_composer.text)),
+                    : _publishComment,
                 child: Text(comment.isEmpty ? '发布' : '保存'),
               ),
             ],
@@ -366,10 +397,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     borderRadius: controlBorderRadius,
     child: InkWell(
       borderRadius: controlBorderRadius,
-      onTap: () => setState(() {
-        _composer.text = '';
-        _editing = true;
-      }),
+      onTap: () => _startEditing(''),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: Gap.md,
@@ -406,11 +434,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
             Text('  ${collectionLabels[status]!}', style: small),
             const Spacer(),
             TextButton(
-              onPressed: () => setState(() {
-                _composer.text = comment;
-                _editing = true;
-                _confirmDelete = false;
-              }),
+              onPressed: () => _startEditing(comment),
               child: const Text('编辑'),
             ),
             TextButton(

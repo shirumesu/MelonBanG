@@ -37,6 +37,7 @@ dependencies:
   tray_manager: ^0.9.1
   path_provider: ^2.1.6
   path: ^1.9.1
+  characters: ^1.4.1
   shared_preferences: ^2.5.5
   url_launcher: ^6.3.2
   http: ^1.6.0

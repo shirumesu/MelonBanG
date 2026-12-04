@@ -81,6 +81,12 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   late CollectionDraft draft =
       CollectionDrafts.read(widget.draftKey) ?? CollectionDraft(saved);
   late final comment = TextEditingController(text: draft.collection.comment);
+  final commentFocus = FocusNode();
+  final GlobalKey commentSection = GlobalKey();
+
+  /// Set once saving found text Bangumi cannot keep, so the hint then follows
+  /// each edit.
+  bool commentChecked = false;
   final tagInput = TextEditingController();
   String? tagError;
 
@@ -99,6 +105,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   @override
   void dispose() {
     comment.dispose();
+    commentFocus.dispose();
     tagInput.dispose();
     super.dispose();
   }
@@ -163,9 +170,29 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
       changed &&
       comment.text.runes.length <= collectionCommentLimit;
 
+  String? get _commentError {
+    if (comment.text.runes.length > collectionCommentLimit) return '吐槽超过字数上限';
+    return commentChecked ? collectionTextIssue(comment.text) : null;
+  }
+
+  /// Points at the comment, scrolled into view and focused, when Bangumi
+  /// cannot keep its text.
+  bool _commentAccepted() {
+    if (collectionTextIssue(comment.text) == null) return true;
+    setState(() => commentChecked = true);
+    commentFocus.requestFocus();
+    Scrollable.ensureVisible(
+      commentSection.currentContext!,
+      duration: motionDuration(context, 220),
+      curve: Curves.easeOutCubic,
+    );
+    return false;
+  }
+
   void _save() {
     if (!_canSave) return;
-    if (tagInput.text.trim().isNotEmpty && !_addTags(tagInput.text)) return;
+    final tagsAdded = tagInput.text.trim().isEmpty || _addTags(tagInput.text);
+    if (!_commentAccepted() || !tagsAdded) return;
     final value = draft.collection;
     Navigator.pop(
       context,
@@ -219,10 +246,14 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
             child: Column(
               children: [
                 _DrawerHeader(subject: widget.subject),
+                // Every field stays built, so saving can scroll to the comment.
                 Expanded(
-                  child: ListView(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    children: _fields(context),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _fields(context),
+                    ),
                   ),
                 ),
                 const Divider(height: 1),
@@ -240,7 +271,6 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
 
   List<Widget> _fields(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final tooLong = comment.text.runes.length > collectionCommentLimit;
     final wish = status == CollectionStatus.wish;
     return [
       IssueBanner(
@@ -293,21 +323,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
         detail: '${tags.length} / $collectionTagLimit',
         child: _tagEditor(context),
       ),
-      _Section(
-        title: '吐槽',
-        child: TextField(
-          controller: comment,
-          autofocus: widget.focusComment,
-          minLines: 4,
-          maxLines: 8,
-          onChanged: (value) => _update(comment: value),
-          decoration: InputDecoration(
-            hintText: '写一句吐槽…',
-            counterText: '${comment.text.runes.length}/$collectionCommentLimit',
-            errorText: tooLong ? '吐槽超过字数上限' : null,
-          ),
-        ),
-      ),
+      _commentField(),
       if (status == CollectionStatus.completed)
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
@@ -317,6 +333,25 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
         ),
     ];
   }
+
+  Widget _commentField() => _Section(
+    key: commentSection,
+    title: '吐槽',
+    child: TextField(
+      controller: comment,
+      focusNode: commentFocus,
+      autofocus: widget.focusComment,
+      minLines: 4,
+      maxLines: 8,
+      onChanged: (value) => _update(comment: value),
+      decoration: InputDecoration(
+        hintText: '写一句吐槽…',
+        counterText: '${comment.text.runes.length}/$collectionCommentLimit',
+        errorText: _commentError,
+        errorMaxLines: 2,
+      ),
+    ),
+  );
 
   /// The tags chosen, a field to add more and the popular ones to toggle.
   Widget _tagEditor(BuildContext context) {
@@ -385,7 +420,12 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
 
 /// A titled part of the drawer, with an optional note beside the title.
 class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.child, this.detail});
+  const _Section({
+    required this.title,
+    required this.child,
+    this.detail,
+    super.key,
+  });
   final String title;
   final Widget child;
   final String? detail;
