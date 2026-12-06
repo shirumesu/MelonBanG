@@ -30,6 +30,7 @@
 - 标记过特别篇（SP）的番剧，继续观看会把还没看的正片当成看过：跳到后面的话，或不再提供上次看到一半的位置。Bangumi 的完成度把特别篇也算在内，现在改按每一话的观看记录判断。
 - 开启了广告过滤的在线源，播放清单里带 `#EXT-X-DISCONTINUITY-SEQUENCE` 时无法播放；清单开头带 BOM 时第一行被当成分片地址。
 - Windows 上播放器进出全屏时黑屏、画面撕裂，之后卡好几秒：4K 等高分辨率屏幕上全屏每画一帧要约 100 毫秒。Windows 版改回 Skia 渲染（Flutter 新默认的 Impeller 在 Windows 上整屏多重采样，见 flutter/flutter#197444），全屏每帧约 1 毫秒，窗口里播放视频、启动也更快。
+- Windows 上加载封面时偶尔卡住后闪退：Flutter 3.50.0 在 Windows 上的显卡线程竞争（flutter/flutter#196618），升级到 Flutter 3.50.2 修复。
 
 ## 0.4.0-beta.2
 
