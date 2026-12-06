@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/cupertino.dart' show CupertinoTheme;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -2045,11 +2046,16 @@ class _ThemeWhileShown extends StatefulWidget {
 class _ThemeWhileShownState extends State<_ThemeWhileShown> {
   ThemeData? _held;
 
+  // Theme passes on the Cupertino theme above it, which follows the window's
+  // fading theme, and Theme.of depends on that too; hold both.
   @override
   Widget build(BuildContext context) {
     final live = Theme.of(context);
     if (widget.shown || _held == null) _held = live;
-    return Theme(data: _held!, child: widget.child);
+    return CupertinoTheme(
+      data: MaterialBasedCupertinoThemeData(materialTheme: _held!),
+      child: Theme(data: _held!, child: widget.child),
+    );
   }
 }
 

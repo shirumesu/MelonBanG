@@ -38,6 +38,7 @@ Future<(String, Uri)> fetchPlaylist(
     final rendered = text.length > 32768
         ? await Isolate.run(() => _renderPlaylist(text, base, filter: filter))
         : _renderPlaylist(text, base, filter: filter);
+    cancel?.throwIfCancelled();
     return (rendered, current);
   }
   throw StateError('m3u8 清单嵌套层数过多');

@@ -186,11 +186,7 @@ class DanmakuController extends ChangeNotifier {
       final (ticket, cancel) = _prepareLoad(source);
       jobs.add((source, ticket, cancel));
     }
-    if (_comments.isEmpty) {
-      notifyListeners();
-    } else {
-      _scheduleMerge(immediate: true);
-    }
+    _scheduleMerge(immediate: true);
     await Future.wait([
       for (final (source, ticket, cancel) in jobs)
         _runLoad(
@@ -360,7 +356,8 @@ class DanmakuController extends ChangeNotifier {
     final cancel = RequestCancellation();
     final sessionCancel = _sessionCancel;
     if (sessionCancel != null) {
-      sessionCancel.listen(cancel.cancel);
+      // Leaves the session once this load is replaced or cancelled.
+      cancel.listen(sessionCancel.listen(cancel.cancel));
     }
     _sourceCancels[source.id] = cancel;
     final ticket = Object();

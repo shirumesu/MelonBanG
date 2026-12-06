@@ -236,13 +236,14 @@ class ContentCache {
     _verified.clear();
     final accessed = DateTime.now().millisecondsSinceEpoch;
     final batch = store.database.batch();
+    // An image trimmed or cleared since it was read gets no row back.
     for (final MapEntry(key: url, value: size) in entries.entries) {
-      batch.insert('cached_image_access', {
-        'url': url,
-        'accessed': accessed,
-        'size': size,
-        'verified': 1,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      batch.rawInsert(
+        'INSERT OR REPLACE INTO cached_image_access '
+        '(url, accessed, size, verified) SELECT ?, ?, ?, 1 '
+        'WHERE EXISTS (SELECT 1 FROM cached_images WHERE url=?)',
+        [url, accessed, size, url],
+      );
     }
     verified.removeAll(entries.keys);
     for (final url in verified) {

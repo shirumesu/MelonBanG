@@ -492,6 +492,8 @@ class _SpotlightActions extends StatelessWidget {
 
   static Color _lightInk(Color accent) {
     if (accent == mint) return const Color(0xff164d39);
+    // A cover's colour fading in passes through a new accent every frame.
+    if (_lightInkCache.length >= 64) _lightInkCache.clear();
     return _lightInkCache.putIfAbsent(
       accent.toARGB32(),
       () => ColorScheme.fromSeed(seedColor: accent).onPrimaryContainer,

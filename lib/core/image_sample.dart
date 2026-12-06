@@ -24,9 +24,8 @@ Future<T> sampleImage<T>(
 );
 
 /// Whether [bytes] decodes to a single flat colour (such as Bangumi's plain
-/// white "no artwork" placeholder). Runs in the reusable worker pool with
-/// zero-copy byte transfer and fast-paths directly on a low-scale decode
-/// without resizing or format conversion.
+/// white "no artwork" placeholder), judged on a 24-pixel-wide thumbnail in
+/// the worker pool.
 Future<bool> isBlankImage(Uint8List bytes) =>
     _pool.run(_BlankJob(TransferableTypedData.fromList([bytes])));
 
@@ -220,44 +219,18 @@ Uint8List _sample(Uint8List bytes, int width) {
       .getBytes(order: img.ChannelOrder.rgba);
 }
 
+/// Compares 8-bit RGBA of the averaged thumbnail, so every pixel counts
+/// whatever the source's bit depth.
 bool _isFlatImage(Uint8List bytes) {
-  final image = _decode(bytes, 24);
-  if (image == null) throw const FormatException('无法解码图片');
-  final w = image.width;
-  final h = image.height;
-  if (w == 0 || h == 0) return true;
-  final stepX = math.max(1, w ~/ 16);
-  final stepY = math.max(1, h ~/ 16);
-  var minR = 255;
-  var maxR = 0;
-  var minG = 255;
-  var maxG = 0;
-  var minB = 255;
-  var maxB = 0;
-  var minA = 255;
-  var maxA = 0;
-  for (var y = 0; y < h; y += stepY) {
-    for (var x = 0; x < w; x += stepX) {
-      final p = image.getPixel(x, y);
-      final r = p.r.toInt();
-      final g = p.g.toInt();
-      final b = p.b.toInt();
-      final a = p.a.toInt();
-      minR = math.min(minR, r);
-      maxR = math.max(maxR, r);
-      minG = math.min(minG, g);
-      maxG = math.max(maxG, g);
-      minB = math.min(minB, b);
-      maxB = math.max(maxB, b);
-      minA = math.min(minA, a);
-      maxA = math.max(maxA, a);
-      if (maxR - minR > 12 ||
-          maxG - minG > 12 ||
-          maxB - minB > 12 ||
-          maxA - minA > 12) {
-        return false;
-      }
+  final pixels = _sample(bytes, 24);
+  for (var channel = 0; channel < 4; channel++) {
+    var low = 255;
+    var high = 0;
+    for (var i = channel; i < pixels.length; i += 4) {
+      low = math.min(low, pixels[i]);
+      high = math.max(high, pixels[i]);
     }
+    if (high - low > 12) return false;
   }
   return true;
 }

@@ -57,6 +57,7 @@ class _ImageViewerState extends State<_ImageViewer> {
     },
   );
   ImageProvider? _originalProvider;
+  int? _maxOriginalWidth;
   bool _originalReady = false;
 
   /// The picture's size in pixels, once decoded. Its failure shows through
@@ -114,10 +115,13 @@ class _ImageViewerState extends State<_ImageViewer> {
   Widget build(BuildContext context) {
     final original = widget.original;
     final windowSize = MediaQuery.sizeOf(context);
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    final maxOriginalWidth = math.min(
+    // Set at opening, so resizing the window never decodes the original anew.
+    final maxOriginalWidth = _maxOriginalWidth ??= math.min(
       2560,
-      math.max(1024, (windowSize.width * ratio * 2).round()),
+      math.max(
+        1024,
+        (windowSize.width * MediaQuery.devicePixelRatioOf(context) * 2).round(),
+      ),
     );
     if (original != null) {
       _originalProvider = cachedImageProvider(

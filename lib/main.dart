@@ -14,6 +14,7 @@ import 'core/debug_diagnostics.dart';
 import 'core/launch_at_login.dart';
 import 'core/proxy.dart';
 import 'core/service_configuration.dart';
+import 'features/playback/playback.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -44,9 +45,11 @@ Future<void> main(List<String> arguments) async {
   }
   if (kDebugMode && (Platform.isWindows || Platform.isMacOS)) {
     // Hot restart replaces Dart isolates, but keeps the native video plugin.
-    // Release its old outputs before media_kit sends quit to the old players.
+    // Release its old outputs, then let media_kit send quit to the old
+    // players, which it does when it initializes.
     await const MethodChannel('com.alexmercerind/media_kit_video')
         .invokeMethod<void>('VideoOutputManager.Reset');
+    Playback.ensureMediaKitInitialized();
   }
   final (prefs, configuration) = await (
     SharedPreferences.getInstance(),

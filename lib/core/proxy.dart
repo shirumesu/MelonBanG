@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
+import 'error_message.dart';
 import 'network_routes.dart';
 import 'proxy_bridge.dart';
 import 'settings.dart';
@@ -232,6 +233,11 @@ class NetworkProxy extends ChangeNotifier {
   AutoRoute _autoRoute = AutoRoute.detecting;
   ProxyServer? _local;
   Future<void>? _refreshing;
+
+  /// Why the last look at the system and local proxies failed, until one
+  /// succeeds; startup does not wait on that look, so the settings page
+  /// shows it.
+  Object? _lookFailed;
   late final ProxyBridge _bridge = ProxyBridge(() => _bridgedUpstream);
   ProxyServer? _bridgedUpstream;
 
@@ -307,6 +313,20 @@ class NetworkProxy extends ChangeNotifier {
           .whenComplete(() => _refreshing = null);
 
   Future<void> _refresh({required bool probeLocal}) async {
+    try {
+      await _look(probeLocal: probeLocal);
+    } on Object catch (error) {
+      _lookFailed = error;
+      notifyListeners();
+      rethrow;
+    }
+    if (_lookFailed != null) {
+      _lookFailed = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _look({required bool probeLocal}) async {
     final next = await SystemSettings.proxy();
     var changed =
         next.http != system.http ||
@@ -548,6 +568,9 @@ class NetworkProxy extends ChangeNotifier {
   /// What the current setting means, for the settings page.
   String describe() {
     final systemLabel = system.https ?? system.http ?? system.socks;
+    if (_lookFailed case final error? when mode != ProxyMode.custom) {
+      return '检测代理失败：${errorMessage(error)}';
+    }
     return switch (mode) {
       ProxyMode.custom =>
         custom == null ? '代理地址无效，暂时直接连接' : '默认直连，连不上时经由 ${custom!}',

@@ -86,7 +86,8 @@ class DownloadRepository {
   int _revision = 0;
 
   /// Counts structural/availability changes (task added, removed, status,
-  /// completion or file count changed), ignoring progress/speed ticks.
+  /// completion, file count, subject or episode changed), ignoring
+  /// progress/speed ticks.
   int get availabilityRevision => _availabilityRevision;
   int _availabilityRevision = 0;
   String _availabilitySignature = '';
@@ -102,6 +103,11 @@ class DownloadRepository {
         ..write(task.complete ? '1' : '0')
         ..write(':')
         ..write(task.files.length)
+        ..write(':')
+        // Set later when a task added by hand is chosen from a subject.
+        ..write(task.subjectId)
+        ..write(':')
+        ..write(task.episodeId)
         ..write('|');
     }
     return buffer.toString();

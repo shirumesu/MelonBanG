@@ -58,8 +58,10 @@ extension AbortableSend on http.Client {
 /// remembered ([NetworkRoutes]); writes are never sent twice. A proxy app
 /// that is not running teaches nothing: the proxy is looked for again.
 class RoutedClient extends http.BaseClient {
-  RoutedClient({Duration idleTimeout = const Duration(seconds: 15)})
-    : _proxy = NetworkProxy.installed {
+  RoutedClient({
+    Duration idleTimeout = const Duration(seconds: 15),
+    this.race = true,
+  }) : _proxy = NetworkProxy.installed {
     HttpClient open(String Function(Uri) route) => HttpClient()
       ..idleTimeout = idleTimeout
       ..connectionTimeout = connectTimeout
@@ -85,6 +87,11 @@ class RoutedClient extends http.BaseClient {
   /// Whether both direct and proxy routes already failed for [error].
   static bool bothRoutesFailed(Object error) => _exhausted[error] == true;
 
+  /// Whether a read that goes direct also tries the proxy once direct is
+  /// slow; off where a second connection counts against a limit per link,
+  /// and then only a failure tries the other way.
+  final bool race;
+
   final NetworkProxy? _proxy;
   late final IOClient _direct;
   late final IOClient _proxied;
@@ -100,7 +107,7 @@ class RoutedClient extends http.BaseClient {
     if (_failingOver[host] case final settling?) await settling.future;
     final useProxy = proxy.routes.usesProxy(host);
     final again = _copy(request);
-    if (!useProxy && again != null) {
+    if (race && !useProxy && again != null) {
       return await _sendRaced(proxy, host, request, again);
     }
     try {
@@ -304,7 +311,7 @@ class _RouteRace {
   Timer? _raceTimer;
 
   Future<http.StreamedResponse> run() {
-    _raceTimer = Timer(RoutedClient._raceDelay, _startProxy);
+    _raceTimer = Timer(RoutedClient._raceDelay, () => _startProxy());
     unawaited(
       client._direct
           .send(directRequest)
@@ -345,10 +352,13 @@ class _RouteRace {
     _settle();
   }
 
-  void _startProxy() {
-    if (_proxyStarted || _winner.isCompleted) return;
+  /// Once direct has [failed], further requests to the site wait for which
+  /// way it answers; a direct request that is only slow holds nothing up.
+  void _startProxy({bool failed = false}) {
+    if (_winner.isCompleted) return;
+    if (failed) _hold ??= client._holdHost(host);
+    if (_proxyStarted) return;
     _proxyStarted = true;
-    _hold = client._holdHost(host);
     unawaited(
       client._proxied
           .send(proxiedRequest)
@@ -366,7 +376,7 @@ class _RouteRace {
     }
     if (!blocked || _proxyDone) return _win(response);
     _directRetry = response;
-    _startProxy();
+    _startProxy(failed: true);
   }
 
   void _onDirectError(Object error, StackTrace stack) {
@@ -380,7 +390,7 @@ class _RouteRace {
       return;
     }
     if (!unreachable) return _fail(error, stack);
-    if (!_proxyDone) return _startProxy();
+    if (!_proxyDone) return _startProxy(failed: true);
     if (_proxyRetry case final held?) return _win(held);
     _fail(error, stack, exhausted: true);
   }

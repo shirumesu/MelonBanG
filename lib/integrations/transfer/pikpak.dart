@@ -32,7 +32,11 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   final String directory;
   final PikPakClient client;
   final Notices notices;
-  final _http = RoutedClient(idleTimeout: const Duration(minutes: 5));
+  // A signed link takes at most [_Fetch.connections] at once.
+  final _http = RoutedClient(
+    idleTimeout: const Duration(minutes: 5),
+    race: false,
+  );
   @override
   CacheMethod get method => CacheMethod.pikpak;
   final _changes = StreamController<void>.broadcast();

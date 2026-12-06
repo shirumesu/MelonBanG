@@ -304,7 +304,10 @@ class Playback extends ChangeNotifier {
 
   /// Counts output resizes, so only the latest one updates [upscale].
   int _outputRevision = 0;
-  (int?, int?) _lastOutputSize = (null, null);
+
+  /// The output size last sent, (null, null) for the video's own; null when
+  /// unknown, after a resize failed.
+  (int?, int?)? _lastOutputSize = (null, null);
 
   /// What super-resolution does at the current size: the video's own size
   /// and, when the shaders upscale it, the size they render. Null while it
@@ -839,7 +842,7 @@ class Playback extends ChangeNotifier {
     // already has the new shaders. Until then the player keeps showing the
     // last frame, and the frames dropped meanwhile do not count as overload.
     _outputTimer?.cancel();
-    await _resizeOutput();
+    await _resizeOutput(force: true);
     _dropSeconds.clear();
   }
 
@@ -860,7 +863,9 @@ class Playback extends ChangeNotifier {
     });
   }
 
-  Future<void> _resizeOutput() async {
+  /// Sends an unchanged size only when [force]d, as after new shaders: the
+  /// player answers once it has drawn a frame with them.
+  Future<void> _resizeOutput({bool force = false}) async {
     final player = _player;
     final video = _video;
     if (player == null || video == null) return;
@@ -874,13 +879,16 @@ class Playback extends ChangeNotifier {
       height,
     );
     final requestedSize = (outputWidth, outputHeight);
-    if (requestedSize != _lastOutputSize) {
+    if (force || requestedSize != _lastOutputSize) {
+      // Recorded before the wait, so a later call compares against the size
+      // the player is about to have.
+      _lastOutputSize = requestedSize;
       try {
         // Completes once a frame is drawn at the size.
         await video.setSize(width: outputWidth, height: outputHeight);
-        _lastOutputSize = requestedSize;
       } on Object catch (_) {
         // The output keeps its previous size.
+        _lastOutputSize = null;
       }
     }
     if (_closed || revision != _outputRevision) return;

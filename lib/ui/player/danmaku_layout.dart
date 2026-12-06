@@ -217,13 +217,45 @@ class DanmakuLayout {
       _next = firstVisibleComment(comments, time - fresh.lifetime);
       return staying;
     }
-    if (widthOnly) _lanes = _Lanes(arrangement);
+    if (widthOnly) {
+      _keepPace(time, lanes.arrangement.viewport.width, arrangement);
+    }
     if (_revision != revision) {
       _keepPlaces(comments, time, _lanes!.lifetime, staying);
     } else if (!identical(comments, _comments)) {
       _next = firstVisibleComment(comments, previous, inclusive: false);
     }
     return staying;
+  }
+
+  /// A new width alone keeps each scrolling comment where it is and at its
+  /// speed, re-timed as if it had entered at the new width; at its old
+  /// lifetime it would change speed and close on the one ahead.
+  void _keepPace(double time, double from, DanmakuArrangement arrangement) {
+    _lanes = _Lanes(arrangement);
+    final to = arrangement.viewport.width;
+    final entries = List.of(_active);
+    _active.clear();
+    _buckets.clear();
+    _tallest = 0;
+    for (final entry in entries) {
+      if (!entry.scrolling) {
+        _addActive(entry);
+        continue;
+      }
+      final speed = (from + entry.extent.width) / entry.lifetime;
+      final left = entry.leftAt(time, from);
+      _addActive(
+        PlacedDanmaku(
+          entry.item,
+          entry.extent,
+          entry.y,
+          (to + entry.extent.width) / speed,
+          time - (to - left) / speed,
+          bucket: entry.bucket,
+        )..renderData = entry.renderData,
+      );
+    }
   }
 
   void _keepPlaces(

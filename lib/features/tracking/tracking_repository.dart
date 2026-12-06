@@ -839,10 +839,17 @@ class TrackingRepository {
     ];
     final pages = List<Json?>.filled(offsets.length, null);
     var next = 0;
+    // One page failing fails the whole list: the others ask for no more.
+    var failed = false;
     Future<void> worker() async {
-      while (next < offsets.length) {
+      while (!failed && next < offsets.length) {
         final index = next++;
-        pages[index] = await fetch(offsets[index]);
+        try {
+          pages[index] = await fetch(offsets[index]);
+        } on Object {
+          failed = true;
+          rethrow;
+        }
       }
     }
 
