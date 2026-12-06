@@ -62,6 +62,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
+  // Impeller's OpenGL ES renderer draws every frame into a full-window 4x
+  // MSAA target: on a 4K screen fullscreen takes about 100 ms a frame (Skia
+  // about 1 ms), and video plays at a few frames a second
+  // (flutter/flutter#197444). Back to the default once that is fixed.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
