@@ -44,6 +44,7 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
   Timer? copiedTimer;
   PlaybackDetails? details;
   bool copied = false;
+  bool _reading = false;
 
   /// Errors reading the properties are shown in place of them.
   String? error;
@@ -63,6 +64,8 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
   }
 
   Future<void> read() async {
+    if (_reading) return;
+    _reading = true;
     try {
       final value = await widget.playback.details();
       if (mounted) {
@@ -73,6 +76,8 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
       }
     } on Object catch (e) {
       if (mounted) setState(() => error = errorMessage(e));
+    } finally {
+      _reading = false;
     }
   }
 
@@ -348,11 +353,16 @@ String? _danmakuSummary(Playback playback) {
         ]);
 }
 
+final _trailingZeros = RegExp(r'0+$');
+final _trailingDot = RegExp(r'\.$');
+final _depthP0 = RegExp(r'^p0(\d{2})');
+final _depthSuffix = RegExp(r'p(\d{2})(le|be)?$');
+
 /// [value] with at most [digits] decimals and no trailing zeros.
 String _trim(double value, int digits) {
   final text = value.toStringAsFixed(digits);
   return text.contains('.')
-      ? text.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+      ? text.replaceFirst(_trailingZeros, '').replaceFirst(_trailingDot, '')
       : text;
 }
 
@@ -370,8 +380,8 @@ String? _bits(int? bits) => switch (bits) {
 String? _depth(String? format) {
   if (format == null) return null;
   final bits =
-      RegExp(r'^p0(\d{2})').firstMatch(format)?.group(1) ??
-      RegExp(r'p(\d{2})(le|be)?$').firstMatch(format)?.group(1);
+      _depthP0.firstMatch(format)?.group(1) ??
+      _depthSuffix.firstMatch(format)?.group(1);
   return '${bits ?? 8} bit';
 }
 

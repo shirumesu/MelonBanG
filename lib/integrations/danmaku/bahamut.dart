@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:isolate';
 
 import '../../core/json.dart';
@@ -5,6 +6,9 @@ import '../../core/network.dart';
 import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
 import 'matching.dart';
+
+final _snQuery = RegExp(r'sn=(\d+)');
+final _snLocator = RegExp(r'^(?:sn=)?(\d+)$');
 
 /// Bahamut Anime Crazy through its app API: automatic matching takes only
 /// the main episode list, manual search every list; locators are video `sn`
@@ -26,22 +30,33 @@ class BahamutDanmaku implements DanmakuSearch {
   String? get unconfigured => null;
 
   @override
-  Future<DanmakuMatch> match(DanmakuQuery query) async {
+  Future<DanmakuMatch> match(
+    DanmakuQuery query, {
+    RequestCancellation? cancel,
+  }) async {
+    cancel?.throwIfCancelled();
     final episode = await query.episode();
-    final locator = await _locator(episode);
+    cancel?.throwIfCancelled();
+    final locator = await _locator(episode, cancel: cancel);
     return locator == null
         ? const DanmakuMatch.none('未匹配到动画疯番剧或章节')
         : DanmakuMatch.found(locator);
   }
 
-  Future<String?> _locator(DanmakuEpisode episode) async {
+  Future<String?> _locator(
+    DanmakuEpisode episode, {
+    RequestCancellation? cancel,
+  }) async {
     final titles = searchTitles(episode);
     if (titles.isEmpty) return null;
     final normalizedTitles = titles.map(normalizedTitle).toSet();
     // animeSn -> one of its videoSn, which addresses the anime's episode list.
     final candidates = <String, String>{};
     final results = await Future.wait(
-      titles.map(taiwanChinese).toSet().map(_search),
+      titles
+          .map(taiwanChinese)
+          .toSet()
+          .map((title) => _search(title, cancel: cancel)),
     );
     for (final anime in results.expand((animes) => animes)) {
       final animeSn = positiveId(anime['animeSn']);
@@ -53,7 +68,7 @@ class BahamutDanmaku implements DanmakuSearch {
       }
     }
     if (candidates.length != 1) return null;
-    final lists = await _episodeLists(candidates.values.single);
+    final lists = await _episodeLists(candidates.values.single, cancel: cancel);
     // List "0" is the main series; "2" is specials (特别篇).
     final listKey = episode.special ? '2' : '0';
     final episodes = {
@@ -66,7 +81,7 @@ class BahamutDanmaku implements DanmakuSearch {
 
   @override
   Future<List<DanmakuCandidate>> search(String title) async {
-    if (RegExp(r'sn=(\d+)').firstMatch(title)?[1] case final sn?) {
+    if (_snQuery.firstMatch(title)?[1] case final sn?) {
       return await _anime(sn);
     }
     return [
@@ -81,19 +96,27 @@ class BahamutDanmaku implements DanmakuSearch {
     ];
   }
 
-  Future<List<Json>> _search(String query) async {
+  Future<List<Json>> _search(
+    String query, {
+    RequestCancellation? cancel,
+  }) async {
     final value = await api.map(
       Uri.https('api.gamer.com.tw', '/anime/v1/search.php', {'kw': query}),
+      cancel: cancel,
     );
     return objects(object(value['data'])['animeList']);
   }
 
   /// The episode lists, by list number, of the anime holding [videoSn].
-  Future<Json> _episodeLists(String videoSn) async {
+  Future<Json> _episodeLists(
+    String videoSn, {
+    RequestCancellation? cancel,
+  }) async {
     final value = await api.map(
       Uri.https('api.gamer.com.tw', '/anime/v1/video.php', {
         'videoSn': videoSn,
       }),
+      cancel: cancel,
     );
     return object(object(object(value['data'])['anime'])['episodes']);
   }
@@ -121,38 +144,48 @@ class BahamutDanmaku implements DanmakuSearch {
   }
 
   @override
-  Future<List<DanmakuComment>> load(String locator) async {
+  Future<List<DanmakuComment>> load(
+    String locator, {
+    RequestCancellation? cancel,
+  }) async {
     final sn =
         Uri.tryParse(locator)?.queryParameters['sn'] ??
-        RegExp(r'^(?:sn=)?(\d+)$').firstMatch(locator)?[1];
+        _snLocator.firstMatch(locator)?[1];
     if (sn == null) throw const FormatException('请输入动画疯 sn 或播放链接');
     // The ani.gamer.com.tw pages sit behind a Cloudflare challenge; the app
     // API does not.
-    final value = await api.map(
+    final response = await api.send(
       Uri.https('api.gamer.com.tw', '/anime/v1/danmu.php', {
         'videoSn': sn,
         'geo': 'TW,HK',
       }),
+      cancel: cancel,
     );
-    final rows = objects(object(value['data'])['danmu']);
-    return await Isolate.run(
-      () => sortedComments(
-        rows.map(
-          (c) => DanmakuComment.parse(
-            source: 'bahamut',
-            time: number(c['time']) / 10,
-            text: c['text'],
-            color: hexColor(c['color']),
-            mode: switch (c['position']) {
-              1 => DanmakuMode.top,
-              2 => DanmakuMode.bottom,
-              _ => DanmakuMode.scroll,
-            },
-          ),
-        ),
-      ),
-    );
+    final payload = TransferableTypedData.fromList([response.bodyBytes]);
+    return await Isolate.run(() => _parseBahamut(payload));
   }
+}
+
+List<DanmakuComment> _parseBahamut(TransferableTypedData payload) {
+  final value = object(
+    jsonDecode(utf8.decode(payload.materialize().asUint8List())),
+  );
+  final rows = objects(object(value['data'])['danmu']);
+  return sortedComments(
+    rows.map(
+      (c) => DanmakuComment.parse(
+        source: 'bahamut',
+        time: number(c['time']) / 10,
+        text: c['text'],
+        color: hexColor(c['color']),
+        mode: switch (c['position']) {
+          1 => DanmakuMode.top,
+          2 => DanmakuMode.bottom,
+          _ => DanmakuMode.scroll,
+        },
+      ),
+    ),
+  );
 }
 
 /// Episode list names by key, inferred from the lists anime carry: series

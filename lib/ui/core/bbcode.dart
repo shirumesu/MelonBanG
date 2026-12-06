@@ -164,11 +164,16 @@ class _Renderer {
     return result;
   }
 
+  static final _bbLeadingNewlines = RegExp(r'^\n+');
+  static final _bbTrailingNewlines = RegExp(r'\n+$');
+  static final _bbLeadingNewline = RegExp(r'^\n');
+  static final _bbDigits = RegExp(r'\d+');
+
   /// [nodes] without the line breaks at their ends.
   static List<_Node> _trimBreaks(List<_Node> nodes) {
     final result = [...nodes];
     if (result.firstOrNull case _Text(:final text)) {
-      final trimmed = text.replaceFirst(RegExp(r'^\n+'), '');
+      final trimmed = text.replaceFirst(_bbLeadingNewlines, '');
       if (trimmed.isEmpty) {
         result.removeAt(0);
       } else {
@@ -176,7 +181,7 @@ class _Renderer {
       }
     }
     if (result.lastOrNull case _Text(:final text)) {
-      final trimmed = text.replaceFirst(RegExp(r'\n+$'), '');
+      final trimmed = text.replaceFirst(_bbTrailingNewlines, '');
       if (trimmed.isEmpty) {
         result.removeLast();
       } else {
@@ -193,7 +198,10 @@ class _Renderer {
     );
     switch (node) {
       case _Code(:final text):
-        return CodeBlock(text.replaceFirst(RegExp(r'^\n'), ''), style: style);
+        return CodeBlock(
+          text.replaceFirst(_bbLeadingNewline, ''),
+          style: style,
+        );
       case _Tag(name: 'quote', :final children):
         final quoted = style.copyWith(color: QuoteBlock.quoteColor(context));
         return QuoteBlock(
@@ -267,9 +275,7 @@ class _Renderer {
               children,
               style.copyWith(
                 fontSize:
-                    (double.tryParse(
-                              RegExp(r'\d+').firstMatch(value)?[0] ?? '',
-                            ) ??
+                    (double.tryParse(_bbDigits.firstMatch(value)?[0] ?? '') ??
                             style.fontSize ??
                             13)
                         .clamp(10, 32)
@@ -517,10 +523,12 @@ class _Renderer {
   }
 }
 
+final _bbCssHex = RegExp(r'^#?([0-9a-f]{3}|[0-9a-f]{6})$');
+
 /// CSS colours Bangumi posts use: `#rgb`, `#rrggbb` and the common names.
 Color? _cssColor(String value) {
   final text = value.trim().toLowerCase();
-  final hex = RegExp(r'^#?([0-9a-f]{3}|[0-9a-f]{6})$').firstMatch(text);
+  final hex = _bbCssHex.firstMatch(text);
   if (hex != null) {
     var digits = hex[1]!;
     if (digits.length == 3) digits = digits.split('').map((c) => c * 2).join();

@@ -29,7 +29,7 @@ class DandanplayDanmaku implements DanmakuSearch {
   String? get unconfigured =>
       configuration.hasDandanplay ? null : '此版本没有弹弹play 应用凭证';
 
-  Future<Json> _request(String path, {Json? body}) async {
+  (Uri, Map<String, String>) _signedRequest(String path) {
     if (!configuration.hasDandanplay) {
       throw StateError('此版本尚未启用弹弹play，请使用其他弹幕来源或已配置的应用版本。');
     }
@@ -42,15 +42,24 @@ class DandanplayDanmaku implements DanmakuSearch {
           .convert(utf8.encode('$appId$timestamp${uri.path}$appSecret'))
           .bytes,
     );
+    return (
+      uri,
+      {'X-AppId': appId, 'X-Timestamp': timestamp, 'X-Signature': signature},
+    );
+  }
+
+  Future<Json> _request(
+    String path, {
+    Json? body,
+    RequestCancellation? cancel,
+  }) async {
+    final (uri, headers) = _signedRequest(path);
     return await api.map(
       uri,
       method: body == null ? 'GET' : 'POST',
       body: body,
-      headers: {
-        'X-AppId': appId,
-        'X-Timestamp': timestamp,
-        'X-Signature': signature,
-      },
+      headers: headers,
+      cancel: cancel,
     );
   }
 
@@ -58,10 +67,15 @@ class DandanplayDanmaku implements DanmakuSearch {
   Future<List<DanmakuCandidate>> search(String title) async =>
       (await _search(title)).map(_candidate).toList();
 
-  Future<List<Json>> _search(String title, {double? episode}) async {
+  Future<List<Json>> _search(
+    String title, {
+    double? episode,
+    RequestCancellation? cancel,
+  }) async {
     final value = await _request(
       '/api/v2/search/episodes?anime=${Uri.encodeQueryComponent(title)}'
       '${episode == null ? '' : '&episode=${episode.toInt()}'}',
+      cancel: cancel,
     );
     if (value['success'] != true) throw StateError('弹弹play搜索失败');
     return objects(value['animes'])
@@ -78,7 +92,11 @@ class DandanplayDanmaku implements DanmakuSearch {
   }
 
   @override
-  Future<DanmakuMatch> match(DanmakuQuery query) async {
+  Future<DanmakuMatch> match(
+    DanmakuQuery query, {
+    RequestCancellation? cancel,
+  }) async {
+    cancel?.throwIfCancelled();
     final file = query.file;
     final DanmakuEpisode episode;
     try {
@@ -86,22 +104,28 @@ class DandanplayDanmaku implements DanmakuSearch {
     } catch (_) {
       // A missing catalogue episode must not prevent filename matching.
       if (file == null) rethrow;
-      return _found(await _matchFile(file));
+      return _found(await _matchFile(file, cancel: cancel));
     }
+    cancel?.throwIfCancelled();
     var match = const DanmakuMatch.none('');
     try {
       match = await _matchBangumi(
         episode.subjectId,
         episode.number,
         special: episode.special,
+        cancel: cancel,
       );
+    } on RequestCancelled {
+      rethrow;
     } on Object catch (_) {
       // Mapping availability is independent of episode search.
     }
     if (match.empty && !episode.special) {
-      match = await _matchTitles(episode.names, episode.number);
+      match = await _matchTitles(episode.names, episode.number, cancel: cancel);
     }
-    if (match.empty && file != null) match = await _matchFile(file);
+    if (match.empty && file != null) {
+      match = await _matchFile(file, cancel: cancel);
+    }
     return _found(match);
   }
 
@@ -112,9 +136,13 @@ class DandanplayDanmaku implements DanmakuSearch {
     int subjectId,
     double episode, {
     bool special = false,
+    RequestCancellation? cancel,
   }) async {
     if (!episode.isFinite || episode <= 0) return const DanmakuMatch.none('');
-    final value = await _request('/api/v2/bangumi/bgmtv/$subjectId');
+    final value = await _request(
+      '/api/v2/bangumi/bgmtv/$subjectId',
+      cancel: cancel,
+    );
     if (value['success'] != true) {
       throw StateError('弹弹play条目映射失败：${value['errorMessage'] ?? '未知错误'}');
     }
@@ -139,11 +167,13 @@ class DandanplayDanmaku implements DanmakuSearch {
     r'^(?:SP|S|OVA|OAD)\s*0*(\d+(?:\.\d+)?)$',
     caseSensitive: false,
   );
+  static final _prefixEpisode = RegExp(r'^第\s*(\d+)\s*[話话集](?:\s|$)');
 
   Future<DanmakuMatch> _matchTitles(
     Iterable<String> names,
-    double episode,
-  ) async {
+    double episode, {
+    RequestCancellation? cancel,
+  }) async {
     if (!episode.isFinite ||
         episode <= 0 ||
         episode != episode.roundToDouble()) {
@@ -155,15 +185,17 @@ class DandanplayDanmaku implements DanmakuSearch {
         .toSet();
     final normalized = titles.map(normalizedTitle).toSet();
     final candidates = <String, Json>{};
-    for (final title in titles) {
-      for (final item in await _search(title, episode: episode)) {
+    for (final found in await Future.wait([
+      for (final title in titles)
+        _search(title, episode: episode, cancel: cancel),
+    ])) {
+      for (final item in found) {
         final id = positiveId(item['episodeId']);
         if (id != null) candidates[id] = item;
       }
     }
     final exact = candidates.values.where((item) {
-      final prefix = RegExp(r'^第\s*(\d+)\s*[話话集](?:\s|$)')
-          .firstMatch('${item['episodeTitle']}');
+      final prefix = _prefixEpisode.firstMatch('${item['episodeTitle']}');
       final number =
           episodeNumber('${item['episodeNumber'] ?? item['episodeTitle']}') ??
           (prefix == null ? null : double.tryParse(prefix[1]!));
@@ -176,17 +208,22 @@ class DandanplayDanmaku implements DanmakuSearch {
     );
   }
 
-  Future<DanmakuMatch> _matchFile(DanmakuFile file) async {
+  Future<DanmakuMatch> _matchFile(
+    DanmakuFile file, {
+    RequestCancellation? cancel,
+  }) async {
     var size = file.size;
     String? hash;
     if (!file.filenameOnly) {
       final path = file.path;
       final fingerprint = await Isolate.run(() => _fileFingerprint(path));
+      cancel?.throwIfCancelled();
       hash = fingerprint.$1;
       size = fingerprint.$2;
     }
     final value = await _request(
       '/api/v2/match',
+      cancel: cancel,
       body: {
         'fileName': p.basenameWithoutExtension(file.path),
         'fileHash': ?hash,
@@ -229,44 +266,76 @@ class DandanplayDanmaku implements DanmakuSearch {
   );
 
   @override
-  Future<List<DanmakuComment>> load(String locator) async {
-    final value = await _request(
+  Future<List<DanmakuComment>> load(
+    String locator, {
+    RequestCancellation? cancel,
+  }) async {
+    final (uri, headers) = _signedRequest(
       '/api/v2/comment/${int.parse(locator)}?withRelated=true&chConvert=1',
     );
-    if (value['success'] == false) {
-      throw StateError('弹弹play弹幕获取失败：${value['errorMessage'] ?? '未知错误'}');
-    }
-    final rows = objects(value['comments']);
-    return await Isolate.run(
-      () => sortedComments(
-        rows.map((c) {
-          final fields = '${c['p']}'.split(',');
-          return DanmakuComment.parse(
-            source: 'dandanplay',
-            time: double.tryParse(fields.first),
-            mode: fields.length > 1
-                ? danmakuMode(int.tryParse(fields[1]) ?? 1)
-                : DanmakuMode.scroll,
-            color: fields.length > 2
-                ? (int.tryParse(fields[2]) ?? 0xffffff) & 0xffffff
-                : null,
-            text: c['m'],
-          );
-        }),
-      ),
-    );
+    final response = await api.send(uri, headers: headers, cancel: cancel);
+    final payload = TransferableTypedData.fromList([response.bodyBytes]);
+    return await Isolate.run(() => _parseDandanplay(payload));
   }
 }
 
+List<DanmakuComment> _parseDandanplay(TransferableTypedData payload) {
+  final value = object(
+    jsonDecode(utf8.decode(payload.materialize().asUint8List())),
+  );
+  if (value['success'] == false) {
+    throw StateError('弹弹play弹幕获取失败：${value['errorMessage'] ?? '未知错误'}');
+  }
+  final rows = objects(value['comments']);
+  return sortedComments(
+    rows.map((c) {
+      final fields = '${c['p']}'.split(',');
+      return DanmakuComment.parse(
+        source: 'dandanplay',
+        time: double.tryParse(fields.first),
+        mode: fields.length > 1
+            ? danmakuMode(int.tryParse(fields[1]) ?? 1)
+            : DanmakuMode.scroll,
+        color: fields.length > 2
+            ? (int.tryParse(fields[2]) ?? 0xffffff) & 0xffffff
+            : null,
+        text: c['m'],
+      );
+    }),
+  );
+}
+
 Future<(String, int)> _fileFingerprint(String path) async {
+  const maxBytes = 16 * 1024 * 1024;
+  const chunkBytes = 256 * 1024;
   final file = File(path);
   final handle = await file.open();
   try {
-    return (
-      md5.convert(await handle.read(16 * 1024 * 1024)).toString(),
-      await file.length(),
-    );
+    final output = _DigestSink();
+    final input = md5.startChunkedConversion(output);
+    var remaining = maxBytes;
+    while (remaining > 0) {
+      final chunk = await handle.read(
+        remaining < chunkBytes ? remaining : chunkBytes,
+      );
+      if (chunk.isEmpty) break;
+      input.add(chunk);
+      remaining -= chunk.length;
+    }
+    input.close();
+    return (output.value!.toString(), await file.length());
   } finally {
     await handle.close();
+  }
+}
+
+class _DigestSink implements Sink<Digest> {
+  Digest? value;
+  @override
+  void add(Digest data) => value = data;
+  @override
+  void close() {
+    // Nothing to flush.
+    return;
   }
 }

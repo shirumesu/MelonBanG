@@ -63,9 +63,33 @@ class Playback extends ChangeNotifier {
     sync: SettingSync.local,
   );
 
+  static bool _mediaKitInitialized = false;
+
+  /// Loads libmpv lazily on the first player open so startup and tray-only
+  /// sessions never map the native video library into memory.
+  static void ensureMediaKitInitialized() {
+    if (_mediaKitInitialized) return;
+    MediaKit.ensureInitialized(
+      libmpv: Platform.isLinux ? _linkedLibmpv() : null,
+    );
+    _mediaKitInitialized = true;
+  }
+
+  /// The libmpv the video plugin links, already loaded. media_kit would
+  /// otherwise open `libmpv.so`, which can be the system's copy beside the
+  /// AppImage's, and mpv aborts when handles cross the two.
+  static String? _linkedLibmpv() {
+    final library = RegExp(r'\s(/\S*/libmpv\.so[.\d]*)$');
+    for (final line in File('/proc/self/maps').readAsLinesSync()) {
+      if (library.firstMatch(line) case final match?) return match[1];
+    }
+    return null;
+  }
+
   /// Opens mpv and its video output, which hold a decoder, buffers and GPU
   /// textures; [unload] closes them again.
   Player _create() {
+    ensureMediaKitInitialized();
     final player = _player = Player(
       configuration: const PlayerConfiguration(
         title: 'MelonBanG',
@@ -76,6 +100,7 @@ class Playback extends ChangeNotifier {
     _cacheWait = 0;
     _droppedFrames = 0;
     _dropSeconds.clear();
+    _lastOutputSize = (null, null);
     unawaited(player.setRate(_savedRate));
     _hwdec = settings.hardwareDecoding;
     _video = VideoController(
@@ -279,6 +304,7 @@ class Playback extends ChangeNotifier {
 
   /// Counts output resizes, so only the latest one updates [upscale].
   int _outputRevision = 0;
+  (int?, int?) _lastOutputSize = (null, null);
 
   /// What super-resolution does at the current size: the video's own size
   /// and, when the shaders upscale it, the size they render. Null while it
@@ -311,6 +337,14 @@ class Playback extends ChangeNotifier {
   final skipSeconds = ValueNotifier<int>(0);
   int get skipCountdown => skipSeconds.value;
   set skipCountdown(int value) => skipSeconds.value = value;
+
+  /// The seconds [skipSeconds] started from, at the speed then.
+  int skipLength = 0;
+
+  /// Discrete manual OP/ED skip prompt state updated from [_skipSongs],
+  /// sparing the UI a raw 60 Hz position stream subscription.
+  final manualSkip =
+      ValueNotifier<({String label, double target, bool alone})?>(null);
   ChapterSpan? _upcoming;
   double _skipAt = 0;
 
@@ -513,7 +547,6 @@ class Playback extends ChangeNotifier {
     await saveProgress();
     _resetForOpen();
     try {
-      await library.activate(next);
       session = next;
       final danmakuTarget = DanmakuTarget(
         matchKey: next.path ?? next.resumeKey,
@@ -528,30 +561,33 @@ class Playback extends ChangeNotifier {
       uri = next.url;
       final playlist = next.playlist;
       final platform = player.platform;
-      if (platform is NativePlayer) {
-        await _configureNative(platform, next);
-      }
-      final resume = await _resumeAt(next);
+      final resuming = _resumeAt(next);
+      final manifest = playlist != null
+          ? Media.memory(utf8.encode(playlist))
+          : Future<Media?>.value();
+      // Independent steps; the first failure reaches the caller as itself.
+      await Future.wait([
+        library.activate(next),
+        if (platform is NativePlayer) _configureNative(platform, next),
+        resuming,
+        manifest,
+      ]);
       // The place resumes as the media's start: open() can return before a
       // native seek would take.
-      _manifest = playlist != null
-          ? await Media.memory(Uint8List.fromList(utf8.encode(playlist)))
-          : null;
+      final resume = await resuming;
+      _manifest = await manifest;
+      if (Platform.environment['MELONBANG_MUTE_AUDIO'] == '1') {
+        await player.setVolume(0);
+      }
       await player.open(
         Media(
           _manifest?.uri ?? next.url,
           httpHeaders: next.headers,
           start: Duration(milliseconds: ((resume ?? 0) * 1000).round()),
         ),
-        play: false,
       );
-      if (Platform.environment['MELONBANG_MUTE_AUDIO'] == '1') {
-        await player.setVolume(0);
-      }
-      await player.setRate(_savedRate);
       await _preferTracks(player.state.tracks);
       downloads.releaseStreamsExcept(next.streamId);
-      await player.play();
       unawaited(_readChapters(next.id));
       // A stream without an episode still loads the danmaku it carries,
       // and its other sources say why they match nothing.
@@ -589,7 +625,9 @@ class Playback extends ChangeNotifier {
     openingEnding = null;
     _skippedOpening = _skippedEnding = false;
     _upcoming = upcomingSkip = null;
+    manualSkip.value = null;
     _lastPosition = null;
+    _manifest = null;
     // The previous file's overload says nothing about this one.
     overloaded = null;
     _dropSeconds.clear();
@@ -604,16 +642,8 @@ class Playback extends ChangeNotifier {
     NativePlayer platform,
     PlaybackSession next,
   ) async {
-    // media_kit's 5 s timeout breaks a transfer stream mid-response while
-    // the next piece arrives; its local server ends responses itself.
-    // 0 leaves FFmpeg's unbounded read.
-    await platform.setProperty(
-      'network-timeout',
-      next.streamId != null ? '0' : '5',
-    );
     _cacheWaitDecay?.cancel();
     _cacheWaitFloor = next.streamId != null ? 1 : 0;
-    await _setCacheWait(_cacheWaitFloor);
     _lavfFormat = next.playlist != null ? 'hls' : null;
     final address = Uri.tryParse(next.url);
     _httpProxy =
@@ -622,19 +652,26 @@ class Playback extends ChangeNotifier {
             address.isScheme('http') | address.isScheme('https')
         ? proxy.serverFor(address)?.url
         : null;
+    // media_kit's 5 s timeout breaks a transfer stream mid-response while
+    // the next piece arrives; its local server ends responses itself.
+    // 0 leaves FFmpeg's unbounded read.
+    await Future.wait([
+      platform.setProperty(
+        'network-timeout',
+        next.streamId != null ? '0' : '5',
+      ),
+      _setCacheWait(_cacheWaitFloor),
+      platform.command(['change-list', 'audio-files', 'clr', '']),
+      platform.setProperty('sub-auto', 'fuzzy'),
+      platform.setProperty('sub-ass-override', 'no'),
+      platform.setProperty('slang', languageCodes(settings.subtitleLanguage)),
+      platform.setProperty('alang', languageCodes(settings.audioLanguage)),
+    ]);
     // A separate audio track opens as an external file so its requests
     // carry the stream headers; a local manifest's segments would not.
-    await platform.command(['change-list', 'audio-files', 'clr', '']);
     if (next.audioUrl case final audio?) {
       await platform.command(['change-list', 'audio-files', 'append', audio]);
     }
-    await platform.setProperty('sub-auto', 'fuzzy');
-    await platform.setProperty('sub-ass-override', 'no');
-    await platform.setProperty(
-      'slang',
-      languageCodes(settings.subtitleLanguage),
-    );
-    await platform.setProperty('alang', languageCodes(settings.audioLanguage));
   }
 
   Future<double?> _resumeAt(PlaybackSession next) async {
@@ -832,29 +869,19 @@ class Playback extends ChangeNotifier {
     final rotated = params.rotate == 90 || params.rotate == 270;
     final width = ((rotated ? params.dh : params.dw) ?? 0).toDouble();
     final height = ((rotated ? params.dw : params.dh) ?? 0).toDouble();
-    final display = _display;
-    int? outputWidth;
-    int? outputHeight;
-    final on =
-        settings.superResolution != 'off' &&
-        display != null &&
-        width > 0 &&
-        height > 0;
-    var scale = 1.0;
-    if (on) {
-      scale = math.min(display.width / width, display.height / height);
-      // At most 4K's area; larger outputs only cost GPU time.
-      scale = math.min(scale, math.sqrt(3840 * 2160 / (width * height)));
-      if (scale > 1.05) {
-        outputWidth = (width * scale).round();
-        outputHeight = (height * scale).round();
+    final (:outputWidth, :outputHeight, :scale, :on) = _targetOutputSize(
+      width,
+      height,
+    );
+    final requestedSize = (outputWidth, outputHeight);
+    if (requestedSize != _lastOutputSize) {
+      try {
+        // Completes once a frame is drawn at the size.
+        await video.setSize(width: outputWidth, height: outputHeight);
+        _lastOutputSize = requestedSize;
+      } on Object catch (_) {
+        // The output keeps its previous size.
       }
-    }
-    try {
-      // Completes once a frame is drawn at the size.
-      await video.setSize(width: outputWidth, height: outputHeight);
-    } on Object catch (_) {
-      // The output keeps its previous size.
     }
     if (_closed || revision != _outputRevision) return;
     // Anime4K's upscaling passes run only above 1.2×; below that only its
@@ -871,17 +898,43 @@ class Playback extends ChangeNotifier {
     upscale = next;
     if (_announceSwitch) {
       _announceSwitch = false;
-      showNotice(switch (next) {
-        _ when settings.superResolution == 'off' => '超分已关闭',
-        null => '超分已开启',
-        (:final source, output: final output?) =>
-          '超分 ${resolutionLabel(source)} → ${resolutionLabel(output)}',
-        _ => '超分已开启，只修复线条',
-      });
+      showNotice(_upscaleNotice(next));
     } else if (changed) {
       notifyListeners();
     }
   }
+
+  ({int? outputWidth, int? outputHeight, double scale, bool on})
+  _targetOutputSize(double width, double height) {
+    final display = _display;
+    final on =
+        settings.superResolution != 'off' &&
+        display != null &&
+        width > 0 &&
+        height > 0;
+    if (!on) {
+      return (outputWidth: null, outputHeight: null, scale: 1, on: false);
+    }
+    var scale = math.min(display.width / width, display.height / height);
+    // At most 4K's area; larger outputs only cost GPU time.
+    scale = math.min(scale, math.sqrt(3840 * 2160 / (width * height)));
+    return scale > 1.05
+        ? (
+            outputWidth: (width * scale).round(),
+            outputHeight: (height * scale).round(),
+            scale: scale,
+            on: true,
+          )
+        : (outputWidth: null, outputHeight: null, scale: scale, on: true);
+  }
+
+  String _upscaleNotice(({Size source, Size? output})? next) => switch (next) {
+    _ when settings.superResolution == 'off' => '超分已关闭',
+    null => '超分已开启',
+    (:final source, output: final output?) =>
+      '超分 ${resolutionLabel(source)} → ${resolutionLabel(output)}',
+    _ => '超分已开启，只修复线条',
+  };
 
   /// Counts down five seconds, then seeks past the file's OP or ED when
   /// playback runs into it, once per session; landing inside one by seeking
@@ -891,17 +944,53 @@ class Playback extends ChangeNotifier {
     final previous = _lastPosition;
     _lastPosition = position;
     final marks = openingEnding;
-    if (marks == null ||
-        previous == null ||
-        opening ||
-        !player.state.playing ||
-        frameStepping) {
+    if (marks == null) {
+      if (manualSkip.value != null) manualSkip.value = null;
+      return;
+    }
+    _updateManualSkip(marks, position);
+    if (previous == null || opening || !player.state.playing || frameStepping) {
       return;
     }
     if (_upcoming case final span?) {
       _approach(span, marks, position);
       return;
     }
+    final found = _nearingSkip(marks, position, previous);
+    if (found == null) return;
+    final (span, label) = found;
+    _upcoming = span;
+    upcomingSkip = label;
+    // A song the file starts with still gets its five seconds.
+    _skipAt = math.max(span.start, position + 5);
+    skipCountdown = skipLength = ((_skipAt - position) / player.state.rate)
+        .ceil();
+    notifyListeners();
+  }
+
+  void _updateManualSkip(OpeningEnding marks, double position) {
+    bool inside(ChapterSpan? span) =>
+        span != null && position >= span.start && position < span.end - 3;
+    final activeSpan = inside(marks.opening)
+        ? marks.opening
+        : inside(marks.ending)
+        ? marks.ending
+        : null;
+    final nextManual = activeSpan == null
+        ? null
+        : (
+            label: activeSpan == marks.opening ? '跳过 OP' : '跳过 ED',
+            target: activeSpan.end,
+            alone: position < activeSpan.start + 6,
+          );
+    if (manualSkip.value != nextManual) manualSkip.value = nextManual;
+  }
+
+  (ChapterSpan, String)? _nearingSkip(
+    OpeningEnding marks,
+    double position,
+    double previous,
+  ) {
     bool nearing(ChapterSpan? span) =>
         span != null &&
         position >= span.start - 5 &&
@@ -909,22 +998,13 @@ class Playback extends ChangeNotifier {
         // Chapters are read a moment after the file opens.
         previous <= span.start + 5 &&
         previous <= position;
-    final (span, label) = switch (marks) {
-      OpeningEnding(:final opening)
-          when settings.skipOpening && !_skippedOpening && nearing(opening) =>
-        (opening, 'OP'),
-      OpeningEnding(:final ending)
-          when settings.skipEnding && !_skippedEnding && nearing(ending) =>
-        (ending, 'ED'),
-      _ => (null, null),
-    };
-    if (span == null) return;
-    _upcoming = span;
-    upcomingSkip = label;
-    // A song the file starts with still gets its five seconds.
-    _skipAt = math.max(span.start, position + 5);
-    skipCountdown = ((_skipAt - position) / player.state.rate).ceil();
-    notifyListeners();
+    if (settings.skipOpening && !_skippedOpening && nearing(marks.opening)) {
+      return (marks.opening!, 'OP');
+    }
+    if (settings.skipEnding && !_skippedEnding && nearing(marks.ending)) {
+      return (marks.ending!, 'ED');
+    }
+    return null;
   }
 
   /// Counts down to skipping the [span] coming up, or drops it.
@@ -958,8 +1038,7 @@ class Playback extends ChangeNotifier {
     }
   }
 
-  /// When the coming skip happens and where it lands, in seconds.
-  double get skipAt => _skipAt;
+  /// Where the coming skip lands, in seconds.
   double? get skipTarget => _upcoming?.end;
 
   /// Skips the OP or ED counting down at once.
@@ -1314,10 +1393,14 @@ class Playback extends ChangeNotifier {
     frameStepping = false;
     openingEnding = null;
     _upcoming = upcomingSkip = null;
+    manualSkip.value = null;
     autoplayMessage = null;
     autoplayEndEpisode = null;
     overloaded = null;
     upscale = null;
+    _manifest = null;
+    _lastOutputSize = (null, null);
+    danmaku.clear();
     // A resize still waiting on the old output does not report.
     _outputRevision++;
     _timer?.cancel();
@@ -1349,7 +1432,9 @@ class Playback extends ChangeNotifier {
     cancelAutoplay();
     await preferences.set(rateSetting, _savedRate);
     danmaku.removeListener(_danmakuChanged);
+    danmaku.clear();
     settings.removeListener(_settingsChanged);
+    settings.dispose();
     await _openQueue;
     await _frameQueue;
     await saveProgress();
@@ -1364,6 +1449,7 @@ class Playback extends ChangeNotifier {
     await _errors.close();
     autoplayCountdown.dispose();
     skipSeconds.dispose();
+    manualSkip.dispose();
   }
 }
 

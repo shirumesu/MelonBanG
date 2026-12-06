@@ -129,19 +129,16 @@ abstract final class WindowsRegistry {
     _found(status, '删除');
   });
 
+  static const _moreData = 234;
+  static const _initialBufferBytes = 512;
+
   static Uint8List? _bytes(String key, String name, int restrict) =>
       using((arena) {
         final path = key.toNativeUtf16(allocator: arena);
         final value = name.toNativeUtf16(allocator: arena);
-        final size = arena<Uint32>();
-        if (!_found(
-          _get(_currentUser, path, value, restrict, nullptr, nullptr, size),
-          '读取',
-        )) {
-          return null;
-        }
-        final data = arena<Uint8>(size.value);
-        final status = _get(
+        final size = arena<Uint32>()..value = _initialBufferBytes;
+        var data = arena<Uint8>(_initialBufferBytes);
+        var status = _get(
           _currentUser,
           path,
           value,
@@ -150,6 +147,18 @@ abstract final class WindowsRegistry {
           data.cast(),
           size,
         );
+        if (status == _moreData) {
+          data = arena<Uint8>(size.value);
+          status = _get(
+            _currentUser,
+            path,
+            value,
+            restrict,
+            nullptr,
+            data.cast(),
+            size,
+          );
+        }
         return _found(status, '读取')
             ? Uint8List.fromList(data.asTypedList(size.value))
             : null;

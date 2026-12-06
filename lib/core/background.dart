@@ -40,6 +40,8 @@ abstract final class Background {
   /// On Windows, runs the process in efficiency mode (EcoQoS) at background
   /// CPU, disk and memory priority while [on], so games and other foreground
   /// apps come first; downloads continue, only slower when contended.
+  /// Entering background also trims the working set so idle tray sessions hold
+  /// minimal resident memory.
   static void yieldResources(bool on) {
     if (!Platform.isWindows || _yielding == on) return;
     _yielding = on;
@@ -52,6 +54,7 @@ abstract final class Background {
     throttling[2] = on ? 1 : 0;
     _setProcessInformation(process, 4, throttling.cast(), 12);
     calloc.free(throttling);
+    if (on) _setProcessWorkingSetSize(process, -1, -1);
   }
 
   static bool _yielding = false;
@@ -68,6 +71,11 @@ abstract final class Background {
         Int32 Function(IntPtr, Int32, Pointer<Void>, Uint32),
         int Function(int, int, Pointer<Void>, int)
       >('SetProcessInformation');
+  static final int Function(int, int, int) _setProcessWorkingSetSize = _kernel32
+      .lookupFunction<
+        Int32 Function(IntPtr, IntPtr, IntPtr),
+        int Function(int, int, int)
+      >('SetProcessWorkingSetSize');
 
   /// Quits the macOS or Windows runner, once the services are closed. The
   /// runner quits after this call returns, since closing the window shuts

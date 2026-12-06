@@ -1,6 +1,11 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'network.dart';
+
+final _lineBreak = RegExp(r'\r?\n');
+final _resolution = RegExp(r'RESOLUTION=(\d+)x(\d+)');
+final _uriAttr = RegExp('URI="([^"]+)"');
 
 /// Follows master playlists to a media playlist and rewrites every URI as
 /// absolute. With [filter], drops discontinuity blocks served from a foreign
@@ -15,11 +20,12 @@ Future<(String, Uri)> fetchPlaylist(
   var current = uri;
   for (var depth = 0; depth < 4; depth++) {
     final response = await api.send(current, headers: headers, cancel: cancel);
-    final text = utf8.decode(response.bodyBytes);
-    if (!text.trimLeft().startsWith('#EXTM3U')) {
+    // Leading whitespace or a byte order mark would read as a segment line.
+    final text = utf8.decode(response.bodyBytes).trimLeft();
+    if (!text.startsWith('#EXTM3U')) {
       throw StateError('站点没有返回有效 m3u8');
     }
-    final lines = text.split(RegExp(r'\r?\n'));
+    final lines = text.split(_lineBreak);
     if (lines.any((line) => line.startsWith('#EXT-X-STREAM-INF'))) {
       final next = lines
           .where((line) => line.trim().isNotEmpty && !line.startsWith('#'))
@@ -28,9 +34,10 @@ Future<(String, Uri)> fetchPlaylist(
       current = current.resolve(next.trim());
       continue;
     }
-    final rendered = filter
-        ? _filterPlaylist(text, current)
-        : _absolutePlaylist(text, current);
+    final base = current;
+    final rendered = text.length > 32768
+        ? await Isolate.run(() => _renderPlaylist(text, base, filter: filter))
+        : _renderPlaylist(text, base, filter: filter);
     return (rendered, current);
   }
   throw StateError('m3u8 清单嵌套层数过多');
@@ -46,65 +53,87 @@ Future<({int width, int height})?> playlistResolution(
   RequestCancellation? cancel,
 }) async {
   final response = await api.send(uri, headers: headers, cancel: cancel);
-  final text = utf8.decode(response.bodyBytes);
-  if (!text.trimLeft().startsWith('#EXTM3U')) {
+  final text = utf8.decode(response.bodyBytes).trimLeft();
+  if (!text.startsWith('#EXTM3U')) {
     throw StateError('站点没有返回有效 m3u8');
   }
   final variant = text
-      .split(RegExp(r'\r?\n'))
+      .split(_lineBreak)
       .where((line) => line.startsWith('#EXT-X-STREAM-INF'))
       .firstOrNull;
   if (variant == null) return null;
-  final size = RegExp(r'RESOLUTION=(\d+)x(\d+)').firstMatch(variant);
+  final size = _resolution.firstMatch(variant);
   if (size == null) return null;
   return (width: int.parse(size[1]!), height: int.parse(size[2]!));
 }
 
-String _absolutePlaylist(String text, Uri base) => text
-    .split(RegExp(r'\r?\n'))
-    .map((line) {
-      if (line.isNotEmpty && !line.startsWith('#')) {
-        return base.resolve(line.trim()).toString();
-      }
-      return line.replaceAllMapped(
-        RegExp('URI="([^"]+)"'),
-        (match) => 'URI="${base.resolve(match[1]!)}"',
-      );
-    })
-    .join('\n');
+String _renderPlaylist(String text, Uri base, {required bool filter}) =>
+    filter ? _filterPlaylist(text, base) : _absolutePlaylist(text, base);
+
+String _rewriteLine(String line, Uri base) {
+  if (line.isNotEmpty && !line.startsWith('#')) {
+    return base.resolve(line.trim()).toString();
+  }
+  if (!line.contains('URI="')) return line;
+  return line.replaceAllMapped(
+    _uriAttr,
+    (match) => 'URI="${base.resolve(match[1]!)}"',
+  );
+}
+
+String _absolutePlaylist(String text, Uri base) =>
+    [for (final line in text.split(_lineBreak)) _rewriteLine(line, base)]
+        .join('\n');
 
 String _filterPlaylist(String text, Uri base) {
-  final blocks = text.split('#EXT-X-DISCONTINUITY');
+  // Split on the tag's own lines: #EXT-X-DISCONTINUITY-SEQUENCE shares its
+  // prefix and belongs to the block it heads.
+  final blocks = <List<String>>[[]];
+  for (final line in text.split(_lineBreak)) {
+    if (line.trim() == '#EXT-X-DISCONTINUITY') {
+      blocks.add([]);
+    } else {
+      blocks.last.add(line);
+    }
+  }
   final directory = base.resolve('.').path;
   final kept = <String>[];
-  for (final (index, block) in blocks.indexed) {
-    final segments = block
-        .split(RegExp(r'\r?\n'))
-        .where((line) => line.isNotEmpty && !line.startsWith('#'))
-        .map((line) => base.resolve(line.trim()))
-        .toList();
+  var hasEndList = false;
+  for (final (index, lines) in blocks.indexed) {
+    final rewritten = <String>[];
+    var allLocal = true;
+    var hasSegments = false;
+    for (final line in lines) {
+      if (line.startsWith('#EXT-X-ENDLIST')) {
+        hasEndList = true;
+        continue;
+      }
+      if (line.isNotEmpty && !line.startsWith('#')) {
+        hasSegments = true;
+        final resolved = base.resolve(line.trim());
+        if (!resolved.path.startsWith(directory)) allLocal = false;
+        rewritten.add(resolved.toString());
+      } else {
+        rewritten.add(_rewriteLine(line, base));
+      }
+    }
     // Content segments may use a separate CDN host from the playlist.
-    if (segments.isEmpty ||
-        segments.every((segment) => segment.path.startsWith(directory))) {
-      kept.add(block.replaceAll('#EXT-X-ENDLIST', '').trim());
+    if (!hasSegments || allLocal) {
+      kept.add(rewritten.join('\n').trim());
     } else if (index == 0) {
       // An advertisement before the first discontinuity still follows the
       // playlist's own tags.
-      kept.add(
-        block
-            .split(RegExp(r'\r?\n'))
-            .takeWhile(
-              (line) => line.startsWith('#') && !line.startsWith('#EXTINF'),
-            )
-            .join('\n')
-            .trim(),
-      );
+      final header = lines
+          .takeWhile(
+            (line) => line.startsWith('#') && !line.startsWith('#EXTINF'),
+          )
+          .map((line) => _rewriteLine(line, base))
+          .join('\n')
+          .trim();
+      kept.add(header);
     }
   }
-  final result = kept.join('\n#EXT-X-DISCONTINUITY\n');
-  if (!result.contains('#EXTM3U')) throw StateError('过滤后没有正片清单');
-  return _absolutePlaylist(
-    '$result\n${text.contains('#EXT-X-ENDLIST') ? '#EXT-X-ENDLIST\n' : ''}',
-    base,
-  );
+  final body = kept.join('\n#EXT-X-DISCONTINUITY\n');
+  if (!body.contains('#EXTM3U')) throw StateError('过滤后没有正片清单');
+  return hasEndList ? '$body\n#EXT-X-ENDLIST\n' : '$body\n';
 }

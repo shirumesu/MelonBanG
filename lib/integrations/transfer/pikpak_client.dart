@@ -62,7 +62,8 @@ class PikPakClient {
   PikPakClient(this.credentials);
 
   final Credentials credentials;
-  final _http = RoutedClient();
+  final _http = RoutedClient(idleTimeout: const Duration(minutes: 5));
+  static final _containsCjk = RegExp('[一-鿿]');
   static const _auth = 'user.mypikpak.com';
   static const _drive = 'api-drive.mypikpak.com';
   // Public web-client protocol identifiers, also used by rclone's PikPak backend:
@@ -676,7 +677,7 @@ class PikPakClient {
     }
     Json result;
     try {
-      result = object(jsonDecode(utf8.decode(response.bodyBytes)));
+      result = object(await decodeJsonBytes(response.bodyBytes));
     } on FormatException catch (_, stackTrace) {
       Error.throwWithStackTrace(
         const PikPakException('PikPak 返回的数据无法识别'),
@@ -691,7 +692,7 @@ class PikPakClient {
         'invalid_account_or_password' => '账号或密码不正确',
         'invalid_grant' => '登录已过期，请重新登录',
         _ when code == 4126 => '登录已过期，请重新登录',
-        _ when RegExp('[一-鿿]').hasMatch(described) => described,
+        _ when _containsCjk.hasMatch(described) => described,
         _ when response.statusCode == 429 => '请求太频繁，请稍后再试',
         _ when response.statusCode >= 500 => '服务暂时不可用，请稍后再试',
         _ => '请求没有成功，请稍后再试',

@@ -1,15 +1,42 @@
+import '../core/cancellation.dart';
+import 'chinese_script.dart';
 import 'sources.dart';
 
 enum DanmakuMode { scroll, top, bottom }
 
 class DanmakuComment {
-  const DanmakuComment(
+  /// Works out what merging compares once, where comments are parsed: off
+  /// the UI isolate, and not again on every merge and filter.
+  factory DanmakuComment(
+    double time,
+    String text, {
+    required String source,
+    DanmakuMode mode = DanmakuMode.scroll,
+    int color = 0xffffff,
+    bool own = false,
+  }) {
+    final simplified = simplifiedCharacters(text);
+    return DanmakuComment._(
+      time,
+      text,
+      source: source,
+      mode: mode,
+      color: color,
+      own: own,
+      simplified: simplified,
+      mergeKey: _mergeKey(simplified),
+    );
+  }
+
+  const DanmakuComment._(
     this.time,
     this.text, {
     required this.source,
-    this.mode = DanmakuMode.scroll,
-    this.color = 0xffffff,
-    this.own = false,
+    required this.mode,
+    required this.color,
+    required this.own,
+    required this.simplified,
+    required this.mergeKey,
   });
 
   /// A valid comment, or null when time/text/mode are unusable.
@@ -47,6 +74,35 @@ class DanmakuComment {
   /// Sent from this app in the current session; drawn framed and never
   /// merged or filtered away.
   final bool own;
+
+  /// [text] in simplified characters: copies synced from another source
+  /// match by it.
+  final String simplified;
+
+  /// [simplified] with case, width, spacing and trailing punctuation
+  /// ignored: repeats merged for display match by it.
+  final String mergeKey;
+
+  bool get traditional => simplified != text;
+}
+
+final _trailingPunctuation = RegExp(r'[!?.,~。！？，、…～]+$');
+
+String _mergeKey(String simplified) {
+  final buffer = StringBuffer();
+  for (var i = 0; i < simplified.length; i++) {
+    final unit = simplified.codeUnitAt(i);
+    if (unit == 0x20 || unit == 0x09 || unit == 0x3000) continue;
+    // Full-width ASCII forms.
+    buffer.writeCharCode(
+      unit >= 0xff01 && unit <= 0xff5e ? unit - 0xfee0 : unit,
+    );
+  }
+  final key = buffer.toString().toLowerCase();
+  final trimmed = key.replaceFirst(_trailingPunctuation, '');
+  final result = trimmed.isEmpty ? key : trimmed;
+  // Most comments need no change; one string fewer for each of them.
+  return result == simplified ? simplified : result;
 }
 
 /// `#rrggbb`, or null.
@@ -167,12 +223,15 @@ class DanmakuQuery {
 abstract interface class DanmakuProvider {
   String get id;
   String get label;
-  Future<List<DanmakuComment>> load(String locator);
+  Future<List<DanmakuComment>> load(
+    String locator, {
+    RequestCancellation? cancel,
+  });
 }
 
 /// A provider that can find a locator for the playing episode on its own.
 abstract interface class DanmakuMatcher implements DanmakuProvider {
-  Future<DanmakuMatch> match(DanmakuQuery query);
+  Future<DanmakuMatch> match(DanmakuQuery query, {RequestCancellation? cancel});
 
   /// What the source holds and how it is matched, for the data sources page.
   String get description;
@@ -227,5 +286,10 @@ abstract interface class DanmakuSearch implements DanmakuMatcher {
 abstract interface class DanmakuFollower implements DanmakuProvider {
   /// The episode numbered [to] beside [locator], which was picked for
   /// episode [from]; null unless exactly one plausible episode is found.
-  Future<DanmakuCandidate?> follow(String locator, double from, double to);
+  Future<DanmakuCandidate?> follow(
+    String locator,
+    double from,
+    double to, {
+    RequestCancellation? cancel,
+  });
 }

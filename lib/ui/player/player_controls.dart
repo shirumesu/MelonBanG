@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -39,6 +40,7 @@ class PlayerControls extends StatelessWidget {
   const PlayerControls({
     super.key,
     required this.playback,
+    required this.controlsVisible,
     required this.fullScreen,
     required this.dragging,
     required this.onDragStart,
@@ -70,6 +72,7 @@ class PlayerControls extends StatelessWidget {
     this.onDanmakuMenuOutside,
   });
   final Playback playback;
+  final bool controlsVisible;
   final bool fullScreen;
   final bool windowFullScreen;
   final bool danmakuMenuOpen;
@@ -97,7 +100,7 @@ class PlayerControls extends StatelessWidget {
   /// The small window's bar, without the menus; see [_buttons].
   final bool mini;
   final VoidCallback onMini;
-  final double? dragging;
+  final ValueListenable<double?> dragging;
   final ValueChanged<double> onDragStart;
   final ValueChanged<double> onDragChanged;
   final ValueChanged<double> onDragEnd;
@@ -149,35 +152,17 @@ class PlayerControls extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageGutter),
-            // A download played as it arrives grows while paused too; only
-            // rebuild when this stream's ranges actually change.
-            child: StreamBuilder<List<(int, int)>?>(
-              stream: _streamRangesStream(),
-              initialData: _currentStreamRanges(),
-              builder: (_, ranges) => StreamBuilder<Duration>(
-                stream: player.stream.buffer,
-                initialData: player.state.buffer,
-                builder: (_, buffer) => _position(
-                  (current, duration) => PlayerProgressBar(
-                    position: dragging ?? current,
-                    duration: duration,
-                    available: _available(
-                      current,
-                      duration,
-                      buffer.data!.inMilliseconds / 1000,
-                      ranges.data,
-                    ),
-                    marks: _marks,
-                    returnTo: returnTo,
-                    onReturn: onReturn,
-                    // The small window has no room above its bar.
-                    preview: mini ? null : preview,
-                    onDragStart: onDragStart,
-                    onDragChanged: onDragChanged,
-                    onDragEnd: onDragEnd,
-                  ),
-                ),
-              ),
+            child: _ProgressTimeline(
+              playback: playback,
+              active: controlsVisible,
+              dragging: dragging,
+              marks: _marks,
+              returnTo: returnTo,
+              onReturn: onReturn,
+              preview: mini ? null : preview,
+              onDragStart: onDragStart,
+              onDragChanged: onDragChanged,
+              onDragEnd: onDragEnd,
             ),
           ),
           const SizedBox(height: 2),
@@ -188,79 +173,6 @@ class PlayerControls extends StatelessWidget {
       ),
     ),
   );
-
-  List<(int, int)>? _currentStreamRanges() {
-    final session = playback.session;
-    if (session
-        case PlaybackSession(
-          :final downloadId?,
-          :final streamId?,
-          :final fileSize?,
-        )
-        when session.remote && fileSize > 0) {
-      return playback.downloads.streamedRanges(downloadId, streamId);
-    }
-    return null;
-  }
-
-  Stream<List<(int, int)>?>? _streamRangesStream() {
-    final session = playback.session;
-    if (session == null ||
-        !session.remote ||
-        session.downloadId == null ||
-        session.streamId == null ||
-        (session.fileSize ?? 0) <= 0) {
-      return null;
-    }
-    return playback.downloads.changes.stream
-        .map((_) => _currentStreamRanges())
-        .distinct(_sameRanges);
-  }
-
-  static bool _sameRanges(List<(int, int)>? a, List<(int, int)>? b) {
-    if (identical(a, b)) return true;
-    if (a == null || b == null || a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
-  /// What plays without waiting, as `[start, end)` seconds. mpv's [buffered]
-  /// end only says what it read ahead into memory, at most media_kit's
-  /// 32 MiB, so a complete file counts whole and a download played as it
-  /// arrives adds what is on disk, its bytes spread evenly over [duration].
-  List<(double, double)> _available(
-    double current,
-    double duration,
-    double buffered,
-    List<(int, int)>? ranges,
-  ) {
-    final session = playback.session;
-    if (session == null) return [(0, buffered)];
-    if (!session.remote) return [(0, duration)];
-    if (session
-        case PlaybackSession(downloadId: _?, streamId: _?, :final fileSize?)
-        when fileSize > 0) {
-      return [
-        (current, buffered),
-        for (final (start, end) in ranges ?? const <(int, int)>[])
-          (start / fileSize * duration, end / fileSize * duration),
-      ];
-    }
-    return [(0, buffered)];
-  }
-
-  /// Rebuilds [builder] as the playhead moves, in seconds.
-  Widget _position(Widget Function(double current, double duration) builder) =>
-      StreamBuilder<Duration>(
-        stream: player.stream.position,
-        initialData: player.state.position,
-        builder: (_, position) => builder(
-          position.data!.inMilliseconds / 1000,
-          player.state.duration.inMilliseconds / 1000,
-        ),
-      );
 
   /// The button row for a video [width] wide. Below [_fullWidth] the buttons
   /// shrink; below [_trimmedWidth] volume (still on ↑↓), subtitles, the
@@ -421,14 +333,13 @@ class PlayerControls extends StatelessWidget {
           onPopupChanged: onPopupChanged,
         ),
       const SizedBox(width: Gap.xs),
-      _position(
-        (current, duration) => PlayerTimeField(
-          position: dragging ?? current,
-          duration: duration,
-          onJump: onJump,
-          onFeedback: onFeedback,
-          onDone: onTimeDone,
-        ),
+      _PlaybackTime(
+        player: player,
+        active: controlsVisible,
+        dragging: dragging,
+        onJump: onJump,
+        onFeedback: onFeedback,
+        onDone: onTimeDone,
       ),
       if (returnTo case final at?)
         MotionAppear(
@@ -592,6 +503,227 @@ class _ReturnButton extends StatelessWidget {
       onPressed: onPressed,
       icon: const Icon(Icons.undo_rounded, size: 16),
       label: Text(formatTime(at)),
+    ),
+  );
+}
+
+/// Progress bar wired to live position, buffer, and download-range streams
+/// only while the transport bar is [active], eliminating hidden-bar rebuilds.
+class _ProgressTimeline extends StatefulWidget {
+  const _ProgressTimeline({
+    required this.playback,
+    required this.active,
+    required this.dragging,
+    required this.marks,
+    required this.onReturn,
+    required this.onDragStart,
+    required this.onDragChanged,
+    required this.onDragEnd,
+    this.returnTo,
+    this.preview,
+  });
+  final Playback playback;
+  final bool active;
+  final ValueListenable<double?> dragging;
+  final List<({double at, String label})> marks;
+  final double? returnTo;
+  final VoidCallback onReturn;
+  final SeekPreview? preview;
+  final ValueChanged<double> onDragStart;
+  final ValueChanged<double> onDragChanged;
+  final ValueChanged<double> onDragEnd;
+
+  @override
+  State<_ProgressTimeline> createState() => _ProgressTimelineState();
+}
+
+class _ProgressTimelineState extends State<_ProgressTimeline> {
+  String? _rangesSessionId;
+  bool _rangesActive = false;
+  Stream<List<(int, int)>?>? _rangesStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncStreams();
+  }
+
+  @override
+  void didUpdateWidget(_ProgressTimeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncStreams();
+  }
+
+  void _syncStreams() {
+    final session = widget.playback.session;
+    final id = session?.id;
+    if (id == _rangesSessionId && widget.active == _rangesActive) return;
+    _rangesSessionId = id;
+    _rangesActive = widget.active;
+    if (!widget.active ||
+        session == null ||
+        !session.remote ||
+        session.downloadId == null ||
+        session.streamId == null ||
+        (session.fileSize ?? 0) <= 0) {
+      _rangesStream = null;
+      return;
+    }
+    _rangesStream = _watchRanges(widget.playback.downloads.changes.stream)
+        .distinct(_sameRanges);
+  }
+
+  /// The ranges now, then after each change: shown again, the bar starts
+  /// from what arrived while it was hidden.
+  Stream<List<(int, int)>?> _watchRanges(Stream<void> changes) async* {
+    yield _currentRanges();
+    yield* changes.map((_) => _currentRanges());
+  }
+
+  List<(int, int)>? _currentRanges() {
+    final session = widget.playback.session;
+    if (session
+        case PlaybackSession(
+          :final downloadId?,
+          :final streamId?,
+          :final fileSize?,
+        )
+        when session.remote && fileSize > 0) {
+      return widget.playback.downloads.streamedRanges(downloadId, streamId);
+    }
+    return null;
+  }
+
+  static bool _sameRanges(List<(int, int)>? a, List<(int, int)>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  List<(double, double)> _available(
+    double current,
+    double duration,
+    double buffered,
+    List<(int, int)>? ranges,
+  ) {
+    final session = widget.playback.session;
+    if (session == null) return [(0, buffered)];
+    if (!session.remote) return [(0, duration)];
+    if (session
+        case PlaybackSession(downloadId: _?, streamId: _?, :final fileSize?)
+        when fileSize > 0) {
+      return [
+        (current, buffered),
+        for (final (start, end) in ranges ?? const <(int, int)>[])
+          (start / fileSize * duration, end / fileSize * duration),
+      ];
+    }
+    return [(0, buffered)];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final player = widget.playback.player;
+    final active = widget.active;
+    return StreamBuilder<List<(int, int)>?>(
+      stream: active ? _rangesStream : null,
+      initialData: _currentRanges(),
+      builder: (_, ranges) => StreamBuilder<Duration>(
+        stream: active ? player.stream.buffer : null,
+        initialData: player.state.buffer,
+        builder: (_, _) => StreamBuilder<Duration>(
+          stream: active ? player.stream.position : null,
+          initialData: player.state.position,
+          // The streams only say when to redraw: shown again while paused,
+          // the bar reads where the player is now.
+          builder: (_, _) => ValueListenableBuilder<double?>(
+            valueListenable: widget.dragging,
+            builder: (_, dragging, _) {
+              final current = player.state.position.inMilliseconds / 1000;
+              final duration = player.state.duration.inMilliseconds / 1000;
+              final buffered = player.state.buffer.inMilliseconds / 1000;
+              return PlayerProgressBar(
+                position: dragging ?? current,
+                duration: duration,
+                available: _available(current, duration, buffered, ranges.data),
+                marks: widget.marks,
+                returnTo: widget.returnTo,
+                onReturn: widget.onReturn,
+                preview: widget.preview,
+                onDragStart: widget.onDragStart,
+                onDragChanged: widget.onDragChanged,
+                onDragEnd: widget.onDragEnd,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Time readout updating at 1 Hz (whole seconds) while controls are visible,
+/// plus live updates while scrubbing.
+class _PlaybackTime extends StatefulWidget {
+  const _PlaybackTime({
+    required this.player,
+    required this.active,
+    required this.dragging,
+    required this.onJump,
+    required this.onFeedback,
+    required this.onDone,
+  });
+  final Player player;
+  final bool active;
+  final ValueListenable<double?> dragging;
+  final ValueChanged<double> onJump;
+  final ValueChanged<String> onFeedback;
+  final VoidCallback onDone;
+
+  @override
+  State<_PlaybackTime> createState() => _PlaybackTimeState();
+}
+
+class _PlaybackTimeState extends State<_PlaybackTime> {
+  Stream<int>? _secondsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncStream();
+  }
+
+  @override
+  void didUpdateWidget(_PlaybackTime oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.player, widget.player) ||
+        oldWidget.active != widget.active) {
+      _syncStream();
+    }
+  }
+
+  void _syncStream() {
+    _secondsStream = widget.active
+        ? widget.player.stream.position.map((d) => d.inSeconds).distinct()
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<int>(
+    stream: _secondsStream,
+    initialData: widget.player.state.position.inSeconds,
+    builder: (_, _) => ValueListenableBuilder<double?>(
+      valueListenable: widget.dragging,
+      builder: (_, dragging, _) => PlayerTimeField(
+        position: dragging ?? widget.player.state.position.inSeconds.toDouble(),
+        duration: widget.player.state.duration.inMilliseconds / 1000,
+        onJump: widget.onJump,
+        onFeedback: widget.onFeedback,
+        onDone: widget.onDone,
+      ),
     ),
   );
 }

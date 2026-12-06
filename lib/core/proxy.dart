@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
 import 'network_routes.dart';
@@ -27,7 +29,7 @@ enum ProxyScheme { http, https, socks5 }
 
 /// An HTTP, HTTPS or SOCKS5 proxy server; `user:password@` is optional.
 class ProxyServer {
-  const ProxyServer(
+  ProxyServer(
     this.host,
     this.port, {
     this.scheme = ProxyScheme.http,
@@ -42,13 +44,16 @@ class ProxyServer {
 
   bool get needsBridge => scheme != ProxyScheme.http;
 
+  static final _schemePattern = RegExp('^([a-zA-Z][a-zA-Z0-9+.-]*)://');
+  static final _portPattern = RegExp(r':\d+$');
+
   /// `host:port`, `http://…`, `https://…`, `socks5://…`, `socks5h://…` or
   /// `socks://…` (with optional `user:pass@`); throws a [FormatException]
   /// with the reason otherwise.
   static ProxyServer parse(String text) {
     var value = text.trim();
     if (value.isEmpty) throw const FormatException('请填写代理地址');
-    final match = RegExp('^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(value);
+    final match = _schemePattern.firstMatch(value);
     final rawScheme = match?[1]?.toLowerCase();
     final scheme = switch (rawScheme) {
       null || 'http' => ProxyScheme.http,
@@ -58,11 +63,9 @@ class ProxyServer {
         '只支持 HTTP、HTTPS 或 SOCKS5 代理，例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080',
       ),
     };
-    if (match == null) {
-      value = 'http://$value';
-    } else {
-      value = '$rawScheme://${value.substring(match.end)}';
-    }
+    value = match == null
+        ? 'http://$value'
+        : '$rawScheme://${value.substring(match.end)}';
     final uri = Uri.tryParse(value);
     if (uri == null || uri.host.isEmpty) {
       if ('@'.allMatches(value).length > 1) {
@@ -73,7 +76,7 @@ class ProxyServer {
     // A parsed address leaves out HTTP's default port 80 even when written,
     // so whether one was given is read from the text.
     final authority = value.substring(value.indexOf('://') + 3).split('/')[0];
-    if (!RegExp(r':\d+$').hasMatch(authority) ||
+    if (!_portPattern.hasMatch(authority) ||
         uri.port <= 0 ||
         uri.port > 65535) {
       throw const FormatException('请填写端口，例如 127.0.0.1:7890');
@@ -107,7 +110,9 @@ class ProxyServer {
   }
 
   /// The user name and password, decoded.
-  (String, String) get decodedCredentials {
+  late final (String, String) decodedCredentials = _decodeCredentials();
+
+  (String, String) _decodeCredentials() {
     final colon = userInfo.indexOf(':');
     String decode(String part) {
       try {
@@ -131,7 +136,9 @@ class ProxyServer {
 
   /// The proxy as Dart's [HttpClient.findProxy] names it, with the account
   /// decoded: Dart sends it as written.
-  String get directive {
+  late final String directive = _buildDirective();
+
+  String _buildDirective() {
     if (userInfo.isEmpty) return 'PROXY $_hostPort';
     final (user, password) = decodedCredentials;
     return 'PROXY $user:$password@$_hostPort';
@@ -168,7 +175,7 @@ enum AutoRoute {
 }
 
 /// Routes the app's HTTP requests and online playback through the chosen
-/// proxy. Every `HttpClient` made after [initialize] asks it per request, so
+/// proxy. Every `HttpClient` made after [install] asks it per request, so
 /// a changed setting applies to the next connection; `RoutedClient`s also
 /// send a site direct once it connects only that way. BT peers go direct.
 class NetworkProxy extends ChangeNotifier {
@@ -178,7 +185,7 @@ class NetworkProxy extends ChangeNotifier {
   /// Sites the proxy cannot reach, sent direct.
   final NetworkRoutes routes;
 
-  /// The proxy the app's clients route by, set by [initialize].
+  /// The proxy the app's clients route by, set by [install] / [initialize].
   static NetworkProxy? get installed => _installed;
   static NetworkProxy? _installed;
 
@@ -195,12 +202,30 @@ class NetworkProxy extends ChangeNotifier {
     sync: SettingSync.local,
   );
 
-  ProxyMode get mode => settings.get(modeSetting);
+  ProxyMode? _cachedMode;
+  ProxyMode get mode {
+    if (_cachedMode case final value?) return value;
+    final value = settings.get(modeSetting);
+    _cachedMode = value;
+    return value;
+  }
 
   /// The custom proxy address as typed.
-  String get address => settings.get(addressSetting);
+  String? _cachedAddress;
+  String get address {
+    if (_cachedAddress case final value?) return value;
+    final value = settings.get(addressSetting);
+    _cachedAddress = value;
+    return value;
+  }
 
   SystemProxy system = const SystemProxy();
+  ProxyServer? _parsedCustom;
+  bool _customParsed = false;
+  ProxyServer? _systemHttp;
+  ProxyServer? _systemHttps;
+  ProxyServer? _systemSocks;
+  List<_ExceptionRule> _systemExceptions = const [];
 
   /// What automatic mode found the last time it looked, and the local proxy
   /// when that is what it found.
@@ -212,11 +237,29 @@ class NetworkProxy extends ChangeNotifier {
 
   /// The custom server, or null while [address] is invalid.
   ProxyServer? get custom {
+    if (!_customParsed) {
+      _customParsed = true;
+      _parsedCustom = _tryParse(address);
+    }
+    return _parsedCustom;
+  }
+
+  static ProxyServer? _tryParse(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
     try {
-      return ProxyServer.parse(address);
+      return ProxyServer.parse(raw);
     } on FormatException {
       return null;
     }
+  }
+
+  void _rebuildSystemCache(SystemProxy next) {
+    _systemHttp = _tryParse(next.http);
+    _systemHttps = _tryParse(next.https);
+    _systemSocks = _tryParse(next.socks);
+    _systemExceptions = [
+      for (final rule in next.exceptions) ?_ExceptionRule.parse(rule),
+    ];
   }
 
   Future<void> _syncBridge() async {
@@ -238,29 +281,23 @@ class NetworkProxy extends ChangeNotifier {
   }
 
   ProxyServer? _systemCandidate() {
-    for (final raw in [system.https, system.http, system.socks]) {
-      if (raw == null) continue;
-      try {
-        final server = ProxyServer.parse(raw);
-        if (server.needsBridge) return server;
-      } on FormatException {
-        continue;
-      }
+    for (final server in [_systemHttps, _systemHttp, _systemSocks]) {
+      if (server != null && server.needsBridge) return server;
     }
     return null;
   }
 
-  /// Starts routing requests, then looks for the proxy. A local port slow
-  /// to answer holds the window back no more than a second; requests sent
-  /// before it answers go direct.
-  Future<void> initialize() async {
+  /// Installs this proxy globally without blocking on network probes.
+  void install() {
     _installed = this;
     HttpOverrides.global = _ProxyOverrides(this);
+  }
+
+  /// Looks for the proxy after [install]; requests sent before it is found
+  /// go direct.
+  Future<void> initialize() async {
     await _syncBridge();
-    await Future.any([
-      refresh(),
-      Future<void>.delayed(const Duration(seconds: 1)),
-    ]);
+    await refresh();
   }
 
   /// Rereads the system proxy and, in automatic mode, looks again for a TUN
@@ -278,6 +315,7 @@ class NetworkProxy extends ChangeNotifier {
         !listEquals(next.exceptions, system.exceptions);
     final systemTurnedOff = system.enabled && !next.enabled;
     system = next;
+    _rebuildSystemCache(next);
     if (mode == ProxyMode.auto) {
       if (next.enabled) {
         changed |= _autoRoute != AutoRoute.system || _local != null;
@@ -297,6 +335,7 @@ class NetworkProxy extends ChangeNotifier {
   }
 
   Future<void> setMode(ProxyMode value) async {
+    _cachedMode = value;
     await settings.set(modeSetting, value);
     await _syncBridge();
     notifyListeners();
@@ -325,17 +364,29 @@ class NetworkProxy extends ChangeNotifier {
   ];
 
   /// Addresses a detected local proxy is not used for: the LAN.
-  static const _privateRanges = [
-    '<local>',
-    '10.0.0.0/8',
-    '172.16.0.0/12',
-    '192.168.0.0/16',
-    '169.254.0.0/16',
+  static final List<_ExceptionRule> _privateExceptions = [
+    for (final rule in const [
+      '<local>',
+      '10.0.0.0/8',
+      '172.16.0.0/12',
+      '192.168.0.0/16',
+      '169.254.0.0/16',
+    ])
+      _ExceptionRule.parse(rule)!,
   ];
 
+  static final _ExceptionRule _fakeIpRule = _ExceptionRule.parse(
+    '198.18.0.0/15',
+  )!;
+  static final _http200 = RegExp(r'^HTTP/1\.[01] 200');
+
+  /// A TUN wins over a local port, which a TUN-mode proxy also opens. Its
+  /// adapter is listed in milliseconds, so the slower probes only run when
+  /// it is absent.
   static Future<(AutoRoute, ProxyServer?)> _detect() async {
-    final (tun, local) = await (_tunActive(), _localProxy()).wait;
-    if (tun) return (AutoRoute.tun, null);
+    if (await _hasTunAdapter()) return (AutoRoute.tun, null);
+    final (fakeIp, local) = await (_hasFakeIpDns(), _localProxy()).wait;
+    if (fakeIp) return (AutoRoute.tun, null);
     if (local != null) return (AutoRoute.local, local);
     return (AutoRoute.direct, null);
   }
@@ -343,20 +394,20 @@ class NetworkProxy extends ChangeNotifier {
   /// Clash, Mihomo and sing-box in TUN mode bring up an adapter of their
   /// own, which Mihomo addresses in 198.18.0.0/15; with fake-ip they also
   /// answer every name with an address in that range.
-  static Future<bool> _tunActive() async {
-    bool fake(InternetAddress address) =>
-        _excepted('198.18.0.0/15', address.address);
+  static Future<bool> _hasTunAdapter() async {
     final adapters = await NetworkInterface.list();
-    if (adapters.any(
+    return adapters.any(
       (adapter) =>
-          _tunAdapter.hasMatch(adapter.name) || adapter.addresses.any(fake),
-    )) {
-      return true;
-    }
+          _tunAdapter.hasMatch(adapter.name) ||
+          adapter.addresses.any((a) => _fakeIpRule.matches(a.address)),
+    );
+  }
+
+  static Future<bool> _hasFakeIpDns() async {
     try {
       final addresses = await InternetAddress.lookup(_probeHost)
           .timeout(const Duration(seconds: 2));
-      return addresses.any(fake);
+      return addresses.any((a) => _fakeIpRule.matches(a.address));
     } on SocketException {
       // Offline or without DNS: no fake answer either.
       return false;
@@ -372,9 +423,18 @@ class NetworkProxy extends ChangeNotifier {
     caseSensitive: false,
   );
 
+  /// Only ports something listens on are asked: on Windows a connection to a
+  /// closed loopback port takes seconds of retries to be refused.
   static Future<ProxyServer?> _localProxy() async {
-    final answers = await Future.wait(_localPorts.map(_answersAsProxy));
-    for (final (i, port) in _localPorts.indexed) {
+    final listening = Platform.isWindows
+        ? _WindowsTcpTable.listeningPorts()
+        : null;
+    final candidates = [
+      for (final port in _localPorts)
+        if (listening == null || listening.contains(port)) port,
+    ];
+    final answers = await Future.wait(candidates.map(_answersAsProxy));
+    for (final (i, port) in candidates.indexed) {
       if (answers[i]) return ProxyServer('127.0.0.1', port);
     }
     return null;
@@ -405,7 +465,7 @@ class NetworkProxy extends ChangeNotifier {
           .toList()
           .timeout(const Duration(seconds: 3));
       if (chunks.isEmpty) return false;
-      return RegExp(r'^HTTP/1\.[01] 200').hasMatch(latin1.decode(chunks.first));
+      return _http200.hasMatch(latin1.decode(chunks.first));
     } on SocketException {
       return false;
     } on TimeoutException {
@@ -417,8 +477,12 @@ class NetworkProxy extends ChangeNotifier {
 
   /// Saves a custom address; throws a [FormatException] for an invalid one.
   Future<void> setAddress(String value) async {
-    ProxyServer.parse(value);
-    await settings.set(addressSetting, value.trim());
+    final parsed = ProxyServer.parse(value);
+    final trimmed = value.trim();
+    _cachedAddress = trimmed;
+    _parsedCustom = parsed;
+    _customParsed = true;
+    await settings.set(addressSetting, trimmed);
     await _syncBridge();
     notifyListeners();
   }
@@ -443,36 +507,38 @@ class NetworkProxy extends ChangeNotifier {
   }
 
   ProxyServer? _rawConfiguredFor(Uri uri) {
-    if (_loopback(uri.host)) return null;
+    final host = uri.host;
+    if (_loopback(host)) return null;
     switch (mode) {
       case ProxyMode.custom:
         return custom;
       case ProxyMode.system:
-        return _systemServer(uri);
+        return _systemServer(uri, host);
       case ProxyMode.auto:
         return switch ((_autoRoute, _local)) {
-          (AutoRoute.system, _) => _systemServer(uri),
+          (AutoRoute.system, _) => _systemServer(uri, host),
           (AutoRoute.local, final server?)
-              when !_privateRanges.any((rule) => _excepted(rule, uri.host)) =>
+              when !_matchesAny(_privateExceptions, host) =>
             server,
           _ => null,
         };
     }
   }
 
-  ProxyServer? _systemServer(Uri uri) {
-    if (system.exceptions.any((rule) => _excepted(rule, uri.host))) {
-      return null;
+  ProxyServer? _systemServer(Uri uri, String host) {
+    if (_matchesAny(_systemExceptions, host)) return null;
+    return uri.scheme == 'https'
+        ? _systemHttps ?? _systemHttp ?? _systemSocks
+        : _systemHttp ?? _systemHttps ?? _systemSocks;
+  }
+
+  static bool _matchesAny(List<_ExceptionRule> rules, String host) {
+    if (rules.isEmpty) return false;
+    final lower = host.toLowerCase();
+    for (final rule in rules) {
+      if (rule.matchesLower(lower)) return true;
     }
-    final address = uri.scheme == 'https'
-        ? system.https ?? system.http ?? system.socks
-        : system.http ?? system.https ?? system.socks;
-    if (address == null) return null;
-    try {
-      return ProxyServer.parse(address);
-    } on FormatException {
-      return null;
-    }
+    return false;
   }
 
   /// Whether automatic mode found a TUN: every connection then goes to the
@@ -507,41 +573,114 @@ class NetworkProxy extends ChangeNotifier {
     );
     return address?.isLoopback ?? false;
   }
+}
 
-  /// Windows and macOS exception notation: `<local>`, `*.domain`, `domain`,
-  /// `192.168.*` and IPv4 ranges such as `169.254/16`, `172.16.0.0/12` or
-  /// `10.0.0.5/32`, which hold only addresses, not names.
-  static bool _excepted(String rule, String host) {
-    final pattern = rule.trim().toLowerCase();
-    final name = host.toLowerCase();
-    if (pattern.isEmpty) return false;
-    if (pattern == '<local>') return !name.contains('.');
-    final cidr = RegExp(r'^(\d{1,3}(?:\.\d{1,3}){0,3})/(\d{1,2})$')
-        .firstMatch(pattern);
-    if (cidr != null) {
-      final address = InternetAddress.tryParse(name);
+/// Precompiled proxy exception rule (`<local>`, CIDR, wildcard or domain
+/// suffix) so per-request routing performs zero regex compilations.
+sealed class _ExceptionRule {
+  const _ExceptionRule();
+
+  static final _cidr = RegExp(r'^(\d{1,3}(?:\.\d{1,3}){0,3})/(\d{1,2})$');
+
+  bool matches(String host) => matchesLower(host.toLowerCase());
+  bool matchesLower(String lowerHost);
+
+  static _ExceptionRule? parse(String raw) {
+    final pattern = raw.trim().toLowerCase();
+    if (pattern.isEmpty) return null;
+    if (pattern == '<local>') return const _LocalRule();
+    if (_cidr.firstMatch(pattern) case final cidr?) {
       final bits = int.parse(cidr[2]!);
-      // Octets left out are zero: 169.254/16 is 169.254.0.0/16.
-      final network = [...cidr[1]!.split('.').map(int.parse), 0, 0, 0].take(4);
-      if (address == null ||
-          address.type != InternetAddressType.IPv4 ||
-          bits > 32 ||
-          network.any((octet) => octet > 255)) {
-        return false;
-      }
-      int value(Iterable<int> octets) =>
-          octets.fold(0, (value, octet) => value << 8 | octet);
-      final mask = (0xffffffff << (32 - bits)) & 0xffffffff;
-      return (value(address.rawAddress) & mask) == (value(network) & mask);
+      final octets = [...cidr[1]!.split('.').map(int.parse), 0, 0, 0].take(4);
+      if (bits > 32 || octets.any((octet) => octet > 255)) return null;
+      final network = octets.fold(0, (value, octet) => value << 8 | octet);
+      final mask = bits == 0 ? 0 : (0xffffffff << (32 - bits)) & 0xffffffff;
+      return _CidrRule(network & mask, mask);
     }
     if (pattern.contains('*')) {
-      final expression = RegExp(
-        '^${pattern.split('*').map(RegExp.escape).join('.*')}\$',
+      return _WildcardRule(
+        RegExp('^${pattern.split('*').map(RegExp.escape).join('.*')}\$'),
       );
-      return expression.hasMatch(name);
     }
-    return name == pattern || name.endsWith('.$pattern');
+    return _SuffixRule(pattern);
   }
+}
+
+final class _LocalRule extends _ExceptionRule {
+  const _LocalRule();
+  @override
+  bool matchesLower(String lowerHost) => !lowerHost.contains('.');
+}
+
+final class _CidrRule extends _ExceptionRule {
+  const _CidrRule(this.network, this.mask);
+  final int network;
+  final int mask;
+
+  @override
+  bool matchesLower(String lowerHost) {
+    final address = InternetAddress.tryParse(lowerHost);
+    if (address == null || address.type != InternetAddressType.IPv4) {
+      return false;
+    }
+    final bytes = address.rawAddress;
+    final value =
+        (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
+    return (value & mask) == network;
+  }
+}
+
+final class _WildcardRule extends _ExceptionRule {
+  const _WildcardRule(this.expression);
+  final RegExp expression;
+  @override
+  bool matchesLower(String lowerHost) => expression.hasMatch(lowerHost);
+}
+
+final class _SuffixRule extends _ExceptionRule {
+  const _SuffixRule(this.domain);
+  final String domain;
+  @override
+  bool matchesLower(String lowerHost) =>
+      lowerHost == domain || lowerHost.endsWith('.$domain');
+}
+
+abstract final class _WindowsTcpTable {
+  static const _errorInsufficientBuffer = 122;
+  static const _listenState = 2;
+  static const _loopbackNetworkOrder = 0x0100007f;
+
+  static final _iphlpapi = DynamicLibrary.open('iphlpapi.dll');
+  static final int Function(Pointer<Void>, Pointer<Uint32>, int) _getTcpTable =
+      _iphlpapi.lookupFunction<
+        Uint32 Function(Pointer<Void>, Pointer<Uint32>, Int32),
+        int Function(Pointer<Void>, Pointer<Uint32>, int)
+      >('GetTcpTable');
+
+  /// The IPv4 ports listening on every address or on loopback.
+  static Set<int> listeningPorts() => using((arena) {
+    final size = arena<Uint32>()..value = 16384;
+    Pointer<Uint8> buffer;
+    int status;
+    // The table can grow between the call that sizes it and the next.
+    do {
+      buffer = arena<Uint8>(size.value);
+      status = _getTcpTable(buffer.cast(), size, 0);
+    } while (status == _errorInsufficientBuffer);
+    if (status != 0) throw OSError('GetTcpTable failed', status);
+    final words = buffer.cast<Uint32>();
+    final count = words[0];
+    final ports = <int>{};
+    for (var i = 0; i < count; i++) {
+      final base = 1 + i * 5;
+      if (words[base] != _listenState) continue;
+      final addr = words[base + 1];
+      if (addr != 0 && addr != _loopbackNetworkOrder) continue;
+      final rawPort = words[base + 2];
+      ports.add(((rawPort & 0xff) << 8) | ((rawPort >> 8) & 0xff));
+    }
+    return ports;
+  });
 }
 
 class _ProxyOverrides extends HttpOverrides {

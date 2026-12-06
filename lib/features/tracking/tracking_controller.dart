@@ -56,7 +56,8 @@ class TrackingController extends ChangeNotifier {
   bool get sessionExpired => account.sessionExpired;
   bool get credentialsUnsaved => account.credentialsUnsaved;
   String get userId => account.userId;
-  List<Subject> get watching => collection
+  List<Subject>? _watchingCache;
+  List<Subject> get watching => _watchingCache ??= collection
       .where((item) => item.status == CollectionStatus.watching)
       .toList();
 
@@ -69,20 +70,24 @@ class TrackingController extends ChangeNotifier {
   ) => tracking.setCollection(subjectId, change);
 
   void setFilter(CollectionStatus value) {
+    if (filter == value) return;
     filter = value;
     notifyListeners();
   }
 
   /// Reloads the local collection; results for a replaced account are dropped.
-  Future<void> refresh() async {
+  Future<void> refresh() => _refresh(notify: true);
+
+  Future<void> _refresh({required bool notify}) async {
     final ticket = ++_ticket;
     final user = account.userId;
     final items = await tracking.collection();
     if (ticket != _ticket || user != account.userId) return;
     profile = account.profile;
     collection = items;
+    _watchingCache = null;
     loaded = true;
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   static Map<int, Object> _marks(List<Subject> items) => {
@@ -109,7 +114,7 @@ class TrackingController extends ChangeNotifier {
       await tracking.refresh();
       _pulledAt = DateTime.now();
       // Read here too, not only on the change event, to tell what changed.
-      await refresh();
+      await _refresh(notify: false);
     } on Object catch (e) {
       error = errorMessage(e);
     } finally {

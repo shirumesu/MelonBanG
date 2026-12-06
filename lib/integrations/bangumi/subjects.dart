@@ -296,8 +296,10 @@ class BangumiSubjects {
     return text.isEmpty ? null : text;
   }
 
+  static final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
   Json? _season(String? date) {
-    final match = RegExp(r'^\d{4}-\d{2}-\d{2}$').firstMatch(date ?? '');
+    final match = _isoDate.firstMatch(date ?? '');
     if (match == null) return null;
     final season = SubjectQuery.season(DateTime.parse(match[0]!));
     return {

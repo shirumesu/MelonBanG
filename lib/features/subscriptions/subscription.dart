@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 
 import '../../core/json.dart';
@@ -154,11 +152,26 @@ class SubscriptionFilter {
 
   @override
   bool operator ==(Object other) =>
-      other is SubscriptionFilter &&
-      jsonEncode(other.toJson()) == jsonEncode(toJson());
+      identical(this, other) ||
+      (other is SubscriptionFilter &&
+          preferred == other.preferred &&
+          smart == other.smart &&
+          online == other.online &&
+          setEquals(groups, other.groups) &&
+          setEquals(qualities, other.qualities) &&
+          setEquals(languages, other.languages) &&
+          setEquals(forms, other.forms));
 
   @override
-  int get hashCode => jsonEncode(toJson()).hashCode;
+  int get hashCode => Object.hash(
+    preferred,
+    smart,
+    online,
+    Object.hashAllUnordered(groups),
+    Object.hashAllUnordered(qualities),
+    Object.hashAllUnordered(languages),
+    Object.hashAllUnordered(forms),
+  );
 }
 
 /// One show followed as it airs: the releases it caches as each episode

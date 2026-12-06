@@ -65,6 +65,16 @@ add_subdirectory("updater")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# The video plugin calls mpv (libmpv-2.dll, ~120 MB) and its own ANGLE only
+# once a player opens; delay-loaded, they stay unmapped until then instead
+# of loading with the executable.
+target_link_libraries(media_kit_video_plugin PRIVATE delayimp.lib)
+target_link_options(media_kit_video_plugin PRIVATE
+  /DELAYLOAD:libmpv-2.dll
+  /DELAYLOAD:libEGL.dll
+  /DELAYLOAD:libGLESv2.dll
+)
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

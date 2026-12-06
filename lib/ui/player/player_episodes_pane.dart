@@ -75,26 +75,48 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
   static const cellGap = 8.0;
   static const specialsHeader = 36.0;
   final scroll = ScrollController();
-  Episode? hovered;
+  final _hovered = ValueNotifier<Episode?>(null);
   bool tasksOpen = false;
   String? taskError;
   int? _revealed;
 
-  List<Episode> get episodes => widget.subject?.episodes ?? const [];
-  List<Episode> get main => [
-    for (final episode in episodes)
-      if (episode.main) episode,
-  ];
+  List<Episode> _main = const [];
+  List<Episode> _specials = const [];
 
-  /// The specials by number as Bangumi lists them, under the main episodes.
-  List<Episode> get specials =>
-      episodes.where((e) => !e.main).toList()
-        ..sort((a, b) => a.sort.compareTo(b.sort));
+  List<Episode> get episodes => widget.subject?.episodes ?? const [];
+  List<Episode> get main => _main;
+  List<Episode> get specials => _specials;
   int? get episodeId => widget.session?.episodeId;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncEpisodes();
+  }
+
+  @override
+  void didUpdateWidget(PlayerEpisodesPane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.subject, widget.subject)) {
+      if (oldWidget.subject?.id != widget.subject?.id) _hovered.value = null;
+      _syncEpisodes();
+    }
+  }
+
+  void _syncEpisodes() {
+    final list = episodes;
+    _main = [
+      for (final episode in list)
+        if (episode.main) episode,
+    ];
+    _specials = list.where((e) => !e.main).toList()
+      ..sort((a, b) => a.sort.compareTo(b.sort));
+  }
 
   @override
   void dispose() {
     scroll.dispose();
+    _hovered.dispose();
     super.dispose();
   }
 
@@ -154,7 +176,6 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
         byEpisode.putIfAbsent(id, () => []).add((task: task, file: null));
       }
     }
-    final shown = hovered;
     final source = sourceCard();
     // The card's height is not known here; scroll by an estimate of it.
     reveal(source == null ? 40 : 170);
@@ -169,12 +190,15 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
               if (source != null) const SizedBox(height: Gap.lg),
               SizedBox(
                 height: 20,
-                child: shown == null
-                    ? Text(
-                        episodes.isEmpty ? '暂无剧集信息' : '共 ${main.length} 话',
-                        style: small,
-                      )
-                    : episodeLine(shown, byEpisode[shown.id] ?? const []),
+                child: ValueListenableBuilder<Episode?>(
+                  valueListenable: _hovered,
+                  builder: (_, shown, _) => shown == null
+                      ? Text(
+                          episodes.isEmpty ? '暂无剧集信息' : '共 ${main.length} 话',
+                          style: small,
+                        )
+                      : episodeLine(shown, byEpisode[shown.id] ?? const []),
+                ),
               ),
               const SizedBox(height: Gap.sm),
             ],
@@ -311,9 +335,9 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
         ? scheme.primary.withValues(alpha: .45)
         : outline;
     return MouseRegion(
-      onEnter: (_) => setState(() => hovered = episode),
+      onEnter: (_) => _hovered.value = episode,
       onExit: (_) {
-        if (hovered == episode) setState(() => hovered = null);
+        if (_hovered.value == episode) _hovered.value = null;
       },
       child: GestureDetector(
         onSecondaryTapUp: (details) =>

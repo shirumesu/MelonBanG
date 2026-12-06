@@ -11,6 +11,18 @@ import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../domain/torrent_identity.dart';
 
+final _mikanAnUl = RegExp(r'an-ul[\s\S]*?</ul>');
+final _mikanLeftbar = RegExp(r'leftbar-nav[\s\S]*?</ul>');
+final _magnetPattern = RegExp(r'magnet:\?[^\s<>"\x27]+');
+final _sha1Hex = RegExp(r'^[0-9a-fA-F]{40}$');
+
+/// A Mikan series' releases and its groups' failures, keyed by the series
+/// page a search reads once however many of its keywords find the series.
+final _mikanSeries =
+    Expando<Future<(List<TorrentRelease>, List<(Object, StackTrace)>)>>(
+      'mikanSeries',
+    );
+
 /// Torrent index sites read through RSS search feeds. An optional `metadata`
 /// step names a known page parser that adds release groups and sizes.
 class RssEngine implements TorrentSourceEngine {
@@ -125,43 +137,40 @@ class RssEngine implements TorrentSourceEngine {
         // others, and the first failure is thrown once all have arrived.
         final series = await _parse(
           mikanSeriesPages,
-          await page(uri, end: RegExp(r'an-ul[\s\S]*?</ul>')),
+          await page(uri, end: _mikanAnUl),
           uri,
         );
         Object? failure;
         StackTrace? failureStack;
-        Future<List<TorrentRelease>> tolerate(
-          Future<List<TorrentRelease>> read,
-        ) => read.catchError((Object error, StackTrace stackTrace) {
+        void remember(Object error, StackTrace stackTrace) {
           cancel?.throwIfCancelled();
           if (failure == null) {
             failure = error;
             failureStack = stackTrace;
           }
-          return const <TorrentRelease>[];
-        });
+        }
+
         yield* Stream.fromFutures(
-          series.map(
-            (address) => tolerate(() async {
-              final groups = await _parse(
-                mikanGroups,
-                await page(address, end: RegExp(r'leftbar-nav[\s\S]*?</ul>')),
-                address,
-              );
-              final bangumi = address.pathSegments.last;
-              final releases = await Future.wait([
-                for (final (group, name) in groups)
-                  tolerate(
-                    feed(
-                      address.resolve(
-                        '/RSS/Bangumi?bangumiId=$bangumi&subgroupid=$group',
-                      ),
-                    ).then((body) => _releases(_credited(name), body, address)),
-                  ),
-              ]);
-              return releases.expand((rows) => rows).toList();
-            }()),
-          ),
+          series.map((address) {
+            final seriesPage = page(address, end: _mikanLeftbar);
+            final read = _mikanSeries[seriesPage] ??= _mikanSeriesReleases(
+              seriesPage,
+              address,
+              feed,
+            );
+            return read
+                .then((result) {
+                  final (rows, failures) = result;
+                  for (final (error, stackTrace) in failures) {
+                    remember(error, stackTrace);
+                  }
+                  return rows;
+                })
+                .catchError((Object error, StackTrace stackTrace) {
+                  remember(error, stackTrace);
+                  return const <TorrentRelease>[];
+                });
+          }),
         );
         if (failure case final error?) {
           Error.throwWithStackTrace(error, failureStack!);
@@ -199,24 +208,88 @@ Future<List<TorrentRelease>> _releases(
   return rows;
 }
 
-List<TorrentRelease> _rss(String body, Uri base) => parseRss(body, base: base);
-
-/// Parses a Mikan group feed, crediting its releases to [group]; the
-/// closure carries only the name.
-List<TorrentRelease> Function(String, Uri) _credited(String? group) =>
-    (body, base) => [
-      for (final row in parseRss(body, base: base))
-        if (group == null)
-          row
-        else
-          row.enrich(
-            TorrentRelease(
-              title: row.title,
-              locator: row.locator,
-              releaseGroups: [group],
-            ),
+/// Reads every group feed of the Mikan series at [address]; a group whose
+/// feed fails to load or parse is listed with its failure, the others still
+/// count.
+Future<(List<TorrentRelease>, List<(Object, StackTrace)>)> _mikanSeriesReleases(
+  Future<String> seriesPage,
+  Uri address,
+  Future<String> Function(Uri) feed,
+) async {
+  final groups = await _parse(mikanGroups, await seriesPage, address);
+  final bangumi = address.pathSegments.last;
+  final failures = <(Object, StackTrace)>[];
+  final fetched = await Future.wait([
+    for (final (group, name) in groups)
+      feed(address.resolve('/RSS/Bangumi?bangumiId=$bangumi&subgroupid=$group'))
+          .then<(String?, String)?>(
+            (body) => (name, body),
+            onError: (Object error, StackTrace stackTrace) {
+              failures.add((error, stackTrace));
+              return null;
+            },
           ),
-    ];
+  ]);
+  final (rows, failed) = await _creditedReleases(
+    fetched.nonNulls.toList(),
+    address,
+  );
+  return (
+    rows,
+    [
+      ...failures,
+      for (final (error, stackTrace) in failed)
+        (error, StackTrace.fromString(stackTrace)),
+    ],
+  );
+}
+
+/// Parses group feeds in one isolate, crediting each release to its group,
+/// like [_releases]; a feed that does not parse is returned as a failure.
+Future<(List<TorrentRelease>, List<(Object, String)>)> _creditedReleases(
+  List<(String?, String)> feeds,
+  Uri base,
+) async {
+  if (feeds.isEmpty) {
+    return (const <TorrentRelease>[], const <(Object, String)>[]);
+  }
+  final (rows, failed, identities, described) = await Isolate.run(() {
+    final rows = <TorrentRelease>[];
+    final failed = <(Object, String)>[];
+    for (final (group, body) in feeds) {
+      try {
+        rows.addAll(_credited(group, body, base));
+      } on Object catch (error, stackTrace) {
+        failed.add((error, '$stackTrace'));
+      }
+    }
+    return (
+      rows,
+      failed,
+      torrentIdentities(rows.map((row) => row.locator)),
+      describeReleases(rows),
+    );
+  });
+  keepIdentities(identities);
+  keepDescribed(described);
+  return (rows, failed);
+}
+
+List<TorrentRelease> _credited(String? group, String body, Uri base) => [
+  for (final row in parseRss(body, base: base))
+    if (group == null)
+      row
+    else
+      row.enrich(
+        TorrentRelease(
+          title: row.title,
+          locator: row.locator,
+          releaseGroups: [group],
+        ),
+      ),
+];
+
+List<TorrentRelease> _rss(String body, Uri base) => parseRss(body, base: base);
 
 List<TorrentRelease> parseRss(String xml, {required Uri base}) {
   final document = XmlDocument.parse(xml);
@@ -250,29 +323,32 @@ TorrentRelease? _rssRelease(XmlElement item, Uri base) {
 String? _rssLocator(XmlElement item, Uri base) {
   final attachment = item.getElement('enclosure');
   final enclosure = attachment?.getAttribute('url')?.trim();
-  final link = item.getElement('link')?.innerText.trim();
-  final magnet = RegExp(r'magnet:\?[^\s<>"\x27]+')
-      .firstMatch(item.innerText)
-      ?.group(0);
+  var raw =
+      _isTorrentLocator(enclosure) ||
+          attachment?.getAttribute('type') == 'application/x-bittorrent'
+      ? enclosure
+      : null;
+  if (raw == null) {
+    final magnet = _magnetPattern.firstMatch(item.innerText)?.group(0);
+    if (magnet != null) {
+      raw = magnet;
+    } else {
+      final link = item.getElement('link')?.innerText.trim();
+      if (_isTorrentLocator(link)) raw = link;
+    }
+  }
+  if (raw == null) return null;
+  if (raw.startsWith('magnet:')) return raw;
   // Nyaa names its .torrent files by number and states the info hash
   // apart; as a magnet the release merges with other sites' copies.
   final hash = _childText(item, 'infoHash');
-  final raw =
-      (_isTorrentLocator(enclosure) ||
-              attachment?.getAttribute('type') == 'application/x-bittorrent'
-          ? enclosure
-          : null) ??
-      magnet ??
-      (_isTorrentLocator(link) ? link : null);
-  if (raw == null) return null;
-  return raw.startsWith('magnet:')
-      ? raw
-      : hash != null && RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(hash)
-      ? 'magnet:?xt=urn:btih:${hash.toLowerCase()}'
-      : switch (Uri.tryParse(raw)) {
-          final uri? => base.resolveUri(uri).toString(),
-          null => null,
-        };
+  if (hash != null && _sha1Hex.hasMatch(hash)) {
+    return 'magnet:?xt=urn:btih:${hash.toLowerCase()}';
+  }
+  return switch (Uri.tryParse(raw)) {
+    final uri? => base.resolveUri(uri).toString(),
+    null => null,
+  };
 }
 
 String? _childText(XmlElement item, String name) => item.childElements

@@ -7,8 +7,10 @@ import 'package:flutter/scheduler.dart';
 import 'theme.dart';
 
 /// Where the mouse is in the window, for [PointerLamp]s: null while it is
-/// outside or the last pointer was not a mouse. It also notifies, a frame
-/// late, when the page scrolls under a resting pointer.
+/// outside or the last pointer was not a mouse. A mouse reports moves faster
+/// than frames are drawn, so panels measure once per frame, at its start;
+/// it also notifies, a frame late, when the page scrolls under a resting
+/// pointer.
 class LampPointer extends ChangeNotifier {
   LampPointer._();
   static final instance = LampPointer._();
@@ -17,21 +19,28 @@ class LampPointer extends ChangeNotifier {
   Offset? get position => _position;
 
   bool _nudging = false;
+  bool _moved = false;
 
   void _move(PointerEvent event) {
-    if (event.kind != PointerDeviceKind.mouse) {
-      if (_position == null) return;
-      _position = null;
-    } else {
-      _position = event.position;
-    }
-    notifyListeners();
+    final next = event.kind == PointerDeviceKind.mouse ? event.position : null;
+    if (next == _position) return;
+    _position = next;
+    _notifyNextFrame();
   }
 
   void _leave() {
     if (_position == null) return;
     _position = null;
-    notifyListeners();
+    _notifyNextFrame();
+  }
+
+  void _notifyNextFrame() {
+    if (_moved) return;
+    _moved = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _moved = false;
+      notifyListeners();
+    });
   }
 
   /// After the layout a scroll causes, so panels measure where they now are.
@@ -84,6 +93,7 @@ class _Glow extends ChangeNotifier {
 
   void set(Offset at, double near) {
     if (near == 0 && this.near == 0) return;
+    if (at == this.at && near == this.near) return;
     this.at = at;
     this.near = near;
     notifyListeners();

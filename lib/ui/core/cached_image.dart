@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/content_cache.dart';
-import 'image_sample.dart';
 
 class ContentCacheScope extends InheritedWidget {
   const ContentCacheScope({
@@ -24,24 +23,26 @@ class ContentCacheScope extends InheritedWidget {
       cache != oldWidget.cache;
 }
 
+const _decodeWidths = [64, 128, 256, 384, 512, 768, 1024, 1536, 2048];
+
 /// The width to decode a picture drawn [width] logical pixels wide at: the
-/// device pixels, rounded up to a step of 64 so nearby sizes share one
-/// decode.
-int imageDecodeWidth(BuildContext context, double width) =>
-    ((width * MediaQuery.devicePixelRatioOf(context) / 64).ceil() * 64).clamp(
-      64,
-      2048,
-    );
+/// device pixels snapped to a coarse ladder so nearby sizes across pages
+/// share one decoded picture, and a resized window decodes visible
+/// pictures again only when they cross a step. Never wider than the
+/// picture itself ([_CachedImage]).
+int imageDecodeWidth(BuildContext context, double width) {
+  final needed = (width * MediaQuery.devicePixelRatioOf(context)).ceil();
+  for (final step in _decodeWidths) {
+    if (needed <= step) return step;
+  }
+  return _decodeWidths.last;
+}
 
 ImageProvider cachedImageProvider(
   BuildContext context,
   String url, {
   int? cacheWidth,
-}) => ResizeImage.resizeIfNeeded(
-  cacheWidth,
-  null,
-  _CachedImage(ContentCacheScope.of(context), url),
-);
+}) => _CachedImage(ContentCacheScope.of(context), url, cacheWidth: cacheWidth);
 
 /// An [Image] backed by [ContentCache]. A failed load is retried once, and
 /// again as soon as any other view reads the same address; otherwise it
@@ -83,11 +84,9 @@ class _CachedImageState extends State<CachedImage> {
     super.didChangeDependencies();
     final cache = ContentCacheScope.of(context);
     if (cache == _cache) return;
-    unawaited(_available?.cancel());
+    _unwatchAvailable();
     _cache = cache;
-    _available = cache.available.listen((url) {
-      if (url == widget.url) _reload();
-    });
+    if (_failed && !_missing) _watchAvailable();
     cache.prioritize(widget.url);
   }
 
@@ -96,6 +95,7 @@ class _CachedImageState extends State<CachedImage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url == widget.url) return;
     _retry?.cancel();
+    _unwatchAvailable();
     _attempt = 0;
     _failed = _missing = false;
     _cache?.prioritize(widget.url);
@@ -105,7 +105,21 @@ class _CachedImageState extends State<CachedImage> {
   void dispose() {
     _retry?.cancel();
     unawaited(_available?.cancel());
+    _available = null;
     super.dispose();
+  }
+
+  void _watchAvailable() {
+    if (_available != null || _cache == null) return;
+    _available = _cache!.available.listen((url) {
+      if (url == widget.url) _reload();
+    });
+  }
+
+  void _unwatchAvailable() {
+    final subscription = _available;
+    _available = null;
+    if (subscription != null) unawaited(subscription.cancel());
   }
 
   void _failure(Object error) {
@@ -117,13 +131,15 @@ class _CachedImageState extends State<CachedImage> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && url == widget.url) widget.onMissing?.call(url);
       });
-    } else if (_attempt == 0) {
-      _retry = Timer(const Duration(seconds: 2), _reload);
+    } else {
+      _watchAvailable();
+      if (_attempt == 0) _retry = Timer(const Duration(seconds: 2), _reload);
     }
   }
 
   void _reload() {
     _retry?.cancel();
+    _unwatchAvailable();
     if (!mounted || !_failed || _missing) return;
     setState(() {
       _attempt++;
@@ -139,6 +155,7 @@ class _CachedImageState extends State<CachedImage> {
       widget.url,
       cacheWidth: widget.cacheWidth,
     ),
+    gaplessPlayback: true,
     fit: widget.fit,
     alignment: widget.alignment,
     frameBuilder: widget.frameBuilder,
@@ -151,9 +168,10 @@ class _CachedImageState extends State<CachedImage> {
 
 @immutable
 class _CachedImage extends ImageProvider<_CachedImage> {
-  const _CachedImage(this.cache, this.url);
+  const _CachedImage(this.cache, this.url, {this.cacheWidth});
   final ContentCache cache;
   final String url;
+  final int? cacheWidth;
 
   @override
   Future<_CachedImage> obtainKey(ImageConfiguration configuration) =>
@@ -172,42 +190,28 @@ class _CachedImage extends ImageProvider<_CachedImage> {
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
     try {
       final bytes = await cache.image(url);
-      final bool blank;
-      try {
-        blank = await _blank(bytes);
-      } catch (_) {
-        await cache.discard(url);
-        rethrow;
-      }
-      if (blank) throw MissingImage(url);
-      return await decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      final target = cacheWidth;
+      return await decode(
+        buffer,
+        getTargetSize: target == null
+            ? null
+            : (intrinsicWidth, intrinsicHeight) =>
+                  ui.TargetImageSize(width: math.min(intrinsicWidth, target)),
+      );
     } catch (_) {
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));
       rethrow;
     }
   }
 
-  /// Bangumi serves some "no artwork" slots as a plain white upload; treat
-  /// an image whose thumbnail is a single flat colour as missing.
-  static Future<bool> _blank(Uint8List bytes) => sampleImage(bytes, 24, _flat);
-
-  static bool _flat(Uint8List pixels) {
-    for (var channel = 0; channel < 4; channel++) {
-      var low = 255;
-      var high = 0;
-      for (var i = channel; i < pixels.length; i += 4) {
-        low = math.min(low, pixels[i]);
-        high = math.max(high, pixels[i]);
-      }
-      if (high - low > 12) return false;
-    }
-    return true;
-  }
-
   @override
   bool operator ==(Object other) =>
-      other is _CachedImage && other.cache == cache && other.url == url;
+      other is _CachedImage &&
+      other.cache == cache &&
+      other.url == url &&
+      other.cacheWidth == cacheWidth;
 
   @override
-  int get hashCode => Object.hash(cache, url);
+  int get hashCode => Object.hash(cache, url, cacheWidth);
 }

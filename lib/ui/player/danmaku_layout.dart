@@ -25,7 +25,14 @@ int firstVisibleComment(
 }
 
 class PlacedDanmaku {
-  PlacedDanmaku(this.item, this.extent, this.y, this.lifetime, this.start);
+  PlacedDanmaku(
+    this.item,
+    this.extent,
+    this.y,
+    this.lifetime,
+    this.start, {
+    required this.bucket,
+  });
 
   final DanmakuComment item;
   final Size extent;
@@ -34,14 +41,23 @@ class PlacedDanmaku {
 
   /// When it entered: its own time, or when it was sent.
   final double start;
+
+  /// Spatial row bucket index used for O(1) collision lookups.
+  final int bucket;
+
+  /// Renderer-owned cached sprite metadata to avoid per-frame map lookups.
+  Object? renderData;
+
   double get end => start + lifetime;
   bool get scrolling => item.mode == DanmakuMode.scroll;
 
+  double leftAt(double time, double viewportWidth) => scrolling
+      ? viewportWidth -
+            (viewportWidth + extent.width) * (time - start) / lifetime
+      : (viewportWidth - extent.width) / 2;
+
   Rect boundsAt(double time, double viewportWidth) => Rect.fromLTWH(
-    scrolling
-        ? viewportWidth -
-              (viewportWidth + extent.width) * (time - start) / lifetime
-        : (viewportWidth - extent.width) / 2,
+    leftAt(time, viewportWidth),
     y,
     extent.width,
     extent.height,
@@ -75,6 +91,11 @@ class DanmakuLayout {
   /// anew there would move every comment shown to another lane.
   static const settle = .5;
   final _active = <PlacedDanmaku>[];
+  final _buckets = <int, List<PlacedDanmaku>>{};
+
+  /// The tallest comment placed since the lanes were last cleared: how far
+  /// above a candidate a comment that reaches it can start.
+  double _tallest = 0;
   _Lanes? _lanes;
   int? _revision;
   List<DanmakuComment>? _comments;
@@ -87,6 +108,8 @@ class DanmakuLayout {
 
   void clear() {
     _active.clear();
+    _buckets.clear();
+    _tallest = 0;
     _injected.clear();
     _lanes = null;
     _revision = null;
@@ -123,6 +146,7 @@ class DanmakuLayout {
     _comments = comments;
     _time = time;
     _width = arrangement.viewport.width;
+    _purgeExpired(time);
     for (final item in sent) {
       if (_injected.add(item)) _place(item, time, lanes, measure);
     }
@@ -134,9 +158,36 @@ class DanmakuLayout {
         _place(item, item.time, lanes, measure);
       }
     }
-    _active.removeWhere((entry) => entry.end <= time);
+    _purgeExpired(time);
     return _active;
   }
+
+  void _purgeExpired(double time) {
+    if (_active.isEmpty) return;
+    var write = 0;
+    for (var i = 0; i < _active.length; i++) {
+      final entry = _active[i];
+      if (entry.end <= time) {
+        final bucket = _buckets[entry.bucket];
+        if (bucket != null) {
+          bucket.remove(entry);
+          if (bucket.isEmpty) _buckets.remove(entry.bucket);
+        }
+      } else {
+        _active[write++] = entry;
+      }
+    }
+    if (write < _active.length) _active.length = write;
+  }
+
+  static bool _onlyWidthChanged(DanmakuArrangement a, DanmakuArrangement b) =>
+      a.viewport.height == b.viewport.height &&
+      a.fontSize == b.fontSize &&
+      a.area == b.area &&
+      a.density == b.density &&
+      a.speed == b.speed &&
+      a.overlap == b.overlap &&
+      a.shield == b.shield;
 
   /// Comments of the new list that keep their earlier places.
   Set<DanmakuComment> _realign(
@@ -148,16 +199,27 @@ class DanmakuLayout {
     final staying = Set<DanmakuComment>.identity();
     final lanes = _lanes;
     final previous = _time;
-    if (lanes?.arrangement != arrangement ||
+    final arrangementChanged =
+        lanes == null || lanes.arrangement != arrangement;
+    final widthOnly =
+        lanes != null &&
+        arrangementChanged &&
+        _onlyWidthChanged(lanes.arrangement, arrangement);
+    if ((arrangementChanged && !widthOnly) ||
         previous == null ||
         time < previous - settle ||
-        time - previous > lanes!.lifetime) {
+        time - previous > lanes.lifetime) {
       final fresh = _lanes = _Lanes(arrangement);
       _active.clear();
+      _buckets.clear();
+      _tallest = 0;
       _injected.clear();
       _next = firstVisibleComment(comments, time - fresh.lifetime);
-    } else if (_revision != revision) {
-      _keepPlaces(comments, time, lanes.lifetime, staying);
+      return staying;
+    }
+    if (widthOnly) _lanes = _Lanes(arrangement);
+    if (_revision != revision) {
+      _keepPlaces(comments, time, _lanes!.lifetime, staying);
     } else if (!identical(comments, _comments)) {
       _next = firstVisibleComment(comments, previous, inclusive: false);
     }
@@ -173,6 +235,8 @@ class DanmakuLayout {
     // Matched by content: merging rebuilds the `×N` comments each time.
     final kept = {for (final entry in _active) _key(entry.item): entry};
     _active.clear();
+    _buckets.clear();
+    _tallest = 0;
     _next = firstVisibleComment(comments, time - lifetime);
     // A sent comment can be stamped a little past the clock.
     for (var i = _next; i < comments.length && kept.isNotEmpty; i++) {
@@ -180,9 +244,15 @@ class DanmakuLayout {
       if (item.time > time + lifetime) break;
       final entry = kept.remove(_key(item));
       if (entry == null) continue;
-      _active.add(entry);
+      _addActive(entry);
       staying.add(item);
     }
+  }
+
+  void _addActive(PlacedDanmaku entry) {
+    _active.add(entry);
+    (_buckets[entry.bucket] ??= []).add(entry);
+    _tallest = math.max(_tallest, entry.extent.height);
   }
 
   void _place(
@@ -191,21 +261,22 @@ class DanmakuLayout {
     _Lanes lanes,
     Size Function(DanmakuComment) measure,
   ) {
-    _active.removeWhere((entry) => entry.end <= start);
     if (lanes.cap > 0 && _active.length >= lanes.cap && !item.own) return;
     final extent = measure(item);
     var placed = _freeLane(item, start, extent, lanes);
     // A sent comment always shows, over the first lane if all are taken.
     if (placed == null && item.own) {
+      final y = lanes.yOf(item, extent, 0);
       placed = PlacedDanmaku(
         item,
         extent,
-        lanes.yOf(item, extent, 0),
+        y,
         lanes.lifetimeOf(item),
         start,
+        bucket: lanes.bucketFor(y),
       );
     }
-    if (placed != null) _active.add(placed);
+    if (placed != null) _addActive(placed);
   }
 
   PlacedDanmaku? _freeLane(
@@ -220,23 +291,26 @@ class DanmakuLayout {
       1,
       ((lanes.band / step) * lanes.laneRatio).ceil(),
     );
+    final lifetime = lanes.lifetimeOf(item);
+    final allowOverlap = lanes.arrangement.overlap;
     // With overlap allowed, a crowded comment takes the least busy lane.
     PlacedDanmaku? placed;
     var fewest = 0;
     for (var lane = 0; lane < laneCount; lane++) {
       final offset = lane * step;
       if (offset + extent.height > lanes.band) break;
+      final y = lanes.yOf(item, extent, offset);
       final candidate = PlacedDanmaku(
         item,
         extent,
-        lanes.yOf(item, extent, offset),
-        lanes.lifetimeOf(item),
+        y,
+        lifetime,
         start,
+        bucket: lanes.bucketFor(y),
       );
-      final collisions = _collisions(candidate, lanes.arrangement);
+      final collisions = _collisions(candidate, lanes);
       if (collisions == 0) return candidate;
-      if (lanes.arrangement.overlap &&
-          (placed == null || collisions < fewest)) {
+      if (allowOverlap && (placed == null || collisions < fewest)) {
         placed = candidate;
         fewest = collisions;
       }
@@ -245,13 +319,29 @@ class DanmakuLayout {
   }
 
   /// With overlap allowed, how many shown comments [candidate] runs into;
-  /// otherwise 1 when it runs into any.
-  int _collisions(PlacedDanmaku candidate, DanmakuArrangement arrangement) {
-    final width = arrangement.viewport.width;
-    bool collides(PlacedDanmaku previous) =>
-        _collides(previous, candidate, width);
-    if (arrangement.overlap) return _active.where(collides).length;
-    return _active.any(collides) ? 1 : 0;
+  /// otherwise 1 when it runs into any. Only the rows near it are looked at.
+  int _collisions(PlacedDanmaku candidate, _Lanes lanes) {
+    final width = lanes.arrangement.viewport.width;
+    final allowOverlap = lanes.arrangement.overlap;
+    var count = 0;
+    // Rows holding a comment whose band, with the gap, reaches the
+    // candidate's.
+    final first = lanes.bucketFor(candidate.y - _tallest - verticalGap);
+    final last = lanes.bucketFor(
+      candidate.y + candidate.extent.height + verticalGap,
+    );
+    for (var row = first; row <= last; row++) {
+      final entries = _buckets[row];
+      if (entries == null) continue;
+      for (final previous in entries) {
+        if (previous.end <= candidate.start) continue;
+        if (_collides(previous, candidate, width)) {
+          if (!allowOverlap) return 1;
+          count++;
+        }
+      }
+    }
+    return count;
   }
 
   /// The topmost comment shown at [position] at [time] that [test] accepts.
@@ -260,7 +350,8 @@ class DanmakuLayout {
     double time,
     bool Function(DanmakuComment) test,
   ) {
-    for (final entry in _active.reversed) {
+    for (var i = _active.length - 1; i >= 0; i--) {
+      final entry = _active[i];
       if (entry.boundsAt(time, _width).inflate(4).contains(position) &&
           test(entry.item)) {
         return entry.item;
@@ -280,18 +371,20 @@ class DanmakuLayout {
     }
     final start = b.start;
     final end = math.min(a.end, b.end);
-    final aStart = a.boundsAt(start, width);
-    final bStart = b.boundsAt(start, width);
-    final aEnd = a.boundsAt(end, width);
-    final bEnd = b.boundsAt(end, width);
+    final aStartL = a.leftAt(start, width);
+    final aStartR = aStartL + a.extent.width;
+    final bStartL = b.leftAt(start, width);
+    final bStartR = bStartL + b.extent.width;
+    final aEndL = a.leftAt(end, width);
+    final aEndR = aEndL + a.extent.width;
+    final bEndL = b.leftAt(end, width);
+    final bEndR = bEndL + b.extent.width;
     // Relative motion is linear: separation at both endpoints proves safety
     // throughout the interval, including scroll/fixed and faster followers.
     final aStaysLeft =
-        aStart.right + horizontalGap <= bStart.left &&
-        aEnd.right + horizontalGap <= bEnd.left;
+        aStartR + horizontalGap <= bStartL && aEndR + horizontalGap <= bEndL;
     final bStaysLeft =
-        bStart.right + horizontalGap <= aStart.left &&
-        bEnd.right + horizontalGap <= aEnd.left;
+        bStartR + horizontalGap <= aStartL && bEndR + horizontalGap <= aEndL;
     return !aStaysLeft && !bStaysLeft;
   }
 }
@@ -309,6 +402,10 @@ class _Lanes {
       ),
     );
     final density = arrangement.density.clamp(0, 3);
+    final bucketHeight = math.max(
+      1.0,
+      arrangement.fontSize + DanmakuLayout.verticalGap,
+    );
     return _Lanes._(
       arrangement,
       scrollLifetime:
@@ -317,6 +414,7 @@ class _Lanes {
       band: math.min(viewport.height * arrangement.area, bottom - top),
       laneRatio: const [.35, .6, .85, 1.0][density],
       cap: const [30, 60, 100, 0][density],
+      bucketHeight: bucketHeight,
     );
   }
 
@@ -327,6 +425,7 @@ class _Lanes {
     required this.band,
     required this.laneRatio,
     required this.cap,
+    required this.bucketHeight,
   });
 
   static const top = 16.0;
@@ -336,6 +435,9 @@ class _Lanes {
   final double band;
   final double laneRatio;
   final int cap;
+  final double bucketHeight;
+
+  int bucketFor(double y) => ((y - top) / bucketHeight).floor();
 
   double get lifetime => math.max(DanmakuLayout.fixedLifetime, scrollLifetime);
 

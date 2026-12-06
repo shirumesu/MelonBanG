@@ -42,13 +42,21 @@ class SpringCurve extends Curve {
   final double damping;
   final double durationSeconds;
 
+  static final _simulations = <(double, double), SpringSimulation>{};
+
   @override
-  double transformInternal(double t) => SpringSimulation(
-    SpringDescription(mass: 1, stiffness: stiffness, damping: damping),
-    0,
-    1,
-    0,
-  ).x(t * durationSeconds);
+  double transformInternal(double t) {
+    final simulation = _simulations.putIfAbsent(
+      (stiffness, damping),
+      () => SpringSimulation(
+        SpringDescription(mass: 1, stiffness: stiffness, damping: damping),
+        0,
+        1,
+        0,
+      ),
+    );
+    return simulation.x(t * durationSeconds);
+  }
 }
 
 abstract final class MotionCurves {
@@ -348,26 +356,29 @@ class _BackdropRecedeSurfaceState extends State<BackdropRecedeSurface>
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _curve,
-    child: widget.child,
-    // The same widgets at rest as receded: a different shape would rebuild
-    // the whole window, and every page would lose its state.
-    builder: (context, child) {
-      final v = _curve.value;
-      return ColoredBox(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        child: Transform.scale(
-          scale: 1 - 0.05 * v,
-          child: ImageFiltered(
-            enabled: v > 0,
-            imageFilter: ImageFilter.blur(sigmaX: 4 * v, sigmaY: 4 * v),
-            child: child,
+  Widget build(BuildContext context) {
+    final background = Theme.of(context).scaffoldBackgroundColor;
+    return AnimatedBuilder(
+      animation: _curve,
+      child: RepaintBoundary(child: widget.child),
+      // The same widgets at rest as receded: a different shape would rebuild
+      // the whole window, and every page would lose its state.
+      builder: (context, child) {
+        final v = _curve.value;
+        return ColoredBox(
+          color: background,
+          child: Transform.scale(
+            scale: 1 - 0.05 * v,
+            child: ImageFiltered(
+              enabled: v > 0,
+              imageFilter: ImageFilter.blur(sigmaX: 4 * v, sigmaY: 4 * v),
+              child: child,
+            ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }
 
 /// How long a wait goes unmarked, so a quick answer shows no loader.
@@ -560,37 +571,59 @@ class _MotionToggleState extends State<MotionToggle>
 }
 
 /// Unfolds its child along [axis] while fading it in; folded away, the child
-/// leaves the tree. Under reduced motion it only fades.
-class MotionReveal extends StatelessWidget {
+/// leaves the tree. [childBuilder] instead of [child] builds nothing until
+/// first unfolded. Under reduced motion it only fades.
+class MotionReveal extends StatefulWidget {
   const MotionReveal({
     super.key,
     required this.visible,
-    required this.child,
+    this.child,
+    this.childBuilder,
     this.axis = Axis.vertical,
     this.alignment = Alignment.topLeft,
     this.milliseconds = 240,
-  });
+  }) : assert(
+         (child != null) != (childBuilder != null),
+         'Provide either child or childBuilder',
+       );
 
   final bool visible;
-  final Widget child;
+  final Widget? child;
+  final WidgetBuilder? childBuilder;
   final Axis axis;
   final AlignmentGeometry alignment;
   final int milliseconds;
 
   @override
+  State<MotionReveal> createState() => _MotionRevealState();
+}
+
+class _MotionRevealState extends State<MotionReveal> {
+  /// What [MotionReveal.childBuilder] built the last time it was visible,
+  /// kept to fold away.
+  Widget? _built;
+
+  @override
   Widget build(BuildContext context) {
+    final MotionReveal(:visible, :axis, :alignment, :milliseconds) = widget;
+    if (widget.childBuilder case final builder? when visible) {
+      _built = builder(context);
+    }
+    final content = widget.child ?? _built;
     final reduced = motionReduced(context);
     return MotionToggle(
       shown: visible,
       enter: milliseconds,
       exit: (milliseconds * 0.72).round(),
-      child: IgnorePointer(
-        ignoring: !visible,
-        child: ExcludeFocus(
-          excluding: !visible,
-          child: ExcludeSemantics(excluding: !visible, child: child),
-        ),
-      ),
+      child: content == null
+          ? null
+          : IgnorePointer(
+              ignoring: !visible,
+              child: ExcludeFocus(
+                excluding: !visible,
+                child: ExcludeSemantics(excluding: !visible, child: content),
+              ),
+            ),
       builder: (context, animation, child) {
         final t = animation.value;
         if (t == 0 && !visible) return const SizedBox.shrink();
@@ -950,7 +983,8 @@ class _RenderSlide extends RenderProxyBox {
     markNeedsPaint();
   }
 
-  /// Runs after every frame while attached, without asking for frames.
+  /// Runs after every frame while attached, without asking for frames: a
+  /// row moves without laying out again when what is above it changes.
   void _settle(Duration _) {
     if (!attached) {
       _settling = false;
@@ -1076,8 +1110,18 @@ class _MotionSelectionState<T> extends State<MotionSelection<T>> {
   Rect? _rect;
   T? _measured;
   bool _slide = false;
+  bool _measureScheduled = false;
 
   Key _keyOf(T value) => _keys.putIfAbsent(value, GlobalKey.new);
+
+  void _scheduleMeasure() {
+    if (_measureScheduled) return;
+    _measureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureScheduled = false;
+      _measure();
+    });
+  }
 
   void _measure() {
     if (!mounted) return;
@@ -1100,7 +1144,7 @@ class _MotionSelectionState<T> extends State<MotionSelection<T>> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+      _scheduleMeasure();
       final rect = _rect;
       return Stack(
         fit: StackFit.passthrough,

@@ -306,6 +306,12 @@ abstract interface class TorrentTransfer implements Transfer {
   Future<void> removeFiles(String id, Set<String> fileIds);
 }
 
+/// A transfer slow to start, readied when a task is likely to follow.
+abstract interface class PreparedTransfer {
+  /// Starts what adding a task would wait on, as when releases are searched.
+  void prepare();
+}
+
 /// Saves online entries: HLS segments or direct files, read again from the
 /// source whenever its links expire.
 abstract interface class OnlineTransfer implements Transfer {

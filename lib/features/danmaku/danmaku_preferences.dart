@@ -1,7 +1,7 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
-import 'package:pinyin/pinyin.dart' show ChineseHelper;
 
 import '../../core/json.dart';
 import '../../core/settings.dart';
@@ -40,12 +40,16 @@ class DanmakuPreferences extends ChangeNotifier {
     _load();
     sendStyle.addListener(_save);
     // Changed on another device: read again and lay the comments out anew.
-    storage.watch([displaySetting.key, filtersSetting.key], () {
+    _unwatch = storage.watch([displaySetting.key, filtersSetting.key], () {
       if (!storage.changedBySync) return;
       _load();
       notifyListeners();
     });
   }
+
+  late final VoidCallback _unwatch;
+  String _savedFilterSignature = '';
+  int _filterRevision = 0;
 
   /// The look, the sources and the sending style, one object saved as a
   /// whole and synced field by field.
@@ -122,8 +126,18 @@ class DanmakuPreferences extends ChangeNotifier {
         )
         .where((rule) => rule.pattern.isNotEmpty)
         .toList();
+    final signature = _filterSignature();
+    if (signature != _savedFilterSignature) {
+      _savedFilterSignature = signature;
+      _filterRevision++;
+    }
     _loading = false;
   }
+
+  String _filterSignature() => [
+    for (final rule in filters)
+      '${rule.enabled ? 1 : 0}${rule.isRegex ? 1 : 0}${rule.pattern}',
+  ].join('\u0000');
 
   final Settings storage;
   late bool enabled;
@@ -196,21 +210,35 @@ class DanmakuPreferences extends ChangeNotifier {
   List<DanmakuFilter> filters = [];
   bool sourceEnabled(String provider) => providers[provider] ?? true;
 
-  /// Everything [visible] and the shown switch depend on; equal while only
-  /// the look of comments changes.
-  Object get shownBy => (
-    enabled,
-    scroll,
-    top,
-    bottom,
-    colorful,
-    merge,
-    limit,
-    [
+  /// Everything [visible] depends on; equal while only the look or master
+  /// on/off toggle changes.
+  Object get shownBy =>
+      (scroll, top, bottom, colorful, merge, limit, _filterRevision);
+
+  /// Snapshot of filter and visibility rules safe to pass into an isolate.
+  DanmakuVisibilityConfig visibilityConfig() => DanmakuVisibilityConfig(
+    scroll: scroll,
+    top: top,
+    bottom: bottom,
+    colorful: colorful,
+    merge: merge,
+    limit: limit,
+    rules: [
       for (final rule in filters)
-        '${rule.enabled ? 1 : 0}${rule.isRegex ? 1 : 0}${rule.pattern}',
-    ].join('\u0000'),
+        if (rule.enabled && !rule.invalid)
+          (pattern: rule.pattern, isRegex: rule.isRegex),
+    ],
   );
+
+  @override
+  void dispose() {
+    _pendingSave?.cancel();
+    _unwatch();
+    sendStyle.removeListener(_save);
+    sendStyle.dispose();
+    super.dispose();
+  }
+
   void update(VoidCallback change) {
     change();
     _save();
@@ -259,9 +287,16 @@ class DanmakuPreferences extends ChangeNotifier {
         'providers': providers,
       }),
     );
-    unawaited(
-      storage.set(filtersSetting, [for (final rule in filters) rule.toJson()]),
-    );
+    final signature = _filterSignature();
+    if (signature != _savedFilterSignature) {
+      _savedFilterSignature = signature;
+      _filterRevision++;
+      unawaited(
+        storage.set(filtersSetting, [
+          for (final rule in filters) rule.toJson(),
+        ]),
+      );
+    }
   }
 
   void setProvider(String provider, bool value) =>
@@ -284,128 +319,134 @@ class DanmakuPreferences extends ChangeNotifier {
     });
   }
 
+  /// Whether [item]'s display mode is currently turned off.
+  bool modeHidden(DanmakuComment item) =>
+      (item.mode == DanmakuMode.scroll && !scroll) ||
+      (item.mode == DanmakuMode.top && !top) ||
+      (item.mode == DanmakuMode.bottom && !bottom);
+
   /// Comments that pass mode/colour/filter rules, in time order, and how
   /// many [limit] left out. With [merge], a comment repeating one shown in
   /// the last [mergeWindow] seconds, from any source, is folded into it and
   /// counted as `×N`.
   ({List<DanmakuComment> shown, int thinned}) visible(
     List<DanmakuComment> comments,
-  ) {
-    final result = <DanmakuComment>[];
-    // Normalized text → index in result of its latest shown comment.
-    final shown = <String, int>{};
-    final counts = <int, int>{};
-    // Index in result → the text its merged group shows instead.
-    final texts = <int, String>{};
-    final rules = [
-      for (final rule in filters)
-        if (rule.enabled && !rule.invalid) rule,
-    ];
-    for (final item in comments) {
-      if (_modeHidden(item)) continue;
-      if (item.own) {
-        result.add(item);
-        continue;
-      }
-      if (_ruledOut(item, rules)) continue;
-      if (merge) {
-        final key = _mergeKeys[item] ??= _mergeKey(item.text);
-        final index = shown[key];
-        if (index != null && item.time - result[index].time <= mergeWindow) {
-          counts[index] = (counts[index] ?? 1) + 1;
-          // Simplified and traditional spellings together show simplified.
-          if (_traditional(texts[index] ?? result[index].text) &&
-              !_traditional(item.text)) {
-            texts[index] = item.text;
-          }
-          continue;
-        }
-        shown[key] = result.length;
-      }
-      result.add(item);
-    }
-    for (final MapEntry(key: index, value: count) in counts.entries) {
-      final item = result[index];
-      result[index] = DanmakuComment(
-        item.time,
-        '${texts[index] ?? item.text} ×$count',
-        source: item.source,
-        mode: item.mode,
-        color: item.color,
-      );
-    }
-    return _thin(result);
-  }
+  ) => filterVisibleDanmaku(comments, visibilityConfig());
 
-  bool _modeHidden(DanmakuComment item) =>
+  static const mergeWindow = 10.0;
+}
+
+/// Pure, isolate-transferable visibility and merge settings.
+class DanmakuVisibilityConfig {
+  const DanmakuVisibilityConfig({
+    required this.scroll,
+    required this.top,
+    required this.bottom,
+    required this.colorful,
+    required this.merge,
+    required this.limit,
+    required this.rules,
+  });
+
+  final bool scroll;
+  final bool top;
+  final bool bottom;
+  final bool colorful;
+  final bool merge;
+  final int limit;
+  final List<({String pattern, bool isRegex})> rules;
+
+  bool modeHidden(DanmakuComment item) =>
       (item.mode == DanmakuMode.scroll && !scroll) ||
       (item.mode == DanmakuMode.top && !top) ||
       (item.mode == DanmakuMode.bottom && !bottom);
+}
 
-  bool _ruledOut(DanmakuComment item, List<DanmakuFilter> rules) {
-    if (!colorful && item.color != 0xffffff) return true;
-    if (rules.isEmpty) return false;
-    final lowered = item.text.toLowerCase();
-    return rules.any((rule) => rule._matches(item.text, lowered));
-  }
-
-  /// [comments] down to [limit], taken evenly through the episode so busy
-  /// scenes stay busier than quiet ones; the viewer's own are always kept.
-  ({List<DanmakuComment> shown, int thinned}) _thin(
-    List<DanmakuComment> comments,
-  ) {
-    final others = comments.where((item) => !item.own).length;
-    if (limit == 0 || others <= limit) return (shown: comments, thinned: 0);
-    final shown = <DanmakuComment>[];
-    var seen = 0;
-    for (final item in comments) {
-      if (item.own) {
-        shown.add(item);
+/// Filters, merges nearby duplicates, and thins [comments] according to
+/// [config]. Safe to run inside a background isolate.
+({List<DanmakuComment> shown, int thinned}) filterVisibleDanmaku(
+  List<DanmakuComment> comments,
+  DanmakuVisibilityConfig config,
+) {
+  final result = <DanmakuComment>[];
+  final shown = <String, int>{};
+  final window = Queue<(double time, String key, int index)>();
+  final counts = <int, int>{};
+  final texts = <int, String>{};
+  final rules = [
+    for (final rule in config.rules)
+      DanmakuFilter(rule.pattern, isRegex: rule.isRegex),
+  ];
+  for (final item in comments) {
+    if (config.modeHidden(item)) continue;
+    if (item.own) {
+      result.add(item);
+      continue;
+    }
+    if (_ruledOut(item, config.colorful, rules)) continue;
+    if (config.merge) {
+      while (window.isNotEmpty &&
+          item.time - window.first.$1 > DanmakuPreferences.mergeWindow) {
+        final expired = window.removeFirst();
+        if (shown[expired.$2] == expired.$3) shown.remove(expired.$2);
+      }
+      final key = item.mergeKey;
+      final index = shown[key];
+      if (index != null &&
+          item.time - result[index].time <= DanmakuPreferences.mergeWindow) {
+        counts[index] = (counts[index] ?? 1) + 1;
+        // Simplified and traditional spellings together show simplified.
+        if (!texts.containsKey(index) &&
+            result[index].traditional &&
+            !item.traditional) {
+          texts[index] = item.text;
+        }
         continue;
       }
-      // Keeps the comment that starts each of [limit] equal shares.
-      if (seen * limit ~/ others != (seen + 1) * limit ~/ others) {
-        shown.add(item);
-      }
-      seen++;
+      shown[key] = result.length;
+      window.addLast((item.time, key, result.length));
     }
-    return (shown: shown, thinned: others - limit);
+    result.add(item);
   }
+  for (final MapEntry(key: index, value: count) in counts.entries) {
+    final item = result[index];
+    result[index] = DanmakuComment(
+      item.time,
+      '${texts[index] ?? item.text} ×$count',
+      source: item.source,
+      mode: item.mode,
+      color: item.color,
+    );
+  }
+  return _thinDanmaku(result, config.limit);
+}
 
-  static const mergeWindow = 10.0;
+bool _ruledOut(DanmakuComment item, bool colorful, List<DanmakuFilter> rules) {
+  if (!colorful && item.color != 0xffffff) return true;
+  if (rules.isEmpty) return false;
+  final lowered = item.text.toLowerCase();
+  return rules.any((rule) => rule._matches(item.text, lowered));
+}
 
-  /// Each comment's [_mergeKey], kept while the comment lives: the shown
-  /// comments are worked out again on every source loaded and rule changed.
-  static final _mergeKeys = Expando<String>();
-  static final _trailingPunctuation = RegExp(r'[!?.,~。！？，、…～]+$');
-
-  /// Text compared for merging: case, width, spacing, trailing punctuation
-  /// and simplified/traditional spelling ignored.
-  static String _mergeKey(String text) {
-    final buffer = StringBuffer();
-    for (final rune in text.runes) {
-      // Full-width ASCII forms and the ideographic space.
-      final folded = rune >= 0xff01 && rune <= 0xff5e
-          ? rune - 0xfee0
-          : rune == 0x3000
-          ? 0x20
-          : rune;
-      if (folded == 0x20 || folded == 0x09) continue;
-      buffer.write(
-        ChineseHelper.convertCharToSimplifiedChinese(
-          String.fromCharCode(folded),
-        ),
-      );
+({List<DanmakuComment> shown, int thinned}) _thinDanmaku(
+  List<DanmakuComment> comments,
+  int limit,
+) {
+  final others = comments.where((item) => !item.own).length;
+  if (limit == 0 || others <= limit) return (shown: comments, thinned: 0);
+  final shown = <DanmakuComment>[];
+  var seen = 0;
+  for (final item in comments) {
+    if (item.own) {
+      shown.add(item);
+      continue;
     }
-    final key = buffer.toString().toLowerCase();
-    final trimmed = key.replaceFirst(_trailingPunctuation, '');
-    return trimmed.isEmpty ? key : trimmed;
+    if (seen * limit ~/ others != (seen + 1) * limit ~/ others) {
+      shown.add(item);
+    }
+    seen++;
   }
-
-  static bool _traditional(String text) => text.runes.any((rune) {
-    final char = String.fromCharCode(rune);
-    return ChineseHelper.convertCharToSimplifiedChinese(char) != char;
-  });
+  return (shown: shown, thinned: others - limit);
 }
 
 /// A per-episode limit as shown: `6000`, or `不限`.

@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:html/parser.dart' as html;
 
+import '../../core/cancellation.dart';
 import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
 
@@ -13,10 +16,12 @@ final _seasonPattern = RegExp(
   caseSensitive: false,
 );
 
-String normalizedTitle(String value) =>
-    simplifiedChinese(html.parseFragment(value).text ?? '')
-        .toLowerCase()
-        .replaceAll(_punctuation, '');
+String normalizedTitle(String value) {
+  final plain = value.contains('<') || value.contains('&')
+      ? (html.parseFragment(value).text ?? '')
+      : value;
+  return simplifiedChinese(plain).toLowerCase().replaceAll(_punctuation, '');
+}
 
 String? positiveId(Object? value) {
   final id = int.tryParse('$value');
@@ -116,33 +121,43 @@ DanmakuMode? danmakuMode(int value) => switch (value) {
 /// series and are not the catalogue's.
 final dubbedTitle = RegExp('普通话|国语|粤语|中配|配音版');
 
-/// Parts 0 to [count] − 1 of an episode's comments, [width] at a time, in
-/// order. A failed part is left out, so one lost file does not cost the
-/// rest; the last failure is thrown only when every part failed.
+/// Parts 0 to [count] − 1 of an episode's comments, up to [width] in flight
+/// via a sliding worker pool, returned in index order. A failed part is left
+/// out, so one lost file does not cost the rest; the last failure is thrown
+/// only when every part failed.
 Future<List<T>> fetchParts<T>(
   int count,
   Future<T> Function(int index) part, {
   int width = 4,
+  RequestCancellation? cancel,
 }) async {
+  if (count <= 0) return const [];
   final results = List<T?>.filled(count, null);
   final done = List<bool>.filled(count, false);
   Object? failure;
   StackTrace? trace;
-  for (var start = 0; start < count; start += width) {
-    await Future.wait([
-      for (var index = start; index < count && index < start + width; index++)
-        () async {
-          try {
-            results[index] = await part(index);
-            done[index] = true;
-          } on Object catch (error, stack) {
-            failure = error;
-            trace = stack;
-          }
-        }(),
-    ]);
+  var next = 0;
+  final workers = math.min(count, math.max(1, width));
+  Future<void> worker() async {
+    while (true) {
+      if (cancel?.isCancelled ?? false) return;
+      final index = next++;
+      if (index >= count) return;
+      try {
+        results[index] = await part(index);
+        done[index] = true;
+      } on RequestCancelled {
+        rethrow;
+      } on Object catch (error, stack) {
+        failure = error;
+        trace = stack;
+      }
+    }
   }
-  if (count > 0 && !done.contains(true)) {
+
+  await Future.wait([for (var i = 0; i < workers; i++) worker()]);
+  cancel?.throwIfCancelled();
+  if (!done.contains(true)) {
     Error.throwWithStackTrace(failure!, trace!);
   }
   return [

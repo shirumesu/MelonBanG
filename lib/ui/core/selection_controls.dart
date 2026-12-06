@@ -494,7 +494,7 @@ class MelonFilterSection<T> {
 /// Multi-select filter: a compact button that opens a checklist and stays open
 /// while toggling. [active] fills the button so applied filters stand out.
 /// Without [multiple] it picks one option, marked by a check, and closes.
-class MelonFilterMenu<T> extends StatelessWidget {
+class MelonFilterMenu<T> extends StatefulWidget {
   const MelonFilterMenu({
     super.key,
     required this.label,
@@ -541,83 +541,112 @@ class MelonFilterMenu<T> extends StatelessWidget {
   final Widget? panel;
 
   @override
+  State<MelonFilterMenu<T>> createState() => _MelonFilterMenuState<T>();
+}
+
+class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
+  final _menu = MenuController();
+  bool _open = false;
+
+  void _pick(T value) {
+    widget.onToggle(value, !widget.selected.contains(value));
+    if (!widget.multiple) _menu.close();
+  }
+
+  List<Widget> _buildMenuChildren({
+    required bool cells,
+    required double width,
+    required bool described,
+  }) {
+    if (!_open) return const [];
+    Widget item(MelonFilterOption<T> option) => _FilterMenuItem<T>(
+      option: option,
+      selected: widget.selected,
+      multiple: widget.multiple,
+      wide: widget.columns == 1,
+      described: described,
+      onToggle: widget.onToggle,
+    );
+    return [
+      ?widget.panel,
+      if (widget.panel == null)
+        for (final (index, section) in widget.sections.indexed) ...[
+          if (index > 0)
+            const Divider(height: 9, indent: Gap.sm, endIndent: Gap.sm),
+          if (section.title case final title?) _FilterSectionTitle(title),
+          if (widget.columns == 1)
+            for (final option in section.options) item(option)
+          else
+            for (var i = 0; i < section.options.length; i += widget.columns)
+              Row(
+                children: [
+                  for (final option
+                      in section.options.skip(i).take(widget.columns))
+                    SizedBox(
+                      width: width,
+                      child: cells
+                          ? Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: _FilterMenuCell<T>(
+                                option: option,
+                                selected: widget.selected,
+                                width: width,
+                                onPick: _pick,
+                              ),
+                            )
+                          : item(option),
+                    ),
+                ],
+              ),
+        ],
+      if (widget.actions.isNotEmpty) ...[
+        const Divider(height: 9, indent: Gap.sm, endIndent: Gap.sm),
+        _FilterMenuActions(widget.actions),
+      ],
+    ];
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final on = active ?? selected.isNotEmpty;
-    final menu = MenuController();
+    final on = widget.active ?? widget.selected.isNotEmpty;
     // Options with finer choices sit in a grid of centred cells; the finer
     // choices open below the hovered one.
-    final cells = sections.any(
+    final cells = widget.sections.any(
       (section) => section.options.any((option) => option.more.isNotEmpty),
     );
     final width = cells ? 120.0 : 112.0;
-    final described = sections.any(
+    final described = widget.sections.any(
       (section) => section.options.any((option) => option.subtitle != null),
     );
-    void pick(T value) {
-      onToggle(value, !selected.contains(value));
-      if (!multiple) menu.close();
-    }
-
-    Widget item(MelonFilterOption<T> option) => _FilterMenuItem<T>(
-      option: option,
-      selected: selected,
-      multiple: multiple,
-      wide: columns == 1,
-      described: described,
-      onToggle: onToggle,
-    );
     return MelonMenuAnchor(
-      controller: menu,
+      controller: _menu,
       crossAxisUnconstrained: false,
-      maxWidth: columns > 1
-          ? columns * width + 10
+      onOpen: () {
+        if (!_open) setState(() => _open = true);
+      },
+      onClose: () {
+        if (_open) setState(() => _open = false);
+      },
+      maxWidth: widget.columns > 1
+          ? widget.columns * width + 10
           : described
           ? 460
           : 360,
-      menuChildren: [
-        ?panel,
-        if (panel == null)
-          for (final (index, section) in sections.indexed) ...[
-            if (index > 0)
-              const Divider(height: 9, indent: Gap.sm, endIndent: Gap.sm),
-            if (section.title case final title?) _FilterSectionTitle(title),
-            if (columns == 1)
-              for (final option in section.options) item(option)
-            else
-              for (var i = 0; i < section.options.length; i += columns)
-                Row(
-                  children: [
-                    for (final option in section.options.skip(i).take(columns))
-                      SizedBox(
-                        width: width,
-                        child: cells
-                            ? Padding(
-                                padding: const EdgeInsets.all(2),
-                                child: _FilterMenuCell<T>(
-                                  option: option,
-                                  selected: selected,
-                                  width: width,
-                                  onPick: pick,
-                                ),
-                              )
-                            : item(option),
-                      ),
-                  ],
-                ),
-          ],
-        if (actions.isNotEmpty) ...[
-          const Divider(height: 9, indent: Gap.sm, endIndent: Gap.sm),
-          _FilterMenuActions(actions),
-        ],
-      ],
+      menuChildren: _buildMenuChildren(
+        cells: cells,
+        width: width,
+        described: described,
+      ),
       builder: (context, controller, _) => _FilterMenuButton(
         controller: controller,
-        text: on && summary != null ? '$label $summary' : label,
-        icon: icon,
-        warning: warning,
+        text: on && widget.summary != null
+            ? '${widget.label} ${widget.summary}'
+            : widget.label,
+        icon: widget.icon,
+        warning: widget.warning,
         on: on,
-        compact: compact,
-        tooltip: tooltip,
+        compact: widget.compact,
+        tooltip: widget.tooltip,
       ),
     );
   }

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:pinyin/pinyin.dart' show ChineseHelper;
 
+import '../../core/cancellation.dart';
 import '../../core/error_message.dart';
 import '../../domain/catalog.dart';
 import '../../domain/danmaku.dart';
@@ -39,7 +41,8 @@ class DanmakuSourceState {
 /// Each load holds a per-source ticket; a newer load or a new session
 /// discards older results.
 class DanmakuController extends ChangeNotifier {
-  DanmakuController(this.repository, this.preferences) {
+  DanmakuController(this.repository, this.preferences)
+    : _enabled = preferences.enabled {
     preferences.addListener(_preferencesChanged);
   }
   final DanmakuRepository repository;
@@ -61,6 +64,24 @@ class DanmakuController extends ChangeNotifier {
   int thinned = 0;
   final _comments = <String, List<DanmakuComment>>{};
   final _loads = <String, Object>{};
+  final _sourceCancels = <String, RequestCancellation>{};
+  RequestCancellation? _sessionCancel;
+  Timer? _mergeTimer;
+
+  /// The latest merge, and the latest [visible] worked out: a result that
+  /// arrives after a newer one started is dropped.
+  int _mergeTicket = 0;
+  int _filterTicket = 0;
+
+  /// Merges off the UI isolate not yet back.
+  int _merging = 0;
+
+  /// A filter is off the UI isolate, and the rules changed again since it
+  /// left: one more runs when it is back, however often they changed.
+  bool _filtering = false;
+  bool _filterAgain = false;
+  bool _enabled;
+  bool _disposed = false;
 
   /// Changes whenever [visible] changes, except by a sent comment, which
   /// the player places itself on [sent] without laying out the rest again.
@@ -72,8 +93,40 @@ class DanmakuController extends ChangeNotifier {
   /// null until it has.
   double? _duration;
 
+  void _cancelPending() {
+    _mergeTimer?.cancel();
+    _mergeTimer = null;
+    _mergeTicket++;
+    _filterTicket++;
+    _sessionCancel?.cancel();
+    _sessionCancel = null;
+    for (final cancel in _sourceCancels.values) {
+      cancel.cancel();
+    }
+    _sourceCancels.clear();
+  }
+
+  /// Drops all comments and cancels in-flight matching/loading when playback
+  /// unloads.
+  void clear() {
+    _cancelPending();
+    _target = null;
+    _duration = null;
+    _comments.clear();
+    _loads.clear();
+    sources = [];
+    comments = const [];
+    duplicates = 0;
+    visible = const [];
+    thinned = 0;
+    revision++;
+    notifyListeners();
+  }
+
   /// Starts a session with each provider's saved default enable state.
   void begin(DanmakuTarget target) {
+    _cancelPending();
+    _sessionCancel = RequestCancellation();
     _target = target;
     _duration = null;
     _comments.clear();
@@ -86,7 +139,13 @@ class DanmakuController extends ChangeNotifier {
           enabled: preferences.sourceEnabled(provider.id),
         ),
     ];
-    _merge();
+    comments = const [];
+    duplicates = 0;
+    visible = const [];
+    thinned = 0;
+    _shownBy = preferences.shownBy;
+    revision++;
+    notifyListeners();
   }
 
   /// Loads every enabled automatic source: a saved manual match, then the
@@ -117,10 +176,30 @@ class DanmakuController extends ChangeNotifier {
               filenameOnly: current.remote,
             ),
     );
-    await Future.wait([
+    final selected = [
       for (final source in sources)
-        if (source.enabled && (only == null || source.id == only))
-          _load(source.id, () => _autoLoad(source.id, current, query)),
+        if (source.enabled && (only == null || source.id == only)) source,
+    ];
+    if (selected.isEmpty) return;
+    final jobs = <(DanmakuSourceState, Object, RequestCancellation)>[];
+    for (final source in selected) {
+      final (ticket, cancel) = _prepareLoad(source);
+      jobs.add((source, ticket, cancel));
+    }
+    if (_comments.isEmpty) {
+      notifyListeners();
+    } else {
+      _scheduleMerge(immediate: true);
+    }
+    await Future.wait([
+      for (final (source, ticket, cancel) in jobs)
+        _runLoad(
+          source,
+          current,
+          ticket,
+          cancel,
+          () => _autoLoad(source.id, current, query, cancel),
+        ),
     ]);
   }
 
@@ -128,16 +207,19 @@ class DanmakuController extends ChangeNotifier {
     String sourceId,
     DanmakuTarget current,
     DanmakuQuery query,
+    RequestCancellation cancel,
   ) async {
+    cancel.throwIfCancelled();
     final provider = repository.matcher(sourceId);
     if (provider.unconfigured case final reason?) {
       throw DanmakuUnmatched(reason);
     }
     Future<_Loaded> load(String locator, {String? followed}) async =>
-        (locator, await provider.load(locator), followed);
+        (locator, await provider.load(locator, cancel: cancel), followed);
     final saved = current.matchKey == null
         ? null
         : await repository.savedLocator(current.matchKey!, sourceId);
+    cancel.throwIfCancelled();
     if (saved != null) return await load(saved);
     if (current.embedded case (final id, final locator) when id == sourceId) {
       return await load(locator);
@@ -153,9 +235,11 @@ class DanmakuController extends ChangeNotifier {
       current,
       query,
       load,
+      cancel,
     );
     if (loaded != null) return loaded;
-    final match = await provider.match(query);
+    final match = await provider.match(query, cancel: cancel);
+    cancel.throwIfCancelled();
     if (match.locator case final locator?) return await load(locator);
     throw _NoMatch(
       missed != null && match.candidates.isEmpty
@@ -172,6 +256,7 @@ class DanmakuController extends ChangeNotifier {
     DanmakuTarget current,
     DanmakuQuery query,
     Future<_Loaded> Function(String locator, {String? followed}) load,
+    RequestCancellation cancel,
   ) async {
     if ((provider, current.subjectId) case (
       final DanmakuFollower follower,
@@ -179,9 +264,17 @@ class DanmakuController extends ChangeNotifier {
     )) {
       if (await repository.followed(subjectId, sourceId)
           case (final locator, final from)?) {
+        cancel.throwIfCancelled();
         final ep = await query.episode();
         if (!ep.special) {
-          return await _followTo(follower, locator, from, ep.number, load);
+          return await _followTo(
+            follower,
+            locator,
+            from,
+            ep.number,
+            load,
+            cancel,
+          );
         }
       }
     }
@@ -194,11 +287,14 @@ class DanmakuController extends ChangeNotifier {
     double from,
     double to,
     Future<_Loaded> Function(String locator, {String? followed}) load,
+    RequestCancellation cancel,
   ) async {
     if (to == from) return (loaded: await load(locator), missed: null);
     DanmakuCandidate? row;
     try {
-      row = await follower.follow(locator, from, to);
+      row = await follower.follow(locator, from, to, cancel: cancel);
+    } on RequestCancelled {
+      rethrow;
     } on Object catch (_) {
       // The video picked before may be gone; matching on its
       // own can still find this episode.
@@ -221,8 +317,11 @@ class DanmakuController extends ChangeNotifier {
   /// number, for the subject's other episodes to follow.
   Future<void> load(String provider, String locator) => _load(
     provider,
-    () async =>
-        (locator, await repository.matcher(provider).load(locator), null),
+    (cancel) async => (
+      locator,
+      await repository.matcher(provider).load(locator, cancel: cancel),
+      null,
+    ),
     save: true,
   );
 
@@ -256,17 +355,17 @@ class DanmakuController extends ChangeNotifier {
     ];
   }
 
-  Future<void> _load(
-    String provider,
-    Future<_Loaded> Function() fetch, {
-    bool save = false,
-  }) async {
-    final target = _target;
-    if (target == null) return;
-    final source = sources.firstWhere((source) => source.id == provider);
+  (Object, RequestCancellation) _prepareLoad(DanmakuSourceState source) {
+    _sourceCancels.remove(source.id)?.cancel();
+    final cancel = RequestCancellation();
+    final sessionCancel = _sessionCancel;
+    if (sessionCancel != null) {
+      sessionCancel.listen(cancel.cancel);
+    }
+    _sourceCancels[source.id] = cancel;
     final ticket = Object();
-    _loads[provider] = ticket;
-    _comments.remove(provider);
+    _loads[source.id] = ticket;
+    _comments.remove(source.id);
     source
       ..status = DanmakuStatus.loading
       ..count = 0
@@ -275,11 +374,44 @@ class DanmakuController extends ChangeNotifier {
       ..error = null
       ..message = null
       ..candidates = const [];
-    _merge();
+    return (ticket, cancel);
+  }
+
+  Future<void> _load(
+    String provider,
+    Future<_Loaded> Function(RequestCancellation cancel) fetch, {
+    bool save = false,
+  }) async {
+    final target = _target;
+    if (target == null) return;
+    final source = sources.firstWhere((source) => source.id == provider);
+    final (ticket, cancel) = _prepareLoad(source);
+    _scheduleMerge(immediate: true);
+    await _runLoad(
+      source,
+      target,
+      ticket,
+      cancel,
+      () => fetch(cancel),
+      save: save,
+    );
+  }
+
+  Future<void> _runLoad(
+    DanmakuSourceState source,
+    DanmakuTarget target,
+    Object ticket,
+    RequestCancellation cancel,
+    Future<_Loaded> Function() fetch, {
+    bool save = false,
+  }) async {
+    final provider = source.id;
     bool current() =>
-        identical(_target, target) && identical(_loads[provider], ticket);
+        !_disposed &&
+        identical(_target, target) &&
+        identical(_loads[provider], ticket);
     try {
-      final (locator, comments, followed) = await fetch();
+      final (locator, loadedComments, followed) = await fetch();
       if (!current()) return;
       if (save) {
         if (target.matchKey != null) {
@@ -288,15 +420,17 @@ class DanmakuController extends ChangeNotifier {
         await _saveFollowed(target, provider, locator);
         if (!current()) return;
       }
-      _comments[provider] = comments;
+      _comments[provider] = loadedComments;
       source
         ..status = DanmakuStatus.ready
-        ..count = comments.length
+        ..count = loadedComments.length
         ..locator = locator
         ..followed = followed;
       if (repository.matcher(provider) case final DanmakuSender sender) {
         unawaited(_refreshQuota(sender));
       }
+    } on RequestCancelled {
+      return;
     } on _NoMatch catch (e) {
       if (!current()) return;
       source
@@ -313,8 +447,16 @@ class DanmakuController extends ChangeNotifier {
       source
         ..status = DanmakuStatus.error
         ..error = errorMessage(e);
+    } finally {
+      if (identical(_sourceCancels[provider], cancel)) {
+        _sourceCancels.remove(provider);
+      }
     }
-    _merge();
+    if (!current()) return;
+    final stillLoading = sources.any(
+      (s) => s.enabled && s.status == DanmakuStatus.loading,
+    );
+    _scheduleMerge(immediate: !stillLoading || comments.isEmpty);
   }
 
   Future<void> _saveFollowed(
@@ -434,14 +576,37 @@ class DanmakuController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final list = [...?_comments[source.id]];
-    var index = list.length;
-    while (index > 0 && list[index - 1].time > time) {
-      index--;
-    }
-    _comments[source.id] = list..insert(index, comment);
+    _comments[source.id] = _insertSorted(_comments[source.id], comment);
     source.count++;
-    _merge(sent: comment);
+    if (source.enabled) {
+      comments = _insertSorted(comments, comment);
+      if (!preferences.modeHidden(comment)) {
+        visible = _insertSorted(visible, comment);
+      }
+    }
+    // Work still off the UI isolate started without this comment.
+    if (_merging > 0) unawaited(_runMerge());
+    if (_filtering) _filterAgain = true;
+    _sent.add(comment);
+    notifyListeners();
+  }
+
+  static List<DanmakuComment> _insertSorted(
+    List<DanmakuComment>? existing,
+    DanmakuComment comment,
+  ) {
+    final list = [...?existing];
+    var low = 0;
+    var high = list.length;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (list[mid].time <= comment.time) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return list..insert(low, comment);
   }
 
   /// Whether new sessions load [provider]; the current session follows
@@ -458,62 +623,69 @@ class DanmakuController extends ChangeNotifier {
     }
   }
 
-  /// Linear multiway merge of the enabled sources' sorted lists. A comment
-  /// matching one from another source within [copyWindow] seconds, in either
-  /// Chinese script, is a synced copy and dropped, the kept one shown in
-  /// simplified spelling; viewers repeating it a moment apart stay.
-  void _merge({DanmakuComment? sent}) {
+  /// Coalesces multiple providers completing near the same time before
+  /// running the full merge & filter off the UI isolate.
+  void _scheduleMerge({required bool immediate}) {
+    _mergeTimer?.cancel();
+    if (immediate) {
+      _mergeTimer = null;
+      unawaited(_runMerge());
+      return;
+    }
+    // Notify source status badges without re-running the merge yet.
+    notifyListeners();
+    _mergeTimer = Timer(const Duration(milliseconds: 140), () {
+      _mergeTimer = null;
+      if (!_disposed) unawaited(_runMerge());
+    });
+  }
+
+  Future<void> _runMerge() async {
+    final ticket = ++_mergeTicket;
     final lists = [
       for (final source in sources)
-        if (source.enabled) _comments[source.id] ?? const <DanmakuComment>[],
+        if (source.enabled)
+          if (_comments[source.id] case final list? when list.isNotEmpty) list,
     ];
-    final positions = List<int>.filled(lists.length, 0);
-    final merged = <DanmakuComment>[];
-    // Simplified text → indices in merged of kept comments with it in the
-    // last [copyWindow] seconds.
-    final recent = <String, List<int>>{};
-    var dropped = 0;
-    while (true) {
-      var earliest = -1;
-      for (var i = 0; i < lists.length; i++) {
-        if (positions[i] >= lists[i].length) continue;
-        if (earliest == -1 ||
-            lists[i][positions[i]].time <
-                lists[earliest][positions[earliest]].time) {
-          earliest = i;
-        }
+    final config = preferences.visibilityConfig();
+    final shownBy = preferences.shownBy;
+    final total = lists.fold<int>(0, (sum, list) => sum + list.length);
+    final _MergedResult result;
+    if (total == 0) {
+      result = (
+        comments: const <DanmakuComment>[],
+        duplicates: 0,
+        visible: const <DanmakuComment>[],
+        thinned: 0,
+      );
+    } else if (total < _offIsolateFrom) {
+      result = _mergeAndFilter(lists, config);
+    } else {
+      _merging++;
+      try {
+        result = await Isolate.run(() => _mergeAndFilter(lists, config));
+      } finally {
+        _merging--;
       }
-      if (earliest == -1) break;
-      final item = lists[earliest][positions[earliest]++];
-      if (!item.own) {
-        final key = _simplified[item] ??= _simplify(item.text);
-        final kept = (recent[key] ??= [])
-          ..removeWhere((index) => item.time - merged[index].time > copyWindow);
-        final copy = kept
-            .where((index) => merged[index].source != item.source)
-            .firstOrNull;
-        if (copy != null) {
-          dropped++;
-          final original = merged[copy];
-          if (original.text != key && item.text == key) {
-            merged[copy] = DanmakuComment(
-              original.time,
-              key,
-              source: original.source,
-              mode: original.mode,
-              color: original.color,
-            );
-          }
-          continue;
-        }
-        kept.add(merged.length);
-      }
-      merged.add(item);
     }
-    comments = merged;
-    duplicates = dropped;
-    _refresh(sent: sent);
+    if (_disposed || ticket != _mergeTicket) return;
+    // A filter still out works on the comments this replaces.
+    _filterTicket++;
+    _shownBy = shownBy;
+    comments = result.comments;
+    duplicates = result.duplicates;
+    visible = result.visible;
+    thinned = result.thinned;
+    revision++;
+    notifyListeners();
+    // The rules changed while this merge was out.
+    if (preferences.shownBy != shownBy) unawaited(_runRefresh());
   }
+
+  /// From this many comments merging and filtering run off the UI isolate:
+  /// copying 50 000 there takes about 6 ms of the UI isolate, doing the work
+  /// here 20 to 50 ms.
+  static const _offIsolateFrom = 400;
 
   /// Uploads with fewer comments are left out of the search rows.
   static const minUploadComments = 200;
@@ -523,23 +695,6 @@ class DanmakuController extends ChangeNotifier {
   /// milliseconds to hundredths; a little more absorbs floating point.
   /// Wider takes in viewers repeating a comment a moment later.
   static const copyWindow = .006;
-
-  /// Each comment's simplified spelling, kept across merges: converting
-  /// thousands of comments again whenever a source loads or is switched
-  /// would stall frames.
-  static final _simplified = Expando<String>();
-
-  /// Character by character, as merging for display compares them; phrase
-  /// conversion costs several times more for the rare word it changes.
-  static String _simplify(String text) {
-    final buffer = StringBuffer();
-    for (final rune in text.runes) {
-      buffer.write(
-        ChineseHelper.convertCharToSimplifiedChinese(String.fromCharCode(rune)),
-      );
-    }
-    return buffer.toString();
-  }
 
   /// What [visible] depends on, when it last ran; size, opacity and the
   /// other looks only lay the shown comments out again.
@@ -560,32 +715,165 @@ class DanmakuController extends ChangeNotifier {
         }
       }
     }
+    final enabledChanged = preferences.enabled != _enabled;
+    _enabled = preferences.enabled;
     if (switched) {
-      _merge();
+      _scheduleMerge(immediate: true);
     } else if (preferences.shownBy != _shownBy) {
-      _refresh();
+      unawaited(_runRefresh());
+    } else if (enabledChanged) {
+      // Master on/off toggle needs no re-merge or re-filter; just notify
+      // listeners such as the player toolbar button.
+      notifyListeners();
     }
   }
 
-  void _refresh({DanmakuComment? sent}) {
-    _shownBy = preferences.shownBy;
-    final result = preferences.visible(comments);
-    visible = result.shown;
-    thinned = result.thinned;
-    if (sent == null) {
-      revision++;
-    } else {
-      _sent.add(sent);
+  Future<void> _runRefresh() async {
+    if (_filtering) {
+      _filterAgain = true;
+      return;
     }
-    notifyListeners();
+    _filtering = true;
+    try {
+      while (true) {
+        _filterAgain = false;
+        final ticket = ++_filterTicket;
+        final currentComments = comments;
+        final config = preferences.visibilityConfig();
+        final shownBy = preferences.shownBy;
+        final result = currentComments.length < _offIsolateFrom
+            ? filterVisibleDanmaku(currentComments, config)
+            : await Isolate.run(
+                () => filterVisibleDanmaku(currentComments, config),
+              );
+        if (_disposed) return;
+        if (_filterAgain) continue;
+        if (ticket != _filterTicket) return;
+        _shownBy = shownBy;
+        visible = result.shown;
+        thinned = result.thinned;
+        revision++;
+        notifyListeners();
+        return;
+      }
+    } finally {
+      _filtering = false;
+    }
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _cancelPending();
     preferences.removeListener(_preferencesChanged);
     unawaited(_sent.close());
     super.dispose();
   }
+}
+
+typedef _MergedResult = ({
+  List<DanmakuComment> comments,
+  int duplicates,
+  List<DanmakuComment> visible,
+  int thinned,
+});
+
+/// Linear multiway merge of the enabled sources' sorted lists, then
+/// [filterVisibleDanmaku]. A comment matching one from another source
+/// within [DanmakuController.copyWindow] seconds, in either Chinese script,
+/// is a synced copy and dropped, the kept one shown in simplified spelling;
+/// viewers repeating it a moment apart stay.
+_MergedResult _mergeAndFilter(
+  List<List<DanmakuComment>> lists,
+  DanmakuVisibilityConfig config,
+) {
+  final positions = List<int>.filled(lists.length, 0);
+  final merged = <DanmakuComment>[];
+  // Simplified text → indices in merged of kept comments with it in the
+  // last copyWindow seconds.
+  final recent = <String, List<int>>{};
+  final window = Queue<(double time, String key, int index)>();
+  var dropped = 0;
+  while (true) {
+    final earliest = _earliestList(lists, positions);
+    if (earliest == -1) break;
+    final item = lists[earliest][positions[earliest]++];
+    if (item.own) {
+      merged.add(item);
+      continue;
+    }
+    _evictExpiredCopies(window, recent, item.time);
+    final key = item.simplified;
+    final kept = recent[key];
+    final copy = kept == null
+        ? null
+        : _firstOtherSource(kept, merged, item.source);
+    if (copy != null) {
+      dropped++;
+      final original = merged[copy];
+      if (original.traditional && !item.traditional) {
+        merged[copy] = DanmakuComment(
+          original.time,
+          key,
+          source: original.source,
+          mode: original.mode,
+          color: original.color,
+        );
+      }
+      continue;
+    }
+    final index = merged.length;
+    (recent[key] ??= []).add(index);
+    window.addLast((item.time, key, index));
+    merged.add(item);
+  }
+  final filtered = filterVisibleDanmaku(merged, config);
+  return (
+    comments: merged,
+    duplicates: dropped,
+    visible: filtered.shown,
+    thinned: filtered.thinned,
+  );
+}
+
+int _earliestList(List<List<DanmakuComment>> lists, List<int> positions) {
+  var earliest = -1;
+  for (var i = 0; i < lists.length; i++) {
+    if (positions[i] >= lists[i].length) continue;
+    if (earliest == -1 ||
+        lists[i][positions[i]].time <
+            lists[earliest][positions[earliest]].time) {
+      earliest = i;
+    }
+  }
+  return earliest;
+}
+
+void _evictExpiredCopies(
+  Queue<(double, String, int)> window,
+  Map<String, List<int>> recent,
+  double now,
+) {
+  while (window.isNotEmpty &&
+      now - window.first.$1 > DanmakuController.copyWindow) {
+    final (_, key, index) = window.removeFirst();
+    final bucket = recent[key];
+    if (bucket != null) {
+      bucket.remove(index);
+      if (bucket.isEmpty) recent.remove(key);
+    }
+  }
+}
+
+int? _firstOtherSource(
+  List<int> indices,
+  List<DanmakuComment> merged,
+  String source,
+) {
+  for (final index in indices) {
+    if (merged[index].source != source) return index;
+  }
+  return null;
 }
 
 /// A load's locator, comments and, when carried over, the episode's title.

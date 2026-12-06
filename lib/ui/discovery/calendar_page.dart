@@ -86,8 +86,8 @@ class _CalendarPageState extends State<CalendarPage> {
   int _switchDirection = 1;
 
   /// Whether the week panel has scrolled under the compact bar, which then
-  /// stands in for it.
-  bool compact = false;
+  /// stands in for it. Kept in a notifier so scrolling never rebuilds the page.
+  final _compact = ValueNotifier<bool>(false);
   final _scroll = ScrollController();
   final GlobalKey<State<StatefulWidget>> _panelKey = GlobalKey();
   final GlobalKey<State<StatefulWidget>> _bodyKey = GlobalKey();
@@ -127,6 +127,7 @@ class _CalendarPageState extends State<CalendarPage> {
   @override
   void dispose() {
     _scroll.dispose();
+    _compact.dispose();
     _chartView?.dispose();
     super.dispose();
   }
@@ -155,7 +156,7 @@ class _CalendarPageState extends State<CalendarPage> {
     if (height == null || !_scroll.hasClients) return;
     // PageScroll starts the panel Gap.sm down.
     final hidden = _scroll.offset > Gap.sm + height - _compactBottom;
-    if (hidden != compact) setState(() => compact = hidden);
+    if (hidden != _compact.value) _compact.value = hidden;
   }
 
   /// After a choice in the compact bar, brings the chosen day's first show
@@ -401,46 +402,62 @@ class _CalendarPageState extends State<CalendarPage> {
     ScheduleFilterMenu filter,
   ) {
     final reduced = motionReduced(context);
-    final moveDuration = motionDuration(context, compact ? 160 : 140);
+    final bar = ScheduleCompactBar(
+      days: days,
+      selected: selected,
+      onSelect: (value) {
+        _selectDay(value);
+        _revealBody();
+      },
+      scope: scope,
+      onScope: (value) {
+        _selectScope(value);
+        _revealBody();
+      },
+      filter: filter,
+    );
     return Positioned(
       top: Gap.sm,
       left: pageGutter,
       right: pageGutter,
-      child: ExcludeFocus(
-        excluding: !compact,
-        child: IgnorePointer(
-          ignoring: !compact,
-          child: AnimatedSlide(
-            offset: compact || reduced ? Offset.zero : const Offset(0, -.12),
-            duration: moveDuration,
-            curve: compact ? MotionCurves.standard : MotionCurves.exitForward,
-            child: AnimatedScale(
-              scale: compact || reduced ? 1 : .97,
-              alignment: Alignment.topCenter,
-              duration: moveDuration,
-              curve: compact ? MotionCurves.standard : MotionCurves.exitForward,
-              child: AnimatedOpacity(
-                opacity: compact ? 1 : 0,
-                duration: motionOpacityDuration(context, compact ? 100 : 120),
-                curve: compact ? Curves.easeOut : MotionCurves.exitForward,
-                child: ScheduleCompactBar(
-                  days: days,
-                  selected: selected,
-                  onSelect: (value) {
-                    _selectDay(value);
-                    _revealBody();
-                  },
-                  scope: scope,
-                  onScope: (value) {
-                    _selectScope(value);
-                    _revealBody();
-                  },
-                  filter: filter,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _compact,
+        child: bar,
+        builder: (context, compact, child) {
+          final moveDuration = motionDuration(context, compact ? 160 : 140);
+          return ExcludeFocus(
+            excluding: !compact,
+            child: IgnorePointer(
+              ignoring: !compact,
+              child: AnimatedSlide(
+                offset: compact || reduced
+                    ? Offset.zero
+                    : const Offset(0, -.12),
+                duration: moveDuration,
+                curve: compact
+                    ? MotionCurves.standard
+                    : MotionCurves.exitForward,
+                child: AnimatedScale(
+                  scale: compact || reduced ? 1 : .97,
+                  alignment: Alignment.topCenter,
+                  duration: moveDuration,
+                  curve: compact
+                      ? MotionCurves.standard
+                      : MotionCurves.exitForward,
+                  child: AnimatedOpacity(
+                    opacity: compact ? 1 : 0,
+                    duration: motionOpacityDuration(
+                      context,
+                      compact ? 100 : 120,
+                    ),
+                    curve: compact ? Curves.easeOut : MotionCurves.exitForward,
+                    child: child,
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

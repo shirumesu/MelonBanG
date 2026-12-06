@@ -289,12 +289,16 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
   /// Closed with Esc; typing or ↓ opens the suggestions again.
   bool dismissed = false;
   late String _text = widget.controller.text;
+  bool _focused = false;
+  bool _composing = false;
 
   bool get open => _visible;
 
   @override
   void initState() {
     super.initState();
+    _focused = widget.focusNode.hasFocus;
+    _composing = widget.controller.value.composing.isValid;
     widget.focusNode.addListener(sync);
     widget.controller.addListener(sync);
   }
@@ -305,7 +309,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     // Recent searches change during a build; the overlay updates afterwards.
     if (identical(oldWidget.recent, widget.recent)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) sync();
+      if (mounted) sync(force: true);
     });
   }
 
@@ -317,17 +321,28 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     super.dispose();
   }
 
-  void sync() {
+  void sync({bool force = false}) {
     final focused = widget.focusNode.hasFocus;
-    var visible = false;
+    final text = widget.controller.text;
+    final composing = widget.controller.value.composing.isValid;
+    final textChanged = text != _text;
+    final focusChanged = focused != _focused;
+    final composingChanged = composing != _composing;
+    if (!force && !textChanged && !focusChanged && !composingChanged) return;
+    var nextHighlight = highlight;
+    var nextDismissed = dismissed;
+    if (textChanged || !focused) {
+      nextHighlight = -1;
+      nextDismissed = false;
+    }
+    final visible = focused && !nextDismissed && queries.isNotEmpty;
+    if (!visible || nextHighlight >= queries.length) nextHighlight = -1;
     setState(() {
-      if (widget.controller.text != _text || !focused) {
-        _text = widget.controller.text;
-        highlight = -1;
-        dismissed = false;
-      }
-      visible = focused && !dismissed && queries.isNotEmpty;
-      if (!visible || highlight >= queries.length) highlight = -1;
+      _text = text;
+      _focused = focused;
+      _composing = composing;
+      highlight = nextHighlight;
+      dismissed = nextDismissed;
     });
     if (visible == _visible) return;
     _visible = visible;
@@ -352,7 +367,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
   void _move(int step) {
     if (!open) {
       dismissed = false;
-      sync();
+      sync(force: true);
       return;
     }
     final slots = queries.length + 1;
@@ -361,7 +376,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
 
   void _dismiss() {
     dismissed = true;
-    sync();
+    sync(force: true);
   }
 
   /// The arrow keys, Enter on a highlighted suggestion and Esc, only while

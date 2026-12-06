@@ -1,6 +1,5 @@
 import 'dart:convert';
-
-import 'package:flutter/foundation.dart' show compute;
+import 'dart:isolate';
 
 import '../../core/json.dart';
 import '../../core/network.dart';
@@ -34,17 +33,25 @@ class MelonDanmaku implements DanmakuMatcher, DanmakuSender {
   Uri _uri(String path) => Uri.parse('$melonApiOrigin/v1/danmaku/$path');
 
   @override
-  Future<DanmakuMatch> match(DanmakuQuery query) async =>
-      switch (query.episodeId) {
-        final id? => DanmakuMatch.found('$id'),
-        null => const DanmakuMatch.none('没有关联 Bangumi 章节'),
-      };
+  Future<DanmakuMatch> match(
+    DanmakuQuery query, {
+    RequestCancellation? cancel,
+  }) {
+    cancel?.throwIfCancelled();
+    return Future.value(switch (query.episodeId) {
+      final id? => DanmakuMatch.found('$id'),
+      null => const DanmakuMatch.none('没有关联 Bangumi 章节'),
+    });
+  }
 
   @override
-  Future<List<DanmakuComment>> load(String locator) async {
-    final value = await api.map(_uri(locator));
-    // A top-level callback: a closure here could capture the client.
-    return await compute(_comments, objects(value['data']));
+  Future<List<DanmakuComment>> load(
+    String locator, {
+    RequestCancellation? cancel,
+  }) async {
+    final response = await api.send(_uri(locator), cancel: cancel);
+    final payload = TransferableTypedData.fromList([response.bodyBytes]);
+    return await Isolate.run(() => _comments(payload));
   }
 
   @override
@@ -118,14 +125,19 @@ class MelonDanmaku implements DanmakuMatcher, DanmakuSender {
   );
 }
 
-List<DanmakuComment> _comments(List<Json> rows) => sortedComments(
-  rows.map(
-    (row) => DanmakuComment.parse(
-      source: 'melon',
-      time: row['time'],
-      mode: danmakuMode(number(row['mode'] ?? 1).toInt()),
-      color: number(row['color'] ?? 0xffffff).toInt() & 0xffffff,
-      text: row['text'],
+List<DanmakuComment> _comments(TransferableTypedData payload) {
+  final value = object(
+    jsonDecode(utf8.decode(payload.materialize().asUint8List())),
+  );
+  return sortedComments(
+    objects(value['data']).map(
+      (row) => DanmakuComment.parse(
+        source: 'melon',
+        time: row['time'],
+        mode: danmakuMode(number(row['mode'] ?? 1).toInt()),
+        color: number(row['color'] ?? 0xffffff).toInt() & 0xffffff,
+        text: row['text'],
+      ),
     ),
-  ),
-);
+  );
+}

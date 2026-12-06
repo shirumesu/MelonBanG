@@ -80,6 +80,10 @@ class _TrackingPageState extends State<TrackingPage> {
     widget.zoom,
   ]);
 
+  int _filterVersion = 0;
+  _ShelfCacheKey? _shelfKey;
+  _Shelf? _shelfCache;
+
   @override
   void initState() {
     super.initState();
@@ -94,7 +98,10 @@ class _TrackingPageState extends State<TrackingPage> {
   }
 
   void updateFilters(VoidCallback update) {
-    setState(update);
+    setState(() {
+      update();
+      _filterVersion++;
+    });
     PageStorage.maybeOf(context)?.writeState(context, {
       'query': search.text,
       'airing': airingOnly,
@@ -111,7 +118,7 @@ class _TrackingPageState extends State<TrackingPage> {
 
   @override
   Widget build(BuildContext context) =>
-      ListenableBuilder(listenable: listenable, builder: (_, _) => _page());
+      ShownListenableBuilder(listenable: listenable, builder: (_) => _page());
 
   /// Why the collection may be behind Bangumi, with the step that fixes it.
   Widget _accountIssue(TrackingController personal) {
@@ -185,9 +192,22 @@ class _TrackingPageState extends State<TrackingPage> {
     });
   }
 
-  Widget _page() {
-    final personal = widget.personal;
+  _Shelf _buildShelf(TrackingController personal) {
     final collection = personal.collection;
+    final key = (
+      collection: collection,
+      filter: personal.filter,
+      filterVersion: _filterVersion,
+      airing: airingOnly ? widget.airing : null,
+      played: order == _Order.played ? widget.resume.played : null,
+    );
+    if (_shelfCache != null && _shelfKey == key) return _shelfCache!;
+    final statusCounts = <CollectionStatus, int>{};
+    for (final item in collection) {
+      if (item.status case final status?) {
+        statusCounts[status] = (statusCounts[status] ?? 0) + 1;
+      }
+    }
     final query = search.text.toLowerCase();
     final base = collection.where((item) => _matches(item, query)).toList();
     final seasonCounts = _countSeasons(base);
@@ -195,23 +215,30 @@ class _TrackingPageState extends State<TrackingPage> {
         .where((item) => seasons.isEmpty || seasons.contains(_season(item)))
         .toList();
     _sort(items);
-    final shelf = _Shelf(
+    _shelfKey = key;
+    return _shelfCache = _Shelf(
       collection: collection,
+      statusCounts: statusCounts,
       items: items,
       years: _yearsOf(seasonCounts),
       seasonCounts: seasonCounts,
       filtered: search.text.isNotEmpty || airingOnly || seasons.isNotEmpty,
-      // Until the saved collection is read, or while the first pull fills an
-      // empty one, an empty grid is not yet known to be empty.
-      waiting:
-          collection.isEmpty &&
-          (!personal.loaded || (personal.signedIn && personal.syncing)),
     );
+  }
+
+  Widget _page() {
+    final personal = widget.personal;
+    final shelf = _buildShelf(personal);
+    // Until the saved collection is read, or while the first pull fills an
+    // empty one, an empty grid is not yet known to be empty.
+    final waiting =
+        shelf.collection.isEmpty &&
+        (!personal.loaded || (personal.signedIn && personal.syncing));
     return DelayedBusy(
-      busy: shelf.waiting,
+      busy: waiting,
       builder: (context, skeleton) => PosterZoomRegion(
         zoom: widget.zoom,
-        child: _content(context, shelf, skeleton: skeleton),
+        child: _content(context, shelf, waiting: waiting, skeleton: skeleton),
       ),
     );
   }
@@ -219,6 +246,7 @@ class _TrackingPageState extends State<TrackingPage> {
   Widget _content(
     BuildContext context,
     _Shelf shelf, {
+    required bool waiting,
     required bool skeleton,
   }) {
     final personal = widget.personal;
@@ -228,8 +256,7 @@ class _TrackingPageState extends State<TrackingPage> {
         MelonSegmentedControl<CollectionStatus>(
           options: {
             for (final entry in collectionLabels.entries)
-              entry.key:
-                  '${entry.value} ${shelf.collection.where((item) => item.status == entry.key).length}',
+              entry.key: '${entry.value} ${shelf.statusCounts[entry.key] ?? 0}',
           },
           value: personal.filter,
           onChanged: personal.setFilter,
@@ -239,7 +266,7 @@ class _TrackingPageState extends State<TrackingPage> {
         _filters(context, shelf),
         const SizedBox(height: Gap.lg),
         _accountIssue(personal),
-        _grid(context, shelf, skeleton: skeleton),
+        _grid(context, shelf, waiting: waiting, skeleton: skeleton),
       ],
     );
   }
@@ -340,13 +367,18 @@ class _TrackingPageState extends State<TrackingPage> {
     );
   }
 
-  Widget _grid(BuildContext context, _Shelf shelf, {required bool skeleton}) {
+  Widget _grid(
+    BuildContext context,
+    _Shelf shelf, {
+    required bool waiting,
+    required bool skeleton,
+  }) {
     final personal = widget.personal;
     final _Shelf(:collection, :items, :filtered) = shelf;
     if (skeleton) {
       return PosterGridSkeleton(tracking: true, level: widget.zoom.level);
     }
-    if (shelf.waiting) return const SizedBox.shrink();
+    if (waiting) return const SizedBox.shrink();
     if (collection.isEmpty && !filtered && !personal.signedIn) {
       return EmptyState(
         text: '还没有收藏的番剧',
@@ -400,22 +432,30 @@ Map<String, List<String>> _yearsOf(Map<String, int> seasonCounts) {
   return years;
 }
 
+typedef _ShelfCacheKey = ({
+  List<Subject> collection,
+  CollectionStatus filter,
+  int filterVersion,
+  Set<int>? airing,
+  Map<int, Object>? played,
+});
+
 /// The collection as filtered and ordered for the grid.
 class _Shelf {
   const _Shelf({
     required this.collection,
+    required this.statusCounts,
     required this.items,
     required this.years,
     required this.seasonCounts,
     required this.filtered,
-    required this.waiting,
   });
   final List<Subject> collection;
+  final Map<CollectionStatus, int> statusCounts;
   final List<Subject> items;
   final Map<String, List<String>> years;
   final Map<String, int> seasonCounts;
   final bool filtered;
-  final bool waiting;
 }
 
 // The pull from Bangumi, quietly at the end of the filters: a turning

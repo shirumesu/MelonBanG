@@ -29,7 +29,9 @@ class _SettingsPageState extends State<SettingsPage> {
   final query = TextEditingController();
   final GlobalKey<State<StatefulWidget>> viewport = GlobalKey();
   final keys = <String, GlobalKey>{};
-  String? current;
+  final _current = ValueNotifier<String?>(null);
+  bool _followScheduled = false;
+  late Listenable _sectionChanges = _mergeSections();
 
   /// Set while a contents click scrolls, so passing sections do not flash
   /// in the column.
@@ -39,6 +41,10 @@ class _SettingsPageState extends State<SettingsPage> {
   /// replays it on another click.
   String? flashing;
   int flashes = 0;
+
+  Listenable _mergeSections() => Listenable.merge([
+    for (final section in widget.sections) ?section.listenable,
+  ]);
 
   @override
   void initState() {
@@ -51,7 +57,16 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   @override
+  void didUpdateWidget(SettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.sections, oldWidget.sections)) {
+      _sectionChanges = _mergeSections();
+    }
+  }
+
+  @override
   void dispose() {
+    _current.dispose();
     scroll.dispose();
     query.dispose();
     super.dispose();
@@ -105,56 +120,57 @@ class _SettingsPageState extends State<SettingsPage> {
         scroll.position.pixels >= scroll.position.maxScrollExtent - 4) {
       found = sections.lastOrNull?.id ?? found;
     }
-    if (found != current) setState(() => current = found);
+    if (found != _current.value) _current.value = found;
   }
 
   Future<void> jump(String id, {bool flash = false}) async {
     final target = keys[id]?.currentContext;
     if (target == null) return;
-    setState(() => current = jumping = id);
+    _current.value = id;
+    jumping = id;
     await Scrollable.ensureVisible(
       target,
       duration: motionDuration(context, 240),
       curve: MotionCurves.standard,
     );
     if (!mounted) return;
-    setState(() {
-      jumping = null;
-      if (flash) {
+    jumping = null;
+    if (flash) {
+      setState(() {
         flashing = id;
         flashes++;
-      }
-    });
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      for (final section in widget.sections) ?section.listenable,
-    ]),
-    builder: (context, _) => _page(),
+  Widget build(BuildContext context) => ShownListenableBuilder(
+    listenable: _sectionChanges,
+    builder: (_) => _page(),
   );
 
   Widget _page() {
     final sections = visible;
-    final selected = sections.any((s) => s.id == current)
-        ? current
-        : sections.firstOrNull?.id;
     return LayoutBuilder(
       builder: (context, constraints) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
             width: constraints.maxWidth < 820 ? 172 : 212,
-            child: _Contents(
-              sections: sections,
-              selected: selected,
-              query: query,
-              onQuery: () => setState(() {
-                current = null;
-                if (scroll.hasClients) scroll.jumpTo(0);
-              }),
-              onSelect: (id) => jump(id, flash: true),
+            child: ValueListenableBuilder<String?>(
+              valueListenable: _current,
+              builder: (context, current, _) => _Contents(
+                sections: sections,
+                selected: sections.any((s) => s.id == current)
+                    ? current
+                    : sections.firstOrNull?.id,
+                query: query,
+                onQuery: () => setState(() {
+                  _current.value = null;
+                  if (scroll.hasClients) scroll.jumpTo(0);
+                }),
+                onSelect: (id) => jump(id, flash: true),
+              ),
             ),
           ),
           Expanded(
@@ -197,9 +213,13 @@ class _SettingsPageState extends State<SettingsPage> {
     if (notification.depth != 0) return false;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted) follow();
-      });
+      if (!_followScheduled) {
+        _followScheduled = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _followScheduled = false;
+          if (mounted) follow();
+        });
+      }
     } else {
       follow();
     }
@@ -219,7 +239,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 actionLabel: '清除搜索',
                 action: () => setState(() {
                   query.clear();
-                  current = null;
+                  _current.value = null;
                 }),
               ),
             ),

@@ -187,6 +187,7 @@ class DanmakuQuickSettings extends StatelessWidget {
         max: 36,
         shown: '${prefs.size.round()}',
         change: (value) => prefs.size = value,
+        divisions: 22,
       ),
       _SliderRow(
         preferences: prefs,
@@ -196,6 +197,7 @@ class DanmakuQuickSettings extends StatelessWidget {
         max: 1,
         shown: '${(prefs.area * 100).round()}%',
         change: (value) => prefs.area = value,
+        divisions: 16,
       ),
       _Row(
         label: '速度',

@@ -71,16 +71,18 @@ class DiscoveryController extends ChangeNotifier {
     trendingError = todayError = null;
     if (todayDate != null && todayDate != catalog.scheduleDate) today = [];
     notifyListeners();
-    void showTrending(List<Subject> value) {
+    void showTrending(List<Subject> value, {bool done = false}) {
       if (!current()) return;
       trending = value;
+      if (done) trendingLoading = false;
       notifyListeners();
     }
 
-    void showToday(SchedulePage value) {
+    void showToday(SchedulePage value, {bool done = false}) {
       if (!current()) return;
       today = value.items;
       todayDate = value.date;
+      if (done) todayLoading = false;
       notifyListeners();
     }
 
@@ -89,27 +91,21 @@ class DiscoveryController extends ChangeNotifier {
     await Future.wait([
       catalog
           .trending(refresh: refresh, limit: 8, onCached: showTrending)
-          .then(showTrending)
+          .then((value) => showTrending(value, done: true))
           .catchError((Object e) {
             if (!current()) return;
             trendingFailed = true;
             trendingError = errorMessage(e);
-          })
-          .whenComplete(() {
-            if (!current()) return;
             trendingLoading = false;
             notifyListeners();
           }),
       catalog
           .today(refresh: refresh, onCached: showToday)
-          .then(showToday)
+          .then((value) => showToday(value, done: true))
           .catchError((Object e) {
             if (!current()) return;
             todayFailed = true;
             todayError = errorMessage(e);
-          })
-          .whenComplete(() {
-            if (!current()) return;
             todayLoading = false;
             notifyListeners();
           }),
@@ -145,11 +141,15 @@ class DiscoveryController extends ChangeNotifier {
     }
 
     try {
-      show(await catalog.calendar(onCached: show));
-    } on Object catch (e) {
-      if (ticket == _calendarTicket) calendarError = errorMessage(e);
-    } finally {
+      final result = await catalog.calendar(onCached: show);
       if (ticket == _calendarTicket) {
+        calendar = result;
+        calendarLoading = false;
+        notifyListeners();
+      }
+    } on Object catch (e) {
+      if (ticket == _calendarTicket) {
+        calendarError = errorMessage(e);
         calendarLoading = false;
         notifyListeners();
       }
@@ -200,15 +200,22 @@ class DiscoveryController extends ChangeNotifier {
     }
 
     try {
-      show(await catalog.week(target, onCached: show));
-      if (ticket == _weekTicket && week!.incomplete > 0 && _weekRetries++ < 5) {
-        // The API keeps a week missing details for a minute.
-        _weekRetry = Timer(const Duration(seconds: 65), () => loadWeek(target));
+      final result = await catalog.week(target, onCached: show);
+      if (ticket == _weekTicket) {
+        week = result;
+        weekLoading = false;
+        notifyListeners();
+        if (result.incomplete > 0 && _weekRetries++ < 5) {
+          // The API keeps a week missing details for a minute.
+          _weekRetry = Timer(
+            const Duration(seconds: 65),
+            () => loadWeek(target),
+          );
+        }
       }
     } on Object catch (e) {
-      if (ticket == _weekTicket) weekError = errorMessage(e);
-    } finally {
       if (ticket == _weekTicket) {
+        weekError = errorMessage(e);
         weekLoading = false;
         notifyListeners();
       }
@@ -256,11 +263,16 @@ class DiscoveryController extends ChangeNotifier {
     }
 
     try {
-      show(await catalog.weekHeat(target, onCached: show));
-    } on Object catch (e) {
-      if (ticket == _heatTicket) heatError = errorMessage(e);
-    } finally {
+      final result = await catalog.weekHeat(target, onCached: show);
       if (ticket == _heatTicket) {
+        heat = result;
+        heatLoading = false;
+        notifyListeners();
+        _pollHeat();
+      }
+    } on Object catch (e) {
+      if (ticket == _heatTicket) {
+        heatError = errorMessage(e);
         heatLoading = false;
         notifyListeners();
         _pollHeat();
@@ -338,15 +350,29 @@ class DiscoveryController extends ChangeNotifier {
     }
 
     try {
-      showPage(await catalog.search(query, offset: offset, onCached: showPage));
+      final page = await catalog.search(
+        query,
+        offset: offset,
+        onCached: showPage,
+      );
+      if (ticket == _searchTicket) {
+        search = SearchResults(
+          query: query,
+          items: [...previous, ...page.items],
+          offset: page.offset,
+          total: page.total,
+          hasMore: page.hasMore,
+          requestOffset: offset,
+        );
+        searching = false;
+        notifyListeners();
+      }
     } on Object catch (e) {
       if (ticket == _searchTicket) {
         search = search.requesting(offset, error: errorMessage(e));
+        searching = false;
+        notifyListeners();
       }
-    }
-    if (ticket == _searchTicket) {
-      searching = false;
-      notifyListeners();
     }
   }
 }

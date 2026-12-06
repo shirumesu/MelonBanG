@@ -19,9 +19,18 @@ final _jumpTime = RegExp(
   r'|(\d{1,3})\s*分\s*(\d{1,2})(?!\d))',
 );
 
+bool _mightContainJumpTime(String text) {
+  for (var i = 0; i < text.length; i++) {
+    final c = text.codeUnitAt(i);
+    if (c == 0x3A || c == 0xFF1A || c == 0x2E || c == 0x5206) return true;
+  }
+  return false;
+}
+
 /// The first time [text] names inside the episode's [duration], in seconds.
 /// Viewers post these for where an OP or ED ends.
 double? danmakuJumpTarget(String text, Duration duration) {
+  if (!_mightContainJumpTime(text)) return null;
   for (final match in _jumpTime.allMatches(text)) {
     final hours = int.parse(match[1] ?? '0');
     final minutes = int.parse(match[2] ?? match[4] ?? match[6]!);
@@ -49,6 +58,7 @@ class _DanmakuLayerState extends State<DanmakuLayer>
     with SingleTickerProviderStateMixin {
   late final Ticker ticker;
   final clock = ValueNotifier<double>(0);
+  late final Listenable repaintListenable;
   final motion = DanmakuClock();
   final sprites = DanmakuSpriteCache();
   final layout = DanmakuLayout();
@@ -70,6 +80,13 @@ class _DanmakuLayerState extends State<DanmakuLayer>
   @override
   void initState() {
     super.initState();
+    // Loads, filters and sent comments change what is drawn while paused,
+    // when the clock stands still.
+    repaintListenable = Listenable.merge([
+      clock,
+      widget.playback.danmaku,
+      widget.playback.danmaku.preferences,
+    ]);
     sending = widget.playback.danmaku.sent.listen((item) {
       sent.add(item);
       _wake();
@@ -100,7 +117,10 @@ class _DanmakuLayerState extends State<DanmakuLayer>
         _rest(_anyMove);
         return;
       }
-      if (identity != nextIdentity) layout.clear();
+      if (identity != nextIdentity) {
+        layout.clear();
+        targets.clear();
+      }
       final running =
           state.playing &&
           !state.buffering &&
@@ -142,6 +162,18 @@ class _DanmakuLayerState extends State<DanmakuLayer>
     ticker.start();
   }
 
+  void _wakeIfRunning() {
+    final playback = widget.playback;
+    final state = playback.player.state;
+    if (state.playing &&
+        !state.buffering &&
+        !state.completed &&
+        !playback.opening &&
+        !playback.frameStepping) {
+      _wake();
+    }
+  }
+
   void _moved(Duration position) {
     final seconds = position.inMicroseconds / Duration.microsecondsPerSecond;
     if (seconds < quiet.from || seconds >= quiet.until) _wake();
@@ -174,6 +206,7 @@ class _DanmakuLayerState extends State<DanmakuLayer>
 
   /// Where each comment text jumps to, for the episode's current length.
   final targets = <String, double?>{};
+  static const _maxTargets = 512;
   Duration targetsDuration = Duration.zero;
 
   double? jumpTarget(String text) {
@@ -182,7 +215,17 @@ class _DanmakuLayerState extends State<DanmakuLayer>
       targets.clear();
       targetsDuration = duration;
     }
-    return targets.putIfAbsent(text, () => danmakuJumpTarget(text, duration));
+    if (targets.containsKey(text)) {
+      final cached = targets.remove(text);
+      targets[text] = cached;
+      return cached;
+    }
+    final found = danmakuJumpTarget(text, duration);
+    targets[text] = found;
+    while (targets.length > _maxTargets) {
+      targets.remove(targets.keys.first);
+    }
+    return found;
   }
 
   double? targetAt(Offset position) {
@@ -213,13 +256,14 @@ class _DanmakuLayerState extends State<DanmakuLayer>
             painter: DanmakuPainter(
               widget.playback,
               clock,
+              repaintListenable,
               sprites,
               layout,
               sent,
               MediaQuery.devicePixelRatioOf(context),
               targetAt,
               jumpTarget,
-              _wake,
+              _wakeIfRunning,
             ),
             size: Size.infinite,
           ),
@@ -233,6 +277,7 @@ class DanmakuPainter extends CustomPainter {
   DanmakuPainter(
     this.playback,
     this.clock,
+    this.repaintListenable,
     this.sprites,
     this.layout,
     this.sent,
@@ -240,9 +285,10 @@ class DanmakuPainter extends CustomPainter {
     this.targetAt,
     this.jumpTarget,
     this.onShown,
-  ) : super(repaint: Listenable.merge([clock, playback.danmaku.preferences]));
+  ) : super(repaint: repaintListenable);
   final Playback playback;
   final ValueNotifier<double> clock;
+  final Listenable repaintListenable;
   final DanmakuSpriteCache sprites;
   final DanmakuLayout layout;
 
@@ -258,6 +304,11 @@ class DanmakuPainter extends CustomPainter {
   /// laid them out at a clock that stood still.
   final VoidCallback onShown;
 
+  static final _imagePaint = Paint()..filterQuality = FilterQuality.low;
+  static final _ownBorderPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5;
+
   @override
   bool hitTest(Offset position) => targetAt(position) != null;
 
@@ -270,7 +321,12 @@ class DanmakuPainter extends CustomPainter {
       sent.clear();
       return;
     }
-    sprites.beginFrame();
+    sprites.beginFrame(
+      fontSize: preferences.size,
+      stroke: preferences.stroke,
+      ratio: ratio,
+    );
+    final styleVersion = sprites.styleVersion;
     final visible = layout.update(
       comments: playback.danmaku.visible,
       revision: playback.danmaku.revision,
@@ -288,9 +344,9 @@ class DanmakuPainter extends CustomPainter {
       measure: (item) => _sprite(item).size,
     );
     sent.clear();
-    final paint = Paint()
-      ..filterQuality = FilterQuality.low
-      ..color = Colors.white.withValues(alpha: preferences.opacity);
+    final tint = Colors.white.withValues(alpha: preferences.opacity);
+    _imagePaint.color = tint;
+    _ownBorderPaint.color = tint;
     double snap(double value) => (value * ratio).roundToDouble() / ratio;
     for (final entry in visible) {
       final bounds = entry.boundsAt(clock.value, size.width);
@@ -298,13 +354,20 @@ class DanmakuPainter extends CustomPainter {
         // The viewer's own comment is framed, as players mark one just sent.
         canvas.drawRRect(
           RRect.fromRectAndRadius(bounds.inflate(3), const Radius.circular(4)),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5
-            ..color = Colors.white.withValues(alpha: preferences.opacity),
+          _ownBorderPaint,
         );
       }
-      final image = _sprite(entry.item).image;
+      final attached = entry.renderData;
+      final DanmakuSprite sprite;
+      if (attached is _AttachedSprite && attached.version == styleVersion) {
+        sprite = attached.sprite;
+        sprites._touch(attached.key);
+      } else {
+        final key = _spriteKey(entry.item);
+        sprite = sprites._obtainByKey(key);
+        entry.renderData = _AttachedSprite(styleVersion, key, sprite);
+      }
+      final image = sprite.image;
       // Resting edges sit on whole device pixels to stay sharp; a scrolling
       // comment keeps its fraction, which sampling turns into even motion.
       final left = bounds.left - DanmakuSpriteCache.padding;
@@ -317,27 +380,42 @@ class DanmakuPainter extends CustomPainter {
           image.width / ratio,
           image.height / ratio,
         ),
-        paint,
+        _imagePaint,
       );
     }
     sprites.endFrame();
     if (visible.isNotEmpty) onShown();
   }
 
-  DanmakuSprite _sprite(DanmakuComment item) {
+  _SpriteKey _spriteKey(DanmakuComment item) {
     final preferences = playback.danmaku.preferences;
-    return sprites.obtain(
+    return (
       item.text,
       item.color,
       preferences.size,
-      stroke: preferences.stroke,
-      underline: jumpTarget(item.text) != null,
-      ratio: ratio,
+      preferences.stroke,
+      jumpTarget(item.text) != null,
+      ratio,
     );
   }
 
+  DanmakuSprite _sprite(DanmakuComment item) =>
+      sprites._obtainByKey(_spriteKey(item));
+
   @override
-  bool shouldRepaint(covariant DanmakuPainter oldDelegate) => true;
+  bool shouldRepaint(covariant DanmakuPainter oldDelegate) =>
+      !identical(oldDelegate.playback, playback) ||
+      !identical(oldDelegate.repaintListenable, repaintListenable) ||
+      oldDelegate.ratio != ratio;
+}
+
+typedef _SpriteKey = (String, int, double, bool, bool, double);
+
+class _AttachedSprite {
+  const _AttachedSprite(this.version, this.key, this.sprite);
+  final int version;
+  final _SpriteKey key;
+  final DanmakuSprite sprite;
 }
 
 /// A comment measured when it is considered and rendered once when it is
@@ -441,40 +519,66 @@ class DanmakuSprite {
 class DanmakuSpriteCache {
   /// Room for the outline, which strokes 1 px outside the glyphs.
   static const padding = 1.0;
-  final _sprites = <(String, int, double, bool, bool, double), DanmakuSprite>{};
-  final _used = <(String, int, double, bool, bool, double)>{};
 
-  void beginFrame() => _used.clear();
+  /// Keeps a small LRU of recently used sprites across frames so repeated
+  /// comments (e.g. `2333`, `草`, `OP`) avoid re-rasterization.
+  static const _lruExtra = 64;
+  final _sprites = <_SpriteKey, DanmakuSprite>{};
+  final _used = <_SpriteKey>{};
+  (double, bool, double)? _style;
+  int styleVersion = 0;
 
-  DanmakuSprite obtain(
-    String text,
-    int color,
-    double size, {
+  void beginFrame({
+    required double fontSize,
     required bool stroke,
-    required bool underline,
     required double ratio,
   }) {
-    final key = (text, color, size, stroke, underline, ratio);
+    final next = (fontSize, stroke, ratio);
+    if (_style != next) {
+      clear();
+      _style = next;
+      styleVersion++;
+    }
+    _used.clear();
+  }
+
+  void _touch(_SpriteKey key) {
     _used.add(key);
-    return _sprites.putIfAbsent(
-      key,
-      () => DanmakuSprite(
-        text,
-        color,
-        size,
-        stroke: stroke,
-        underline: underline,
-        ratio: ratio,
-      ),
+    if (_sprites.remove(key) case final sprite?) {
+      _sprites[key] = sprite;
+    }
+  }
+
+  DanmakuSprite _obtainByKey(_SpriteKey key) {
+    _used.add(key);
+    final existing = _sprites.remove(key);
+    if (existing != null) {
+      _sprites[key] = existing;
+      return existing;
+    }
+    final created = DanmakuSprite(
+      key.$1,
+      key.$2,
+      key.$3,
+      stroke: key.$4,
+      underline: key.$5,
+      ratio: key.$6,
     );
+    _sprites[key] = created;
+    return created;
   }
 
   void endFrame() {
-    _sprites.removeWhere((key, sprite) {
-      if (_used.contains(key)) return false;
-      sprite.dispose();
-      return true;
-    });
+    final cap = _used.length + _lruExtra;
+    if (_sprites.length <= cap) return;
+    final evict = <_SpriteKey>[];
+    for (final key in _sprites.keys) {
+      if (_sprites.length - evict.length <= cap) break;
+      if (!_used.contains(key)) evict.add(key);
+    }
+    for (final key in evict) {
+      _sprites.remove(key)?.dispose();
+    }
   }
 
   void clear() {

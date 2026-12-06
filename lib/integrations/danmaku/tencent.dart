@@ -1,12 +1,15 @@
 import 'dart:convert';
-
-import 'package:flutter/foundation.dart' show compute;
+import 'dart:isolate';
 
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
 import 'matching.dart';
+
+final _tencentVid = RegExp(r'^(?:vid=)?([0-9a-z]{11})$');
+final _htmlTag = RegExp('<[^>]+>');
+final _spaces = RegExp(r'\s+');
 
 /// Tencent Video: automatic matching takes a series of the same title and
 /// season, dubs aside; locators are video ids (`vid=…`). Comments of a whole
@@ -33,14 +36,22 @@ class TencentDanmaku implements DanmakuSearch {
   };
 
   @override
-  Future<DanmakuMatch> match(DanmakuQuery query) async {
+  Future<DanmakuMatch> match(
+    DanmakuQuery query, {
+    RequestCancellation? cancel,
+  }) async {
+    cancel?.throwIfCancelled();
     final episode = await query.episode();
+    cancel?.throwIfCancelled();
     if (episode.special) return const DanmakuMatch.none('特别篇请手动匹配');
     final titles = searchTitles(episode);
     final wanted = titles.map(seasonedTitle).toSet();
     final series = <String>{};
     for (final found in await Future.wait(
-      titles.map(simplifiedChinese).toSet().map(_search),
+      titles
+          .map(simplifiedChinese)
+          .toSet()
+          .map((title) => _search(title, cancel: cancel)),
     )) {
       for (final (:cid, :title, year: _) in found) {
         if (!dubbedTitle.hasMatch(title) &&
@@ -52,7 +63,11 @@ class TencentDanmaku implements DanmakuSearch {
     if (series.length != 1) {
       return const DanmakuMatch.none('未匹配到腾讯视频番剧');
     }
-    final rows = await _episodes(series.single, around: episode.number);
+    final rows = await _episodes(
+      series.single,
+      around: episode.number,
+      cancel: cancel,
+    );
     final vids = {
       for (final row in rows)
         if (episodeNumber(row.title) == episode.number) row.vid,
@@ -72,8 +87,9 @@ class TencentDanmaku implements DanmakuSearch {
   /// Tencent itself, not short clips nor `sdp` links to other sites.
   /// Films (video type 1) are included for manual search.
   Future<List<({String cid, String title, String? year})>> _search(
-    String query,
-  ) async {
+    String query, {
+    RequestCancellation? cancel,
+  }) async {
     final value = await api.map(
       Uri.https(
         'pbaccess.video.qq.com',
@@ -82,6 +98,7 @@ class TencentDanmaku implements DanmakuSearch {
       ),
       method: 'POST',
       headers: _headers,
+      cancel: cancel,
       body: {
         'version': '25042201',
         'clientType': 1,
@@ -126,12 +143,15 @@ class TencentDanmaku implements DanmakuSearch {
   Future<List<({String vid, String title})>> _episodes(
     String cid, {
     double? around,
+    RequestCancellation? cancel,
   }) async {
-    var page = await _page(cid, '');
+    var page = await _page(cid, '', cancel: cancel);
     if (around != null) {
       for (final tab in page.tabs) {
         if (around >= tab.begin && around <= tab.end) {
-          if (tab.context.isNotEmpty) page = await _page(cid, tab.context);
+          if (tab.context.isNotEmpty) {
+            page = await _page(cid, tab.context, cancel: cancel);
+          }
           break;
         }
       }
@@ -169,7 +189,7 @@ class TencentDanmaku implements DanmakuSearch {
       List<({int begin, int end, String context})> tabs,
     })
   >
-  _page(String cid, String context) async {
+  _page(String cid, String context, {RequestCancellation? cancel}) async {
     final value = await api.map(
       Uri.https(
         'pbaccess.video.qq.com',
@@ -178,6 +198,7 @@ class TencentDanmaku implements DanmakuSearch {
       ),
       method: 'POST',
       headers: _headers,
+      cancel: cancel,
       body: {
         'page_params': {
           'req_from': 'web_vsite',
@@ -226,11 +247,15 @@ class TencentDanmaku implements DanmakuSearch {
   }
 
   @override
-  Future<List<DanmakuComment>> load(String locator) async {
-    final vid = RegExp(r'^(?:vid=)?([0-9a-z]{11})$').firstMatch(locator)?[1];
+  Future<List<DanmakuComment>> load(
+    String locator, {
+    RequestCancellation? cancel,
+  }) async {
+    final vid = _tencentVid.firstMatch(locator)?[1];
     if (vid == null) throw const FormatException('请输入腾讯视频的 vid');
     final base = await api.map(
       Uri.https('dm.video.qq.com', '/barrage/base/$vid'),
+      cancel: cancel,
     );
     // Thirty-second segments over the whole episode, a film's hundreds of
     // them a few at a time.
@@ -240,41 +265,79 @@ class TencentDanmaku implements DanmakuSearch {
     ];
     final segments = await fetchParts(
       names.length,
-      (index) => api.map(
+      (index) async => (await api.send(
         Uri.https('dm.video.qq.com', '/barrage/segment/$vid/${names[index]}'),
-      ),
+        cancel: cancel,
+      )).bodyBytes,
       width: 8,
+      cancel: cancel,
     );
-    final rows = [
-      for (final segment in segments) ...objects(segment['barrage_list']),
-    ];
-    return await compute(_comments, rows);
+    if (segments.isEmpty) return const [];
+    return await _decodeTencent([
+      for (final bytes in segments) TransferableTypedData.fromList([bytes]),
+    ]);
   }
 }
 
 /// [text] with highlight tags removed and spaces collapsed.
-String _plain(String text) => text
-    .replaceAll(RegExp('<[^>]+>'), '')
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim();
+String _plain(String text) =>
+    text.replaceAll(_htmlTag, '').replaceAll(_spaces, ' ').trim();
 
-/// The comments of [rows], each with its time in milliseconds and a style
-/// that may set its colour.
-List<DanmakuComment> _comments(List<Json> rows) => sortedComments(
-  rows.map((row) {
-    final style = switch (row['content_style']) {
-      final String text when text.startsWith('{') => _style(text),
-      _ => const <String, dynamic>{},
-    };
-    return DanmakuComment.parse(
-      source: 'tencent',
-      time: (int.tryParse('${row['time_offset']}') ?? -1000) / 1000,
-      text: row['content'],
-      color: hexColor('#${style['color'] ?? ''}'),
-      mode: DanmakuMode.scroll,
-    );
-  }),
-);
+/// Decodes the segments in one isolate, sorted. A segment that does not
+/// decode is lost on its own; when none does, the last failure is thrown.
+/// Top-level, so the isolate gets only the bytes.
+Future<List<DanmakuComment>> _decodeTencent(
+  List<TransferableTypedData> payloads,
+) async {
+  final (comments, failure) = await Isolate.run(() {
+    final segments = <Json>[];
+    (Object, String)? failure;
+    for (final payload in payloads) {
+      try {
+        segments.add(
+          object(
+            jsonDecode(
+              utf8.decode(
+                payload.materialize().asUint8List(),
+                allowMalformed: true,
+              ),
+            ),
+          ),
+        );
+      } on Object catch (error, stackTrace) {
+        failure = (error, '$stackTrace');
+      }
+    }
+    return (segments.isEmpty ? null : _comments(segments), failure);
+  });
+  if (comments != null) return comments;
+  final (error, stackTrace) = failure!;
+  Error.throwWithStackTrace(error, StackTrace.fromString(stackTrace));
+}
+
+/// The comments of [segments], each with its time in milliseconds and a
+/// style that may set its colour.
+List<DanmakuComment> _comments(List<Json> segments) {
+  final parsed = <DanmakuComment?>[];
+  for (final segment in segments) {
+    for (final row in objects(segment['barrage_list'])) {
+      final style = switch (row['content_style']) {
+        final String text when text.startsWith('{') => _style(text),
+        _ => const <String, dynamic>{},
+      };
+      parsed.add(
+        DanmakuComment.parse(
+          source: 'tencent',
+          time: (int.tryParse('${row['time_offset']}') ?? -1000) / 1000,
+          text: row['content'],
+          color: hexColor('#${style['color'] ?? ''}'),
+          mode: DanmakuMode.scroll,
+        ),
+      );
+    }
+  }
+  return sortedComments(parsed);
+}
 
 /// A comment's style; a malformed one only loses its colour.
 Json _style(String text) {

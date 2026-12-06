@@ -157,37 +157,57 @@ class PlaybackLibrary {
     completed: row['completed'] == true,
   );
 
-  Future<bool> _available(
-    Subject? subject,
-    int subjectId,
-    int episodeId, {
-    Json? binding,
-    bool lookupBinding = true,
-  }) async {
-    final resolvedBinding = lookupBinding
-        ? await store.get('episode_files', '$subjectId:$episodeId')
-        : binding;
-    // A bound file that no longer plays, as after deleting it from a batch,
-    // leaves the episode to its other downloads, such as one cached later.
-    if (resolvedBinding?['downloadId'] case final String id
-        when downloads.contains(id)) {
-      final fileId = resolvedBinding!['fileId'] as String?;
-      if (_playable(() => downloads.media(id, fileId: fileId))) {
-        return true;
-      }
-    }
-    // A task cached for the episode, or a video of one of the subject's
-    // batches named after it.
+  /// The episodes of [subjectId] a download or bound file plays now, worked
+  /// out in one pass over the subject's downloads.
+  Future<Set<int>> playableEpisodes(int subjectId) async {
+    final subject = await catalog.cached(subjectId);
+    final bindings = await store.entries(
+      'episode_files',
+      idPrefix: '$subjectId:',
+      ordered: false,
+    );
+    // Each episode's videos: a batch's file named after it, else a task
+    // cached for it.
+    final candidates = <int, List<(String, String?)>>{};
     for (final task in downloads.snapshot().forSubject(subjectId)) {
-      final file = subject == null
-          ? null
-          : episodeFiles(subject, task)[episodeId];
-      if (file == null && task.episodeId != episodeId) continue;
-      if (_playable(() => downloads.media(task.id, fileId: file?.id))) {
-        return true;
+      final files = subject == null
+          ? const <int, DownloadFile>{}
+          : episodeFiles(subject, task);
+      for (final MapEntry(key: episodeId, value: file) in files.entries) {
+        (candidates[episodeId] ??= []).add((task.id, file.id));
+      }
+      if (task.episodeId case final int episodeId
+          when !files.containsKey(episodeId)) {
+        (candidates[episodeId] ??= []).add((task.id, null));
       }
     }
-    return false;
+    final ids = <int>{
+      ...candidates.keys,
+      for (final key in bindings.keys) int.parse(key.split(':').last),
+    };
+    final available = <int>{};
+    for (final id in ids) {
+      // A bound file that no longer plays, as after deleting it from a
+      // batch, leaves the episode to its other downloads, such as one
+      // cached later.
+      final binding = bindings['$subjectId:$id'];
+      if (binding?['downloadId'] case final String downloadId
+          when downloads.contains(downloadId)) {
+        final fileId = binding!['fileId'] as String?;
+        if (_playable(() => downloads.media(downloadId, fileId: fileId))) {
+          available.add(id);
+          continue;
+        }
+      }
+      for (final (taskId, fileId)
+          in candidates[id] ?? const <(String, String?)>[]) {
+        if (_playable(() => downloads.media(taskId, fileId: fileId))) {
+          available.add(id);
+          break;
+        }
+      }
+    }
+    return available;
   }
 
   /// Whether [media] names a video that plays now: one still downloading
@@ -203,35 +223,6 @@ class PlaybackLibrary {
       return false;
     }
     return found.incomplete || File(found.file.path).existsSync();
-  }
-
-  Future<Set<int>> playableEpisodes(int subjectId) async {
-    final subject = await catalog.cached(subjectId);
-    final ids = <int>{};
-    final bindings = await store.entries(
-      'episode_files',
-      idPrefix: '$subjectId:',
-    );
-    for (final key in bindings.keys) {
-      ids.add(int.parse(key.split(':').last));
-    }
-    for (final task in downloads.snapshot().forSubject(subjectId)) {
-      if (task.episodeId case final int episodeId) ids.add(episodeId);
-      if (subject != null) ids.addAll(episodeFiles(subject, task).keys);
-    }
-    final available = <int>{};
-    for (final id in ids) {
-      if (await _available(
-        subject,
-        subjectId,
-        id,
-        binding: bindings['$subjectId:$id'],
-        lookupBinding: false,
-      )) {
-        available.add(id);
-      }
-    }
-    return available;
   }
 
   /// The episode of [subjectId] that played last, with its saved progress.

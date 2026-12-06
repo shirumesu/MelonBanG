@@ -95,24 +95,24 @@ class _GlassEdge extends CustomPainter {
   const _GlassEdge(this.radius);
   final BorderRadius radius;
 
+  static final _paint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1;
+  static final _gradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      Colors.white.withValues(alpha: .26),
+      Colors.white.withValues(alpha: .05),
+    ],
+    stops: const [0, .6],
+  );
+
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    canvas.drawRRect(
-      radius.toRRect(rect.deflate(.5)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Colors.white.withValues(alpha: .26),
-            Colors.white.withValues(alpha: .05),
-          ],
-          stops: const [0, .6],
-        ).createShader(rect),
-    );
+    _paint.shader = _gradient.createShader(rect);
+    canvas.drawRRect(radius.toRRect(rect.deflate(.5)), _paint);
   }
 
   @override

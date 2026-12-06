@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute;
 import 'package:xml/xml.dart';
 
 import '../../core/json.dart';
@@ -9,6 +10,9 @@ import '../../core/network.dart';
 import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
 import 'matching.dart';
+
+final _iqiyiChannel = RegExp('^(动漫|电影)');
+final _iqiyiYear = RegExp(r'^\d{4}');
 
 /// iQIYI: automatic matching takes an album of the same title and season,
 /// dubs aside; locators are `tvid=…` with the episode's length in seconds,
@@ -31,14 +35,22 @@ class IqiyiDanmaku implements DanmakuSearch {
   String? get unconfigured => null;
 
   @override
-  Future<DanmakuMatch> match(DanmakuQuery query) async {
+  Future<DanmakuMatch> match(
+    DanmakuQuery query, {
+    RequestCancellation? cancel,
+  }) async {
+    cancel?.throwIfCancelled();
     final episode = await query.episode();
+    cancel?.throwIfCancelled();
     if (episode.special) return const DanmakuMatch.none('特别篇请手动匹配');
     final titles = searchTitles(episode);
     final wanted = titles.map(seasonedTitle).toSet();
     final albums = <String, _Album>{};
     for (final found in await Future.wait(
-      titles.map(simplifiedChinese).toSet().map(_search),
+      titles
+          .map(simplifiedChinese)
+          .toSet()
+          .map((title) => _search(title, cancel: cancel)),
     )) {
       for (final album in found) {
         if (!dubbedTitle.hasMatch(album.title) &&
@@ -49,7 +61,7 @@ class IqiyiDanmaku implements DanmakuSearch {
     }
     if (albums.length != 1) return const DanmakuMatch.none('未匹配到爱奇艺番剧');
     final locators = {
-      for (final row in await _episodes(albums.values.single))
+      for (final row in await _episodes(albums.values.single, cancel: cancel))
         if (row.number == episode.number) row.locator,
     };
     return locators.length == 1
@@ -75,7 +87,10 @@ class IqiyiDanmaku implements DanmakuSearch {
 
   /// The albums, series and films, a search for [query] finds on iQIYI
   /// itself; clips and other sites' entries are left out.
-  Future<List<_Album>> _search(String query) async {
+  Future<List<_Album>> _search(
+    String query, {
+    RequestCancellation? cancel,
+  }) async {
     final value = await api.map(
       Uri.https('search.video.iqiyi.com', '/o', {
         'if': 'html5',
@@ -83,28 +98,30 @@ class IqiyiDanmaku implements DanmakuSearch {
         'pageNum': '1',
         'pageSize': '20',
       }),
+      cancel: cancel,
     );
     return [
       for (final doc in objects(object(value['data'])['docinfos']))
         if (object(doc['albumDocInfo']) case final album
             when album['videoDocType'] == 1 &&
                 album['siteId'] == 'iqiyi' &&
-                RegExp('^(动漫|电影)').hasMatch('${album['channel']}') &&
+                _iqiyiChannel.hasMatch('${album['channel']}') &&
                 positiveId(album['albumId']) != null)
           _Album(
             id: '${album['albumId']}',
             title: '${album['albumTitle']}'.trim(),
             film: '${album['albumLink']}'.contains('/v_'),
             total: positiveId(album['itemTotalNumber']),
-            year: RegExp(r'^\d{4}').firstMatch('${album['releaseDate']}')?[0],
+            year: _iqiyiYear.firstMatch('${album['releaseDate']}')?[0],
           ),
     ];
   }
 
   /// [album]'s main episodes, a film being its one video.
   Future<List<({double? number, String name, String locator})>> _episodes(
-    _Album album,
-  ) async {
+    _Album album, {
+    RequestCancellation? cancel,
+  }) async {
     if (album.film) {
       return [(number: 1, name: album.title, locator: 'tvid=${album.id}')];
     }
@@ -117,6 +134,7 @@ class IqiyiDanmaku implements DanmakuSearch {
             'page': '$page',
             'size': '200',
           }),
+          cancel: cancel,
         ))['data'],
       );
       for (final item in objects(data['epsodelist'])) {
@@ -142,7 +160,10 @@ class IqiyiDanmaku implements DanmakuSearch {
   }
 
   @override
-  Future<List<DanmakuComment>> load(String locator) async {
+  Future<List<DanmakuComment>> load(
+    String locator, {
+    RequestCancellation? cancel,
+  }) async {
     final fields = Uri.splitQueryString(locator);
     final tvid = positiveId(fields['tvid'] ?? locator);
     if (tvid == null || tvid.length < 4) {
@@ -151,7 +172,7 @@ class IqiyiDanmaku implements DanmakuSearch {
     final seconds = int.tryParse(fields['duration'] ?? '');
     // One file per five minutes; without a known length, read on until one
     // is missing.
-    Future<String?> part(int index) async {
+    Future<Uint8List?> part(int index) async {
       final response = await api.send(
         Uri.https(
           'cmts.iqiyi.com',
@@ -159,37 +180,83 @@ class IqiyiDanmaku implements DanmakuSearch {
               '/${tvid.substring(tvid.length - 2)}/${tvid}_300_$index.z',
         ),
         acceptedStatuses: const {404},
+        cancel: cancel,
       );
-      if (response.statusCode == 404) return null;
-      return utf8.decode(zlib.decode(response.bodyBytes), allowMalformed: true);
+      return response.statusCode == 404 ? null : response.bodyBytes;
     }
 
-    final parts = <String?>[];
-    if (seconds != null && seconds > 0) {
-      parts.addAll(
-        await fetchParts((seconds / 300).ceil(), (index) => part(index + 1)),
-      );
-    } else {
-      for (var index = 1; index <= 40; index++) {
-        final String? text;
-        try {
-          text = await part(index);
-        } catch (_) {
-          // What was read so far still makes an episode's comments.
-          if (parts.isEmpty) rethrow;
-          break;
+    final rawParts = seconds != null && seconds > 0
+        ? (await fetchParts(
+            (seconds / 300).ceil(),
+            (index) => part(index + 1),
+            cancel: cancel,
+          )).nonNulls.toList()
+        : await _fetchUntilEnd(part, cancel: cancel);
+    if (rawParts.isEmpty) return const [];
+    return await _decodeIqiyi([
+      for (final bytes in rawParts) TransferableTypedData.fromList([bytes]),
+    ]);
+  }
+
+  /// Fetches unknown-length episodes in parallel waves of 4 until a 404 stops.
+  Future<List<Uint8List>> _fetchUntilEnd(
+    Future<Uint8List?> Function(int index) part, {
+    RequestCancellation? cancel,
+  }) async {
+    final parts = <Uint8List>[];
+    const wave = 4;
+    for (var start = 1; start <= 40; start += wave) {
+      cancel?.throwIfCancelled();
+      final end = start + wave - 1 <= 40 ? start + wave - 1 : 40;
+      final outcomes = await Future.wait([
+        for (var i = start; i <= end; i++)
+          part(i).then<({Uint8List? bytes, Object? error, StackTrace? stack})>(
+            (bytes) => (bytes: bytes, error: null, stack: null),
+            onError: (Object error, StackTrace stack) =>
+                (bytes: null, error: error, stack: stack),
+          ),
+      ]);
+      for (final outcome in outcomes) {
+        if (outcome.error case final error?) {
+          if (error is RequestCancelled || parts.isEmpty) {
+            Error.throwWithStackTrace(error, outcome.stack!);
+          }
+          return parts;
         }
-        if (text == null) break;
-        parts.add(text);
+        if (outcome.bytes == null) return parts;
+        parts.add(outcome.bytes!);
       }
     }
-    final texts = parts.nonNulls.toList();
-    return await compute(_comments, texts);
+    return parts;
   }
 }
 
-List<DanmakuComment> _comments(List<String> texts) =>
-    sortedComments(texts.expand(_parse));
+/// Inflates and parses the bullet files in one isolate, sorted. A file that
+/// does not inflate is lost on its own; when none does, the last failure is
+/// thrown. Top-level, so the isolate gets only the bytes.
+Future<List<DanmakuComment>> _decodeIqiyi(
+  List<TransferableTypedData> payloads,
+) async {
+  final (comments, failure) = await Isolate.run(() {
+    final texts = <String>[];
+    (Object, String)? failure;
+    for (final payload in payloads) {
+      try {
+        final compressed = payload.materialize().asUint8List();
+        texts.add(utf8.decode(zlib.decode(compressed), allowMalformed: true));
+      } on Object catch (error, stackTrace) {
+        failure = (error, '$stackTrace');
+      }
+    }
+    return (
+      texts.isEmpty ? null : sortedComments(texts.expand(_parse)),
+      failure,
+    );
+  });
+  if (comments != null) return comments;
+  final (error, stackTrace) = failure!;
+  Error.throwWithStackTrace(error, StackTrace.fromString(stackTrace));
+}
 
 /// A bullet file's comments.
 Iterable<DanmakuComment?> _parse(String text) sync* {

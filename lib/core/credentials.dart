@@ -57,15 +57,17 @@ class CachedCredentials implements Credentials {
   }
 
   @override
-  Future<String?> read(String key, {bool allowInteraction = true}) => _serial(
-    key,
-    () async {
+  Future<String?> read(String key, {bool allowInteraction = true}) {
+    if (_values.containsKey(key) && !_pending.containsKey(key)) {
+      return Future.value(_values[key]);
+    }
+    return _serial(key, () async {
       if (_values.containsKey(key)) return _values[key];
       final value = await storage.read(key, allowInteraction: allowInteraction);
       _values[key] = value;
       return value;
-    },
-  );
+    });
+  }
 
   @override
   Future<void> write(String key, String? value) => _serial(key, () async {
@@ -146,16 +148,20 @@ typedef _CryptDart = int Function(
 class WindowsCredentials implements Credentials {
   WindowsCredentials(this.directory);
   final String directory;
+
+  static final _crypt32 = DynamicLibrary.open('crypt32.dll');
+  static final _CryptDart _protect = _crypt32
+      .lookupFunction<_CryptNative, _CryptDart>('CryptProtectData');
+  static final _CryptDart _unprotect = _crypt32
+      .lookupFunction<_CryptNative, _CryptDart>('CryptUnprotectData');
+  static final Pointer<Void> Function(Pointer<Void>) _localFree =
+      DynamicLibrary.open('kernel32.dll').lookupFunction<
+        Pointer<Void> Function(Pointer<Void>),
+        Pointer<Void> Function(Pointer<Void>)
+      >('LocalFree');
+
   Uint8List _crypt(Uint8List bytes, bool decrypt) {
-    final dll = DynamicLibrary.open('crypt32.dll');
-    final call = dll.lookupFunction<_CryptNative, _CryptDart>(
-      decrypt ? 'CryptUnprotectData' : 'CryptProtectData',
-    );
-    final localFree = DynamicLibrary.open('kernel32.dll')
-        .lookupFunction<
-          Pointer<Void> Function(Pointer<Void>),
-          Pointer<Void> Function(Pointer<Void>)
-        >('LocalFree');
+    final call = decrypt ? _unprotect : _protect;
     final input = calloc<_DataBlob>();
     final output = calloc<_DataBlob>();
     input.ref.length = bytes.length;
@@ -167,7 +173,7 @@ class WindowsCredentials implements Credentials {
       }
       return Uint8List.fromList(output.ref.data.asTypedList(output.ref.length));
     } finally {
-      if (output.ref.data != nullptr) localFree(output.ref.data.cast());
+      if (output.ref.data != nullptr) _localFree(output.ref.data.cast());
       calloc.free(input.ref.data);
       calloc.free(input);
       calloc.free(output);
@@ -179,9 +185,14 @@ class WindowsCredentials implements Credentials {
   @override
   Future<String?> read(String key, {bool allowInteraction = true}) async {
     final file = _file(key);
-    if (!file.existsSync()) return null;
+    final Uint8List raw;
     try {
-      return utf8.decode(_crypt(await file.readAsBytes(), true));
+      raw = await file.readAsBytes();
+    } on PathNotFoundException {
+      return null;
+    }
+    try {
+      return utf8.decode(_crypt(raw, true));
     } on _WindowsCredentialException {
       // Encrypted by another Windows user or installation, as when the data
       // folder was restored elsewhere: it can never be read, so it counts as
@@ -198,15 +209,16 @@ class WindowsCredentials implements Credentials {
   Future<void> write(String key, String? value) async {
     final file = _file(key);
     if (value == null) {
-      if (file.existsSync()) await file.delete();
+      try {
+        await file.delete();
+      } on PathNotFoundException {
+        // Already absent.
+      }
       return;
     }
     await file.parent.create(recursive: true);
     final pending = File('${file.path}.pending');
-    await pending.writeAsBytes(
-      _crypt(Uint8List.fromList(utf8.encode(value)), false),
-      flush: true,
-    );
+    await pending.writeAsBytes(_crypt(utf8.encode(value), false), flush: true);
     await pending.rename(file.path);
   }
 }

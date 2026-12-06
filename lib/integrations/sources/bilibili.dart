@@ -15,6 +15,7 @@ class BilibiliEngine implements OnlineSourceEngine {
   @override
   final SourceInstance instance;
   String? _cookie;
+  Future<void>? _guestFuture;
   @override
   String get currentBase => instance.baseUrls.first;
   Map<String, String> get mediaHeaders => {
@@ -53,7 +54,16 @@ class BilibiliEngine implements OnlineSourceEngine {
 
   Future<void> guest(RequestCancellation? cancel) async {
     if (_cookie != null) return;
-    final value = await request('/x/frontend/finger/spi', {}, cancel: cancel);
+    cancel?.throwIfCancelled();
+    final future = _guestFuture ??= _loadGuest().whenComplete(
+      () => _guestFuture = null,
+    );
+    await future;
+    cancel?.throwIfCancelled();
+  }
+
+  Future<void> _loadGuest() async {
+    final value = await request('/x/frontend/finger/spi', {});
     final data = object(value['data']);
     _cookie = 'buvid3=${data['b_3']}; buvid4=${data['b_4']}';
   }
@@ -64,7 +74,7 @@ class BilibiliEngine implements OnlineSourceEngine {
   SourceSubject? season(Json row, {bool direct = false}) {
     if (row['season_id'] == null) return null;
     final title = _text(row['title']);
-    final dub = RegExp(r'\s*中配版?$').firstMatch(title);
+    final dub = _dubSuffix.firstMatch(title);
     final members = objects(row['eps'])
         .where(
           (e) => objects(e['badges']).any((badge) => badge['text'] == '会员'),
@@ -135,8 +145,7 @@ class BilibiliEngine implements OnlineSourceEngine {
     RequestCancellation? cancel,
   }) async {
     await guest(cancel);
-    final locator = RegExp(r'BV[0-9A-Za-z]{10}|(?:ss|ep)\d+')
-        .firstMatch(name)?[0];
+    final locator = _biliLocator.firstMatch(name)?[0];
     if (locator != null) {
       if (locator.startsWith('BV')) {
         final data = await request('/x/web-interface/view', {
@@ -385,8 +394,19 @@ List<String> _mediaUrls(Json track) => [
     if (url is String && url.isNotEmpty) url,
 ];
 
+final _dubSuffix = RegExp(r'\s*中配版?$');
+final _biliLocator = RegExp(r'BV[0-9A-Za-z]{10}|(?:ss|ep)\d+');
+// Only real tags: a title's own `<前篇>` is text to the HTML parser too.
+final _htmlTags = RegExp('</?[A-Za-z][^>]*>');
+
 /// Search rows mark the matched words in `<em>`.
-String _text(Object? value) => html.parseFragment('${value ?? ''}').text ?? '';
+String _text(Object? value) {
+  final raw = '${value ?? ''}';
+  if (!raw.contains('<') && !raw.contains('&')) return raw;
+  final stripped = raw.contains('<') ? raw.replaceAll(_htmlTags, '') : raw;
+  if (!stripped.contains('&')) return stripped;
+  return html.parseFragment(stripped).text ?? stripped;
+}
 
 /// "1:02:03" or "2:03".
 String _clock(int seconds) {

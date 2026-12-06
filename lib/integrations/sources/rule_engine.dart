@@ -7,6 +7,14 @@ import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/sources.dart';
 
+final _templateVar = RegExp(r'\{(\w+)\}');
+final _jsonPathRoot = RegExp(r'^\$\.?');
+final _jsonPathIndex = RegExp(r'\[(\d+|\*)\]');
+final _ruleWhitespace = RegExp(r'\s+');
+final _titleStemPattern = RegExp(r'^[\u3400-\u9fff]{2,}?(?=[与與和的之及、，,：:·・\s])');
+final _unicodeEscape = RegExp('%u([a-fA-F0-9]{4})');
+final _compiledRegex = <String, RegExp>{};
+
 List<Object?> array(Object? value) => value is List<Object?> ? value : [];
 
 /// Shared HTTP mechanics of declarative rules: ordered base-URL fallback,
@@ -24,7 +32,7 @@ abstract class HttpRuleEngine implements SourceEngine {
       object(config['headers']).map((key, value) => MapEntry(key, '$value'));
 
   String template(String text, Json values) => text.replaceAllMapped(
-    RegExp(r'\{(\w+)\}'),
+    _templateVar,
     (match) => Uri.encodeComponent('${values[match[1]] ?? ''}'),
   );
 
@@ -188,11 +196,15 @@ abstract class HttpRuleEngine implements SourceEngine {
   }
 
   static Object? _regex(Object? input, Json spec, String path) {
-    final matches = RegExp(
+    if (!_compiledRegex.containsKey(path) && _compiledRegex.length >= 64) {
+      _compiledRegex.remove(_compiledRegex.keys.first);
+    }
+    final pattern = _compiledRegex[path] ??= RegExp(
       path,
       dotAll: true,
       multiLine: true,
-    ).allMatches('$input');
+    );
+    final matches = pattern.allMatches('$input');
     final group = spec['group'] == null ? 1 : number(spec['group']).toInt();
     return spec['all'] == true
         ? matches.map((m) => m.group(group)).toList()
@@ -203,8 +215,8 @@ abstract class HttpRuleEngine implements SourceEngine {
     var values = <Object?>[if (input is String) jsonDecode(input) else input];
     for (final token
         in path
-            .replaceFirst(RegExp(r'^\$\.?'), '')
-            .replaceAllMapped(RegExp(r'\[(\d+|\*)\]'), (m) => '.${m[1]}')
+            .replaceFirst(_jsonPathRoot, '')
+            .replaceAllMapped(_jsonPathIndex, (m) => '.${m[1]}')
             .split('.')
             .where((e) => e.isNotEmpty)) {
       values = values
@@ -242,7 +254,7 @@ Future<List<SourceSubject>> searchWithFallbacks(
   String name,
   Future<List<SourceSubject>> Function(String) query,
 ) async {
-  final compact = name.replaceAll(RegExp(r'\s+'), '');
+  final compact = name.replaceAll(_ruleWhitespace, '');
   for (final text in {name, compact, ?titleStem(name)}) {
     final rows = await query(text);
     if (rows.isNotEmpty) return rows;
@@ -254,13 +266,11 @@ Future<List<SourceSubject>> searchWithFallbacks(
 /// 及 or punctuation: `黑猫与魔女的教室` is `黑猫和魔女的课堂` on some sites,
 /// and searching `黑猫` finds it. Null without such a lead of two or more
 /// characters.
-String? titleStem(String name) =>
-    RegExp(r'^[\u3400-\u9fff]{2,}?(?=[与與和的之及、，,：:·・\s])')
-        .firstMatch(name.trim())?[0];
+String? titleStem(String name) => _titleStemPattern.firstMatch(name.trim())?[0];
 
 String unescapeAddress(String input) {
   final unicode = input.replaceAllMapped(
-    RegExp('%u([a-fA-F0-9]{4})'),
+    _unicodeEscape,
     (m) => String.fromCharCode(int.parse(m[1]!, radix: 16)),
   );
   return Uri.decodeComponent(unicode);

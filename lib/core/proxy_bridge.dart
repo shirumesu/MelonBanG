@@ -14,6 +14,7 @@ class ProxyBridge {
 
   ServerSocket? _server;
   Future<int>? _starting;
+  final _sockets = <Socket>{};
 
   int? get port => _server?.port;
 
@@ -33,13 +34,25 @@ class ProxyBridge {
     final server = _server;
     _server = null;
     await server?.close();
+    for (final socket in _sockets.toList()) {
+      socket.destroy();
+    }
+    _sockets.clear();
   }
 
+  /// Relays each chunk as it arrives instead of holding small writes back.
+  static void _tuneSocket(Socket socket) =>
+      socket.setOption(SocketOption.tcpNoDelay, true);
+
   Future<void> _handle(Socket client) async {
+    _sockets.add(client);
     Socket? remote;
     try {
+      _tuneSocket(client);
       final reader = _SocketReader(client);
-      final headBytes = await reader.readUntil(_headerEnd, maxBytes: 64 * 1024);
+      final headBytes = await reader
+          .readUntil(_headerEnd, maxBytes: 64 * 1024)
+          .timeout(_connectTimeout);
       if (headBytes == null) {
         client.destroy();
         return;
@@ -60,55 +73,19 @@ class ProxyBridge {
         return;
       }
 
-      if (method == 'CONNECT') {
-        final (host, port) = _splitHostPort(target, 443);
-        if (host.isEmpty || port <= 0) {
-          await _replyError(client, 400, 'Bad Request');
-          return;
-        }
-        final (upstreamSocket, upstreamReader) = await _dialTunnel(
-          upstream,
-          host,
-          port,
-        );
-        remote = upstreamSocket;
-        client.add(ascii.encode('HTTP/1.1 200 Connection Established\r\n\r\n'));
-        await _pipe(client, reader, remote, upstreamReader);
-        return;
-      }
-
-      if (upstream.scheme == ProxyScheme.https) {
-        remote = await SecureSocket.connect(
-          upstream.host,
-          upstream.port,
-          timeout: _connectTimeout,
-        );
-        final forwarded = _injectProxyAuth(lines, upstream);
-        remote.add(latin1.encode(forwarded));
-        await _pipe(client, reader, remote, _SocketReader(remote));
-        return;
-      }
-
-      // Plain HTTP request over SOCKS5: connect to target host directly through
-      // SOCKS5 and rewrite absolute-form request target to origin-form.
-      final origin = _origin(target, lines);
-      if (origin == null) {
-        await _replyError(client, 400, 'Bad Request');
-        return;
-      }
-      final (upstreamSocket, upstreamReader) = await _dialSocks5(
-        upstream,
-        origin.host,
-        origin.port,
-      );
-      remote = upstreamSocket;
-      final request = _originRequest(
-        lines,
-        '$method ${origin.path} $version',
-        origin,
-      );
-      remote.add(latin1.encode(request));
-      await _pipe(client, reader, remote, upstreamReader);
+      final route = method == 'CONNECT'
+          ? await _openTunnel(client, upstream, target)
+          : await _openRequest(client, upstream, lines, (
+              method: method,
+              target: target,
+              version: version,
+            ));
+      if (route == null) return;
+      final (opened, remoteReader) = route;
+      remote = opened;
+      _sockets.add(opened);
+      _tuneSocket(opened);
+      await _pipe(client, reader, opened, remoteReader);
     } on Object catch (_) {
       try {
         await _replyError(client, 502, 'Bad Gateway');
@@ -117,11 +94,60 @@ class ProxyBridge {
       }
       client.destroy();
       remote?.destroy();
+    } finally {
+      _sockets.remove(client);
+      if (remote != null) _sockets.remove(remote);
     }
+  }
+
+  /// Opens a tunnel to the CONNECT [target] and tells the client so.
+  Future<(Socket, _SocketReader)?> _openTunnel(
+    Socket client,
+    ProxyServer upstream,
+    String target,
+  ) async {
+    final (host, port) = _splitHostPort(target, 443);
+    if (host.isEmpty || port <= 0) {
+      await _replyError(client, 400, 'Bad Request');
+      return null;
+    }
+    final route = await _dialTunnel(upstream, host, port);
+    client.add(ascii.encode('HTTP/1.1 200 Connection Established\r\n\r\n'));
+    return route;
+  }
+
+  /// Forwards a plain HTTP request: as written to an HTTPS proxy, or to the
+  /// site itself through SOCKS5 with its absolute target made origin-form.
+  Future<(Socket, _SocketReader)?> _openRequest(
+    Socket client,
+    ProxyServer upstream,
+    List<String> lines,
+    ({String method, String target, String version}) head,
+  ) async {
+    if (upstream.scheme == ProxyScheme.https) {
+      return await _dialHttpsRequest(upstream, lines);
+    }
+    final origin = _origin(head.target, lines);
+    if (origin == null) {
+      await _replyError(client, 400, 'Bad Request');
+      return null;
+    }
+    final route = await _dialSocks5(upstream, origin.host, origin.port);
+    route.$1.add(
+      latin1.encode(
+        _originRequest(
+          lines,
+          '${head.method} ${origin.path} ${head.version}',
+          origin,
+        ),
+      ),
+    );
+    return route;
   }
 
   static const _connectTimeout = Duration(seconds: 10);
   static const _headerEnd = [13, 10, 13, 10]; // \r\n\r\n
+  static final _http200 = RegExp(r'^HTTP/1\.[01] 200\b');
 
   static Future<void> _replyError(
     Socket client,
@@ -222,10 +248,28 @@ class ProxyBridge {
           .timeout(_connectTimeout);
       if (reply == null) throw const SocketException('Proxy closed connection');
       final statusLine = latin1.decode(reply).split('\r\n').first;
-      if (!RegExp(r'^HTTP/1\.[01] 200\b').hasMatch(statusLine)) {
+      if (!_http200.hasMatch(statusLine)) {
         throw SocketException('HTTPS proxy refused tunnel: $statusLine');
       }
       return (socket, reader);
+    } catch (_) {
+      socket.destroy();
+      rethrow;
+    }
+  }
+
+  static Future<(Socket, _SocketReader)> _dialHttpsRequest(
+    ProxyServer upstream,
+    List<String> lines,
+  ) async {
+    final socket = await SecureSocket.connect(
+      upstream.host,
+      upstream.port,
+      timeout: _connectTimeout,
+    );
+    try {
+      socket.add(latin1.encode(_injectProxyAuth(lines, upstream)));
+      return (socket, _SocketReader(socket));
     } catch (_) {
       socket.destroy();
       rethrow;
@@ -343,34 +387,20 @@ class ProxyBridge {
     if (clientLeft.isNotEmpty) remote.add(clientLeft);
     final remoteLeft = remoteReader.takeBuffered();
     if (remoteLeft.isNotEmpty) client.add(remoteLeft);
-    final c2rDone = Completer<void>();
-    final r2cDone = Completer<void>();
-    void abortBoth() {
-      remote.destroy();
-      client.destroy();
-      if (!c2rDone.isCompleted) c2rDone.complete();
-      if (!r2cDone.isCompleted) r2cDone.complete();
+    Future<void> forward(Stream<Uint8List> source, Socket sink) async {
+      try {
+        await sink.addStream(source);
+        await sink.close();
+      } on Object catch (_) {
+        client.destroy();
+        remote.destroy();
+      }
     }
 
-    final c2r = clientReader.stream.listen(
-      remote.add,
-      onError: (_) => abortBoth(),
-      onDone: () {
-        remote.close().ignore();
-        if (!c2rDone.isCompleted) c2rDone.complete();
-      },
-    );
-    final r2c = remoteReader.stream.listen(
-      client.add,
-      onError: (_) => abortBoth(),
-      onDone: () {
-        client.close().ignore();
-        if (!r2cDone.isCompleted) r2cDone.complete();
-      },
-    );
-    await Future.wait([c2rDone.future, r2cDone.future]);
-    await c2r.cancel();
-    await r2c.cancel();
+    await Future.wait([
+      forward(clientReader.stream, remote),
+      forward(remoteReader.stream, client),
+    ]);
     await clientReader.dispose();
     await remoteReader.dispose();
     client.destroy();
@@ -435,17 +465,21 @@ class ProxyBridge {
 typedef _Origin = ({String host, int port, String path});
 
 /// Incremental byte reader over a [Socket] that preserves unread bytes for
-/// handoff into raw stream piping.
+/// handoff into backpressure-aware raw stream piping.
 class _SocketReader {
   _SocketReader(Socket socket) {
-    _controller = StreamController<Uint8List>();
+    _controller = StreamController<Uint8List>(
+      onPause: () => _subscription.pause(),
+      onResume: () => _subscription.resume(),
+      onCancel: () => _subscription.cancel(),
+    );
     _subscription = socket.listen(
       (chunk) {
         if (_piping) {
           _controller.add(chunk);
           return;
         }
-        _buffer.addAll(chunk);
+        _buffer.add(chunk);
         _wake();
       },
       onError: (Object error, StackTrace stack) {
@@ -470,7 +504,7 @@ class _SocketReader {
 
   late final StreamSubscription<Uint8List> _subscription;
   late final StreamController<Uint8List> _controller;
-  final _buffer = <int>[];
+  final _buffer = BytesBuilder(copy: false);
   Completer<void>? _waiter;
   Object? _error;
   StackTrace? _stackTrace;
@@ -492,13 +526,21 @@ class _SocketReader {
     List<int> delimiter, {
     required int maxBytes,
   }) async {
+    var scanned = 0;
     while (true) {
-      final index = _indexOf(delimiter);
-      if (index >= 0) {
-        final end = index + delimiter.length;
-        final result = Uint8List.fromList(_buffer.sublist(0, end));
-        _buffer.removeRange(0, end);
-        return result;
+      if (_buffer.length >= delimiter.length) {
+        final bytes = _buffer.toBytes();
+        final start = scanned > delimiter.length - 1
+            ? scanned - (delimiter.length - 1)
+            : 0;
+        final index = _indexOf(bytes, delimiter, start);
+        if (index >= 0) {
+          final end = index + delimiter.length;
+          _buffer.clear();
+          if (end < bytes.length) _buffer.add(bytes.sublist(end));
+          return Uint8List.sublistView(bytes, 0, end);
+        }
+        scanned = bytes.length;
       }
       if (_buffer.length > maxBytes) {
         throw const SocketException('Proxy header too large');
@@ -519,17 +561,17 @@ class _SocketReader {
       if (_done) throw const SocketException('Unexpected EOF from proxy');
       await _waitForMore();
     }
-    final result = Uint8List.fromList(_buffer.sublist(0, count));
-    _buffer.removeRange(0, count);
-    return result;
+    final bytes = _buffer.takeBytes();
+    if (count < bytes.length) _buffer.add(bytes.sublist(count));
+    return Uint8List.sublistView(bytes, 0, count);
   }
 
-  int _indexOf(List<int> pattern) {
-    final limit = _buffer.length - pattern.length;
+  static int _indexOf(Uint8List data, List<int> pattern, int from) {
+    final limit = data.length - pattern.length;
     outer:
-    for (var i = 0; i <= limit; i++) {
+    for (var i = from; i <= limit; i++) {
       for (var j = 0; j < pattern.length; j++) {
-        if (_buffer[i + j] != pattern[j]) continue outer;
+        if (data[i + j] != pattern[j]) continue outer;
       }
       return i;
     }
@@ -538,8 +580,7 @@ class _SocketReader {
 
   Uint8List takeBuffered() {
     _piping = true;
-    final rest = Uint8List.fromList(_buffer);
-    _buffer.clear();
+    final rest = _buffer.takeBytes();
     if (_error != null) _controller.addError(_error!, _stackTrace);
     if (_done) unawaited(_controller.close());
     return rest;

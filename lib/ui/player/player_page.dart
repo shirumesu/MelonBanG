@@ -152,8 +152,9 @@ class PlayerPageState extends State<PlayerPage>
   bool boosting = false;
   static const _boostDelay = Duration(milliseconds: 300);
 
-  /// Position shown instead of the player's while dragging or seeking.
-  double? dragging;
+  /// Position shown instead of the player's while dragging or seeking; held
+  /// in a notifier so scrubbing only repaints the progress bar and clock.
+  final dragging = ValueNotifier<double?>(null);
   int seekTicket = 0;
 
   /// Where a drag on the seek bar started from.
@@ -173,8 +174,11 @@ class PlayerPageState extends State<PlayerPage>
   String shownFeedback = '';
   bool shownBoost = false;
   Timer? hideTimer;
+  DateTime? _lastRevealAt;
   Timer? feedbackTimer;
   String? overload;
+  ThemeData? _baseTheme;
+  late ThemeData _playerTheme;
 
   /// The share of the overload card's six seconds left, run down like a
   /// notice's: held while the pointer rests on it, closing it at zero.
@@ -250,7 +254,7 @@ class PlayerPageState extends State<PlayerPage>
       if (next != sessionId) {
         sessionId = next;
         danmakuHint = _danmakuHint();
-        dragging = null;
+        dragging.value = null;
         seekTicket++;
         danmakuMenu = false;
         returnTo = lastPosition = null;
@@ -277,15 +281,25 @@ class PlayerPageState extends State<PlayerPage>
     danmakuInput.dispose();
     hideTimer?.cancel();
     feedbackTimer?.cancel();
+    dragging.dispose();
     overloadLeft.dispose();
     super.dispose();
   }
 
   /// Shows the controls and starts their wait to hide again: short over the
   /// picture, longer while the pointer rests on them.
-  void reveal() {
+  void reveal({bool force = false}) {
     if (!mounted) return;
-    if (!controls) setState(() => controls = true);
+    final now = DateTime.now();
+    if (!controls) {
+      setState(() => controls = true);
+    } else if (!force &&
+        hideTimer?.isActive == true &&
+        _lastRevealAt != null &&
+        now.difference(_lastRevealAt!) < const Duration(milliseconds: 200)) {
+      return;
+    }
+    _lastRevealAt = now;
     hideTimer?.cancel();
     hideTimer = Timer(controlsHovered ? _restingHide : _idleHide, hideControls);
   }
@@ -293,7 +307,7 @@ class PlayerPageState extends State<PlayerPage>
   /// Something the controls are in use for keeps them up.
   bool get controlsHeld =>
       !playback.playing ||
-      dragging != null ||
+      dragging.value != null ||
       danmakuMenu ||
       controlsFocused ||
       controlsPopup ||
@@ -445,8 +459,8 @@ class PlayerPageState extends State<PlayerPage>
     final value = duration > 0
         ? seconds.clamp(0.0, duration)
         : math.max(0.0, seconds);
-    setState(() => dragging = value);
-    reveal();
+    dragging.value = value;
+    reveal(force: true);
     final target = Duration(milliseconds: (value * 1000).round());
     bool arrived(Duration position) =>
         (position - target).abs() < const Duration(seconds: 2);
@@ -456,12 +470,12 @@ class PlayerPageState extends State<PlayerPage>
           .firstWhere(arrived)
           .timeout(const Duration(seconds: 10), onTimeout: () => target);
     }
-    if (mounted && ticket == seekTicket) setState(() => dragging = null);
+    if (mounted && ticket == seekTicket) dragging.value = null;
   }
 
   /// Relative seeks add up while an earlier one is still in flight.
   Future<void> seekRelative(int seconds) async {
-    final from = dragging ?? player.state.position.inMilliseconds / 1000;
+    final from = dragging.value ?? player.state.position.inMilliseconds / 1000;
     showFeedback(seconds > 0 ? '快进 $seconds 秒' : '快退 ${-seconds} 秒');
     await seekTo(from + seconds);
   }
@@ -766,13 +780,20 @@ class PlayerPageState extends State<PlayerPage>
       playback.autoplayTarget != null || playback.autoplayMessage != null;
 
   @override
-  Widget build(BuildContext context) => Theme(
-    data: playerTheme(Theme.of(context)),
-    child: Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: Builder(builder: body),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final base = Theme.of(context);
+    if (!identical(base, _baseTheme)) {
+      _baseTheme = base;
+      _playerTheme = playerTheme(base);
+    }
+    return Theme(
+      data: _playerTheme,
+      child: Material(
+        color: base.colorScheme.surface,
+        child: Builder(builder: body),
+      ),
+    );
+  }
 
   Widget body(BuildContext _) {
     if (widget.preparing case final preparing?) {
@@ -852,7 +873,7 @@ class PlayerPageState extends State<PlayerPage>
               open: panelShown,
               child: SizedBox(
                 width: sidePanelWidth(constraints.maxWidth),
-                child: sidePanel(),
+                child: sidePanel(visible: panelShown),
               ),
             ),
           ],
@@ -882,7 +903,7 @@ class PlayerPageState extends State<PlayerPage>
     );
   }
 
-  Widget sidePanel() => PlayerSidePanel(
+  Widget sidePanel({required bool visible}) => PlayerSidePanel(
     playback: playback,
     community: widget.community,
     subject: widget.subject,
@@ -892,6 +913,7 @@ class PlayerPageState extends State<PlayerPage>
     onForgetSource: widget.onForgetSource,
     downloads: widget.downloads.snapshot,
     tab: panelTab,
+    visible: visible,
     onTab: (tab) => setState(() => panelTab = tab),
     onEpisode: widget.onEpisode,
     onFindResources: findResources,
@@ -921,7 +943,7 @@ class PlayerPageState extends State<PlayerPage>
   /// takes the pointer off them too, which must not bring them back.
   void hoverControls({required bool hovered}) {
     controlsHovered = hovered;
-    if (controls) reveal();
+    if (controls) reveal(force: true);
   }
 
   Widget video(BuildContext _, {required bool panel}) => LayoutBuilder(
@@ -1031,7 +1053,10 @@ class PlayerPageState extends State<PlayerPage>
   }
 
   void jumpTo(double seconds) {
-    noteJump(dragging ?? player.state.position.inMilliseconds / 1000, seconds);
+    noteJump(
+      dragging.value ?? player.state.position.inMilliseconds / 1000,
+      seconds,
+    );
     focus.requestFocus();
     showFeedback('跳到 ${formatTime(seconds)}');
     unawaited(seekTo(seconds));
@@ -1060,7 +1085,7 @@ class PlayerPageState extends State<PlayerPage>
   void jumpBack() {
     final back = returnTo;
     if (back == null) return;
-    final from = dragging ?? player.state.position.inMilliseconds / 1000;
+    final from = dragging.value ?? player.state.position.inMilliseconds / 1000;
     if ((back - from).abs() < _jumpReach) {
       setState(() => returnTo = null);
     } else {
@@ -1096,7 +1121,7 @@ class PlayerPageState extends State<PlayerPage>
     onDoubleTap: widget.mini
         ? () => unawaited(widget.onMiniChanged(false))
         : fullscreen,
-    child: PlayerVideoView(playback: playback),
+    child: RepaintBoundary(child: PlayerVideoView(playback: playback)),
   );
 
   void tapVideo() {
@@ -1192,7 +1217,7 @@ class PlayerPageState extends State<PlayerPage>
                   controlsFocused = value;
                   reveal();
                 },
-                child: playerControls(constraints),
+                child: RepaintBoundary(child: playerControls(constraints)),
               ),
             ),
           ),
@@ -1203,6 +1228,7 @@ class PlayerPageState extends State<PlayerPage>
 
   Widget playerControls(BoxConstraints constraints) => PlayerControls(
     playback: playback,
+    controlsVisible: controlsShown,
     fullScreen: widget.fullScreen,
     windowFullScreen: widget.windowFullScreen,
     danmakuMenuOpen: danmakuMenu,
@@ -1214,11 +1240,11 @@ class PlayerPageState extends State<PlayerPage>
     onDragStart: (value) {
       playback.cancelAutoplay();
       seekTicket++;
-      seekFrom = dragging ?? player.state.position.inMilliseconds / 1000;
-      setState(() => dragging = value);
+      seekFrom = dragging.value ?? player.state.position.inMilliseconds / 1000;
+      dragging.value = value;
       hideTimer?.cancel();
     },
-    onDragChanged: (value) => setState(() => dragging = value),
+    onDragChanged: (value) => dragging.value = value,
     onDragEnd: (value) {
       if (seekFrom case final from?) noteJump(from, value);
       seekFrom = null;
@@ -1355,10 +1381,9 @@ class PlayerPageState extends State<PlayerPage>
           // The small window has no room for them.
           if (!widget.mini)
             NoticeStack(notices: NoticesScope.of(context), glass: true),
-          if (playback.openingEnding case final marks?)
+          if (playback.openingEnding != null)
             SkipPrompt(
               playback: playback,
-              marks: marks,
               failed: failed,
               controlsShown: controlsShown,
               onSkip: (label, target) {
@@ -1449,11 +1474,14 @@ class _FoldOut extends StatelessWidget {
                 : MotionCurves.standard.transform(t);
             return Offstage(
               offstage: factor == 0,
-              child: ClipRect(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: factor,
-                  child: child,
+              child: TickerMode(
+                enabled: factor > 0,
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: factor,
+                    child: child,
+                  ),
                 ),
               ),
             );

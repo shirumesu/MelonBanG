@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/help_hint.dart';
+import '../core/page_widgets.dart';
 import '../core/theme.dart';
 
 /// One searchable entry of a settings group: usually a [SettingRow].
@@ -50,11 +51,9 @@ class SettingsSection {
   List<SettingsGroup> get groups => _build?.call() ?? _groups!;
 }
 
-/// Rebuilds [builder] when [listenable] changes.
-Widget watch(Listenable listenable, WidgetBuilder builder) => ListenableBuilder(
-  listenable: listenable,
-  builder: (context, _) => builder(context),
-);
+/// Rebuilds [builder] when [listenable] changes while the page is shown.
+Widget watch(Listenable listenable, WidgetBuilder builder) =>
+    ShownListenableBuilder(listenable: listenable, builder: builder);
 
 /// The search text, for rows to mark where it matches their labels.
 class SettingsSearchQuery extends InheritedWidget {

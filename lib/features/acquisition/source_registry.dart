@@ -64,7 +64,19 @@ class SourceRegistry extends ChangeNotifier {
   final _engines = <String, SourceEngine>{};
   final _reads = <String, _SourceRead>{};
   final _cache = <String, ({DateTime expires, List<Object> rows})>{};
-  late SourceSnapshot snapshot = rules.bundled;
+  final _resolutionCache =
+      <String, ({DateTime expires, ({int width, int height})? size})>{};
+  late SourceSnapshot _snapshot = rules.bundled;
+  late Map<String, SourceInstance> _instancesById = _indexInstances(_snapshot);
+  SourceSnapshot get snapshot => _snapshot;
+  set snapshot(SourceSnapshot value) {
+    _snapshot = value;
+    _instancesById = _indexInstances(value);
+  }
+
+  static Map<String, SourceInstance> _indexInstances(SourceSnapshot value) => {
+    for (final instance in value.instances) instance.id: instance,
+  };
   String ruleOrigin = '安装包内置';
   String? updateIssue;
   bool _closed = false;
@@ -74,7 +86,7 @@ class SourceRegistry extends ChangeNotifier {
   List<SourceInstance> instancesOf(SourceKind kind) =>
       instances.where((instance) => instance.kind == kind).toList();
   SourceInstance instance(String id) =>
-      instances.where((instance) => instance.id == id).firstOrNull ??
+      _instancesById[id] ??
       // A saved entry can name a source a rule update removed.
       (throw StateError('这个来源已下线'));
   String get version => snapshot.version;
@@ -90,8 +102,7 @@ class SourceRegistry extends ChangeNotifier {
         switch (e.value) {
           SourceHealth.verification => true,
           SourceHealth.error =>
-            instances.where((i) => i.id == e.key).firstOrNull?.kind !=
-                    SourceKind.torrent ||
+            _instancesById[e.key]?.kind != SourceKind.torrent ||
                 (_failedInARow[e.key] ?? 0) >= 2,
           _ => false,
         },
@@ -111,7 +122,7 @@ class SourceRegistry extends ChangeNotifier {
       instancesOf(kind).where(usable).toList();
 
   SourceHealth status(String id) {
-    final rule = instances.where((e) => e.id == id).firstOrNull;
+    final rule = _instancesById[id];
     if (!isEnabled(id) || rule?.disabled == true) return SourceHealth.disabled;
     if (rule != null && !rule.supported) return SourceHealth.update;
     return health[id] ?? SourceHealth.enabled;
@@ -365,7 +376,17 @@ class SourceRegistry extends ChangeNotifier {
     StreamRef ref, {
     RequestCancellation? cancel,
   }) async {
+    cancel?.throwIfCancelled();
     final id = ref.sourceId;
+    final key =
+        '$version:res:$id:${ref.data['subjectId'] ?? ''}:'
+        '${ref.data['line'] ?? ''}:${ref.data['episodeLabel'] ?? ''}:'
+        '${ref.data['cid'] ?? ''}:${ref.data['url'] ?? ''}';
+    final cached = _resolutionCache.remove(key);
+    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+      _resolutionCache[key] = cached;
+      return cached.size;
+    }
     try {
       final stream = await online(id).resolve(ref, cancel: cancel);
       final size = stream.format == StreamFormat.hls
@@ -377,6 +398,13 @@ class SourceRegistry extends ChangeNotifier {
             )
           : null;
       succeeded(id);
+      _resolutionCache[key] = (
+        expires: DateTime.now().add(const Duration(minutes: 10)),
+        size: size,
+      );
+      while (_resolutionCache.length > 128) {
+        _resolutionCache.remove(_resolutionCache.keys.first);
+      }
       return size;
     } catch (error) {
       cancel?.throwIfCancelled();
@@ -404,7 +432,9 @@ class SourceRegistry extends ChangeNotifier {
       final created = _SourceRead();
       read = created;
       _reads[key] = created;
-      created.value = load(created.cancel)
+      // A load that throws before its first await fails this read alone,
+      // not every later one under the same key.
+      created.value = Future.sync(() => load(created.cancel))
           .then((rows) {
             created.cancel.throwIfCancelled();
             _cache[key] = (
@@ -449,12 +479,14 @@ class SourceRegistry extends ChangeNotifier {
     bool matches(String key) =>
         source == null ||
         key.startsWith('$version:search:$source:') ||
-        key.startsWith('$version:episodes:$source:');
+        key.startsWith('$version:episodes:$source:') ||
+        key.startsWith('$version:res:$source:');
     for (final MapEntry(:key, value: read) in _reads.entries) {
       if (matches(key)) read.cancel.cancel();
     }
     _reads.removeWhere((key, _) => matches(key));
     _cache.removeWhere((key, _) => matches(key));
+    _resolutionCache.removeWhere((key, _) => matches(key));
   }
 
   @override

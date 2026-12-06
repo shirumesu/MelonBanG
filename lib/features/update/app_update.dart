@@ -158,8 +158,19 @@ class AppUpdate extends ChangeNotifier {
       // Cleared below.
     }
     try {
-      // Left by a finished swap, an interrupted download or an older update.
+      // Left by a finished swap, an interrupted download or an older update;
+      // cleared before a check can start downloading into it again.
       if (_pending.existsSync()) await _pending.delete(recursive: true);
+    } on FileSystemException {
+      // A file held open, such as by an antivirus scan; the next start
+      // tries again, and a new download replaces the folder.
+    }
+    // Listing %TEMP% can take long; startup does not wait for it.
+    unawaited(_sweepUpdaterCopies());
+  }
+
+  Future<void> _sweepUpdaterCopies() async {
+    try {
       await for (final entry in Directory.systemTemp.list()) {
         if (entry is Directory &&
             p.basename(entry.path).startsWith('melonbang-updater-')) {
@@ -171,8 +182,7 @@ class AppUpdate extends ChangeNotifier {
         }
       }
     } on FileSystemException {
-      // A file held open, such as by an antivirus scan; the next start
-      // tries again, and a new download replaces the folder.
+      // %TEMP% could not be listed this time; the next start sweeps again.
     }
   }
 

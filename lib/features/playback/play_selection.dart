@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import '../../core/error_message.dart';
@@ -117,6 +118,12 @@ class PlaySelectionRepository {
   /// has what it wants: long enough for most sites to answer, short of
   /// feeling stuck.
   static const settleGrace = Duration(seconds: 4);
+
+  /// The grace once the remembered or continuing online line answers and
+  /// has not failed before: a line names one source, which nothing slower
+  /// outranks. Releases share their keys across versions and sites, so they
+  /// keep the full grace.
+  static const preferredSettleGrace = Duration(milliseconds: 300);
 
   /// What automatic playback opens for [episode] without a cache, by the
   /// subject's remembered source family, else the [order]: online first
@@ -284,12 +291,12 @@ PlayCandidate _releaseCandidate(
   ReleaseCandidate candidate,
   int order, {
   PlayKind kind = PlayKind.bt,
+  ResourceTitleInfo? described,
 }) {
   final release = candidate.release;
-  final info = describeResource(
-    release.title,
-    releaseGroups: release.releaseGroups,
-  );
+  final info =
+      described ??
+      describeResource(release.title, releaseGroups: release.releaseGroups);
   final cloud = kind == PlayKind.pikpak;
   return PlayCandidate(
     kind: kind,
@@ -389,17 +396,44 @@ class _CandidateRun {
 
   void add(Iterable<PlayCandidate> values) {
     if (searches.isCancelled) return;
+    final continuityKey = search.useContinuity
+        ? repository.continuity[subjectId]
+        : null;
+    var hasQualifying = false;
+    var hasPreferredLine = false;
+    final settleOn = search.settleOn;
     for (final candidate in values) {
       candidate.health = -(repository._failures[candidate.id] ?? 0);
       found[candidate.id] = candidate;
+      if (settleOn != null && settleOn(candidate)) {
+        hasQualifying = true;
+        hasPreferredLine |= _preferredLine(candidate, continuityKey);
+      }
     }
-    final settleOn = search.settleOn;
-    if (settleOn != null && grace == null && values.any(settleOn)) {
-      grace = Timer(PlaySelectionRepository.settleGrace, () {
-        if (!settled.isCompleted) settled.complete();
-      });
+    if (hasPreferredLine && !_settlingFast) {
+      _settlingFast = true;
+      _settleAfter(PlaySelectionRepository.preferredSettleGrace);
+    } else if (hasQualifying && grace == null) {
+      _settleAfter(PlaySelectionRepository.settleGrace);
     }
     onUpdate?.call(ranked);
+  }
+
+  bool _settlingFast = false;
+
+  /// The remembered or continuing online line, answering and not failed
+  /// before.
+  bool _preferredLine(PlayCandidate candidate, String? continuityKey) =>
+      candidate.kind == PlayKind.online &&
+      candidate.health == 0 &&
+      (preferred?.affinity(candidate) == 2 ||
+          (continuityKey != null && candidate.continuityKey == continuityKey));
+
+  void _settleAfter(Duration wait) {
+    grace?.cancel();
+    grace = Timer(wait, () {
+      if (!settled.isCompleted) settled.complete();
+    });
   }
 
   Future<List<PlayCandidate>> run(RequestCancellation? cancel) async {
@@ -524,46 +558,54 @@ class _CandidateRun {
       (!media.incomplete && !File(media.file.path).existsSync());
 
   // For one episode, releases stating other episodes are left out.
-  bool _holds(ReleaseCandidate candidate) {
+  bool _holdsInfo(ResourceTitleInfo info) {
     final episode = this.episode;
-    return episode == null ||
-        releaseMayHold(
-          subject,
-          episode,
-          describeResource(candidate.release.title),
-        );
+    return episode == null || releaseMayHold(subject, episode, info);
   }
 
   void _addReleases(ReleaseSearchResult result) {
     if (searches.isCancelled) return;
     final onProgress = this.onProgress;
     if (onProgress != null) result.sources.forEach(onProgress);
-    add([
-      for (final (index, candidate) in result.candidates.indexed)
-        if (_holds(candidate)) ...[
-          _releaseCandidate(candidate, index),
-          if (cloud.held.contains(torrentIdentity(candidate.release.locator)))
-            _releaseCandidate(candidate, index, kind: PlayKind.pikpak),
-        ],
-    ]);
-    if (!searchCloud) return;
+    final batch = <PlayCandidate>[];
     for (final (index, candidate) in result.candidates.indexed) {
-      final hash = torrentIdentity(candidate.release.locator);
-      if (_holds(candidate) &&
-          _infoHash.hasMatch(hash) &&
-          cloud.checked.add(hash)) {
+      final release = candidate.release;
+      final info = describeResource(
+        release.title,
+        releaseGroups: release.releaseGroups,
+      );
+      if (!_holdsInfo(info)) continue;
+      final hash = torrentIdentity(release.locator);
+      batch.add(_releaseCandidate(candidate, index, described: info));
+      if (cloud.held.contains(hash)) {
+        batch.add(
+          _releaseCandidate(
+            candidate,
+            index,
+            kind: PlayKind.pikpak,
+            described: info,
+          ),
+        );
+      }
+      if (searchCloud && _infoHash.hasMatch(hash) && cloud.checked.add(hash)) {
         cloud.checks.add(
           cloud.check(
             hash,
             searches,
             onHeld: () => add([
-              _releaseCandidate(candidate, index, kind: PlayKind.pikpak),
+              _releaseCandidate(
+                candidate,
+                index,
+                kind: PlayKind.pikpak,
+                described: info,
+              ),
             ]),
           ),
         );
       }
     }
-    cloud.report();
+    if (batch.isNotEmpty) add(batch);
+    if (searchCloud) cloud.report();
   }
 }
 
@@ -583,7 +625,7 @@ class _CloudLookups {
   var _failed = 0;
   var _slots = 8;
   String? _issue;
-  final _turns = <Completer<void>>[];
+  final _turns = Queue<Completer<void>>();
 
   void report() => onProgress?.call(
     SourceProgress(
@@ -627,12 +669,12 @@ class _CloudLookups {
       _issue = errorMessage(error);
     } finally {
       if (_turns.isNotEmpty) {
-        _turns.removeAt(0).complete();
+        _turns.removeFirst().complete();
       } else {
         _slots++;
       }
       _done++;
-      report();
+      if (_done == checked.length || _done % 4 == 0) report();
     }
   }
 }

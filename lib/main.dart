@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -17,6 +17,11 @@ import 'core/service_configuration.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Cap decoded image memory so long browsing sessions stay compact while
+  // keeping ~300 resized covers warm.
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 300
+    ..maximumSizeBytes = 96 << 20;
   configureDebugDiagnostics();
   if (kReleaseMode) {
     // Every failure the user should know of is shown where it happens; one
@@ -43,12 +48,15 @@ Future<void> main(List<String> arguments) async {
     await const MethodChannel('com.alexmercerind/media_kit_video')
         .invokeMethod<void>('VideoOutputManager.Reset');
   }
-  final settings = openSettings(await SharedPreferences.getInstance());
-  // Before any HTTP client is created: each one asks the proxy per request.
-  final proxy = NetworkProxy(settings);
-  await proxy.initialize();
-  final configuration = await ServiceConfiguration.load();
-  MediaKit.ensureInitialized(libmpv: Platform.isLinux ? _linkedLibmpv() : null);
+  final (prefs, configuration) = await (
+    SharedPreferences.getInstance(),
+    ServiceConfiguration.load(),
+  ).wait;
+  final settings = openSettings(prefs);
+  // Install HTTP overrides synchronously before any client exists; probe local
+  // proxies concurrently with app startup rather than stalling the first frame.
+  final proxy = NetworkProxy(settings)..install();
+  unawaited(proxy.initialize());
   // Taken now, while it is the app's only window: a later lookup can find the
   // menu bar icon's window instead.
   final window = WindowManager.instance.getCurrent()!
@@ -57,13 +65,18 @@ Future<void> main(List<String> arguments) async {
     ..isWindowControlButtonsVisible = true
     ..title = 'MelonBanG'
     ..backgroundColor = const Color(0xfff4f5f7).toNative()
-    ..minimumSize = const Size(960, 640).toNative()
-    ..setSize(const Size(1360, 860).toNative(), false)
-    ..center();
+    ..minimumSize = const Size(960, 640).toNative();
+  if (!Platform.isWindows) {
+    window
+      ..setSize(const Size(1360, 860).toNative(), false)
+      ..center();
+  }
   // Started at sign-in, the window waits until the app knows whether it has
-  // subscriptions to keep in the background.
+  // subscriptions to keep in the background. On Windows, the runner reveals
+  // the window on the first rendered frame (SetNextFrameCallback), avoiding a
+  // blank flash before runApp().
   final atLogin = arguments.contains(LaunchAtLogin.argument);
-  if (!atLogin) {
+  if (!atLogin && !Platform.isWindows) {
     window
       ..show()
       ..focus();
@@ -80,15 +93,4 @@ Future<void> main(List<String> arguments) async {
       settings: settings,
     ),
   );
-}
-
-/// The libmpv the video plugin links, already loaded. media_kit would
-/// otherwise open `libmpv.so`, which can be the system's copy beside the
-/// AppImage's, and mpv aborts when handles cross the two.
-String? _linkedLibmpv() {
-  final library = RegExp(r'\s(/\S*/libmpv\.so[.\d]*)$');
-  for (final line in File('/proc/self/maps').readAsLinesSync()) {
-    if (library.firstMatch(line) case final match?) return match[1];
-  }
-  return null;
 }

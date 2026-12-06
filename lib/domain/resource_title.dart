@@ -213,6 +213,50 @@ const _platforms = [
   'YouTube',
 ];
 final RegExp _platform = _token(_platforms.map(RegExp.escape).join('|'));
+final Map<String, String> _platformByLower = {
+  for (final name in _platforms) name.toLowerCase(): name,
+};
+final RegExp _bahaToken = _token('Baha');
+final RegExp _bilingualPair = RegExp('中日|日中');
+final RegExp _quality720 = _token(r'720p|1280\s*[x×*]\s*720');
+final RegExp _quality1080 = _token(r'1080p|1920\s*[x×*]\s*1080');
+final RegExp _quality4k = _token(
+  r'(?:AI)?(?:2160p|4k)|(?:3840|4096)\s*[x×*]\s*2160',
+);
+final RegExp _aiUpscale = _token('AI(?:2160p|4k)');
+final List<(String, RegExp)> _codecPatterns = [
+  ('HEVC', _token('HEVC|x265|H[ ._-]?265')),
+  ('AVC', _token('AVC|x264|H[ ._-]?264')),
+  ('AV1', _token('AV1')),
+  ('10bit', _token('10[- ]?bit|yuv420p10')),
+  ('8bit', _token('8[- ]?bit|yuv420p8')),
+];
+final List<(String, RegExp)> _fallbackSubtitleTokens = [
+  for (final language in const ['CHS', 'CHT', 'GB', 'BIG5', 'VOSTFR'])
+    (language, _token(language)),
+];
+final _creditAmpersand = RegExp('[&＆]');
+final _creditSeparator = RegExp(r'\s*[&＆]\s*');
+final RegExp _specialToken = _token(r'SP(?:v\d+)?');
+final _seasonEpisodePattern = RegExp(
+  r'\bS(\d{1,2})E(\d{1,3})\b',
+  caseSensitive: false,
+);
+final _longSingleEpisode = RegExp(r'[\[【〖]\s*第(\d{4})[话集]');
+final RegExp _movieToken = _token('MOVIE');
+final _creditMarker = RegExp(
+  '字幕组|字幕組|汉化组|漢化組|工作室|Raws|Studio',
+  caseSensitive: false,
+);
+final _episodeBlockPattern = RegExp(
+  r'^(?:第?\d{1,3}(?:\s*[-–~～]\s*\d{1,3})?(?:话|集)?(?:\s*\+\s*SP[x×]?\d+)?|20\d{2})$',
+  caseSensitive: false,
+);
+final _parenSource = RegExp(r'\((?:BD|WEB)\s[^)]*\)', caseSensitive: false);
+final _trailingTech = RegExp(
+  r'\s+(?:10[- ]?bit|8[- ]?bit|1080p|720p|2160p|4k|HEVC|AVC|AV1|BDRip|BD|WebRip|x26[45]|AAC|FLAC|OPUS|\d\.\d)(?:\s+(?:10[- ]?bit|8[- ]?bit|1080p|720p|2160p|4k|HEVC|AVC|AV1|BDRip|BD|WebRip|x26[45]|AAC|FLAC|OPUS|\d\.\d))*\s*$',
+  caseSensitive: false,
+);
 
 final _brackets = RegExp(r'\[([^\]]+)\]|【([^】]+)】|〖([^〗]+)〗');
 final _sourceQuality = RegExp(
@@ -241,7 +285,9 @@ ResourceTitleInfo describeResource(
 }
 
 String _describedKey(String original, Iterable<String> releaseGroups) =>
-    [original, ...releaseGroups].join('\u0000');
+    releaseGroups.isEmpty
+    ? original
+    : [original, ...releaseGroups].join('\u0000');
 
 /// Parsed titles of [releases], worked out where they were parsed, off the
 /// UI isolate, for that isolate to [keepDescribed].
@@ -282,7 +328,7 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
   final subtitleLabels = noChinese ? ['无中文字幕'] : _subtitleLabels(normalized);
   // Bahamut streams carry burned-in traditional subtitles, which rips of
   // them seldom state in full.
-  if (!noChinese && _token('Baha').hasMatch(normalized)) {
+  if (!noChinese && _bahaToken.hasMatch(normalized)) {
     _assumeBahaSubtitles(languages, subtitleForms, subtitleLabels);
   }
   final labels = [
@@ -317,7 +363,7 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
         !noChinese &&
         languages.contains('日文') &&
         (languages.any(resourceLanguages.contains) ||
-            RegExp('中日|日中').hasMatch(normalized)),
+            _bilingualPair.hasMatch(normalized)),
     noChinese: noChinese,
     labels: labels.toSet().toList(),
     warnings: [
@@ -343,11 +389,9 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
 }
 
 Set<String> _qualities(String outputText) => {
-  if (_token(r'720p|1280\s*[x×*]\s*720').hasMatch(outputText)) '720p',
-  if (_token(r'1080p|1920\s*[x×*]\s*1080').hasMatch(outputText)) '1080p',
-  if (_token(r'(?:AI)?(?:2160p|4k)|(?:3840|4096)\s*[x×*]\s*2160')
-      .hasMatch(outputText))
-    '4K',
+  if (_quality720.hasMatch(outputText)) '720p',
+  if (_quality1080.hasMatch(outputText)) '1080p',
+  if (_quality4k.hasMatch(outputText)) '4K',
 };
 
 Set<String> _languages(String normalized, {required bool noChinese}) => {
@@ -363,7 +407,7 @@ List<String> _qualityLabels(
 ) => [
   ...qualities,
   // Upscaled rips: `[CR WebRip AI2160p]` beside the group's own 1080p.
-  if (_token('AI(?:2160p|4k)').hasMatch(outputText)) 'AI 超分',
+  if (_aiUpscale.hasMatch(outputText)) 'AI 超分',
   if (_sourceQuality.firstMatch(normalized) case final source?)
     '${source.group(0)}（片源）',
 ];
@@ -379,26 +423,25 @@ String? _formatLabel(String normalized) =>
     };
 
 List<String> _codecLabels(String normalized) => [
-  for (final codec in [
-    ('HEVC', 'HEVC|x265|H[ ._-]?265'),
-    ('AVC', 'AVC|x264|H[ ._-]?264'),
-    ('AV1', 'AV1'),
-    ('10bit', '10[- ]?bit|yuv420p10'),
-    ('8bit', '8[- ]?bit|yuv420p8'),
-  ])
-    if (_token(codec.$2).hasMatch(normalized)) codec.$1,
+  for (final (label, pattern) in _codecPatterns)
+    if (pattern.hasMatch(normalized)) label,
 ];
 
 final _subtitleWording = RegExp(
   '(?:内封)?(?:简繁日|简繁|简日|繁日|简体中文|繁体中文|简体|繁体|简中|繁中|粤日)(?:中文)?(?:双语|多语)?(?:内封|内嵌|外挂)?(?:字幕)?',
 );
 
-List<String> _subtitleLabels(String normalized) => [
-  ..._subtitleWording.allMatches(normalized).map((m) => m.group(0)!),
-  if (!_subtitleWording.hasMatch(normalized))
-    for (final language in ['CHS', 'CHT', 'GB', 'BIG5', 'VOSTFR'])
-      if (_token(language).hasMatch(normalized)) language,
-];
+List<String> _subtitleLabels(String normalized) {
+  final matches = [
+    for (final match in _subtitleWording.allMatches(normalized))
+      match.group(0)!,
+  ];
+  if (matches.isNotEmpty) return matches;
+  return [
+    for (final (language, pattern) in _fallbackSubtitleTokens)
+      if (pattern.hasMatch(normalized)) language,
+  ];
+}
 
 void _assumeBahaSubtitles(
   Set<String> languages,
@@ -436,8 +479,8 @@ String? _creditPrefix(String title, RegExpMatch? first) =>
 List<String> _titleCredits(String? prefix) =>
     prefix != null &&
         !_technical.hasMatch(simplifiedChinese(prefix)) &&
-        RegExp('[&＆]').hasMatch(prefix)
-    ? prefix.split(RegExp(r'\s*[&＆]\s*')).where((e) => e.isNotEmpty).toList()
+        _creditAmpersand.hasMatch(prefix)
+    ? prefix.split(_creditSeparator).where((e) => e.isNotEmpty).toList()
     : <String>[];
 
 class _Episode {
@@ -480,7 +523,7 @@ _Episode _episodeOf(String normalized, int? firstStart) {
       ranged: true,
     );
   }
-  if (_token(r'SP(?:v\d+)?').firstMatch(normalized) case final special?) {
+  if (_specialToken.firstMatch(normalized) case final special?) {
     return _Episode(label: '特别篇 ${special.group(0)}');
   }
   return _singleEpisode(normalized, firstStart);
@@ -494,10 +537,7 @@ final _singleEpisodePattern = RegExp(
 );
 
 _Episode _singleEpisode(String normalized, int? firstStart) {
-  final seasonEpisode = RegExp(
-    r'\bS(\d{1,2})E(\d{1,3})\b',
-    caseSensitive: false,
-  ).firstMatch(normalized);
+  final seasonEpisode = _seasonEpisodePattern.firstMatch(normalized);
   if (seasonEpisode != null) {
     return _Episode(
       label: 'S${seasonEpisode.group(1)} 第 ${seasonEpisode.group(2)} 话',
@@ -517,7 +557,7 @@ _Episode _singleEpisode(String normalized, int? firstStart) {
       absolute: across == null ? null : double.parse(across),
     );
   }
-  final long = RegExp(r'[\[【〖]\s*第(\d{4})[话集]')
+  final long = _longSingleEpisode
       .allMatches(normalized)
       .where((match) => match.start != firstStart)
       .firstOrNull;
@@ -527,7 +567,7 @@ _Episode _singleEpisode(String normalized, int? firstStart) {
       number: double.parse(long.group(1)!),
     );
   }
-  if (_token('MOVIE').hasMatch(normalized) || normalized.contains('剧场版')) {
+  if (_movieToken.hasMatch(normalized) || normalized.contains('剧场版')) {
     return const _Episode(label: '剧场版');
   }
   return const _Episode();
@@ -546,32 +586,17 @@ String _displayTitle(
         match.start == firstStart &&
         (titleCredits.isNotEmpty ||
             sourceGroups.contains(text) ||
-            RegExp(
-              '字幕组|字幕組|汉化组|漢化組|工作室|Raws|Studio',
-              caseSensitive: false,
-            ).hasMatch(text));
+            _creditMarker.hasMatch(text));
     final episodeBlock =
         match.start != firstStart &&
-        RegExp(
-          r'^(?:第?\d{1,3}(?:\s*[-–~～]\s*\d{1,3})?(?:话|集)?(?:\s*\+\s*SP[x×]?\d+)?|20\d{2})$',
-          caseSensitive: false,
-        ).hasMatch(normalizedBlock);
+        _episodeBlockPattern.hasMatch(normalizedBlock);
     return credit || episodeBlock || _technical.hasMatch(normalizedBlock)
         ? ' '
         : ' $text ';
   });
-  display = display.replaceAll(
-    RegExp(r'\((?:BD|WEB)\s[^)]*\)', caseSensitive: false),
-    ' ',
-  );
-  display = display.replaceAll(
-    RegExp(
-      r'\s+(?:10[- ]?bit|8[- ]?bit|1080p|720p|2160p|4k|HEVC|AVC|AV1|BDRip|BD|WebRip|x26[45]|AAC|FLAC|OPUS|\d\.\d)(?:\s+(?:10[- ]?bit|8[- ]?bit|1080p|720p|2160p|4k|HEVC|AVC|AV1|BDRip|BD|WebRip|x26[45]|AAC|FLAC|OPUS|\d\.\d))*\s*$',
-      caseSensitive: false,
-    ),
-    '',
-  );
-  display = display.replaceAll(RegExp(r'\s+'), ' ').trim();
+  display = display.replaceAll(_parenSource, ' ');
+  display = display.replaceAll(_trailingTech, '');
+  display = display.replaceAll(_spaces, ' ').trim();
   return display.isEmpty ? title : display;
 }
 
@@ -584,9 +609,7 @@ String? _series(String? releaser, int? season, _Episode episode) =>
 
 List<String> _platformsOf(String normalized) => {
   for (final match in _platform.allMatches(normalized))
-    _platforms.firstWhere(
-      (name) => name.toLowerCase() == match.group(0)!.toLowerCase(),
-    ),
+    _platformByLower[match.group(0)!.toLowerCase()]!,
 }.toList()..sort();
 
 /// What a title leaves unstated of the selections: each non-empty selection

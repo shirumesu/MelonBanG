@@ -75,7 +75,7 @@ class AccountRepository implements Account {
       if (saved != null) {
         _bundle = object(jsonDecode(saved));
         await _rememberProfile();
-      } else {
+      } else if (_profile != null) {
         _profile = null;
         await store.remove('account', 'profile');
       }
@@ -87,11 +87,18 @@ class AccountRepository implements Account {
   Future<void> _rememberProfile() async {
     final user = object(_bundle!['user']);
     // Only public identity belongs in SQLite; tokens stay in native storage.
-    _profile = {
+    final next = {
       for (final key in ['userId', 'username', 'nickname', 'avatarUrl'])
         if (user.containsKey(key)) key: user[key],
     };
-    await store.put('account', 'profile', _profile!);
+    final previous = _profile;
+    _profile = next;
+    if (previous != null &&
+        previous.length == next.length &&
+        next.entries.every((e) => previous[e.key] == e.value)) {
+      return;
+    }
+    await store.put('account', 'profile', next);
   }
 
   Json _oauthConfiguration() {

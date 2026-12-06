@@ -41,6 +41,7 @@ class PlayerSidePanel extends StatefulWidget {
     required this.onOpenSubject,
     required this.onError,
     required this.onForgetSource,
+    this.visible = true,
     this.remembered,
   });
   final Playback playback;
@@ -56,6 +57,7 @@ class PlayerSidePanel extends StatefulWidget {
   final VoidCallback onForgetSource;
   final ValueListenable<TransferSnapshot> downloads;
   final PlayerPanelTab tab;
+  final bool visible;
   final ValueChanged<PlayerPanelTab> onTab;
   final ValueChanged<Episode> onEpisode;
   final ValueChanged<Episode?> onFindResources;
@@ -140,11 +142,12 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
   }
 
   Widget _pane(PlayerPanelTab tab, Episode? episode) => switch (tab) {
-    // Only this pane follows download progress.
-    PlayerPanelTab.episodes => ValueListenableBuilder<TransferSnapshot>(
+    // Only this pane follows download progress, and pauses while folded.
+    PlayerPanelTab.episodes => _VisibleValueBuilder<TransferSnapshot>(
       key: ValueKey('episodes:${widget.session?.subjectId}'),
-      valueListenable: widget.downloads,
-      builder: (context, downloads, _) => PlayerEpisodesPane(
+      listenable: widget.downloads,
+      active: widget.visible,
+      builder: (context, downloads) => PlayerEpisodesPane(
         subject: widget.subject,
         session: widget.session,
         source: widget.source,
@@ -251,3 +254,54 @@ class _DetailButton extends StatelessWidget {
 /// Room the panel takes beside the video.
 double sidePanelWidth(double contentWidth) =>
     math.min(contentWidth < 900 ? 296.0 : 336.0, contentWidth * .45);
+
+/// Subscribes to [listenable] only while [active], preserving child state
+/// without rebuilding offstage while the panel is folded.
+class _VisibleValueBuilder<T> extends StatefulWidget {
+  const _VisibleValueBuilder({
+    super.key,
+    required this.listenable,
+    required this.active,
+    required this.builder,
+  });
+  final ValueListenable<T> listenable;
+  final bool active;
+  final Widget Function(BuildContext context, T value) builder;
+
+  @override
+  State<_VisibleValueBuilder<T>> createState() =>
+      _VisibleValueBuilderState<T>();
+}
+
+class _VisibleValueBuilderState<T> extends State<_VisibleValueBuilder<T>> {
+  late T _value;
+
+  @override
+  void initState() {
+    super.initState();
+    _value = widget.listenable.value;
+    if (widget.active) widget.listenable.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(_VisibleValueBuilder<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.listenable != widget.listenable ||
+        oldWidget.active != widget.active) {
+      if (oldWidget.active) oldWidget.listenable.removeListener(_changed);
+      _value = widget.listenable.value;
+      if (widget.active) widget.listenable.addListener(_changed);
+    }
+  }
+
+  void _changed() => setState(() => _value = widget.listenable.value);
+
+  @override
+  void dispose() {
+    if (widget.active) widget.listenable.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _value);
+}

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/catalog.dart';
@@ -13,9 +15,17 @@ class BangumiPrivateClient implements SubjectCommunitySource {
   @override
   AccountProfile? get profile => account.profile;
   static const _fresh = Duration(minutes: 5);
+  static const _maxCache = 64;
+  static final _yearPattern = RegExp(r'\b(19|20)\d{2}\b');
   final _rows = <String, ({DateTime savedAt, List<Json> rows, int total})>{};
   final _episodeComments =
       <String, ({DateTime savedAt, List<TopicPost> posts})>{};
+  final _topics = <int, ({DateTime savedAt, List<TopicPost> posts})>{};
+  final _blogs = <int, ({DateTime savedAt, String content})>{};
+  final _pageRequests = <String, Future<({List<Json> rows, int total})>>{};
+  final _commentRequests = <String, Future<List<TopicPost>>>{};
+  final _topicRequests = <int, Future<List<TopicPost>>>{};
+  final _blogRequests = <int, Future<String>>{};
 
   /// Drops pages past [_fresh], which would only be requested again, so
   /// browsing many subjects does not keep every page read.
@@ -25,6 +35,20 @@ class BangumiPrivateClient implements SubjectCommunitySource {
     _episodeComments.removeWhere(
       (_, page) => now.difference(page.savedAt) >= _fresh,
     );
+    _topics.removeWhere((_, page) => now.difference(page.savedAt) >= _fresh);
+    _blogs.removeWhere((_, page) => now.difference(page.savedAt) >= _fresh);
+    while (_rows.length > _maxCache) {
+      _rows.remove(_rows.keys.first);
+    }
+    while (_episodeComments.length > _maxCache) {
+      _episodeComments.remove(_episodeComments.keys.first);
+    }
+    while (_topics.length > _maxCache) {
+      _topics.remove(_topics.keys.first);
+    }
+    while (_blogs.length > _maxCache) {
+      _blogs.remove(_blogs.keys.first);
+    }
   }
 
   Future<Object?> _request(String path) async {
@@ -118,30 +142,73 @@ class BangumiPrivateClient implements SubjectCommunitySource {
         DateTime.now().difference(cached.savedAt) < _fresh) {
       return (rows: cached.rows, total: cached.total);
     }
-    final response = object(
-      await _request(
-        '/p1/subjects/$subjectId/$segment?limit=20&offset=$offset',
-      ),
-    );
-    final data = objects(response['data']);
-    final total = response['total'] is num
-        ? number(response['total']).toInt()
-        : offset + data.length;
-    if (offset == 0) _rows.removeWhere((key, _) => key.startsWith(prefix));
-    _evictStale();
-    _rows[key] = (savedAt: DateTime.now(), rows: data, total: total);
-    return (rows: data, total: total);
+    if (!refresh) {
+      if (_pageRequests[key] case final pending?) return await pending;
+    }
+    final request = () async {
+      final response = object(
+        await _request(
+          '/p1/subjects/$subjectId/$segment?limit=20&offset=$offset',
+        ),
+      );
+      final data = objects(response['data']);
+      final total = response['total'] is num
+          ? number(response['total']).toInt()
+          : offset + data.length;
+      if (offset == 0) _rows.removeWhere((k, _) => k.startsWith(prefix));
+      _rows[key] = (savedAt: DateTime.now(), rows: data, total: total);
+      _evictStale();
+      return (rows: data, total: total);
+    }();
+    _pageRequests[key] = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_pageRequests[key], request)) {
+        unawaited(_pageRequests.remove(key));
+      }
+    }
   }
 
   @override
   Future<List<TopicPost>> topic(int topicId) async {
-    final response = object(await _request('/p1/subjects/-/topics/$topicId'));
-    return objects(response['replies']).map(_post).toList();
+    final cached = _topics[topicId];
+    if (cached != null && DateTime.now().difference(cached.savedAt) < _fresh) {
+      return cached.posts;
+    }
+    return await _topicRequests.putIfAbsent(topicId, () async {
+      try {
+        final response = object(
+          await _request('/p1/subjects/-/topics/$topicId'),
+        );
+        final posts = objects(response['replies']).map(_post).toList();
+        _topics[topicId] = (savedAt: DateTime.now(), posts: posts);
+        _evictStale();
+        return posts;
+      } finally {
+        unawaited(_topicRequests.remove(topicId));
+      }
+    });
   }
 
   @override
-  Future<String> blog(int entryId) async =>
-      '${object(await _request('/p1/blogs/$entryId'))['content'] ?? ''}';
+  Future<String> blog(int entryId) async {
+    final cached = _blogs[entryId];
+    if (cached != null && DateTime.now().difference(cached.savedAt) < _fresh) {
+      return cached.content;
+    }
+    return await _blogRequests.putIfAbsent(entryId, () async {
+      try {
+        final content =
+            '${object(await _request('/p1/blogs/$entryId'))['content'] ?? ''}';
+        _blogs[entryId] = (savedAt: DateTime.now(), content: content);
+        _evictStale();
+        return content;
+      } finally {
+        unawaited(_blogRequests.remove(entryId));
+      }
+    });
+  }
 
   @override
   Future<List<TopicPost>> episodeComments(
@@ -155,15 +222,28 @@ class BangumiPrivateClient implements SubjectCommunitySource {
         DateTime.now().difference(cached.savedAt) < _fresh) {
       return cached.posts;
     }
-    final posts = [
-      for (final row in objects(
-        await _request('/p1/episodes/$episodeId/comments'),
-      ))
-        if (_commentShown(row)) _comment(row),
-    ];
-    _evictStale();
-    _episodeComments[key] = (savedAt: DateTime.now(), posts: posts);
-    return posts;
+    if (!refresh) {
+      if (_commentRequests[key] case final pending?) return await pending;
+    }
+    final request = () async {
+      final posts = [
+        for (final row in objects(
+          await _request('/p1/episodes/$episodeId/comments'),
+        ))
+          if (_commentShown(row)) _comment(row),
+      ];
+      _episodeComments[key] = (savedAt: DateTime.now(), posts: posts);
+      _evictStale();
+      return posts;
+    }();
+    _commentRequests[key] = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_commentRequests[key], request)) {
+        unawaited(_commentRequests.remove(key));
+      }
+    }
   }
 
   /// Deleted comments stay only to hold their replies.
@@ -202,17 +282,17 @@ class BangumiPrivateClient implements SubjectCommunitySource {
   Future<List<Subject>> relations(int subjectId, {bool refresh = false}) async {
     final values = <Json>[];
     try {
-      for (var offset = 0; ;) {
-        final response = await _page(
-          subjectId,
-          'relations',
-          offset: offset,
-          refresh: refresh,
-        );
-        final data = response.rows;
-        values.addAll(data.map((row) => _relation(row, private: true)));
-        offset += data.length;
-        if (data.isEmpty || offset >= response.total) break;
+      final first = await _page(subjectId, 'relations', refresh: refresh);
+      values.addAll(first.rows.map((row) => _relation(row, private: true)));
+      final step = first.rows.length;
+      if (step > 0 && step < first.total) {
+        final rest = await Future.wait([
+          for (var offset = step; offset < first.total; offset += step)
+            _page(subjectId, 'relations', offset: offset, refresh: refresh),
+        ]);
+        for (final page in rest) {
+          values.addAll(page.rows.map((row) => _relation(row, private: true)));
+        }
       }
     } on Object catch (_) {
       final data = await account.api.json(
@@ -232,7 +312,7 @@ class BangumiPrivateClient implements SubjectCommunitySource {
     final subject = private ? object(row['subject']) : row;
     final images = object(subject['images']);
     final info = '${subject['info'] ?? subject['air_date'] ?? ''}';
-    final year = RegExp(r'\b(19|20)\d{2}\b').firstMatch(info)?.group(0);
+    final year = _yearPattern.firstMatch(info)?.group(0);
     return {
       'subjectId': number(subject['id']).toInt(),
       'name': subject['name'],

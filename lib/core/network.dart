@@ -15,10 +15,15 @@ import 'proxy.dart';
 
 export 'cancellation.dart';
 
-Future<dynamic> decodeJsonBytes(List<int> bytes) async =>
-    bytes.length < 256 * 1024
-    ? jsonDecode(utf8.decode(bytes))
-    : Isolate.run(() => jsonDecode(utf8.decode(bytes)));
+Future<dynamic> decodeJsonBytes(List<int> bytes) async {
+  if (bytes.length < 256 * 1024) return jsonDecode(utf8.decode(bytes));
+  final transfer = TransferableTypedData.fromList([
+    if (bytes is Uint8List) bytes else Uint8List.fromList(bytes),
+  ]);
+  return await Isolate.run(
+    () => jsonDecode(utf8.decode(transfer.materialize().asUint8List())),
+  );
+}
 
 extension AbortableSend on http.Client {
   /// Sends a request that stops once [abort] completes, which it does on its
@@ -71,9 +76,19 @@ class RoutedClient extends http.BaseClient {
   /// answers fails over to the other way after this.
   static const connectTimeout = Duration(seconds: 5);
 
+  /// When trying direct first with a proxy configured, start racing the proxy
+  /// after this delay so blocked hosts fail over in ~1.5 s instead of 5 s.
+  static const _raceDelay = Duration(milliseconds: 1500);
+
+  static final _exhausted = Expando<bool>('routedExhausted');
+
+  /// Whether both direct and proxy routes already failed for [error].
+  static bool bothRoutesFailed(Object error) => _exhausted[error] == true;
+
   final NetworkProxy? _proxy;
   late final IOClient _direct;
   late final IOClient _proxied;
+  final _failingOver = <String, Completer<void>>{};
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -81,8 +96,13 @@ class RoutedClient extends http.BaseClient {
     final server = proxy?.configuredFor(request.url);
     if (proxy == null || server == null) return await _direct.send(request);
     final host = request.url.host;
+    // A failover in progress settles which way the site goes.
+    if (_failingOver[host] case final settling?) await settling.future;
     final useProxy = proxy.routes.usesProxy(host);
     final again = _copy(request);
+    if (!useProxy && again != null) {
+      return await _sendRaced(proxy, host, request, again);
+    }
     try {
       final response = await (useProxy ? _proxied : _direct).send(request);
       if (again != null && _retryStatus(response.statusCode)) {
@@ -97,20 +117,67 @@ class RoutedClient extends http.BaseClient {
       return response;
     } catch (error, stack) {
       if (again == null || !_unreachable(error)) rethrow;
-      final proxyDown = useProxy && _proxyDown(error);
-      if (proxyDown) unawaited(proxy.refresh());
-      final http.StreamedResponse response;
-      try {
-        response = await (useProxy ? _direct : _proxied).send(again);
-      } on Object catch (_) {
-        // Neither way connects: the way the site was expected to work
-        // says why.
-        Error.throwWithStackTrace(error, stack);
-      }
-      if (!proxyDown) proxy.routes.learn(host, proxied: !useProxy);
-      return response;
+      return await _fallbackOnError(
+        proxy,
+        host,
+        useProxy: useProxy,
+        error: error,
+        stack: stack,
+        again: again,
+      );
     }
   }
+
+  Future<http.StreamedResponse> _fallbackOnError(
+    NetworkProxy proxy,
+    String host, {
+    required bool useProxy,
+    required Object error,
+    required StackTrace stack,
+    required http.BaseRequest again,
+  }) async {
+    final proxyDown = useProxy && _proxyDown(error);
+    if (proxyDown) unawaited(proxy.refresh());
+    final hold = _holdHost(host);
+    try {
+      final response = await (useProxy ? _direct : _proxied).send(again);
+      if (!proxyDown) proxy.routes.learn(host, proxied: !useProxy);
+      return response;
+    } on Object catch (_) {
+      _exhausted[error] = true;
+      // Neither way connects: the way the site was expected to work
+      // says why.
+      Error.throwWithStackTrace(error, stack);
+    } finally {
+      _releaseHost(host, hold);
+    }
+  }
+
+  /// Holds further requests to [host] while a failover finds the way it
+  /// answers; null when one already does.
+  Completer<void>? _holdHost(String host) =>
+      _failingOver.containsKey(host) ? null : _failingOver[host] = Completer();
+
+  void _releaseHost(String host, Completer<void>? hold) {
+    if (hold == null) return;
+    _failingOver.remove(host);
+    hold.complete();
+  }
+
+  /// Tries direct first; if it stays silent past [_raceDelay] or fails, races
+  /// the proxy so blocked hosts do not stall for the full [connectTimeout].
+  Future<http.StreamedResponse> _sendRaced(
+    NetworkProxy proxy,
+    String host,
+    http.BaseRequest directRequest,
+    http.BaseRequest proxiedRequest,
+  ) => _RouteRace(
+    client: this,
+    proxy: proxy,
+    host: host,
+    directRequest: directRequest,
+    proxiedRequest: proxiedRequest,
+  ).run();
 
   /// Statuses that indicate the current route is blocked or its gateway failed.
   static bool _retryStatus(int status) =>
@@ -202,6 +269,153 @@ class RoutedClient extends http.BaseClient {
   }
 }
 
+/// Sends a read direct and, once that fails, answers with a blocked status
+/// or stays silent past [RoutedClient._raceDelay], through the proxy too;
+/// the first usable answer wins. The site is learned as needing the proxy
+/// only once the direct request has failed, even if that comes after the
+/// proxy already answered: a slow site is not a blocked one.
+class _RouteRace {
+  _RouteRace({
+    required this.client,
+    required this.proxy,
+    required this.host,
+    required this.directRequest,
+    required this.proxiedRequest,
+  });
+
+  final RoutedClient client;
+  final NetworkProxy proxy;
+  final String host;
+  final http.BaseRequest directRequest;
+  final http.BaseRequest proxiedRequest;
+
+  final _winner = Completer<http.StreamedResponse>();
+  Completer<void>? _hold;
+  bool _proxyStarted = false;
+  bool _directDone = false;
+  bool _proxyDone = false;
+
+  /// The proxy answered while the direct request was still pending.
+  bool _proxyFirst = false;
+  http.StreamedResponse? _directRetry;
+  http.StreamedResponse? _proxyRetry;
+  late Object _directError;
+  late StackTrace _directStack;
+  Timer? _raceTimer;
+
+  Future<http.StreamedResponse> run() {
+    _raceTimer = Timer(RoutedClient._raceDelay, _startProxy);
+    unawaited(
+      client._direct
+          .send(directRequest)
+          .then(_onDirectResponse, onError: _onDirectError),
+    );
+    return _winner.future;
+  }
+
+  /// Closes a response nobody reads without downloading its body.
+  static void _discard(http.StreamedResponse? response) {
+    if (response != null) unawaited(response.stream.listen(null).cancel());
+  }
+
+  void _settle() {
+    _raceTimer?.cancel();
+    client._releaseHost(host, _hold);
+    _hold = null;
+  }
+
+  void _win(http.StreamedResponse response) {
+    if (_winner.isCompleted) return _discard(response);
+    for (final held in [_directRetry, _proxyRetry]) {
+      if (!identical(held, response)) _discard(held);
+    }
+    _directRetry = _proxyRetry = null;
+    _winner.complete(response);
+    _settle();
+  }
+
+  void _fail(Object error, StackTrace stack, {bool exhausted = false}) {
+    _discard(_directRetry);
+    _discard(_proxyRetry);
+    _directRetry = _proxyRetry = null;
+    if (!_winner.isCompleted) {
+      if (exhausted) RoutedClient._exhausted[error] = true;
+      _winner.completeError(error, stack);
+    }
+    _settle();
+  }
+
+  void _startProxy() {
+    if (_proxyStarted || _winner.isCompleted) return;
+    _proxyStarted = true;
+    _hold = client._holdHost(host);
+    unawaited(
+      client._proxied
+          .send(proxiedRequest)
+          .then(_onProxyResponse, onError: _onProxyError),
+    );
+  }
+
+  void _onDirectResponse(http.StreamedResponse response) {
+    _directDone = true;
+    _raceTimer?.cancel();
+    final blocked = RoutedClient._retryStatus(response.statusCode);
+    if (_winner.isCompleted) {
+      if (_proxyFirst && blocked) proxy.routes.learn(host, proxied: true);
+      return _discard(response);
+    }
+    if (!blocked || _proxyDone) return _win(response);
+    _directRetry = response;
+    _startProxy();
+  }
+
+  void _onDirectError(Object error, StackTrace stack) {
+    _directDone = true;
+    _directError = error;
+    _directStack = stack;
+    _raceTimer?.cancel();
+    final unreachable = RoutedClient._unreachable(error);
+    if (_winner.isCompleted) {
+      if (_proxyFirst && unreachable) proxy.routes.learn(host, proxied: true);
+      return;
+    }
+    if (!unreachable) return _fail(error, stack);
+    if (!_proxyDone) return _startProxy();
+    if (_proxyRetry case final held?) return _win(held);
+    _fail(error, stack, exhausted: true);
+  }
+
+  void _onProxyResponse(http.StreamedResponse response) {
+    _proxyDone = true;
+    if (_winner.isCompleted) return _discard(response);
+    if (!RoutedClient._retryStatus(response.statusCode) &&
+        response.statusCode < 500) {
+      if (_directDone) {
+        proxy.routes.learn(host, proxied: true);
+      } else {
+        _proxyFirst = true;
+      }
+      return _win(response);
+    }
+    if (!_directDone) {
+      _proxyRetry = response;
+      return;
+    }
+    if (_directRetry case final held?) {
+      _discard(response);
+      return _win(held);
+    }
+    _win(response);
+  }
+
+  void _onProxyError(Object _, StackTrace _) {
+    _proxyDone = true;
+    if (_winner.isCompleted || !_directDone) return;
+    if (_directRetry case final held?) return _win(held);
+    _fail(_directError, _directStack, exhausted: true);
+  }
+}
+
 class _HostRequests {
   int active = 0;
   final waiting = Queue<Completer<void>>();
@@ -225,6 +439,9 @@ class _HostRequests {
   }
 }
 
+final _endsWithLatin = RegExp(r'[A-Za-z]$');
+final _containsCjk = RegExp('[一-鿿]');
+
 class ApiException implements UserFacingError {
   const ApiException(this.status, this.host, {this.reason, this.code});
   final int status;
@@ -243,7 +460,7 @@ class ApiException implements UserFacingError {
   String get userMessage {
     final name = serviceName(host);
     // Latin names stand apart from the Chinese after them.
-    final service = RegExp(r'[A-Za-z]$').hasMatch(name) ? '$name ' : name;
+    final service = _endsWithLatin.hasMatch(name) ? '$name ' : name;
     final base = switch (status) {
       401 => '$service登录已失效，请重新登录',
       403 => '$service拒绝了这次访问',
@@ -254,7 +471,7 @@ class ApiException implements UserFacingError {
     };
     final detail = reason?.trim();
     if (detail != null && detail.isNotEmpty) {
-      return RegExp('[一-鿿]').hasMatch(detail)
+      return _containsCjk.hasMatch(detail)
           ? '$detail（HTTP $status）'
           : '$base（HTTP $status：$detail）';
     }
@@ -427,18 +644,21 @@ class ApiClient {
       }
       final text = StringBuffer();
       var nextCheck = 16384;
+      var tail = '';
       await for (final chunk in streamed.stream.transform(
         const Utf8Decoder(allowMalformed: true),
       )) {
         text.write(chunk);
         if (end is String) {
-          if (text.length >= end.length &&
-              '$text'.contains(
-                end,
-                (text.length - chunk.length - end.length).clamp(0, text.length),
-              )) {
-            break;
-          }
+          if (end.isEmpty) break;
+          final window = tail.isEmpty ? chunk : '$tail$chunk';
+          if (window.contains(end)) break;
+          final overlap = end.length - 1;
+          tail = overlap <= 0
+              ? ''
+              : window.length <= overlap
+              ? window
+              : window.substring(window.length - overlap);
           continue;
         }
         if (text.length < nextCheck) continue;
@@ -530,6 +750,7 @@ class ApiClient {
       } catch (error) {
         if (attempt > 0 ||
             !_transient(error) ||
+            RoutedClient.bothRoutesFailed(error) ||
             abort.isCompleted ||
             (method != 'GET' && method != 'HEAD')) {
           rethrow;

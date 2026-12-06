@@ -70,6 +70,8 @@ class MelonAccent extends ThemeExtension<MelonAccent> {
     required this.accent,
     required this.navigation,
     required this.onNavigation,
+    required this.lampColor,
+    required this.lampStrength,
   });
 
   /// Progress, highlighted badges and section icons; [mint] by default.
@@ -81,15 +83,23 @@ class MelonAccent extends ThemeExtension<MelonAccent> {
   final LinearGradient navigation;
   final Color onNavigation;
 
+  /// Precomputed pointer lamp tint and strength for [panelLamp].
+  final Color lampColor;
+  final double lampStrength;
+
   @override
   MelonAccent copyWith({
     Color? accent,
     LinearGradient? navigation,
     Color? onNavigation,
+    Color? lampColor,
+    double? lampStrength,
   }) => MelonAccent(
     accent: accent ?? this.accent,
     navigation: navigation ?? this.navigation,
     onNavigation: onNavigation ?? this.onNavigation,
+    lampColor: lampColor ?? this.lampColor,
+    lampStrength: lampStrength ?? this.lampStrength,
   );
 
   @override
@@ -99,16 +109,27 @@ class MelonAccent extends ThemeExtension<MelonAccent> {
           accent: Color.lerp(accent, other.accent, t)!,
           navigation: LinearGradient.lerp(navigation, other.navigation, t)!,
           onNavigation: Color.lerp(onNavigation, other.onNavigation, t)!,
+          lampColor: Color.lerp(lampColor, other.lampColor, t)!,
+          lampStrength: lampStrength + (other.lampStrength - lampStrength) * t,
         );
 }
 
 MelonAccent accentOf(BuildContext context) =>
     Theme.of(context).extension<MelonAccent>()!;
 
+final _badgeInkCache = <(int, bool), Color>{};
+
 /// [tint] at one perceived lightness, so badges of every hue read alike:
 /// yellow and blue otherwise come out paler than red and green.
-Color badgeInk(Color tint, bool dark) =>
-    Color((Hct.fromInt(tint.toARGB32())..tone = dark ? 76 : 46).toInt());
+Color badgeInk(Color tint, bool dark) {
+  final argb = tint.toARGB32();
+  final key = (argb, dark);
+  if (_badgeInkCache[key] case final cached?) return cached;
+  if (_badgeInkCache.length >= 256) _badgeInkCache.clear();
+  final computed = Color((Hct.fromInt(argb)..tone = dark ? 76 : 46).toInt());
+  _badgeInkCache[key] = computed;
+  return computed;
+}
 
 /// Coral as text, such as 现在 on the schedule: deepened in light mode to
 /// 4.5:1 on a panel.
@@ -157,56 +178,50 @@ Color mixOklab(Color a, Color b, double t) {
   );
 }
 
-/// The light a panel's edge catches from the pointer: a warm grey with a
-/// little of the accent in it, mid-light and low in chroma (about OKLCH
-/// 0.75 / 0.036 / 152° for mint in light mode), never a glow. `strength`
-/// scales it down in dark mode, where the same light reads brighter.
+/// The light a panel's edge catches from the pointer, precomputed once per
+/// theme in [MelonAccent].
 ({Color color, double strength}) panelLamp(BuildContext context) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  final accent = accentOf(context).accent;
-  return dark
-      ? (color: mixOklab(accent, const Color(0xffd6d0c7), .22), strength: .6)
-      : (color: mixOklab(accent, const Color(0xffbab5ad), .26), strength: 1);
+  final accent = accentOf(context);
+  return (color: accent.lampColor, strength: accent.lampStrength);
 }
+
+final _darkPanelShadows = <BoxShadow>[
+  BoxShadow(color: Colors.white.withValues(alpha: .13), spreadRadius: .5),
+  BoxShadow(
+    color: Colors.black.withValues(alpha: .25),
+    blurRadius: 2,
+    offset: const Offset(0, 1),
+  ),
+  BoxShadow(
+    color: Colors.black.withValues(alpha: .2),
+    blurRadius: 12,
+    offset: const Offset(0, 4),
+  ),
+];
+
+final _lightPanelShadows = <BoxShadow>[
+  BoxShadow(
+    color: const Color(0xff264034).withValues(alpha: .2),
+    spreadRadius: .5,
+  ),
+  BoxShadow(
+    color: const Color(0xff1e322a).withValues(alpha: .05),
+    blurRadius: 2,
+    offset: const Offset(0, 1),
+  ),
+  BoxShadow(
+    color: const Color(0xff1e322a).withValues(alpha: .05),
+    blurRadius: 12,
+    offset: const Offset(0, 4),
+  ),
+];
 
 /// A raised panel's outline and lift: a half-pixel hairline, then a tight
 /// and a soft shadow, both faint.
-List<BoxShadow> panelShadows(BuildContext context) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  return dark
-      ? [
-          BoxShadow(
-            color: Colors.white.withValues(alpha: .13),
-            spreadRadius: .5,
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .25),
-            blurRadius: 2,
-            offset: const Offset(0, 1),
-          ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .2),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ]
-      : [
-          BoxShadow(
-            color: const Color(0xff264034).withValues(alpha: .2),
-            spreadRadius: .5,
-          ),
-          BoxShadow(
-            color: const Color(0xff1e322a).withValues(alpha: .05),
-            blurRadius: 2,
-            offset: const Offset(0, 1),
-          ),
-          BoxShadow(
-            color: const Color(0xff1e322a).withValues(alpha: .05),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ];
-}
+List<BoxShadow> panelShadows(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? _darkPanelShadows
+    : _lightPanelShadows;
 
 /// A tight contact shadow under a wide ambient one, both cast downward;
 /// [raised] lifts the poster under the pointer by deepening the ambient one.
@@ -259,21 +274,20 @@ class EdgeLight extends CustomPainter {
   /// How far down the sides the light runs before it fades out.
   final double depth;
 
+  static final _strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1;
+
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    canvas.drawRRect(
-      radius.toRRect(rect.deflate(.5)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [color, color.withValues(alpha: 0)],
-          stops: [0, math.min(1, depth / size.height)],
-        ).createShader(rect),
-    );
+    _strokePaint.shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [color, color.withValues(alpha: 0)],
+      stops: [0, math.min(1, depth / size.height)],
+    ).createShader(rect);
+    canvas.drawRRect(radius.toRRect(rect.deflate(.5)), _strokePaint);
   }
 
   @override
@@ -654,6 +668,7 @@ TooltipThemeData _tooltipTheme(ColorScheme scheme, Color shadow) =>
     );
 
 ThemeData _withTypeScale(ThemeData theme, ColorScheme scheme, Color accent) {
+  final dark = scheme.brightness == Brightness.dark;
   final textTheme = theme.textTheme.apply(
     bodyColor: scheme.onSurface,
     displayColor: scheme.onSurface,
@@ -669,6 +684,10 @@ ThemeData _withTypeScale(ThemeData theme, ColorScheme scheme, Color accent) {
           ],
         ),
         onNavigation: scheme.onPrimaryContainer,
+        lampColor: dark
+            ? mixOklab(accent, const Color(0xffd6d0c7), .22)
+            : mixOklab(accent, const Color(0xffbab5ad), .26),
+        lampStrength: dark ? .6 : 1,
       ),
     ],
     badgeTheme: BadgeThemeData(

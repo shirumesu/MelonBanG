@@ -184,7 +184,12 @@ class _MelonAppState extends State<MelonApp>
   /// Set on a first launch until the download location is confirmed.
   Completer<void>? storageSetup;
   List<String> recentSearches = [];
-  Listenable? _controllers;
+  Listenable? _coverWatch;
+  late final Listenable _sidebarWatch;
+  late final Listenable _busyWatch;
+  late final Listenable _homeWatch;
+  late final Listenable _calendarWatch;
+  late final Listenable _subjectWatch;
   Future<void> _fullScreenOperations = Future.value();
   Completer<void>? _fullScreenTransition;
 
@@ -228,7 +233,6 @@ class _MelonAppState extends State<MelonApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     appearance.addListener(servicesChanged);
-    continueRange.addListener(servicesChanged);
     unawaited(appearance.refreshSystemAccent());
     recentSearches = widget.settings.get(recentSearchesSetting);
     windowListener = window.addListener(windowEvent);
@@ -245,9 +249,14 @@ class _MelonAppState extends State<MelonApp>
       setState(() => ready = true);
       syncTray();
       // Started at sign-in, subscriptions keep going from the tray.
-      if (!service.subscriptions.active) revealStartedAtLogin();
+      if (!service.subscriptions.active) {
+        revealStartedAtLogin();
+      } else if (widget.startHidden) {
+        Background.yieldResources(true);
+      }
       unawaited(perform(pullProgress));
       if (service.update.autoCheck) unawaited(perform(service.update.check));
+      unawaited(discovery.loadCalendar());
       await Future.wait([
         discovery.loadHome().then((issue) {
           // An empty feed names its failure on the home page itself.
@@ -256,7 +265,6 @@ class _MelonAppState extends State<MelonApp>
         personal.refresh(),
         refreshPlaybackAvailability(),
       ]);
-      unawaited(discovery.loadCalendar());
     } on Object catch (e) {
       // Once the window works, a failed first load is an ordinary error.
       if (ready) {
@@ -291,16 +299,18 @@ class _MelonAppState extends State<MelonApp>
   void connectServices() {
     covers = CoverColors(service.cache);
     coordinator.shell = this;
-    _controllers = Listenable.merge([
-      coordinator,
-      service.sources,
-      service.downloadsAvailable,
-      discovery,
+    _coverWatch = Listenable.merge([subjects, coordinator])
+      ..addListener(_coverChanged);
+    _sidebarWatch = Listenable.merge([
       personal,
-      subjects,
-      resources,
+      service.sources,
       service.subscriptions,
-    ])..addListener(servicesChanged);
+      downloads.active,
+    ]);
+    _busyWatch = Listenable.merge([subjects, discovery, resources]);
+    _homeWatch = Listenable.merge([continueRange, service.subscriptions]);
+    _calendarWatch = Listenable.merge([discovery, personal]);
+    _subjectWatch = Listenable.merge([discovery, subjects]);
     downloads.availability.addListener(availabilityChanged);
     announceSubscriptions();
     updatePhase = service.update.phase;
@@ -375,7 +385,17 @@ class _MelonAppState extends State<MelonApp>
   void servicesChanged() {
     if (mounted && !closing) {
       setState(() {
-        // Trigger rebuild when observed controllers notify.
+        // Trigger rebuild when observed app-level state changes.
+        return;
+      });
+    }
+  }
+
+  void _coverChanged() {
+    if (!mounted || closing || !appearance.coverColor) return;
+    if (themeCover != coverSeedUrl) {
+      setState(() {
+        // Recompute cover-derived accent color only when the active cover changes.
         return;
       });
     }
@@ -423,10 +443,10 @@ class _MelonAppState extends State<MelonApp>
     route: route,
     accountId: personal.userId,
     section: selectedSection,
-    subject: subjects.subject,
+    subject: route == 'subject' ? subjects.subject : null,
     query: search.text,
-    search: discovery.search,
-    resources: resources.state,
+    search: route == 'search' ? discovery.search : null,
+    resources: route == 'resources' ? resources.state : null,
     pending: loading,
   );
 
@@ -468,26 +488,47 @@ class _MelonAppState extends State<MelonApp>
     final previous = history.removeLast();
     nextNavigation();
     final switched = previous.accountId != personal.userId;
-    final subject = switched
-        ? previous.subject?.copyWith(
-            clearCollection: true,
-            episodes: [
-              for (final episode in previous.subject!.episodes)
-                episode.withStatus(EpisodeStatus.unwatched),
-            ],
-          )
-        : previous.subject;
+    final subject = _subjectForReturn(previous.subject, switched: switched);
     setState(() {
       route = previous.route;
       selectedSection = previous.section;
       search.text = previous.query;
     });
-    subjects.show(subject);
-    discovery.restoreSearch(
-      previous.search,
-      reload: previous.pending && route == 'search',
+    _restorePrevious(
+      previous,
+      subject,
+      switched: switched,
+      leavingPlayer: leavingPlayer,
     );
-    resources.restore(previous.resources);
+  }
+
+  Subject? _subjectForReturn(Subject? subject, {required bool switched}) {
+    if (!switched || subject == null) return subject;
+    return subject.copyWith(
+      clearCollection: true,
+      episodes: [
+        for (final episode in subject.episodes)
+          episode.withStatus(EpisodeStatus.unwatched),
+      ],
+    );
+  }
+
+  void _restorePrevious(
+    _PageLocation previous,
+    Subject? subject, {
+    required bool switched,
+    required bool leavingPlayer,
+  }) {
+    subjects.show(subject);
+    if (previous.search case final savedSearch?) {
+      discovery.restoreSearch(
+        savedSearch,
+        reload: previous.pending && route == 'search',
+      );
+    }
+    if (previous.resources case final savedResources?) {
+      resources.restore(savedResources);
+    }
     if (ready && ['home', 'subject'].contains(route)) {
       unawaited(perform(refreshPlaybackAvailability));
     }
@@ -498,7 +539,7 @@ class _MelonAppState extends State<MelonApp>
     } else if (route == 'subject' && leavingPlayer) {
       unawaited(perform(subjects.reload));
     } else if (route == 'resources' && previous.pending) {
-      unawaited(perform(() => resources.search(previous.resources.terms!)));
+      unawaited(perform(() => resources.search(previous.resources!.terms!)));
     }
   }
 
@@ -683,33 +724,36 @@ class _MelonAppState extends State<MelonApp>
     try {
       return await showMelonDialog<PlayCandidate>(
         context: target,
-        builder: (context) => Dialog(
-          clipBehavior: Clip.antiAlias,
-          child: SizedBox(
-            width: 960,
-            height: 620,
-            child: PageStorage(
-              bucket: pageStorage,
-              child: KeyedSubtree(
-                key: const PageStorageKey('resource-dialog'),
-                child: ResourceSearchView(
-                  search: search,
-                  onPlay: (candidate, _) async =>
-                      Navigator.pop(context, candidate),
-                  actions: [
-                    TextButton(
-                      onPressed: () {
-                        Navigator.pop(context);
-                        openResourcePage(search);
-                      },
-                      child: const Text('在页面中打开'),
-                    ),
-                    IconButton(
-                      tooltip: '关闭',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
+        builder: (context) => _DisposingScope(
+          onDispose: search.dispose,
+          child: Dialog(
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              width: 960,
+              height: 620,
+              child: PageStorage(
+                bucket: pageStorage,
+                child: KeyedSubtree(
+                  key: const PageStorageKey('resource-dialog'),
+                  child: ResourceSearchView(
+                    search: search,
+                    onPlay: (candidate, _) async =>
+                        Navigator.pop(context, candidate),
+                    actions: [
+                      TextButton(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          openResourcePage(search);
+                        },
+                        child: const Text('在页面中打开'),
+                      ),
+                      IconButton(
+                        tooltip: '关闭',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -717,7 +761,8 @@ class _MelonAppState extends State<MelonApp>
         ),
       );
     } finally {
-      // The closing dialog still listens until its route is gone.
+      // Stop network work immediately; [_DisposingScope] disposes [search]
+      // once the dialog exit transition unmounts the view.
       search.cancel();
     }
   }
@@ -947,6 +992,7 @@ class _MelonAppState extends State<MelonApp>
     } else {
       closing = true;
     }
+    Background.yieldResources(false);
     await videoDetached();
     try {
       if (ready) await coordinator.close();
@@ -1026,6 +1072,7 @@ class _MelonAppState extends State<MelonApp>
   /// downloads keep what they need to resume and the database is closed.
   /// The runner waits four seconds at most, then closes the window.
   Future<void> endSession() async {
+    Background.yieldResources(false);
     if (mounted && !closing) setState(() => closing = true);
     // Each step runs whether the one before failed or ran out of time; the
     // failure then reaches the runner, which ends the session either way.
@@ -1052,6 +1099,9 @@ class _MelonAppState extends State<MelonApp>
       window.minimize();
     } else {
       window.hide();
+      // Nothing shows from the tray: the covers decoded for pages no longer
+      // on screen are let go, and decode again when the window returns.
+      PaintingBinding.instance.imageCache.clear();
     }
   }
 
@@ -1255,7 +1305,7 @@ class _MelonAppState extends State<MelonApp>
   void dispose() {
     closing = true;
     if (ready) {
-      _controllers?.removeListener(servicesChanged);
+      _coverWatch?.removeListener(_coverChanged);
       downloads.availability.removeListener(availabilityChanged);
       service.subscriptions.removeListener(syncTray);
       downloads.active.removeListener(syncTray);
@@ -1273,6 +1323,7 @@ class _MelonAppState extends State<MelonApp>
     reminders?.dispose();
     homeFeedback.dispose();
     playerPanel.dispose();
+    appearance.removeListener(servicesChanged);
     continueRange.dispose();
     scheduleFilter.dispose();
     trackingZoom.dispose();
@@ -1280,8 +1331,6 @@ class _MelonAppState extends State<MelonApp>
     tray?.hide();
     search.dispose();
     searchFocus.dispose();
-    appearance.removeListener(servicesChanged);
-    continueRange.removeListener(servicesChanged);
     appearance.dispose();
     WidgetsBinding.instance.removeObserver(this);
     if (windowListener case final listener?) window.removeListener(listener);
@@ -1315,10 +1364,13 @@ class _MelonAppState extends State<MelonApp>
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'MelonBanG',
-      // A reveal replaces the fades between themes.
+      // One animated theme for the whole window, dialogs included:
+      // switching it fades between light and dark. A reveal replaces the
+      // fade.
       themeAnimationDuration: instantTheme
           ? Duration.zero
-          : kThemeAnimationDuration,
+          : motionDuration(context, 300),
+      themeAnimationCurve: Curves.easeInOut,
       builder: (context, child) => LampTracker(
         child: ThemeReveal(
           key: themeReveal,
@@ -1378,81 +1430,65 @@ class _MelonAppState extends State<MelonApp>
               goBack();
             }
           },
-          child: Builder(
-            // One animated theme for the whole window: switching it fades
-            // between light and dark.
-            builder: (context) => AnimatedTheme(
-              data: theme,
-              duration: instantTheme
-                  ? Duration.zero
-                  : motionDuration(context, 300),
-              curve: Curves.easeInOut,
-              child: BackdropRecedeSurface(
-                enabled: route != 'player',
-                child: Scaffold(
-                  body: Column(
-                    children: [
-                      if (!fullScreen && !miniPlayer)
-                        AppTitleBar(
-                          window: window,
-                          immersive: route == 'player' && windowFullScreen,
-                          dark: dark,
-                          sidebarVisible: showSidebar,
-                          onBack: history.isEmpty ? null : goBack,
-                          onToggleSidebar: () => setState(() {
-                            if (route == 'player') {
-                              playerSidebarVisible = !playerSidebarVisible;
-                            } else {
-                              sidebarVisible = !sidebarVisible;
-                            }
-                          }),
-                          onToggleTheme: revealTheme,
-                          search: search,
-                          searchFocusNode: searchFocus,
-                          onSearch: (query) => searchSubjects(query: query),
-                          recentSearches: recentSearches,
-                          onClearRecentSearches: clearRecentSearches,
-                          update: ready ? service.update : null,
-                          onRestartToUpdate: restartToUpdate,
-                        ),
-                      Expanded(
-                        child: Row(
-                          children: [
-                            if (!fullScreen &&
-                                !miniPlayer &&
-                                !(route == 'player' && windowFullScreen))
-                              MotionReveal(
-                                visible: showSidebar,
-                                axis: Axis.horizontal,
-                                child: SizedBox(
-                                  width: sidebarWidth,
-                                  child: sidebar(),
+          child: BackdropRecedeSurface(
+            enabled: route != 'player',
+            child: Scaffold(
+              body: Column(
+                children: [
+                  if (!fullScreen && !miniPlayer)
+                    AppTitleBar(
+                      window: window,
+                      immersive: route == 'player' && windowFullScreen,
+                      dark: dark,
+                      sidebarVisible: showSidebar,
+                      onBack: history.isEmpty ? null : goBack,
+                      onToggleSidebar: () => setState(() {
+                        if (route == 'player') {
+                          playerSidebarVisible = !playerSidebarVisible;
+                        } else {
+                          sidebarVisible = !sidebarVisible;
+                        }
+                      }),
+                      onToggleTheme: revealTheme,
+                      search: search,
+                      searchFocusNode: searchFocus,
+                      onSearch: (query) => searchSubjects(query: query),
+                      recentSearches: recentSearches,
+                      onClearRecentSearches: clearRecentSearches,
+                      update: ready ? service.update : null,
+                      onRestartToUpdate: restartToUpdate,
+                    ),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        if (!fullScreen &&
+                            !miniPlayer &&
+                            !(route == 'player' && windowFullScreen))
+                          MotionReveal(
+                            visible: showSidebar,
+                            axis: Axis.horizontal,
+                            child: SizedBox(
+                              width: sidebarWidth,
+                              child: sidebar(),
+                            ),
+                          ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _busyIndicator(),
+                              Expanded(
+                                child: PageStorage(
+                                  bucket: pageStorage,
+                                  child: pages(),
                                 ),
                               ),
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  MotionReveal(
-                                    visible: busy && !fullScreen,
-                                    child: const LinearProgressIndicator(
-                                      minHeight: 2,
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: PageStorage(
-                                      bucket: pageStorage,
-                                      child: pages(),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
@@ -1461,8 +1497,19 @@ class _MelonAppState extends State<MelonApp>
     );
   }
 
+  Widget _busyIndicator() {
+    if (!ready) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: _busyWatch,
+      builder: (_, _) => MotionReveal(
+        visible: busy && !fullScreen,
+        child: const LinearProgressIndicator(minHeight: 2),
+      ),
+    );
+  }
+
   Widget sidebar() {
-    Widget build(int count) {
+    Widget build() {
       final account = ready ? personal.profile : null;
       return AppSidebar(
         route: route,
@@ -1483,15 +1530,15 @@ class _MelonAppState extends State<MelonApp>
         watchingCount: ready ? personal.watching.length : 0,
         attentionCount: ready ? service.subscriptions.attention : 0,
         attentionFailed: ready && service.subscriptions.failing,
-        downloadCount: count,
+        downloadCount: ready ? downloads.active.value : 0,
         onNavigate: navigate,
       );
     }
 
-    if (!ready) return build(0);
-    return ValueListenableBuilder<int>(
-      valueListenable: downloads.active,
-      builder: (context, count, _) => build(count),
+    if (!ready) return build();
+    return ListenableBuilder(
+      listenable: _sidebarWatch,
+      builder: (context, _) => build(),
     );
   }
 
@@ -1505,40 +1552,43 @@ class _MelonAppState extends State<MelonApp>
     );
   }
 
-  Widget player() => PlayerPage(
-    key: playerPageKey,
-    playback: playback,
-    newResourceSearch: service.newResourceSearch,
-    onError: showError,
-    onBack: goBack,
-    fullScreen: fullScreen,
-    windowFullScreen: windowFullScreen,
-    onWindowFullScreenChanged: setWindowFullScreen,
-    downloads: downloads,
-    onPlayFile: (id, fileId) => unawaited(playDownload(id, fileId)),
-    onFullScreenChanged: setFullScreen,
-    panelOpen: playerPanel,
-    community: service.community,
-    source: coordinator.activeCandidate,
-    remembered: playback.settings.rememberSource
-        ? coordinator.remembered
-        : null,
-    onForgetSource: () => perform(coordinator.forgetSource),
-    failure: coordinator.failure,
-    onRetryFailure: coordinator.retryFailure,
-    onMarkEpisode: coordinator.markEpisode,
-    onOpenSubject: openPlayerSubject,
-    mini: miniPlayer,
-    onMiniChanged: setMiniPlayer,
-    onDragWindow: window.startDragging,
-    subject: coordinator.subject,
-    preparing: coordinator.preparing,
-    onRetryPreparing: coordinator.retryPreparing,
-    onChoosePreparing: coordinator.choosePreparing,
-    onEpisode: coordinator.playEpisode,
-    onPlayCandidate: (candidate, episode) =>
-        coordinator.playCandidate(candidate, coordinator.subject!, episode),
-    onOpenResources: openResourcePage,
+  Widget player() => ListenableBuilder(
+    listenable: coordinator,
+    builder: (context, _) => PlayerPage(
+      key: playerPageKey,
+      playback: playback,
+      newResourceSearch: service.newResourceSearch,
+      onError: showError,
+      onBack: goBack,
+      fullScreen: fullScreen,
+      windowFullScreen: windowFullScreen,
+      onWindowFullScreenChanged: setWindowFullScreen,
+      downloads: downloads,
+      onPlayFile: (id, fileId) => unawaited(playDownload(id, fileId)),
+      onFullScreenChanged: setFullScreen,
+      panelOpen: playerPanel,
+      community: service.community,
+      source: coordinator.activeCandidate,
+      remembered: playback.settings.rememberSource
+          ? coordinator.remembered
+          : null,
+      onForgetSource: () => perform(coordinator.forgetSource),
+      failure: coordinator.failure,
+      onRetryFailure: coordinator.retryFailure,
+      onMarkEpisode: coordinator.markEpisode,
+      onOpenSubject: openPlayerSubject,
+      mini: miniPlayer,
+      onMiniChanged: setMiniPlayer,
+      onDragWindow: window.startDragging,
+      subject: coordinator.subject,
+      preparing: coordinator.preparing,
+      onRetryPreparing: coordinator.retryPreparing,
+      onChoosePreparing: coordinator.choosePreparing,
+      onEpisode: coordinator.playEpisode,
+      onPlayCandidate: (candidate, episode) =>
+          coordinator.playCandidate(candidate, coordinator.subject!, episode),
+      onOpenResources: openResourcePage,
+    ),
   );
 
   final themeReveal = GlobalKey<ThemeRevealState>();
@@ -1711,135 +1761,152 @@ class _MelonAppState extends State<MelonApp>
     };
   }
 
-  Widget homePage() => HomePage(
-    discovery: discovery,
-    personal: personal,
-    resume: resume,
-    onOpenTracking: () => navigate('tracking'),
-    onExplore: focusSearch,
-    feedback: homeFeedback,
-    onCalendar: () => navigate('calendar'),
-    onRefresh: () => unawaited(refreshHome()),
-    onOpenSubject: (subject) => unawaited(openSubject(subject)),
-    scheduleFilter: scheduleFilter,
-    range: continueRange.value,
-    subscriptions: {
-      for (final subscription in service.subscriptions.subscriptions.values)
-        subscription.subjectId: switch (service.subscriptions.issueOf(
-          subscription,
-        )) {
-          final issue? => (lateEpisode: issue.episode?.id, late: issue.late),
-          null => (lateEpisode: null, late: null),
-        },
-    },
-    onPlayEpisode: (subject, episode) => unawaited(
-      coordinator.prepare(
-        subject,
-        episode,
-        () => coordinator.selectEpisode(subject, episode),
+  Widget homePage() => ShownListenableBuilder(
+    listenable: _homeWatch,
+    builder: (context) => HomePage(
+      discovery: discovery,
+      personal: personal,
+      resume: resume,
+      onOpenTracking: () => navigate('tracking'),
+      onExplore: focusSearch,
+      feedback: homeFeedback,
+      onCalendar: () => navigate('calendar'),
+      onRefresh: () => unawaited(refreshHome()),
+      onOpenSubject: (subject) => unawaited(openSubject(subject)),
+      scheduleFilter: scheduleFilter,
+      range: continueRange.value,
+      subscriptions: {
+        for (final subscription in service.subscriptions.subscriptions.values)
+          subscription.subjectId: switch (service.subscriptions.issueOf(
+            subscription,
+          )) {
+            final issue? => (lateEpisode: issue.episode?.id, late: issue.late),
+            null => (lateEpisode: null, late: null),
+          },
+      },
+      onPlayEpisode: (subject, episode) => unawaited(
+        coordinator.prepare(
+          subject,
+          episode,
+          () => coordinator.selectEpisode(subject, episode),
+        ),
       ),
     ),
   );
 
-  Widget calendarPage() => CalendarPage(
-    week: discovery.week,
-    monday: discovery.weekMonday,
-    thisMonday: DiscoveryController.mondayOf(service.catalog.scheduleDate),
-    loading: discovery.weekLoading,
-    error: discovery.weekError,
-    heat: discovery.heat,
-    heatError: discovery.heatError,
-    onWeek: (monday) => unawaited(discovery.loadWeek(monday)),
-    onOpenSubject: (subject) => unawaited(openSubject(subject)),
-    onRetry: () => unawaited(discovery.loadWeek()),
-    onRetryHeat: () => unawaited(discovery.loadHeat()),
-    filter: scheduleFilter,
-    watchingIds: {for (final item in personal.watching) item.id},
-    collectedIds: {for (final item in personal.collection) item.id},
-  );
-
-  Widget trackingPage() => TrackingPage(
-    personal: personal,
-    resume: resume,
-    airing: {
-      for (final day in discovery.calendar)
-        for (final item in day.items) item.id,
-    },
-    onOpenSubject: (subject) => unawaited(openSubject(subject)),
-    onAccountAction: () => perform(personal.toggleAccount),
-    onUnlock: () => perform(personal.unlock),
-    onSaveCredentials: () => perform(personal.saveCredentials),
-    onExplore: focusSearch,
-    zoom: trackingZoom,
-    menu: CollectionMenu(
-      personal: personal,
-      subscriptions: service.subscriptions,
-      preferredGroups: () => playback.settings.preferredGroups,
-      played: (id) => resume.played.containsKey(id),
-      onWatch: (item) => perform(() => watchNext(item)),
-      onFindResources: findResources,
-      onError: showError,
+  Widget calendarPage() => ListenableBuilder(
+    listenable: _calendarWatch,
+    builder: (context, _) => CalendarPage(
+      week: discovery.week,
+      monday: discovery.weekMonday,
+      thisMonday: DiscoveryController.mondayOf(service.catalog.scheduleDate),
+      loading: discovery.weekLoading,
+      error: discovery.weekError,
+      heat: discovery.heat,
+      heatError: discovery.heatError,
+      onWeek: (monday) => unawaited(discovery.loadWeek(monday)),
+      onOpenSubject: (subject) => unawaited(openSubject(subject)),
+      onRetry: () => unawaited(discovery.loadWeek()),
+      onRetryHeat: () => unawaited(discovery.loadHeat()),
+      filter: scheduleFilter,
+      watchingIds: {for (final item in personal.watching) item.id},
+      collectedIds: {for (final item in personal.collection) item.id},
     ),
   );
 
-  Widget subjectPage() => SubjectPage(
-    subjects: subjects,
-    coverTint: themeCover != null && coverSeed != null,
-    personal: personal,
-    resume: resume,
-    airings: [
-      for (final day in discovery.calendar)
-        for (final item in day.items)
-          if (item.id == subjects.id) ?item.airingAt,
-    ],
-    community: service.community,
-    catalog: service.catalog,
-    onFindResources: (episode) {
-      final item = subjects.subject;
-      if (episode == null) {
-        findResources(item);
-      } else if (item != null) {
-        unawaited(coordinator.chooseSource(item, episode));
-      }
-    },
-    onPlayEpisode: (episode) {
-      final item = subjects.subject!;
-      unawaited(
-        coordinator.prepare(
-          item,
+  Widget trackingPage() => ShownListenableBuilder(
+    listenable: discovery,
+    builder: (context) => TrackingPage(
+      personal: personal,
+      resume: resume,
+      airing: {
+        for (final day in discovery.calendar)
+          for (final item in day.items) item.id,
+      },
+      onOpenSubject: (subject) => unawaited(openSubject(subject)),
+      onAccountAction: () => perform(personal.toggleAccount),
+      onUnlock: () => perform(personal.unlock),
+      onSaveCredentials: () => perform(personal.saveCredentials),
+      onExplore: focusSearch,
+      zoom: trackingZoom,
+      menu: CollectionMenu(
+        personal: personal,
+        subscriptions: service.subscriptions,
+        preferredGroups: () => playback.settings.preferredGroups,
+        played: (id) => resume.played.containsKey(id),
+        onWatch: (item) => perform(() => watchNext(item)),
+        onFindResources: findResources,
+        onError: showError,
+      ),
+    ),
+  );
+
+  Widget subjectPage() => ListenableBuilder(
+    listenable: _subjectWatch,
+    builder: (context, _) => SubjectPage(
+      subjects: subjects,
+      coverTint: themeCover != null && coverSeed != null,
+      personal: personal,
+      resume: resume,
+      airings: [
+        for (final day in discovery.calendar)
+          for (final item in day.items)
+            if (item.id == subjects.id) ?item.airingAt,
+      ],
+      community: service.community,
+      catalog: service.catalog,
+      onFindResources: (episode) {
+        final item = subjects.subject;
+        if (episode == null) {
+          findResources(item);
+        } else if (item != null) {
+          unawaited(coordinator.chooseSource(item, episode));
+        }
+      },
+      onPlayEpisode: (episode) {
+        final item = subjects.subject!;
+        unawaited(
+          coordinator.prepare(
+            item,
+            episode,
+            () => coordinator.selectEpisode(item, episode),
+          ),
+        );
+      },
+      onOpenEpisode: (episode) => unawaited(
+        perform(() => coordinator.openEpisode(subjects.subject!, episode)),
+      ),
+      onOpenSubject: (subject) => unawaited(openSubject(subject)),
+      onSearch: (query) => unawaited(searchCatalogue(query)),
+      onError: showError,
+      subscribeButton: (subject) => SubscribeButton(
+        controller: service.subscriptions,
+        subject: subject,
+        preferredGroups: () => playback.settings.preferredGroups,
+        onError: showError,
+        markWatching: markWatchingFor(personal),
+      ),
+    ),
+  );
+
+  Widget resourcesPage() => ListenableBuilder(
+    listenable: resources,
+    builder: (context, _) {
+      final subject = resources.state.subject;
+      return ResourceSearchView(
+        key: ValueKey(
+          'resources:${subject?.id}:${resources.state.episode?.id}',
+        ),
+        search: resources,
+        onOpenDownloads: () => navigate('downloads'),
+        onPlay: (candidate, episode) => coordinator.prepare(
+          subject!,
           episode,
-          () => coordinator.selectEpisode(item, episode),
+          () => coordinator.playCandidate(candidate, subject, episode),
         ),
       );
     },
-    onOpenEpisode: (episode) => unawaited(
-      perform(() => coordinator.openEpisode(subjects.subject!, episode)),
-    ),
-    onOpenSubject: (subject) => unawaited(openSubject(subject)),
-    onSearch: (query) => unawaited(searchCatalogue(query)),
-    onError: showError,
-    subscribeButton: (subject) => SubscribeButton(
-      controller: service.subscriptions,
-      subject: subject,
-      preferredGroups: () => playback.settings.preferredGroups,
-      onError: showError,
-      markWatching: markWatchingFor(personal),
-    ),
   );
-
-  Widget resourcesPage() {
-    final subject = resources.state.subject;
-    return ResourceSearchView(
-      key: ValueKey('resources:${subject?.id}:${resources.state.episode?.id}'),
-      search: resources,
-      onOpenDownloads: () => navigate('downloads'),
-      onPlay: (candidate, episode) => coordinator.prepare(
-        subject!,
-        episode,
-        () => coordinator.playCandidate(candidate, subject, episode),
-      ),
-    );
-  }
 
   Widget downloadsPage() => DownloadsPage(
     downloads: downloads,
@@ -1954,10 +2021,58 @@ class _KeptPageState extends State<_KeptPage> {
       maintainState: true,
       child: ExcludeFocus(
         excluding: !widget.shown,
-        child: PageEntrance(child: page!),
+        child: _ThemeWhileShown(
+          shown: widget.shown,
+          child: PageEntrance(child: page!),
+        ),
       ),
     );
   }
+}
+
+/// Holds the theme a kept page last showed with while it is hidden: the
+/// window's fades between themes, as when a cover's colour arrives, then
+/// rebuild only the page in front.
+class _ThemeWhileShown extends StatefulWidget {
+  const _ThemeWhileShown({required this.shown, required this.child});
+  final bool shown;
+  final Widget child;
+
+  @override
+  State<_ThemeWhileShown> createState() => _ThemeWhileShownState();
+}
+
+class _ThemeWhileShownState extends State<_ThemeWhileShown> {
+  ThemeData? _held;
+
+  @override
+  Widget build(BuildContext context) {
+    final live = Theme.of(context);
+    if (widget.shown || _held == null) _held = live;
+    return Theme(data: _held!, child: widget.child);
+  }
+}
+
+/// Calls [onDispose] once its subtree leaves the tree, tying transient
+/// dialog controllers to the actual route exit animation.
+class _DisposingScope extends StatefulWidget {
+  const _DisposingScope({required this.onDispose, required this.child});
+  final VoidCallback onDispose;
+  final Widget child;
+
+  @override
+  State<_DisposingScope> createState() => _DisposingScopeState();
+}
+
+class _DisposingScopeState extends State<_DisposingScope> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// A page to return to, with what it showed.
@@ -1977,8 +2092,8 @@ class _PageLocation {
   final String section;
   final String query;
   final Subject? subject;
-  final SearchResults search;
-  final ResourceSearchState resources;
+  final SearchResults? search;
+  final ResourceSearchState? resources;
 
   /// Still loading when left; loaded again on return.
   final bool pending;

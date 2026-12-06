@@ -55,14 +55,16 @@ class DownloadRepository {
   };
 
   Future<void> _restore() async {
-    for (final transfer in transfers) {
-      _subscriptions.add(transfer.changes.listen((_) => _emit()));
-      try {
-        await transfer.initialize();
-      } on Object catch (error, stack) {
-        _failures[transfer] = (error, stack);
-      }
-    }
+    await Future.wait(
+      transfers.map((transfer) async {
+        _subscriptions.add(transfer.changes.listen((_) => _emit()));
+        try {
+          await transfer.initialize();
+        } on Object catch (error, stack) {
+          _failures[transfer] = (error, stack);
+        }
+      }),
+    );
     if (transfers.isNotEmpty && _failures.length == transfers.length) {
       final (error, stack) = _failures.values.first;
       Error.throwWithStackTrace(error, stack);
@@ -82,6 +84,28 @@ class DownloadRepository {
   /// can be kept until the next one.
   int get revision => _revision;
   int _revision = 0;
+
+  /// Counts structural/availability changes (task added, removed, status,
+  /// completion or file count changed), ignoring progress/speed ticks.
+  int get availabilityRevision => _availabilityRevision;
+  int _availabilityRevision = 0;
+  String _availabilitySignature = '';
+
+  static String _signatureOf(TransferSnapshot value) {
+    final buffer = StringBuffer();
+    for (final task in value.tasks) {
+      buffer
+        ..write(task.id)
+        ..write(':')
+        ..write(task.status.index)
+        ..write(':')
+        ..write(task.complete ? '1' : '0')
+        ..write(':')
+        ..write(task.files.length)
+        ..write('|');
+    }
+    return buffer.toString();
+  }
 
   TransferSnapshot snapshot() =>
       TransferSnapshot([for (final transfer in transfers) ...transfer.tasks()]);
@@ -231,7 +255,13 @@ class DownloadRepository {
 
   void _emit() {
     _revision++;
-    if (!_closed) changes.add(snapshot());
+    final snap = snapshot();
+    final sig = _signatureOf(snap);
+    if (sig != _availabilitySignature) {
+      _availabilitySignature = sig;
+      _availabilityRevision++;
+    }
+    if (!_closed) changes.add(snap);
   }
 
   Future<void> close() => _closing ??= _close();
@@ -240,9 +270,7 @@ class DownloadRepository {
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
-    for (final transfer in transfers) {
-      await transfer.close();
-    }
+    await Future.wait(transfers.map((transfer) => transfer.close()));
     await changes.close();
   }
 }

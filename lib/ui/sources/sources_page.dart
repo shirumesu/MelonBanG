@@ -143,6 +143,17 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
+  late Listenable _changes = _mergeChanges();
+
+  Listenable _mergeChanges() => Listenable.merge([
+    registry,
+    danmaku,
+    danmaku.preferences,
+    widget.connectivity,
+    _search,
+    _resolve,
+  ]);
+
   @override
   void initState() {
     super.initState();
@@ -153,6 +164,16 @@ class _SourcesPageState extends State<SourcesPage> {
         return;
       }),
     );
+  }
+
+  @override
+  void didUpdateWidget(SourcesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.registry != oldWidget.registry ||
+        widget.danmaku != oldWidget.danmaku ||
+        widget.connectivity != oldWidget.connectivity) {
+      _changes = _mergeChanges();
+    }
   }
 
   @override
@@ -189,6 +210,7 @@ class _SourcesPageState extends State<SourcesPage> {
     setState(() {
       _search = ActionFeedback();
       _resolve = ActionFeedback();
+      _changes = _mergeChanges();
       _selected = id;
       _narrowDetail = true;
       _searched = false;
@@ -279,16 +301,9 @@ class _SourcesPageState extends State<SourcesPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      registry,
-      danmaku,
-      danmaku.preferences,
-      widget.connectivity,
-      _search,
-      _resolve,
-    ]),
-    builder: (context, _) {
+  Widget build(BuildContext context) => ShownListenableBuilder(
+    listenable: _changes,
+    builder: (context) {
       final all = entries;
       final selected = all
           .where((entry) => entry.id == (_selected ?? all.first.id))
@@ -487,7 +502,7 @@ class _SourcesPageState extends State<SourcesPage> {
       ),
       MotionReveal(
         visible: !folded,
-        child: Column(
+        childBuilder: (_) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final entry in members)

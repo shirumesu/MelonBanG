@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:pinyin/pinyin.dart';
 
@@ -13,6 +14,25 @@ import '../../domain/transfer.dart';
   final (title, season) = _normalize(input, ending: true);
   return (title, season ?? 1);
 }
+
+const _seasonNumbers = {
+  '一': 1,
+  '二': 2,
+  '三': 3,
+  '四': 4,
+  '五': 5,
+  '六': 6,
+  '七': 7,
+  '八': 8,
+  '九': 9,
+  '十': 10,
+  'ii': 2,
+  'ⅱ': 2,
+  'iii': 3,
+  'ⅲ': 3,
+  'iv': 4,
+  'ⅳ': 4,
+};
 
 /// [normalizeSourceTitle] with the season only when the title states one:
 /// 第2季, 第3期, Season 2, 2nd Season or S2. With [ending], a catalogue name
@@ -41,28 +61,7 @@ import '../../domain/transfer.dart';
       .first;
   return (
     title.replaceAll(_nonAlnum, ''),
-    raw == null
-        ? null
-        : int.tryParse(raw) ??
-              {
-                '一': 1,
-                '二': 2,
-                '三': 3,
-                '四': 4,
-                '五': 5,
-                '六': 6,
-                '七': 7,
-                '八': 8,
-                '九': 9,
-                '十': 10,
-                'ii': 2,
-                'ⅱ': 2,
-                'iii': 3,
-                'ⅲ': 3,
-                'iv': 4,
-                'ⅳ': 4,
-              }[raw] ??
-              1,
+    raw == null ? null : int.tryParse(raw) ?? _seasonNumbers[raw] ?? 1,
   );
 }
 
@@ -148,6 +147,43 @@ double _adjustedByDetails(double score, Subject subject, SourceSubject site) {
   return adjusted;
 }
 
+/// Precomputed episode lookup tables per [Subject] instance.
+class _EpisodeIndex {
+  _EpisodeIndex(Subject subject) {
+    for (final episode in subject.episodes) {
+      if (!episode.main) {
+        specialsBySort.putIfAbsent(episode.sort, () => episode);
+      }
+      if (episode.numberedApart) continue;
+      numbered.add(episode);
+      bySort.putIfAbsent(episode.sort, () => episode);
+      if (episode.absolute case final abs?) {
+        byAbsolute.putIfAbsent(abs, () => episode);
+        if (abs != episode.sort) {
+          sequel = true;
+          bySequelAbsolute.putIfAbsent(abs, () => episode);
+        }
+      }
+    }
+    statedSeason = _subjectSeason(subject);
+    season = statedSeason ?? (sequel ? null : 1);
+  }
+
+  final numbered = <Episode>[];
+  final bySort = <double, Episode>{};
+  final byAbsolute = <double, Episode>{};
+  final bySequelAbsolute = <double, Episode>{};
+  final specialsBySort = <double, Episode>{};
+  bool sequel = false;
+  late final int? statedSeason;
+  late final int? season;
+}
+
+final _episodeIndexes = Expando<_EpisodeIndex>('episodeIndex');
+
+_EpisodeIndex _indexOf(Subject subject) =>
+    _episodeIndexes[subject] ??= _EpisodeIndex(subject);
+
 /// The episode of [subject] a site names one of its entries by, or a
 /// search's episode term: numbered within the season (`第01集`, `第1话  会员`,
 /// `EP03`, `03`, `S02E03`), else across seasons, as some sites number a
@@ -159,23 +195,16 @@ double _adjustedByDetails(double score, Subject subject, SourceSubject site) {
 Episode? sourceEpisode(Subject subject, String label) {
   final stated = _statedEpisode(label, bare: true);
   if (stated == null) return null;
-  final episodes = subject.episodes.where((e) => !e.numberedApart);
-  final sequel = episodes.any(
-    (e) => e.absolute != null && e.absolute != e.sort,
-  );
-  final season = _subjectSeason(subject) ?? (sequel ? null : 1);
-  if (stated.season != null && season != null && stated.season != season) {
+  final index = _indexOf(subject);
+  if (stated.season != null &&
+      index.season != null &&
+      stated.season != index.season) {
     return null;
   }
-  if (stated.special) {
-    return subject.episodes
-        .where((e) => !e.main && e.sort == stated.number)
-        .firstOrNull;
-  }
+  if (stated.special) return index.specialsBySort[stated.number];
   // Sites mostly number within the season, so that reading goes first
   // where a number could be either.
-  return episodes.where((e) => e.sort == stated.number).firstOrNull ??
-      episodes.where((e) => e.absolute == stated.number).firstOrNull;
+  return index.bySort[stated.number] ?? index.byAbsolute[stated.number];
 }
 
 /// The season the subject's titles state, if any.
@@ -193,20 +222,18 @@ int? _subjectSeason(Subject subject) => [
 Episode? releaseEpisode(Subject subject, ResourceTitleInfo info) {
   final number = info.episode;
   if (number == null) return null;
-  final episodes = subject.episodes.where((e) => !e.numberedApart);
-  final sequel = episodes.any(
-    (e) => e.absolute != null && e.absolute != e.sort,
-  );
-  final season = _subjectSeason(subject) ?? (sequel ? null : 1);
-  if (info.season != null && season != null && info.season != season) {
+  final index = _indexOf(subject);
+  if (info.season != null &&
+      index.season != null &&
+      info.season != index.season) {
     return null;
   }
   final across = info.absoluteEpisode ?? number;
-  if (sequel) {
-    final match = episodes.where((e) => e.absolute == across).firstOrNull;
+  if (index.sequel) {
+    final match = index.byAbsolute[across];
     if (match != null || info.season == null) return match;
   }
-  return episodes.where((e) => e.sort == number).firstOrNull;
+  return index.bySort[number];
 }
 
 /// The main episodes of [subject] a batch holds, numbered within the season
@@ -215,23 +242,21 @@ Episode? releaseEpisode(Subject subject, ResourceTitleInfo info) {
 /// likely the first season's; one naming another season holds none.
 List<Episode> batchEpisodes(Subject subject, ResourceTitleInfo info) {
   if (!info.batch || info.episodeConflict) return const [];
-  final episodes = subject.episodes.where((e) => !e.numberedApart);
-  final sequel = episodes.any(
-    (e) => e.absolute != null && e.absolute != e.sort,
-  );
-  final season = _subjectSeason(subject) ?? (sequel ? null : 1);
-  if (info.season != null && season != null && info.season != season) {
+  final index = _indexOf(subject);
+  if (info.season != null &&
+      index.season != null &&
+      info.season != index.season) {
     return const [];
   }
   final range = _batchRange.firstMatch(info.episodeLabel!)!;
+  final start = int.parse(range[1]!);
+  final end = int.parse(range[2]!);
   bool within(double? number) =>
-      number != null &&
-      number >= int.parse(range[1]!) &&
-      number <= int.parse(range[2]!);
+      number != null && number >= start && number <= end;
+  final allowSort = !(index.sequel && info.season == null);
   return [
-    for (final episode in episodes)
-      if (within(episode.absolute) ||
-          (!(sequel && info.season == null) && within(episode.sort)))
+    for (final episode in index.numbered)
+      if (within(episode.absolute) || (allowSort && within(episode.sort)))
         episode,
   ];
 }
@@ -247,8 +272,8 @@ Map<int, DownloadFile> episodeFiles(Subject subject, DownloadTask task) {
   if (task.episodeId case final id? when videos.length == 1) {
     return {id: videos.single};
   }
-  final episodes = subject.episodes.where((e) => !e.numberedApart);
-  final season = _subjectSeason(subject);
+  final index = _indexOf(subject);
+  final season = index.statedSeason;
   final found = <int, DownloadFile>{};
   final claimed = <int>{};
   for (final file in videos) {
@@ -259,16 +284,7 @@ Map<int, DownloadFile> episodeFiles(Subject subject, DownloadTask task) {
       continue;
     }
     final across = info.absoluteEpisode ?? number;
-    final episode =
-        episodes
-            .where(
-              (e) =>
-                  e.absolute != null &&
-                  e.absolute != e.sort &&
-                  e.absolute == across,
-            )
-            .firstOrNull ??
-        episodes.where((e) => e.sort == number).firstOrNull;
+    final episode = index.bySequelAbsolute[across] ?? index.bySort[number];
     if (episode == null) continue;
     if (!claimed.add(episode.id)) {
       found.remove(episode.id);
@@ -297,10 +313,10 @@ bool releaseMayHold(Subject subject, Episode episode, ResourceTitleInfo info) {
   if (label == null || label == '剧场版') return true;
   if (label.startsWith('特别篇')) return !episode.main;
   final range = _batchRange.firstMatch(label)!;
+  final start = int.parse(range[1]!);
+  final end = int.parse(range[2]!);
   bool within(double? number) =>
-      number != null &&
-      number >= int.parse(range[1]!) &&
-      number <= int.parse(range[2]!);
+      number != null && number >= start && number <= end;
   return within(episode.sort) || within(episode.absolute);
 }
 
@@ -366,7 +382,7 @@ bool uploadMatches(
         ? 1
         : 0;
     textSounds ??= _sounds(normalized);
-    if (_closestDistance(_sounds(expected), textSounds) <= allowed) {
+    if (_closestDistance(_sounds(expected), textSounds, allowed) <= allowed) {
       return true;
     }
   }
@@ -432,19 +448,12 @@ List<Episode?> uploadPartEpisodes(
   if (parts.length > 1 && stated.every((e) => e == null)) {
     stated = [for (var i = 1; i <= parts.length; i++) (null, i.toDouble())];
   }
-  final episodes = subject.episodes.where((e) => !e.numberedApart);
-  final sequel = episodes.any(
-    (e) => e.absolute != null && e.absolute != e.sort,
-  );
-  final season = _subjectSeason(subject) ?? (sequel ? null : 1);
+  final index = _indexOf(subject);
   return [
     for (final found in stated)
       if (found case (final named, final number)
-          when named == null || season == null || named == season)
-        (sequel
-                ? episodes.where((e) => e.absolute == number).firstOrNull
-                : null) ??
-            episodes.where((e) => e.sort == number).firstOrNull
+          when named == null || index.season == null || named == index.season)
+        (index.sequel ? index.byAbsolute[number] : null) ?? index.bySort[number]
       else
         null,
   ];
@@ -520,25 +529,58 @@ double? _chineseNumber(String text) {
   return high < 0 || low < 0 ? null : (high * 10 + low).toDouble();
 }
 
+final _charSounds = <int, Set<String>>{};
+
+Set<String> _soundsForRune(int rune) {
+  if (_charSounds[rune] case final cached?) return cached;
+  if (_charSounds.length >= 4096) _charSounds.remove(_charSounds.keys.first);
+  final c = String.fromCharCode(rune);
+  if (rune < 0x3400 || rune > 0x9FFF) return _charSounds[rune] = {c};
+  return _charSounds[rune] = {
+    c,
+    ...PinyinHelper.convertToPinyinArray(c, PinyinFormat.WITHOUT_TONE),
+  };
+}
+
 /// Each character with its toneless readings, so homophones compare equal.
 List<Set<String>> _sounds(String normalized) => [
-  for (final c in normalized.runes.map(String.fromCharCode))
-    {c, ...PinyinHelper.convertToPinyinArray(c, PinyinFormat.WITHOUT_TONE)},
+  for (final rune in normalized.runes) _soundsForRune(rune),
 ];
 
-/// Fewest edits turning [pattern] into some part of [text].
-int _closestDistance(List<Set<String>> pattern, List<Set<String>> text) {
-  var previous = List.filled(text.length + 1, 0);
+bool _soundsOverlap(Set<String> a, Set<String> b) =>
+    a.length <= b.length ? a.any(b.contains) : b.any(a.contains);
+
+/// Fewest edits turning [pattern] into some part of [text], stopping early
+/// once every column in a row exceeds [limit].
+int _closestDistance(
+  List<Set<String>> pattern,
+  List<Set<String>> text,
+  int limit,
+) {
+  final cols = text.length + 1;
+  var previous = Int32List(cols);
+  var current = Int32List(cols);
   for (var i = 1; i <= pattern.length; i++) {
-    final current = List.filled(text.length + 1, i);
+    final pat = pattern[i - 1];
+    current[0] = i;
+    var rowMin = i;
     for (var j = 1; j <= text.length; j++) {
-      final same = pattern[i - 1].intersection(text[j - 1]).isNotEmpty;
-      current[j] = min(
+      final same = _soundsOverlap(pat, text[j - 1]);
+      final cost = min(
         previous[j - 1] + (same ? 0 : 1),
         min(previous[j], current[j - 1]) + 1,
       );
+      current[j] = cost;
+      if (cost < rowMin) rowMin = cost;
     }
+    if (rowMin > limit) return rowMin;
+    final swap = previous;
     previous = current;
+    current = swap;
   }
-  return previous.reduce(min);
+  var best = previous[0];
+  for (var j = 1; j < cols; j++) {
+    if (previous[j] < best) best = previous[j];
+  }
+  return best;
 }

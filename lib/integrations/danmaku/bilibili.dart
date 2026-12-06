@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute;
 import 'package:protobuf/protobuf.dart';
 import 'package:xml/xml.dart';
 
@@ -15,6 +15,9 @@ import '../../domain/sources.dart';
 import '../sources/bilibili.dart';
 import '../sources/bilibili_account.dart';
 import 'matching.dart';
+
+final _biliEp = RegExp(r'ep(\d+)');
+final _biliBv = RegExp('BV[a-zA-Z0-9]+');
 
 /// Bilibili: automatic matching takes official `media_bangumi` matches
 /// only; manual search is the resource search's, over official seasons and
@@ -36,6 +39,9 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
       );
   final ApiClient api;
   final BilibiliEngine _engine;
+  final _metaCache = <String, _BiliMeta>{};
+  static const _metaTtl = Duration(minutes: 5);
+  static const _maxMetaCache = 32;
 
   @override
   String get id => 'bilibili';
@@ -50,27 +56,39 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
   String? get unconfigured => null;
 
   @override
-  Future<DanmakuMatch> match(DanmakuQuery query) async {
+  Future<DanmakuMatch> match(
+    DanmakuQuery query, {
+    RequestCancellation? cancel,
+  }) async {
+    cancel?.throwIfCancelled();
     final episode = await query.episode();
+    cancel?.throwIfCancelled();
     if (episode.special) return const DanmakuMatch.none('特别篇请手动匹配');
-    final locator = await _locator(episode);
+    final locator = await _locator(episode, cancel: cancel);
     return locator == null
         ? const DanmakuMatch.none('未匹配到官方番剧或章节')
         : DanmakuMatch.found(locator);
   }
 
-  Future<String?> _locator(DanmakuEpisode episode) async {
+  Future<String?> _locator(
+    DanmakuEpisode episode, {
+    RequestCancellation? cancel,
+  }) async {
     final titles = searchTitles(episode);
     if (titles.isEmpty) return null;
     final normalizedTitles = titles.map(normalizedTitle).toSet();
     final candidates = <String>{};
     // Search refuses requests without a browser agent and guest cookie.
-    await _engine.guest(null);
-    for (final query in titles.map(simplifiedChinese).toSet()) {
-      final result = await _engine.request('/x/web-interface/search/type', {
-        'search_type': 'media_bangumi',
-        'keyword': query,
-      });
+    await _engine.guest(cancel);
+    final queries = titles.map(simplifiedChinese).toSet();
+    final results = await Future.wait([
+      for (final query in queries)
+        _engine.request('/x/web-interface/search/type', {
+          'search_type': 'media_bangumi',
+          'keyword': query,
+        }, cancel: cancel),
+    ]);
+    for (final result in results) {
       final data = object(result['data']);
       if (data['result'] is! List && data['numResults'] != 0) {
         throw StateError('Bilibili 番剧搜索暂不可用');
@@ -85,7 +103,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
     if (candidates.length != 1) return null;
     final season = await _engine.request('/pgc/view/web/season', {
       'season_id': candidates.single,
-    });
+    }, cancel: cancel);
     if (season['result'] is! Map) throw StateError('Bilibili 番剧详情暂不可用');
     final episodes = objects(object(season['result'])['episodes'])
         .where((item) => episodeNumber('${item['title']}') == episode.number)
@@ -206,15 +224,16 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
   Future<DanmakuCandidate?> follow(
     String locator,
     double from,
-    double to,
-  ) async {
-    await _engine.guest(null);
-    final episode = RegExp(r'ep(\d+)').firstMatch(locator);
+    double to, {
+    RequestCancellation? cancel,
+  }) async {
+    await _engine.guest(cancel);
+    final episode = _biliEp.firstMatch(locator);
     final List<({String name, String label, String locator, num seconds})> rows;
     if (episode != null) {
       final value = await _engine.request('/pgc/view/web/season', {
         'ep_id': episode[1]!,
-      });
+      }, cancel: cancel);
       rows = [
         for (final item in objects(object(value['result'])['episodes']))
           (
@@ -225,10 +244,10 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
           ),
       ];
     } else {
-      final bvid = RegExp('BV[a-zA-Z0-9]+').firstMatch(locator)![0]!;
+      final bvid = _biliBv.firstMatch(locator)![0]!;
       final value = await _engine.request('/x/web-interface/view', {
         'bvid': bvid,
-      });
+      }, cancel: cancel);
       final data = object(value['data']);
       final pages = objects(data['pages']);
       // A multi-part video's parts, else the single-part videos of the
@@ -272,15 +291,22 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
         : DanmakuCandidate(title: row.label, locator: row.locator);
   }
 
-  @override
-  Future<List<DanmakuComment>> load(String locator) async {
-    await _engine.guest(null);
-    final episode = RegExp(r'ep(\d+)').firstMatch(locator);
+  Future<_BiliMeta> _resolveMeta(
+    String locator, {
+    RequestCancellation? cancel,
+  }) async {
+    final now = DateTime.now();
+    final cached = _metaCache.remove(locator);
+    if (cached != null && now.difference(cached.at) < _metaTtl) {
+      _metaCache[locator] = cached;
+      return cached;
+    }
+    final episode = _biliEp.firstMatch(locator);
     late Json video;
     if (episode != null) {
       final response = await _engine.request('/pgc/view/web/season', {
         'ep_id': episode[1]!,
-      });
+      }, cancel: cancel);
       final data = object(response['result']);
       final episodes = [
         ...objects(data['episodes']),
@@ -291,11 +317,11 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
         orElse: () => throw StateError('未找到 Bilibili 章节'),
       );
     } else {
-      final bv = RegExp('BV[a-zA-Z0-9]+').firstMatch(locator)?[0];
+      final bv = _biliBv.firstMatch(locator)?[0];
       if (bv == null) throw const FormatException('请输入 BV 号、EP 号或播放链接');
       final response = await _engine.request('/x/web-interface/view', {
         'bvid': bv,
-      });
+      }, cancel: cancel);
       final pages = objects(object(response['data'])['pages']);
       final page =
           int.tryParse(Uri.tryParse(locator)?.queryParameters['p'] ?? '1') ?? 1;
@@ -307,27 +333,46 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
     final cid = number(video['cid']).toInt();
     if (cid <= 0) throw StateError('弹幕 CID 无效');
     final duration = number(video['duration']) / (episode == null ? 1 : 1000);
-    final comments = <DanmakuComment?>[];
-    try {
-      final xml = await api.send(
-        Uri.https('comment.bilibili.com', '/$cid.xml'),
-        headers: _engine.mediaHeaders,
-      );
-      final bytes = xml.bodyBytes;
-      final deflated =
-          xml.headers['content-encoding']?.toLowerCase() == 'deflate';
-      comments.addAll(await compute(_decodeXml, (bytes, deflated)));
-    } on Object catch (_) {
-      // The segments below can still hold the comments.
+    final meta = _BiliMeta(cid: cid, duration: duration, at: now);
+    _metaCache[locator] = meta;
+    while (_metaCache.length > _maxMetaCache) {
+      _metaCache.remove(_metaCache.keys.first);
     }
+    return meta;
+  }
+
+  @override
+  Future<List<DanmakuComment>> load(
+    String locator, {
+    RequestCancellation? cancel,
+  }) async {
+    await _engine.guest(cancel);
+    final meta = await _resolveMeta(locator, cancel: cancel);
+    final cid = meta.cid;
+    final segmentCount = (meta.duration / 360).ceil().clamp(1, 100);
+    // The XML holds what older clients see; when it fails, the segments can
+    // still hold the comments.
+    final xml = api
+        .send(
+          Uri.https('comment.bilibili.com', '/$cid.xml'),
+          headers: _engine.mediaHeaders,
+          cancel: cancel,
+        )
+        .then<(TransferableTypedData, bool)?>(
+          (xml) => (
+            TransferableTypedData.fromList([xml.bodyBytes]),
+            xml.headers['content-encoding']?.toLowerCase() == 'deflate',
+          ),
+          onError: (Object error, StackTrace stackTrace) =>
+              error is RequestCancelled
+              ? Error.throwWithStackTrace(error, stackTrace)
+              : null,
+        );
     // Six-minute segments over the whole episode, two at a time: Bilibili
     // turns away clients asking much faster. A guest gets a fraction of
     // each; an account up to some ten thousand.
-    try {
-      final segments = await fetchParts(
-        (duration / 360).ceil().clamp(1, 100),
-        width: 2,
-        (index) async {
+    final segments =
+        fetchParts(segmentCount, width: 2, cancel: cancel, (index) async {
           final response = await api.send(
             Uri.https('api.bilibili.com', '/x/v2/dm/web/seg.so', {
               'type': '1',
@@ -335,21 +380,86 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
               'segment_index': '${index + 1}',
             }),
             headers: _engine.apiHeaders,
+            cancel: cancel,
           );
-          return await compute(_parseSegment, response.bodyBytes);
-        },
-      );
-      segments.forEach(comments.addAll);
-    } on Object catch (e, stackTrace) {
-      if (comments.isEmpty) {
-        Error.throwWithStackTrace(
-          StateError('B 站弹幕获取失败：${errorMessage(e)}'),
-          stackTrace,
+          return TransferableTypedData.fromList([response.bodyBytes]);
+        }).then<(List<TransferableTypedData>, (Object, StackTrace)?)>(
+          (parts) => (parts, null),
+          onError: (Object error, StackTrace stackTrace) =>
+              error is RequestCancelled
+              ? Error.throwWithStackTrace(error, stackTrace)
+              : (const <TransferableTypedData>[], (error, stackTrace)),
         );
+    final fetched = await Future.wait<Object?>([xml, segments]);
+    final (parts, fetchFailure) =
+        fetched[1]! as (List<TransferableTypedData>, (Object, StackTrace)?);
+    final (comments, decoded, parseFailure) = await _decodeBilibili(
+      fetched[0] as (TransferableTypedData, bool)?,
+      parts,
+    );
+    if (decoded == 0 && comments.isEmpty) {
+      final (error, stackTrace) = fetchFailure ?? parseFailure!;
+      Error.throwWithStackTrace(
+        StateError('B 站弹幕获取失败：${errorMessage(error)}'),
+        stackTrace,
+      );
+    }
+    return comments;
+  }
+}
+
+class _BiliMeta {
+  const _BiliMeta({
+    required this.cid,
+    required this.duration,
+    required this.at,
+  });
+  final int cid;
+  final double duration;
+  final DateTime at;
+}
+
+/// Decodes the XML and every segment in one isolate, sorted, with how many
+/// segments decoded and the last segment that did not. Top-level, so the
+/// isolate gets only the bytes.
+Future<(List<DanmakuComment>, int, (Object, StackTrace)?)> _decodeBilibili(
+  (TransferableTypedData, bool)? xml,
+  List<TransferableTypedData> segments,
+) async {
+  final (comments, decoded, failure) = await Isolate.run(() {
+    final comments = <DanmakuComment?>[];
+    if (xml case (final data, final deflated)) {
+      try {
+        comments.addAll(
+          _decodeXml((data.materialize().asUint8List(), deflated)),
+        );
+      } on Object catch (_) {
+        // The segments can still hold the comments.
       }
     }
-    return await compute(sortedComments, comments);
-  }
+    var decoded = 0;
+    (Object, String)? failure;
+    for (final segment in segments) {
+      try {
+        comments.addAll(_parseSegment(segment.materialize().asUint8List()));
+        decoded++;
+      } on Object catch (error, stackTrace) {
+        failure = (error, '$stackTrace');
+      }
+    }
+    return (sortedComments(comments), decoded, failure);
+  });
+  return (
+    comments,
+    decoded,
+    switch (failure) {
+      (final error, final stackTrace) => (
+        error,
+        StackTrace.fromString(stackTrace),
+      ),
+      null => null,
+    },
+  );
 }
 
 /// "856 条弹幕", "1.2 万条弹幕".

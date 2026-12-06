@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'image_sample.dart';
 import 'network.dart';
 import 'store.dart';
 
@@ -26,8 +27,11 @@ class ContentCache {
   final _requests = <String, Future<Uint8List>>{};
   final _downloads = <String, _ImageQueue>{};
   final _missing = <String, DateTime>{};
-  final _touched = <String>{};
+  final _touched = <String, int>{};
+  final _verified = <String>{};
+  final _touchedSession = <String>{};
   final _available = StreamController<String>.broadcast();
+  Timer? _initialPrune;
   Timer? _timer;
   Timer? _touchTimer;
   Future<void>? _cleaning;
@@ -40,8 +44,12 @@ class ContentCache {
   /// can show them without waiting for their own retry.
   Stream<String> get available => _available.stream;
 
-  Future<void> initialize() async {
-    await prune();
+  void initialize() {
+    // Prune after startup settles rather than blocking the first screen.
+    _initialPrune = Timer(
+      const Duration(seconds: 30),
+      () => unawaited(prune()),
+    );
     _timer = Timer.periodic(const Duration(days: 1), (_) => unawaited(prune()));
   }
 
@@ -63,74 +71,128 @@ class ContentCache {
   /// Drops stored bytes that turned out to be unusable.
   Future<void> discard(String url) async {
     _imageBytes = null;
-    await store.database.delete(
-      'cached_images',
-      where: 'url=?',
-      whereArgs: [url],
-    );
+    _touched.remove(url);
+    _verified.remove(url);
+    _touchedSession.remove(url);
+    await store.database.transaction((tx) async {
+      await tx.delete('cached_images', where: 'url=?', whereArgs: [url]);
+      await tx.delete('cached_image_access', where: 'url=?', whereArgs: [url]);
+    });
   }
 
   Future<Uint8List> _loadImage(String url) async {
     final generation = _generation;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final rows = await store.database.query(
-      'cached_images',
-      columns: ['bytes'],
-      where: 'url=? AND saved>?',
-      whereArgs: [url, now - retention.inMilliseconds],
+    final cached = await _readCached(url);
+    if (cached != null) return _publish(url, cached);
+    final missingUntil = _missing[url];
+    if (missingUntil != null) {
+      if (missingUntil.isAfter(DateTime.now())) throw MissingImage(url);
+      _missing.remove(url);
+    }
+    final bytes = await _fetchVerified(url);
+    if (bytes.length <= maxImageBytes && generation == _generation) {
+      await _storeImage(url, bytes, generation);
+    }
+    return _publish(url, bytes);
+  }
+
+  Future<Uint8List?> _readCached(String url) async {
+    final cutoff =
+        DateTime.now().millisecondsSinceEpoch - retention.inMilliseconds;
+    final rows = await store.database.rawQuery(
+      'SELECT c.bytes, COALESCE(a.verified, 0) AS verified '
+      'FROM cached_images c '
+      'LEFT JOIN cached_image_access a ON a.url = c.url '
+      'WHERE c.url=? AND c.saved>?',
+      [url, cutoff],
     );
-    if (rows.isNotEmpty) {
-      _touch(url);
-      return _publish(url, rows.single['bytes']! as Uint8List);
+    if (rows.isEmpty) return null;
+    final bytes = rows.single['bytes']! as Uint8List;
+    final verified = (rows.single['verified']! as int) == 1;
+    if (!verified) {
+      final bool blank;
+      try {
+        blank = await isBlankImage(bytes);
+      } catch (_) {
+        await discard(url);
+        rethrow;
+      }
+      if (blank) {
+        await discard(url);
+        _markMissing(url);
+        throw MissingImage(url);
+      }
+      _verified.add(url);
     }
-    if (_missing[url]?.isAfter(DateTime.now()) ?? false) {
-      throw MissingImage(url);
-    }
+    _touch(url, bytes.length, force: !verified);
+    return bytes;
+  }
+
+  Future<Uint8List> _fetchVerified(String url) async {
     final Uint8List bytes;
     try {
       bytes = await _download(url);
     } on ApiException catch (error, stackTrace) {
       if (error.status != 404 && error.status != 410) rethrow;
-      _missing[url] = DateTime.now().add(_missingFor);
+      _markMissing(url);
       Error.throwWithStackTrace(MissingImage(url), stackTrace);
     }
-    // A clear action also discards downloads that were already in flight.
-    if (bytes.length <= maxImageBytes) {
-      await store.database.transaction((tx) async {
+    if (await isBlankImage(bytes)) {
+      _markMissing(url);
+      throw MissingImage(url);
+    }
+    return bytes;
+  }
+
+  void _markMissing(String url) {
+    _missing[url] = DateTime.now().add(_missingFor);
+  }
+
+  Future<void> _storeImage(String url, Uint8List bytes, int generation) =>
+      store.database.transaction((tx) async {
         if (generation != _generation) return;
         final saved = DateTime.now().millisecondsSinceEpoch;
+        final oldRows = await tx.query(
+          'cached_image_access',
+          columns: ['size'],
+          where: 'url=?',
+          whereArgs: [url],
+        );
+        final oldSize = oldRows.isEmpty ? 0 : oldRows.single['size']! as int;
         await tx.insert('cached_images', {
           'url': url,
           'bytes': bytes,
           'saved': saved,
           'accessed': saved,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await tx.insert('cached_image_access', {
+          'url': url,
+          'accessed': saved,
+          'size': bytes.length,
+          'verified': 1,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        _touchedSession.add(url);
         var total = _imageBytes;
         if (total == null) {
-          total =
-              (await tx.rawQuery(
-                    'SELECT COALESCE(SUM(length(bytes)), 0) AS total FROM cached_images',
-                  )).single['total']!
-                  as int;
+          total = await _totalImageBytes(tx);
         } else {
-          total += bytes.length;
+          total += bytes.length - oldSize;
         }
         if (total > maxImageBytes + _trimSlackBytes) {
           await _trimImages(tx);
-          total =
-              (await tx.rawQuery(
-                    'SELECT COALESCE(SUM(length(bytes)), 0) AS total FROM cached_images',
-                  )).single['total']!
-                  as int;
+          total = await _totalImageBytes(tx);
         }
         _imageBytes = total;
       });
-    }
-    return _publish(url, bytes);
-  }
+
+  Future<int> _totalImageBytes(DatabaseExecutor tx) async =>
+      (await tx.rawQuery(
+            'SELECT COALESCE(SUM(size), 0) AS total FROM cached_image_access',
+          )).single['total']!
+          as int;
 
   Uint8List _publish(String url, Uint8List bytes) {
-    if (!_closed) _available.add(url);
+    if (!_closed && _available.hasListener) _available.add(url);
     return bytes;
   }
 
@@ -154,8 +216,10 @@ class ContentCache {
     }
   }
 
-  void _touch(String url) {
-    _touched.add(url);
+  void _touch(String url, int size, {bool force = false}) {
+    if (!force && !_touchedSession.add(url)) return;
+    if (_touchedSession.length > 4000) _touchedSession.clear();
+    _touched[url] = size;
     _touchTimer ??= Timer(
       const Duration(seconds: 5),
       () => unawaited(_flushTouched()),
@@ -166,17 +230,29 @@ class ContentCache {
     _touchTimer?.cancel();
     _touchTimer = null;
     if (_touched.isEmpty) return;
+    final entries = Map<String, int>.from(_touched);
+    final verified = Set<String>.from(_verified);
+    _touched.clear();
+    _verified.clear();
     final accessed = DateTime.now().millisecondsSinceEpoch;
     final batch = store.database.batch();
-    for (final url in _touched) {
+    for (final MapEntry(key: url, value: size) in entries.entries) {
+      batch.insert('cached_image_access', {
+        'url': url,
+        'accessed': accessed,
+        'size': size,
+        'verified': 1,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    verified.removeAll(entries.keys);
+    for (final url in verified) {
       batch.update(
-        'cached_images',
-        {'accessed': accessed},
+        'cached_image_access',
+        {'verified': 1},
         where: 'url=?',
         whereArgs: [url],
       );
     }
-    _touched.clear();
     await batch.commit(noResult: true);
   }
 
@@ -184,23 +260,50 @@ class ContentCache {
 
   Future<int> size() async =>
       (await store.database.rawQuery(
-            'SELECT COALESCE((SELECT SUM(length(bytes)) FROM cached_images),0) '
+            'SELECT COALESCE((SELECT SUM(size) FROM cached_image_access),0) '
             '+ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM documents WHERE scope=?),0) AS bytes',
             ['catalog'],
           )).single['bytes']!
           as int;
 
-  Future<int> _trimImages(DatabaseExecutor tx) => tx.rawDelete(
-    'DELETE FROM cached_images WHERE url IN ( '
-    'SELECT url FROM ( '
-    'SELECT url, SUM(length(bytes)) OVER (ORDER BY accessed DESC, url) AS retained '
-    'FROM cached_images) WHERE retained>?)',
-    [maxImageBytes],
-  );
+  Future<int> _trimImages(DatabaseExecutor tx) async {
+    final evicted = [
+      for (final row in await tx.rawQuery(
+        'SELECT url FROM ( '
+        'SELECT url, SUM(size) OVER (ORDER BY accessed DESC, url) AS retained '
+        'FROM cached_image_access) WHERE retained>?',
+        [maxImageBytes],
+      ))
+        row['url']! as String,
+    ];
+    if (evicted.isEmpty) return 0;
+    const chunk = 400;
+    for (var start = 0; start < evicted.length; start += chunk) {
+      final slice = evicted.sublist(
+        start,
+        start + chunk > evicted.length ? evicted.length : start + chunk,
+      );
+      final placeholders = List.filled(slice.length, '?').join(',');
+      await tx.delete(
+        'cached_images',
+        where: 'url IN ($placeholders)',
+        whereArgs: slice,
+      );
+      await tx.delete(
+        'cached_image_access',
+        where: 'url IN ($placeholders)',
+        whereArgs: slice,
+      );
+    }
+    return evicted.length;
+  }
 
   Future<void> clear() {
     _generation++;
     _missing.clear();
+    _touched.clear();
+    _verified.clear();
+    _touchedSession.clear();
     return _clean(expiredOnly: false);
   }
 
@@ -215,26 +318,47 @@ class ContentCache {
   }
 
   Future<void> _remove({required bool expiredOnly}) async {
-    final cutoff = DateTime.now().subtract(retention).millisecondsSinceEpoch;
+    final now = DateTime.now();
+    _missing.removeWhere((_, until) => !until.isAfter(now));
+    if (expiredOnly) _touchedSession.clear();
+    final cutoff = now.subtract(retention).millisecondsSinceEpoch;
     final removed = await store.database.transaction((tx) async {
+      if (!expiredOnly) {
+        final images = await tx.delete('cached_images');
+        await tx.delete('cached_image_access');
+        final catalog = await tx.delete(
+          'documents',
+          where: 'scope=?',
+          whereArgs: ['catalog'],
+        );
+        return images + catalog;
+      }
       final images = await tx.delete(
         'cached_images',
-        where: expiredOnly ? 'saved<=?' : null,
-        whereArgs: expiredOnly ? [cutoff] : null,
+        where: 'saved<=?',
+        whereArgs: [cutoff],
       );
+      if (images > 0) {
+        await tx.rawDelete(
+          'DELETE FROM cached_image_access '
+          'WHERE url NOT IN (SELECT url FROM cached_images)',
+        );
+      }
       final catalog = await tx.delete(
         'documents',
-        where: expiredOnly ? 'scope=? AND updated<=?' : 'scope=?',
-        whereArgs: ['catalog', if (expiredOnly) cutoff],
+        where: 'scope=? AND updated<=?',
+        whereArgs: ['catalog', cutoff],
       );
-      return images + catalog + (expiredOnly ? await _trimImages(tx) : 0);
+      return images + catalog + await _trimImages(tx);
     });
-    if (removed > 0) await store.database.execute('VACUUM');
+    // Full VACUUM rewrites the entire DB file; run only on explicit clear().
+    if (!expiredOnly && removed > 0) await store.database.execute('VACUUM');
     _imageBytes = expiredOnly ? null : 0;
   }
 
   Future<void> close() async {
     _closed = true;
+    _initialPrune?.cancel();
     _timer?.cancel();
     _generation++;
     for (final queue in _downloads.values) {
@@ -242,13 +366,15 @@ class ContentCache {
     }
     await _cleaning;
     // Each request's caller gets its error; closing only waits for them.
-    for (final request in _requests.values.toList()) {
-      try {
-        await request;
-      } on Object catch (_) {
-        // Callers receive errors on their own futures.
-      }
-    }
+    await Future.wait(
+      _requests.values.toList().map((request) async {
+        try {
+          await request;
+        } on Object catch (_) {
+          // Callers receive errors on their own futures.
+        }
+      }),
+    );
     await _flushTouched();
     await _available.close();
   }
@@ -259,26 +385,36 @@ class ContentCache {
 class _ImageQueue {
   int active = 0;
   final waiting = <String, Completer<void>>{};
+  final _order = <String>[];
 
   Future<void> acquire(String url) {
     if (active < ApiClient.maxRequestsPerHost) {
       active++;
       return Future.value();
     }
-    return waiting.putIfAbsent(url, Completer<void>.new).future;
+    return waiting.putIfAbsent(url, () {
+      _order.add(url);
+      return Completer<void>();
+    }).future;
   }
 
   void prioritize(String url) {
-    final slot = waiting.remove(url);
-    if (slot != null) waiting[url] = slot;
+    if (!waiting.containsKey(url)) return;
+    _order
+      ..remove(url)
+      ..add(url);
   }
 
   void release() {
-    if (waiting.isEmpty) {
-      active--;
-    } else {
-      waiting.remove(waiting.keys.last)!.complete();
+    while (_order.isNotEmpty) {
+      final url = _order.removeLast();
+      final slot = waiting.remove(url);
+      if (slot != null) {
+        slot.complete();
+        return;
+      }
     }
+    active--;
   }
 
   void close() {
@@ -286,5 +422,6 @@ class _ImageQueue {
       slot.completeError(StateError('图片缓存已关闭'));
     }
     waiting.clear();
+    _order.clear();
   }
 }

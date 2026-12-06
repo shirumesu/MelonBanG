@@ -80,6 +80,7 @@ class AppServices {
 
   /// A data directory set for the process, which skips storage locations.
   final String? _dataOverride = Platform.environment['MELONBANG_DATA_DIR'];
+  String? _supportDirectory;
   String? dataDirectory;
   StorageLocations? storage;
   final startupStatus = ValueNotifier<String>('正在启动…');
@@ -137,7 +138,8 @@ class AppServices {
   Future<StorageLocations?>? _locating;
   Future<StorageLocations?> _locate() async {
     if (_dataOverride != null) return null;
-    final support = (await getApplicationSupportDirectory()).path;
+    final support = _supportDirectory ??=
+        (await getApplicationSupportDirectory()).path;
     final locations = StorageLocations(
       File(p.join(support, 'storage.json')),
       p.join(support, 'native'),
@@ -149,12 +151,23 @@ class AppServices {
 
   Future<void> _start() async {
     await _openDataDirectory();
-    final credentialIdentity = await _openAccounts();
-    final mediaDirectory = await _openDownloads();
-    await _openSources();
-    await _prepareUninstall(mediaDirectory, credentialIdentity);
+    final credentialIdentity = _buildAccounts();
+    final (mediaDirectory, pikpak) = _buildDownloads();
+    _buildSources();
     _openSubscriptions();
     _openPlayback();
+    // Independent reads of their own state; a failure reaches the start
+    // screen as itself, not wrapped.
+    await Future.wait([
+      bilibili.initialize(),
+      pikpak.initialize(),
+      bt.loadPreferences(),
+      update.initialize(),
+      sources.initialize(),
+      account.initialize(),
+      _prepareUninstall(mediaDirectory, credentialIdentity),
+    ]);
+    _bindSourceNames();
     await _startSync();
     _restoreDownloads();
   }
@@ -173,12 +186,12 @@ class AppServices {
     _dispose.add(store.close);
     cache = ContentCache(api, store);
     _dispose.add(cache.close);
-    await cache.initialize();
+    cache.initialize();
   }
 
-  /// Opens the Bangumi and Bilibili accounts and what reads through them;
-  /// completes with the identity the credentials are kept under.
-  Future<String> _openAccounts() async {
+  /// Builds the Bangumi and Bilibili accounts and what reads through them;
+  /// returns the identity the credentials are kept under.
+  String _buildAccounts() {
     final credentialFolder = p.join(dataDirectory!, 'credentials');
     // A keyring entry (macOS, Linux) outlives a moved data folder.
     final credentialIdentity = storage?.credentialIdentity ?? credentialFolder;
@@ -204,7 +217,6 @@ class AppServices {
     community = BangumiPrivateClient(account);
     _dispose.add(tracking.close);
     bilibili = BilibiliAccount(api, credentials);
-    await bilibili.initialize();
     _dispose.add(() async => bilibili.dispose());
     return credentialIdentity;
   }
@@ -226,11 +238,11 @@ class AppServices {
     }
   }
 
-  /// Opens the download transfers; completes with the folder they save to.
-  Future<String> _openDownloads() async {
+  /// Builds the download transfers; returns the folder they save to and the
+  /// PikPak client to initialize concurrently.
+  (String, PikPakClient) _buildDownloads() {
     final pikpak = PikPakClient(credentials);
     _dispose.add(() async => pikpak.close());
-    await pikpak.initialize();
     final mediaDirectory =
         storage?.media ?? p.join(dataDirectory!, 'downloads');
     bt = LibtorrentTransfer(store, settings, mediaDirectory);
@@ -244,14 +256,12 @@ class AppServices {
     );
     downloads = DownloadRepository([bt, pikpakTransfer, online]);
     _dispose.add(downloads.close);
-    await bt.loadPreferences();
-    return mediaDirectory;
+    return (mediaDirectory, pikpak);
   }
 
-  Future<void> _openSources() async {
+  void _buildSources() {
     library = PlaybackLibrary(store, downloads, catalog);
     update = AppUpdate(api, settings);
-    await update.initialize();
     danmaku = DanmakuController(
       DanmakuRepository(store, catalog, [
         MelonDanmaku(
@@ -267,6 +277,11 @@ class AppServices {
       ]),
       DanmakuPreferences(settings),
     );
+    _dispose.add(() {
+      danmaku.dispose();
+      danmaku.preferences.dispose();
+      return Future<void>.value();
+    });
     sources = SourceRegistry(
       api,
       settings,
@@ -274,7 +289,10 @@ class AppServices {
       sourceEngines(api, bilibili: bilibili),
     );
     _dispose.add(() async => sources.dispose());
-    await sources.initialize();
+    connectivity = ConnectivityCheck(sources, proxy);
+  }
+
+  void _bindSourceNames() {
     // Sync conflicts name a source as the Sources page does; one no longer
     // offered keeps its id.
     settings.sourceName = (id) =>
@@ -286,14 +304,14 @@ class AppServices {
           if (id == 'pikpak') 'PikPak',
         ].firstOrNull ??
         id;
-    connectivity = ConnectivityCheck(sources, proxy);
   }
 
   Future<void> _prepareUninstall(
     String mediaDirectory,
     String credentialIdentity,
   ) async {
-    final support = (await getApplicationSupportDirectory()).path;
+    final support = _supportDirectory ??=
+        (await getApplicationSupportDirectory()).path;
     final folders = <String>[];
     for (final folder in [support, dataDirectory!, mediaDirectory]) {
       if (folders.any(
@@ -374,7 +392,6 @@ class AppServices {
   }
 
   Future<void> _startSync() async {
-    await account.initialize();
     librarySync = LibrarySync(
       settings: settings,
       store: store,
@@ -397,7 +414,10 @@ class AppServices {
     );
     librarySync.forgetBase = sync.forgetBase;
     _flushSync = sync.flush;
-    _dispose.add(() async => sync.dispose());
+    _dispose.add(() async {
+      sync.dispose();
+      await librarySync.dispose();
+    });
     tracking.start();
     await subscriptions.start();
     if (!settings.get(LibrarySync.joinedSetting)) {

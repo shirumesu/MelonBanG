@@ -20,20 +20,24 @@ typedef QueuedEdit = ({String account, String entity, Json body});
 class AppStore {
   AppStore._(this.database);
   final Database database;
+  static bool _closeBound = false;
   static Future<AppStore> open(String path) async {
     sqfliteFfiInit();
     // Dart binds each native SQLite call on its first use by opening the
     // library file again. A bundle replaced while the app runs (a rebuild,
     // an upgrade in place) then loads a second, uninitialized SQLite, and
-    // closing the database through it at quit crashes; close once now.
-    await (await databaseFactoryFfi.openDatabase(inMemoryDatabasePath)).close();
+    // closing the database through it at quit crashes; bind close once.
+    if (!_closeBound) {
+      _closeBound = true;
+      await (await databaseFactoryFfi.openDatabase(inMemoryDatabasePath))
+          .close();
+    }
     return AppStore._(
       await databaseFactoryFfi.openDatabase(
         path,
         options: OpenDatabaseOptions(
-          // Every released version created the schema at 5; a later change
-          // adds its upgrade from there.
-          version: 5,
+          version: 6,
+          onConfigure: _configure,
           onCreate: (db, _) async {
             await db.execute(
               'CREATE TABLE documents (scope TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(scope,id))',
@@ -44,24 +48,52 @@ class AppStore {
             await _createIndexes(db);
             await _createImageCache(db);
           },
+          onUpgrade: _upgrade,
         ),
       ),
     );
   }
 
+  static Future<void> _configure(Database db) async {
+    await db.rawQuery('PRAGMA journal_mode = WAL');
+    await db.execute('PRAGMA synchronous = NORMAL');
+    await db.execute('PRAGMA temp_store = MEMORY');
+    await db.execute('PRAGMA cache_size = -8000');
+    await db.execute('PRAGMA busy_timeout = 5000');
+  }
+
+  static Future<void> _upgrade(Database db, int oldVersion, int _) async {
+    if (oldVersion < 6) {
+      await _createImageAccessTable(db);
+      await db.execute(
+        'INSERT OR REPLACE INTO cached_image_access (url, accessed, size, verified) '
+        'SELECT url, accessed, length(bytes), 0 FROM cached_images',
+      );
+      await db.execute('DROP INDEX IF EXISTS cached_images_accessed');
+      await db.execute(
+        r"CREATE INDEX IF NOT EXISTS documents_watched ON documents(scope, json_extract(body, '$.subjectId')) WHERE json_extract(body, '$.status') = 'watched'",
+      );
+    }
+  }
+
   static Future<void> _createImageCache(Database db) async {
     await db.execute(
-      'CREATE TABLE cached_images (url TEXT PRIMARY KEY, bytes BLOB NOT NULL, saved INTEGER NOT NULL, accessed INTEGER NOT NULL)',
+      'CREATE TABLE cached_images (url TEXT PRIMARY KEY, bytes BLOB NOT NULL, saved INTEGER NOT NULL, accessed INTEGER NOT NULL DEFAULT 0)',
     );
     await db.execute(
       'CREATE INDEX cached_images_saved ON cached_images(saved)',
     );
-    await _createImageAccessIndex(db);
+    await _createImageAccessTable(db);
   }
 
-  static Future<void> _createImageAccessIndex(Database db) => db.execute(
-    'CREATE INDEX cached_images_accessed ON cached_images(accessed DESC, url)',
-  );
+  static Future<void> _createImageAccessTable(Database db) async {
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS cached_image_access (url TEXT PRIMARY KEY, accessed INTEGER NOT NULL, size INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS cached_image_access_recent ON cached_image_access(accessed DESC, url, size)',
+    );
+  }
 
   static Future<void> _createIndexes(Database db) async {
     await db.execute(
@@ -69,6 +101,9 @@ class AppStore {
     );
     await db.execute(
       r"CREATE INDEX documents_subject ON documents(scope, json_extract(body, '$.subjectId'))",
+    );
+    await db.execute(
+      r"CREATE INDEX documents_watched ON documents(scope, json_extract(body, '$.subjectId')) WHERE json_extract(body, '$.status') = 'watched'",
     );
     await db.execute(
       'CREATE INDEX mutations_account ON mutations(account, sequence)',
@@ -81,6 +116,7 @@ class AppStore {
   Future<Json?> get(String scope, String id) async {
     final rows = await database.query(
       'documents',
+      columns: ['body'],
       where: 'scope=? AND id=?',
       whereArgs: [scope, id],
     );
@@ -95,12 +131,14 @@ class AppStore {
     String? idPrefix,
     int? limit,
     int offset = 0,
+    bool ordered = true,
   }) async => (await entries(
     scope,
     subjectId: subjectId,
     idPrefix: idPrefix,
     limit: limit,
     offset: offset,
+    ordered: ordered,
   )).values.toList();
 
   Future<Map<String, Json>> entries(
@@ -109,6 +147,7 @@ class AppStore {
     String? idPrefix,
     int? limit,
     int offset = 0,
+    bool ordered = true,
   }) async {
     final clauses = ['scope=?'];
     final arguments = <Object?>[scope];
@@ -126,13 +165,29 @@ class AppStore {
         columns: ['id', 'body'],
         where: clauses.join(' AND '),
         whereArgs: arguments,
-        orderBy: 'updated DESC, id ASC',
+        orderBy: ordered ? 'updated DESC, id ASC' : null,
         limit: limit,
         offset: offset,
       ))
         row['id']! as String: object(jsonDecode(row['body']! as String)),
     };
   }
+
+  /// Documents of [scope] paired with when each last changed, in one query.
+  Future<Map<String, ({Json body, DateTime updated})>> entriesWithUpdated(
+    String scope,
+  ) async => {
+    for (final row in await database.query(
+      'documents',
+      columns: ['id', 'body', 'updated'],
+      where: 'scope=?',
+      whereArgs: [scope],
+    ))
+      row['id']! as String: (
+        body: object(jsonDecode(row['body']! as String)),
+        updated: DateTime.fromMillisecondsSinceEpoch(row['updated']! as int),
+      ),
+  };
 
   /// When each document of [scope] last changed, most recent first.
   Future<Map<String, DateTime>> updatedAt(String scope) async => {
@@ -221,23 +276,34 @@ class AppStore {
   }) async {
     await database.transaction((tx) async {
       final queued = await _queuedMutations(tx, pull.account);
-      final local = await tx.query(
-        'documents',
-        where: 'scope=?',
-        whereArgs: [scope],
-      );
+      final subjectFields = <String, Set<String>>{};
+      final episodeSubjects = <String>{};
+      for (final mutation in queued) {
+        if (mutation.entity case final String entity
+            when entity.startsWith('subject:')) {
+          (subjectFields[entity.substring(8)] ??= {}).addAll(
+            collectionMutationFields(mutation.body).keys,
+          );
+        }
+        if (mutation.body['kind'] != 'subject') {
+          episodeSubjects.add('${mutation.body['subjectId']}');
+        }
+      }
+      final local = replace
+          ? await tx.query(
+              'documents',
+              columns: ['id', 'body'],
+              where: 'scope=?',
+              whereArgs: [scope],
+            )
+          : await _queryIds(tx, scope, values.keys, columns: ['id', 'body']);
       final merged = Map<String, Json>.from(values);
       // Preserve edits made while the request was in flight, even if their
       // queued writes were already acknowledged before the response arrived.
       for (final row in local) {
         final id = row['id']! as String;
         final body = object(jsonDecode(row['body']! as String));
-        final fields = {...?preserveFields[id]};
-        for (final mutation in queued) {
-          if (mutation.entity == 'subject:$id') {
-            fields.addAll(collectionMutationFields(mutation.body).keys);
-          }
-        }
+        final fields = {...?preserveFields[id], ...?subjectFields[id]};
         final fieldTimes = object(body['_collectionFieldUpdated']);
         fields.addAll(
           fieldTimes.keys.where(
@@ -251,11 +317,7 @@ class AppStore {
             fieldTimes,
             keepWatched:
                 preserveEpisodeCounts.contains(id) ||
-                queued.any(
-                  (mutation) =>
-                      mutation.body['kind'] != 'subject' &&
-                      '${mutation.body['subjectId']}' == id,
-                ) ||
+                episodeSubjects.contains(id) ||
                 number(body['_episodeCountUpdated']) >= pull.requestedAt,
           ),
         );
@@ -265,6 +327,34 @@ class AppStore {
       }
       await _insertMerged(tx, scope, merged, (_) => pull.requestedAt);
     });
+  }
+
+  static Future<List<Map<String, Object?>>> _queryIds(
+    DatabaseExecutor db,
+    String scope,
+    Iterable<String> ids, {
+    required List<String> columns,
+  }) async {
+    final keys = ids.toList();
+    if (keys.isEmpty) return const [];
+    final rows = <Map<String, Object?>>[];
+    const chunk = 400;
+    for (var start = 0; start < keys.length; start += chunk) {
+      final slice = keys.sublist(
+        start,
+        start + chunk > keys.length ? keys.length : start + chunk,
+      );
+      final placeholders = List.filled(slice.length, '?').join(',');
+      rows.addAll(
+        await db.query(
+          'documents',
+          columns: columns,
+          where: 'scope=? AND id IN ($placeholders)',
+          whereArgs: [scope, ...slice],
+        ),
+      );
+    }
+    return rows;
   }
 
   /// Saves the episode rows of [pull] for [subjectId] into [scope] and
@@ -295,12 +385,12 @@ class AppStore {
       // queued writes were already acknowledged before the response arrived.
       for (final row in local) {
         final id = row['id']! as String;
-        final body = object(jsonDecode(row['body']! as String));
+        final rowUpdated = row['updated']! as int;
         if (queued.contains('episode:$id') ||
             preserveEntities.contains('episode:$id') ||
-            (row['updated']! as int) >= pull.requestedAt) {
-          merged[id] = body;
-          updated[id] = row['updated']! as int;
+            rowUpdated >= pull.requestedAt) {
+          merged[id] = object(jsonDecode(row['body']! as String));
+          updated[id] = rowUpdated;
         }
       }
       await _insertMerged(
@@ -370,14 +460,17 @@ class AppStore {
     Map<String, Json> merged,
     int Function(String id) updated,
   ) async {
+    if (merged.isEmpty) return;
+    final batch = tx.batch();
     for (final entry in merged.entries) {
-      await tx.insert('documents', {
+      batch.insert('documents', {
         'scope': scope,
         'id': entry.key,
         'body': jsonEncode(entry.value),
         'updated': updated(entry.key),
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
+    await batch.commit(noResult: true);
   }
 
   /// Sets the collection row of [subjectId] to [count] watched episodes,
@@ -514,8 +607,9 @@ class AppStore {
     String status = 'watched',
   }) => database.transaction((tx) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final batch = tx.batch();
     for (final id in episodeIds) {
-      await tx.insert('documents', {
+      batch.insert('documents', {
         'scope': scope,
         'id': '$id',
         'body': jsonEncode({
@@ -526,6 +620,7 @@ class AppStore {
         'updated': now,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
+    await batch.commit(noResult: true);
     await _updateWatchedCount(
       tx,
       collectionScope,
@@ -563,29 +658,44 @@ class AppStore {
   }
 
   /// The stored rows of [ids], each `scope` and `id`, null where absent.
-  Future<DocumentSnapshot> snapshot(List<(String, String)> ids) async => {
-    for (final (scope, id) in ids)
-      (scope, id): (await database.query(
-        'documents',
-        columns: ['body', 'updated'],
-        where: 'scope=? AND id=?',
-        whereArgs: [scope, id],
-      )).firstOrNull,
-  };
+  Future<DocumentSnapshot> snapshot(List<(String, String)> ids) async {
+    final result = <(String, String), Map<String, Object?>?>{
+      for (final key in ids) key: null,
+    };
+    final byScope = <String, List<String>>{};
+    for (final (scope, id) in ids) {
+      (byScope[scope] ??= []).add(id);
+    }
+    for (final MapEntry(key: scope, value: scopeIds) in byScope.entries) {
+      for (final row in await _queryIds(
+        database,
+        scope,
+        scopeIds,
+        columns: ['id', 'body', 'updated'],
+      )) {
+        result[(scope, row['id']! as String)] = {
+          'body': row['body'],
+          'updated': row['updated'],
+        };
+      }
+    }
+    return result;
+  }
 
   /// Puts back the rows of [snapshot] as they were and drops the queued
   /// [sequences] that changed them.
   Future<void> restore(DocumentSnapshot snapshot, Iterable<int> sequences) =>
       database.transaction((tx) async {
+        final batch = tx.batch();
         for (final MapEntry(key: (scope, id), value: row) in snapshot.entries) {
           if (row == null) {
-            await tx.delete(
+            batch.delete(
               'documents',
               where: 'scope=? AND id=?',
               whereArgs: [scope, id],
             );
           } else {
-            await tx.insert('documents', {
+            batch.insert('documents', {
               'scope': scope,
               'id': id,
               ...row,
@@ -593,12 +703,9 @@ class AppStore {
           }
         }
         for (final sequence in sequences) {
-          await tx.delete(
-            'mutations',
-            where: 'sequence=?',
-            whereArgs: [sequence],
-          );
+          batch.delete('mutations', where: 'sequence=?', whereArgs: [sequence]);
         }
+        await batch.commit(noResult: true);
       });
 
   /// Removes [id] from [scope] unless it changed since [requestedAt] or
@@ -612,6 +719,7 @@ class AppStore {
   }) => database.transaction((tx) async {
     final queued = await tx.query(
       'mutations',
+      columns: ['sequence'],
       where: 'account=? AND entity=?',
       whereArgs: [account, entity],
       limit: 1,
@@ -624,5 +732,13 @@ class AppStore {
     );
   });
 
-  Future<void> close() => database.close();
+  /// Refreshes the query planner's statistics, then closes; the last
+  /// connection closing checkpoints the write-ahead log by itself.
+  Future<void> close() async {
+    try {
+      await database.execute('PRAGMA optimize');
+    } finally {
+      await database.close();
+    }
+  }
 }

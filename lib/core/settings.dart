@@ -217,7 +217,11 @@ class EnumSetting<T extends Enum> extends Setting<T> {
   /// The saved choice, null while unset or unknown.
   T? readOrNull(SharedPreferences storage) {
     final name = storage.get(key);
-    return values.where((value) => value.name == name).firstOrNull;
+    if (name is! String) return null;
+    for (final value in values) {
+      if (value.name == name) return value;
+    }
+    return null;
   }
 
   @override
@@ -368,6 +372,8 @@ class Settings extends ChangeNotifier {
 
   final Map<String, Setting<Object?>> _settings;
   final List<SettingFamily<Object?>> _families;
+  final _keyWatchers = <String, Set<VoidCallback>>{};
+  final _prefixWatchers = <(String, VoidCallback)>[];
 
   /// Keys changed by the latest notification.
   Set<String> changed = const {};
@@ -406,12 +412,20 @@ class Settings extends ChangeNotifier {
 
   Future<void> set<T>(Setting<T> setting, T value) async {
     assert(_known(setting), 'Undeclared setting ${setting.key}');
+    final existing = storage.get(setting.key);
+    if (existing != null &&
+        (value is bool || value is int || value is double || value is String) &&
+        existing == value) {
+      return;
+    }
+    if (value is Enum && existing == value.name) return;
     _written(await setting.write(storage, value));
     _notify({setting.key}, bySync: false);
   }
 
   Future<void> remove(Setting<Object?> setting) async {
     assert(_known(setting), 'Undeclared setting ${setting.key}');
+    if (storage.get(setting.key) == null) return;
     _written(await storage.remove(setting.key));
     _notify({setting.key}, bySync: false);
   }
@@ -423,6 +437,21 @@ class Settings extends ChangeNotifier {
     changed = keys;
     changedBySync = bySync;
     notifyListeners();
+    final fired = Set<VoidCallback>.identity();
+    for (final key in keys) {
+      if (_keyWatchers[key] case final listeners?) {
+        for (final listener in listeners.toList()) {
+          if (fired.add(listener)) listener();
+        }
+      }
+    }
+    if (_prefixWatchers.isNotEmpty) {
+      for (final (prefix, listener) in _prefixWatchers.toList()) {
+        if (keys.any((key) => key.startsWith(prefix)) && fired.add(listener)) {
+          listener();
+        }
+      }
+    }
     if (!bySync) {
       final synced = keys.where(_synced).toSet();
       if (synced.isNotEmpty) _local.add(synced);
@@ -431,23 +460,24 @@ class Settings extends ChangeNotifier {
 
   /// Calls [listener] when any of [keys] changes; returns the remover.
   VoidCallback watch(Iterable<String> keys, VoidCallback listener) {
-    final watched = keys.toSet();
-    void filtered() {
-      if (changed.any(watched.contains)) listener();
+    final watched = keys.toList();
+    for (final key in watched) {
+      (_keyWatchers[key] ??= {}).add(listener);
     }
-
-    addListener(filtered);
-    return () => removeListener(filtered);
+    return () {
+      for (final key in watched) {
+        final set = _keyWatchers[key];
+        set?.remove(listener);
+        if (set != null && set.isEmpty) _keyWatchers.remove(key);
+      }
+    };
   }
 
   /// Like [watch], for every key starting with [prefix].
   VoidCallback watchPrefix(String prefix, VoidCallback listener) {
-    void filtered() {
-      if (changed.any((key) => key.startsWith(prefix))) listener();
-    }
-
-    addListener(filtered);
-    return () => removeListener(filtered);
+    final entry = (prefix, listener);
+    _prefixWatchers.add(entry);
+    return () => _prefixWatchers.remove(entry);
   }
 
   /// Every synced setting saved on this device, as JSON values by key.
@@ -469,8 +499,8 @@ class Settings extends ChangeNotifier {
     final applied = <String>{};
     try {
       for (final MapEntry(:key, :value) in values.entries) {
-        if (!_synced(key)) continue;
-        final setting = declaration(key)!;
+        final setting = declaration(key);
+        if (setting == null || setting.sync != SettingSync.synced) continue;
         if (await setting.imported(storage, value)) applied.add(key);
       }
     } finally {

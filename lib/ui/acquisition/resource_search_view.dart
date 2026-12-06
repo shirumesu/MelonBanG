@@ -84,8 +84,14 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   final adding = <String>{};
   final downloadErrors = <String, String>{};
   final downloadTasks = <String, String>{};
+  final _taskSignatures = <String, (DownloadStatus, double, String?)>{};
   late final StreamSubscription<TransferSnapshot> downloadChanges;
   final annotations = <String, ResourceTitleInfo>{};
+  late Listenable _changes = _mergeChanges();
+  int _filterVersion = 0;
+  ResourceSearchState? _resultsState;
+  int _resultsVersion = -1;
+  ResourceResults? _resultsCache;
 
   /// Entries of online subjects, by candidate id.
   final parts = <String, Future<List<SourceEpisode>>>{};
@@ -112,20 +118,46 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   Episode? get searched => state.searched;
   bool get searchBusy => controller.busy;
 
+  Listenable _mergeChanges() => Listenable.merge([
+    controller,
+    controller.sources,
+    controller.playback.settings,
+  ]);
+
   @override
   void initState() {
     super.initState();
     storageId = ResourceSearchView.formStorageId(subject?.id, episode?.id);
     keyword.addListener(saveForm);
     episodeQuery.addListener(saveForm);
-    downloadChanges = controller.downloads.changes.stream.listen((_) {
-      if (downloadTasks.isNotEmpty) {
-        setState(() {
-          // Rebuild to reflect updated download task snapshots.
-          return;
-        });
+    downloadChanges = controller.downloads.changes.stream.listen(
+      _onDownloadSnapshot,
+    );
+  }
+
+  void _onDownloadSnapshot(TransferSnapshot snapshot) {
+    if (downloadTasks.isEmpty || !mounted) return;
+    var changed = false;
+    for (final taskId in downloadTasks.values) {
+      final task = snapshot.task(taskId);
+      final next = task == null
+          ? null
+          : (task.status, task.progress, task.errorMessage);
+      if (_taskSignatures[taskId] != next) {
+        if (next == null) {
+          _taskSignatures.remove(taskId);
+        } else {
+          _taskSignatures[taskId] = next;
+        }
+        changed = true;
       }
-    });
+    }
+    if (changed) {
+      setState(() {
+        // Rebuild to reflect updated download task snapshots.
+        return;
+      });
+    }
   }
 
   @override
@@ -141,6 +173,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   @override
   void didUpdateWidget(ResourceSearchView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.search != oldWidget.search) {
+      _changes = _mergeChanges();
+      _resultsCache = null;
+    }
     if (widget.active && !oldWidget.active) searchIfNew();
   }
 
@@ -187,6 +223,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     excluded.addAll(strings(form['excluded']));
     excludedProviders.addAll(strings(form['excludedProviders']));
     expandedTitles.addAll(strings(form['expandedTitles']));
+    _filterVersion++;
     restoringForm = false;
   }
 
@@ -206,8 +243,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     }, identifier: storageId);
   }
 
-  void changeForm(VoidCallback update) {
-    setState(update);
+  void changeForm(VoidCallback update, {bool refilter = true}) {
+    setState(() {
+      update();
+      if (refilter) _filterVersion++;
+    });
     saveForm();
   }
 
@@ -223,7 +263,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
 
   /// Starts a search with the form's terms, replacing one still running.
   Future<void> search() async {
-    setState(parts.clear);
+    setState(() {
+      parts.clear();
+      annotations.clear();
+      _resultsCache = null;
+    });
     try {
       await controller.search(
         ResourceTerms(
@@ -263,7 +307,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
 
   void toggleExpanded(String id) => changeForm(() {
     if (!expandedTitles.remove(id)) expandedTitles.add(id);
-  });
+  }, refilter: false);
 
   static String summary(Set<String> selected, List<String> order) {
     if (selected.length == 1) return selected.single;
@@ -302,7 +346,16 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         OnlineTarget() ||
         DownloadTarget() => controller.saveOnline(candidate, episode: episode),
       };
-      if (mounted) setState(() => downloadTasks[id] = task.id);
+      if (mounted) {
+        setState(() {
+          downloadTasks[id] = task.id;
+          _taskSignatures[task.id] = (
+            task.status,
+            task.progress,
+            task.errorMessage,
+          );
+        });
+      }
       return true;
     } on Object catch (error) {
       if (mounted) {
@@ -506,17 +559,18 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      controller,
-      controller.sources,
-      controller.playback.settings,
-    ]),
-    builder: _page,
-  );
+  Widget build(BuildContext context) =>
+      ShownListenableBuilder(listenable: _changes, builder: _page);
 
-  Widget _page(BuildContext context, Widget? _) {
-    final results = ResourceResults(
+  ResourceResults _results() {
+    if (_resultsCache != null &&
+        identical(_resultsState, state) &&
+        _resultsVersion == _filterVersion) {
+      return _resultsCache!;
+    }
+    _resultsState = state;
+    _resultsVersion = _filterVersion;
+    return _resultsCache = ResourceResults(
       [
         for (final candidate in state.candidates)
           (candidate, annotate(candidate)),
@@ -531,7 +585,14 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       grouping: state.terms != null && searched == null,
       unstated: showUnstated,
     );
+  }
+
+  Widget _page(BuildContext context) {
+    final results = _results();
     final entries = results.entries;
+    final entryIndexByKey = <Key, int>{
+      for (final (i, entry) in entries.indexed) ValueKey(entry.id): i + 1,
+    };
     final arriving = _arrivals(entries);
     final scheme = Theme.of(context).colorScheme;
     return CustomScrollView(
@@ -558,12 +619,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           sliver: SliverList.builder(
             itemCount: entries.length + 2,
             // Rows keep their state when new results reorder the list.
-            findChildIndexCallback: (key) {
-              final index = entries.indexWhere(
-                (entry) => key == ValueKey(entry.id),
-              );
-              return index < 0 ? null : index + 1;
-            },
+            findChildIndexCallback: (key) => entryIndexByKey[key],
             itemBuilder: (context, index) {
               if (index == 0) {
                 return results.visible.isEmpty
@@ -663,7 +719,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         _searchFields(aliasMenu),
         MotionReveal(
           visible: searchBusy,
-          child: Padding(
+          childBuilder: (_) => Padding(
             padding: const EdgeInsets.only(top: Gap.md),
             child: ResourceSearchStatus(
               providers: state.sites,
@@ -1336,13 +1392,13 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         : versions.keys.first;
     final shown = versions[version]!;
     final (best, info, _) = shown.first;
-    final members = results.inEpisodeOrder(shown);
     final options = results.downloadOptions(shown);
     final each = results.releasesByEpisode(shown);
     final bytes = totalReleaseBytes([for (final (c, _) in each.values) c]);
     final expanded = expandedTitles.contains(entry.key);
     final several = versions.length > 1;
-    void choose(String name) => changeForm(() => versionOf[entry.key] = name);
+    void choose(String name) =>
+        changeForm(() => versionOf[entry.key] = name, refilter: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1383,17 +1439,20 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         ),
         MotionReveal(
           visible: expanded,
-          child: ResourceEpisodePanel(
-            rows: (wide) => [
-              if (several)
-                _VersionPicker(
-                  versions: versions.keys,
-                  value: version,
-                  onChanged: choose,
-                ),
-              for (final member in members) _memberRow(member, wide),
-            ],
-          ),
+          childBuilder: (_) {
+            final members = results.inEpisodeOrder(shown);
+            return ResourceEpisodePanel(
+              rows: (wide) => [
+                if (several)
+                  _VersionPicker(
+                    versions: versions.keys,
+                    value: version,
+                    onChanged: choose,
+                  ),
+                for (final member in members) _memberRow(member, wide),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -1507,7 +1566,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         ),
         MotionReveal(
           visible: expanded,
-          child: ResourceEpisodePanel(
+          childBuilder: (_) => ResourceEpisodePanel(
             rows: (wide) => _onlineEntries(candidate, snapshot, lines, wide),
           ),
         ),
@@ -1781,7 +1840,8 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(_PinnedBar oldDelegate) => true;
+  bool shouldRebuild(_PinnedBar oldDelegate) =>
+      height != oldDelegate.height || child != oldDelegate.child;
 }
 
 /// Result rows still loading: title, tags and the table's columns in grey.

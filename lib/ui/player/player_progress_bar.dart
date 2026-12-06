@@ -339,6 +339,16 @@ class _ProgressPainter extends CustomPainter {
   final List<double> marks;
   final double? back;
 
+  static final _trackPaint = Paint()..color = Colors.white24;
+  static final _availablePaint = Paint()..color = Colors.white38;
+  static final _hoverPaint = Paint()..color = Colors.white30;
+  static final _whitePaint = Paint()..color = Colors.white;
+  static final _shadowPaint = Paint()..color = Colors.black54;
+  static final _ringPaint = Paint()
+    ..color = Colors.white
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2;
+
   @override
   void paint(Canvas canvas, Size size) {
     final height = 3 + 2 * emphasis;
@@ -352,41 +362,33 @@ class _ProgressPainter extends CustomPainter {
       radius,
     );
     RRect bar(double fraction) => span(0, fraction);
-    canvas.drawRRect(bar(1), Paint()..color = Colors.white24);
-    final fill = Paint()..color = Colors.white38;
+    canvas.drawRRect(bar(1), _trackPaint);
     for (final (start, end) in available) {
-      canvas.drawRRect(span(start, end), fill);
+      canvas.drawRRect(span(start, end), _availablePaint);
     }
     if (hover case final hover? when hover > played) {
-      canvas.drawRRect(bar(hover), Paint()..color = Colors.white30);
+      canvas.drawRRect(bar(hover), _hoverPaint);
     }
-    canvas.drawRRect(bar(played), Paint()..color = Colors.white);
+    canvas.drawRRect(bar(played), _whitePaint);
     final dot = 3 + emphasis;
     for (final mark in marks) {
       final center = Offset(size.width * mark, size.height / 2);
       canvas
-        ..drawCircle(center, dot + 1.5, Paint()..color = Colors.black54)
-        ..drawCircle(center, dot, Paint()..color = Colors.white);
+        ..drawCircle(center, dot + 1.5, _shadowPaint)
+        ..drawCircle(center, dot, _whitePaint);
     }
     // A ring, unlike the marks' dots: a place to go back to.
     if (back case final back?) {
       final center = Offset(size.width * back, size.height / 2);
       canvas
-        ..drawCircle(center, dot + 2.5, Paint()..color = Colors.black54)
-        ..drawCircle(
-          center,
-          dot + 1,
-          Paint()
-            ..color = Colors.white
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2,
-        );
+        ..drawCircle(center, dot + 2.5, _shadowPaint)
+        ..drawCircle(center, dot + 1, _ringPaint);
     }
     if (emphasis > 0) {
       canvas.drawCircle(
         Offset(size.width * played.clamp(0.0, 1.0), size.height / 2),
         6.5 * emphasis,
-        Paint()..color = Colors.white,
+        _whitePaint,
       );
     }
   }

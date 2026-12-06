@@ -43,7 +43,7 @@ Future<({List<String> files, String cache})> superResolutionShaders(
   final folder = Directory(p.join(shaders, 'anime4k-4.0.1'));
   await folder.create(recursive: true);
   return (
-    files: [for (final name in names) await _copy(folder, name)],
+    files: await Future.wait([for (final name in names) _copy(folder, name)]),
     cache: cache.path,
   );
 }

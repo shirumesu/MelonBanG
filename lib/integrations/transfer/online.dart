@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -33,7 +34,7 @@ class OnlineDownloads implements OnlineTransfer {
 
   /// Reads an entry's stream from its source, advertisements filtered.
   final Future<ResolvedStream> Function(StreamRef ref) resolve;
-  final _http = RoutedClient();
+  final _http = RoutedClient(idleTimeout: const Duration(minutes: 5));
   static const _connections = 6;
   static const _idle = Duration(seconds: 30);
 
@@ -215,10 +216,15 @@ class OnlineDownloads implements OnlineTransfer {
     _received.clear();
     final running = _tasks[_runningId];
     if (running != null) {
+      final prevProgress = running['progress'];
+      final prevTotal = running['totalBytes'];
       _updateProgress(running);
+      if (running['progress'] != prevProgress ||
+          running['totalBytes'] != prevTotal) {
+        changed = true;
+      }
       // A failed save is retried by the next one.
       if (++_ticks % 5 == 0) _persist(running).ignore();
-      changed = true;
     } else if (!changed && _worker == null) {
       _ticker?.cancel();
       _ticker = null;
@@ -533,10 +539,12 @@ class _Job {
     return builder.takeBytes();
   }
 
+  static final _invalidFileChars = RegExp(r'[<>:"/\\|?*\x00-\x1f]');
+  static final _contentRangeTotal = RegExp(r'/(\d+)$');
+  static final _contentRangeFull = RegExp(r'^bytes\s+(\d+)-\d+/(\d+|\*)$');
+
   String _name(String extension) {
-    final base = '${task['title']}'
-        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
-        .trim();
+    final base = '${task['title']}'.replaceAll(_invalidFileChars, '_').trim();
     final short = base.length > 120 ? base.substring(0, 120) : base;
     return '${short.isEmpty ? task['id'] : short}$extension';
   }
@@ -611,14 +619,20 @@ class _Job {
   /// Drops from [done] the segments missing from [folder]; returns the size
   /// of those still there.
   static Future<int> _keepSaved(Directory folder, Set<int> done) async {
+    if (done.isEmpty) return 0;
+    final sizes = <int, int>{};
+    await for (final entity in folder.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final name = p.basename(entity.path);
+      if (!name.endsWith('.seg')) continue;
+      final index = int.tryParse(name.substring(0, name.length - 4));
+      if (index == null || !done.contains(index)) continue;
+      sizes[index] = await entity.length();
+    }
+    done.removeWhere((index) => !sizes.containsKey(index));
     var bytes = 0;
-    for (final index in done.toList()) {
-      final file = File(_segment(folder, index));
-      if (file.existsSync()) {
-        bytes += await file.length();
-      } else {
-        done.remove(index);
-      }
+    for (final size in sizes.values) {
+      bytes += size;
     }
     return bytes;
   }
@@ -666,7 +680,7 @@ class _Job {
     final raw = await _bytes(part.uri);
     return part.key == null
         ? raw
-        : _decrypt(raw, await _key(part.key!), part.iv!);
+        : await _decrypt(raw, await _key(part.key!), part.iv!);
   }
 
   /// Joins the [count] segments in [folder], after its init segment
@@ -708,15 +722,30 @@ class _Job {
             Error.throwWithStackTrace(error, stack);
           });
 
-  static Uint8List _decrypt(Uint8List data, Uint8List key, Uint8List iv) =>
-      (PaddedBlockCipherImpl(PKCS7Padding(), CBCBlockCipher(AESEngine()))..init(
-            false,
-            PaddedBlockCipherParameters(
-              ParametersWithIV(KeyParameter(key), iv),
-              null,
-            ),
-          ))
-          .process(data);
+  static Future<Uint8List> _decrypt(
+    Uint8List data,
+    Uint8List key,
+    Uint8List iv,
+  ) async {
+    final input = TransferableTypedData.fromList([data]);
+    final keyCopy = Uint8List.fromList(key);
+    final ivCopy = Uint8List.fromList(iv);
+    final output = await Isolate.run(() {
+      final cipher =
+          PaddedBlockCipherImpl(PKCS7Padding(), CBCBlockCipher(AESEngine()))
+            ..init(
+              false,
+              PaddedBlockCipherParameters(
+                ParametersWithIV(KeyParameter(keyCopy), ivCopy),
+                null,
+              ),
+            );
+      return TransferableTypedData.fromList([
+        cipher.process(input.materialize().asUint8List()),
+      ]);
+    });
+    return output.materialize().asUint8List();
+  }
 
   /// Fetches the video file and its separate audio track, resuming partial
   /// files.
@@ -771,8 +800,9 @@ class _Job {
         response = await _get(Uri.parse(url));
       }
       if (response.statusCode != HttpStatus.partialContent) offset = 0;
-      final total = switch (RegExp(r'/(\d+)$')
-          .firstMatch(response.headers['content-range'] ?? '')) {
+      final total = switch (_contentRangeTotal.firstMatch(
+        response.headers['content-range'] ?? '',
+      )) {
         final match? => int.parse(match[1]!),
         null => offset + (response.contentLength ?? 0),
       };
@@ -811,8 +841,9 @@ class _Job {
     int offset,
     int known,
   ) {
-    final range = RegExp(r'^bytes\s+(\d+)-\d+/(\d+|\*)$')
-        .firstMatch((response.headers['content-range'] ?? '').trim());
+    final range = _contentRangeFull.firstMatch(
+      (response.headers['content-range'] ?? '').trim(),
+    );
     if (range == null || int.parse(range[1]!) != offset) return false;
     return known == 0 || range[2] == '*' || int.parse(range[2]!) == known;
   }
@@ -839,6 +870,10 @@ class _Media {
   /// even when it has as many.
   final String layout;
 
+  static final _lineBreak = RegExp(r'\r?\n');
+  static final _attrPattern = RegExp('([A-Z0-9-]+)=("[^"]*"|[^,]*)');
+  static final _hexPrefix = RegExp('^0[xX]');
+
   factory _Media.parse(String text) {
     var sequence = 0;
     Uri? key;
@@ -846,7 +881,7 @@ class _Media {
     Uint8List? iv;
     final segments = <_Segment>[];
     final durations = <String>[];
-    for (final raw in text.split(RegExp(r'\r?\n'))) {
+    for (final raw in text.split(_lineBreak)) {
       final line = raw.trim();
       if (line.isEmpty) continue;
       if (line.startsWith('#EXTINF:')) {
@@ -894,14 +929,12 @@ class _Media {
   }
 
   static Map<String, String> _attributes(String value) => {
-    for (final match in RegExp(
-      '([A-Z0-9-]+)=("[^"]*"|[^,]*)',
-    ).allMatches(value))
+    for (final match in _attrPattern.allMatches(value))
       match[1]!: match[2]!.replaceAll('"', ''),
   };
 
   static Uint8List _hex(String value) {
-    final digits = value.replaceFirst(RegExp('^0[xX]'), '').padLeft(32, '0');
+    final digits = value.replaceFirst(_hexPrefix, '').padLeft(32, '0');
     return Uint8List.fromList([
       for (var i = 0; i < 32; i += 2)
         int.parse(digits.substring(i, i + 2), radix: 16),

@@ -50,10 +50,17 @@ class _MarkdownTextState extends State<MarkdownText> {
   }
 
   @override
-  Widget build(BuildContext context) => SelectionArea(
-    child: _column(_Renderer(this, context).blocks(_nodes, top: true)),
-  );
+  Widget build(BuildContext context) {
+    final renderer = _Renderer(this, context);
+    final blocks = renderer.blocks(_nodes, top: true);
+    while (_taps.length > renderer._tap) {
+      _taps.removeLast().dispose();
+    }
+    return SelectionArea(child: _column(blocks));
+  }
 }
+
+final _trailingNewline = RegExp(r'\n$');
 
 Widget _column(List<Widget> children) =>
     Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
@@ -158,7 +165,7 @@ class _Renderer {
         return _alert(node, style);
       case 'pre':
         return CodeBlock(
-          node.textContent.replaceFirst(RegExp(r'\n$'), ''),
+          node.textContent.replaceFirst(_trailingNewline, ''),
           style: style,
         );
       case 'hr':

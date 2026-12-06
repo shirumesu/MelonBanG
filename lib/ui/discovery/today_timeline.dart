@@ -304,21 +304,7 @@ class _TimelineEntry extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: Gap.md),
-              CoverFrame(
-                radius: badgeBorderRadius,
-                child: SizedBox(
-                  width: 34,
-                  height: 46,
-                  child: Opacity(
-                    opacity: aired ? 1 : .75,
-                    child: SubjectCover(
-                      url: item.coverUrl,
-                      title: item.title,
-                      id: item.id,
-                    ),
-                  ),
-                ),
-              ),
+              _cover(scheme),
               const SizedBox(width: Gap.md),
               Expanded(
                 child: Text(
@@ -343,6 +329,21 @@ class _TimelineEntry extends StatelessWidget {
       ),
     );
   }
+
+  Widget _cover(ColorScheme scheme) => CoverFrame(
+    radius: badgeBorderRadius,
+    child: SizedBox(
+      width: 34,
+      height: 46,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          SubjectCover(url: item.coverUrl, title: item.title, id: item.id),
+          if (!aired) ColoredBox(color: scheme.surface.withValues(alpha: .28)),
+        ],
+      ),
+    ),
+  );
 }
 
 class _NowMarker extends StatelessWidget {

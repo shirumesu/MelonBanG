@@ -97,29 +97,44 @@ class ResumeController extends ChangeNotifier {
       if (item.status == CollectionStatus.watching) item.id,
   ];
 
-  /// Requests, one at a time, the details of watched subjects with none
+  /// Requests, a few at a time, the details of watched subjects with none
   /// saved or still airing. Every listed episode having aired is not
   /// enough: an airing show often lists only those so far, fewer than its
   /// episode count. One that fails keeps what was saved; a newer refresh
   /// takes over.
   Future<void> _loadAiring(int ticket) async {
     final now = DateTime.now();
-    for (final id in await _watchingIds()) {
-      final saved = watching[id];
-      if (saved != null && saved.finished(now: now)) continue;
-      final Subject detail;
-      try {
-        detail = await tracking.withProgress(
-          await library.catalog.subject(id, forPlayback: true),
-        );
-      } on Object catch (_) {
-        continue;
-      }
-      final playable = await library.playableEpisodes(id);
+    final pending = [
+      for (final id in await _watchingIds())
+        if (watching[id]?.finished(now: now) != true) id,
+    ];
+    const batch = 3;
+    for (var start = 0; start < pending.length; start += batch) {
       if (ticket != _ticket) return;
-      watching = {...watching, id: detail};
-      watchingPlayable = {...watchingPlayable, id: playable};
+      final fetched = await Future.wait([
+        for (final id in pending.skip(start).take(batch)) _fetchWatching(id),
+      ]);
+      if (ticket != _ticket) return;
+      final found = fetched.nonNulls;
+      if (found.isEmpty) continue;
+      watching = {...watching, for (final (id, detail, _) in found) id: detail};
+      watchingPlayable = {
+        ...watchingPlayable,
+        for (final (id, _, playable) in found) id: playable,
+      };
       notifyListeners();
     }
+  }
+
+  Future<(int, Subject, Set<int>)?> _fetchWatching(int id) async {
+    final Subject detail;
+    try {
+      detail = await tracking.withProgress(
+        await library.catalog.subject(id, forPlayback: true),
+      );
+    } on Object catch (_) {
+      return null;
+    }
+    return (id, detail, await library.playableEpisodes(id));
   }
 }

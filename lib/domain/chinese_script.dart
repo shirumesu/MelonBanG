@@ -4,22 +4,67 @@ import 'package:pinyin/pinyin.dart' show ChineseHelper;
 /// (`[1080p]`, `[简繁内封]`) and the conversion is slow on long text, so
 /// results are kept.
 String simplifiedChinese(String text) {
-  if (_simplified[text] case final value?) return value;
-  if (_simplified.length >= 8192) _simplified.clear();
+  if (!_hasCjk(text)) return text;
+  if (_simplified.remove(text) case final value?) {
+    return _simplified[text] = value;
+  }
+  if (_simplified.length >= _maxSimplifiedEntries) {
+    _simplified.remove(_simplified.keys.first);
+  }
   return _simplified[text] = ChineseHelper.convertToSimplifiedChinese(
     _replace(text, _simplifiedForms),
   );
 }
 
+const _maxSimplifiedEntries = 4096;
 final _simplified = <String, String>{};
+
+/// [text] in simplified Chinese character by character, without
+/// [simplifiedChinese]'s phrase conversion, which costs several times more
+/// for the rare word it changes; [text] itself when nothing changes.
+String simplifiedCharacters(String text) {
+  if (!_hasCjk(text)) return text;
+  final buffer = StringBuffer();
+  var changed = false;
+  for (final rune in text.runes) {
+    if (rune < _cjkStart) {
+      buffer.writeCharCode(rune);
+      continue;
+    }
+    final char = String.fromCharCode(rune);
+    final simplified = ChineseHelper.convertCharToSimplifiedChinese(char);
+    if (simplified != char) changed = true;
+    buffer.write(simplified);
+  }
+  return changed ? buffer.toString() : text;
+}
+
+const _cjkStart = 0x2E80;
+
+bool _hasCjk(String text) {
+  for (var i = 0; i < text.length; i++) {
+    if (text.codeUnitAt(i) >= _cjkStart) return true;
+  }
+  return false;
+}
 
 /// [text] in traditional Chinese as Taiwan writes it, for searches that
 /// match character for character, such as Bahamut's.
-String taiwanChinese(String text) =>
-    _replace(ChineseHelper.convertToTraditionalChinese(text), _taiwanForms);
+String taiwanChinese(String text) => _hasCjk(text)
+    ? _replace(ChineseHelper.convertToTraditionalChinese(text), _taiwanForms)
+    : text;
 
-String _replace(String text, Map<int, int> forms) =>
-    String.fromCharCodes(text.runes.map((rune) => forms[rune] ?? rune));
+String _replace(String text, Map<int, int> forms) {
+  var changed = false;
+  for (final rune in text.runes) {
+    if (forms.containsKey(rune)) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return text;
+  return String.fromCharCodes(text.runes.map((rune) => forms[rune] ?? rune));
+}
 
 Map<int, int> _forms(String from, String to) {
   final keys = from.runes.toList();

@@ -76,12 +76,29 @@ class _DownloadsPageState extends State<DownloadsPage> {
   final subjects = <int, Subject>{};
   final played = <int>{};
   final _requested = <int>{};
+  final _retryTimers = <int, Timer>{};
+  final _episodeFileCache =
+      <(int, String, int?, int), Map<int, DownloadFile>>{};
 
   /// The entries each group of the list showed last, by id.
   final shown = <String, Set<String>>{};
 
   /// Rows picked to delete together; only rows of open entries stay picked.
   final selection = CacheSelection();
+
+  @override
+  void dispose() {
+    for (final timer in _retryTimers.values) {
+      timer.cancel();
+    }
+    _retryTimers.clear();
+    super.dispose();
+  }
+
+  Map<int, DownloadFile> _episodeFilesFor(Subject subject, DownloadTask task) {
+    final key = (subject.id, task.id, task.episodeId, task.files.length);
+    return _episodeFileCache[key] ??= episodeFiles(subject, task);
+  }
 
   void _loadSubject(int id) {
     if (!_requested.add(id)) return;
@@ -90,14 +107,16 @@ class _DownloadsPageState extends State<DownloadsPage> {
           .subjectOf(id)
           .then(
             (subject) {
+              _retryTimers.remove(id)?.cancel();
               if (mounted) setState(() => subjects[id] = subject);
             },
             onError: (_) {
               // Offline: a rebuild a minute on asks again.
-              Future<void>.delayed(
-                const Duration(minutes: 1),
-                () => _requested.remove(id),
-              );
+              _retryTimers[id]?.cancel();
+              _retryTimers[id] = Timer(const Duration(minutes: 1), () {
+                _retryTimers.remove(id);
+                if (mounted) _requested.remove(id);
+              });
             },
           ),
     );
@@ -385,7 +404,20 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   /// Picks stay while their row shows: deleted rows, rows the filters hide
   /// and rows of closed entries are let go.
-  void _prune(List<DownloadTask> visible) {
+  void _prune(TransferSnapshot snapshot, List<DownloadTask> visible) {
+    final activeSubjects = {
+      for (final task in snapshot.tasks) ?task.subjectId,
+      ...widget.subscriptions.subscriptions.keys,
+    };
+    subjects.removeWhere((id, _) => !activeSubjects.contains(id));
+    played.removeWhere((id) => !activeSubjects.contains(id));
+    _requested.removeWhere((id) => !activeSubjects.contains(id));
+    _retryTimers.removeWhere((id, timer) {
+      if (activeSubjects.contains(id)) return false;
+      timer.cancel();
+      return true;
+    });
+    if (_episodeFileCache.length > 256) _episodeFileCache.clear();
     final shownTasks = {
       for (final task in visible)
         if (expanded.contains(_entryOf(task))) task.id: task,
@@ -404,7 +436,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     builder: (context) {
       final snapshot = widget.downloads.snapshot.value;
       final visible = _visible(snapshot.tasks);
-      _prune(visible);
+      _prune(snapshot, visible);
       final tasks = {for (final task in snapshot.tasks) task.id: task};
       return Stack(
         children: [
@@ -594,31 +626,31 @@ class _DownloadsPageState extends State<DownloadsPage> {
     TransferSnapshot snapshot,
     List<List<DownloadTask>> entries,
     Set<String> arriving,
-  ) => PageSliver(
-    child: SliverList.builder(
-      itemCount: entries.length,
-      // Entries keep their state when others join or leave.
-      findChildIndexCallback: (key) {
-        final index = entries.indexWhere(
-          (entry) => key == ValueKey(_entryId(entry)),
-        );
-        return index < 0 ? null : index;
-      },
-      itemBuilder: (context, index) {
-        final id = _entryId(entries[index]);
-        return MotionSlide(
-          key: ValueKey(id),
-          index: index,
-          enter: arriving.contains(id),
-          delay: motionStaggerDelay(index),
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: Gap.md),
-            child: _entry(context, snapshot, entries[index]),
-          ),
-        );
-      },
-    ),
-  );
+  ) {
+    final indexByKey = <Key, int>{
+      for (final (i, entry) in entries.indexed) ValueKey(_entryId(entry)): i,
+    };
+    return PageSliver(
+      child: SliverList.builder(
+        itemCount: entries.length,
+        // Entries keep their state when others join or leave.
+        findChildIndexCallback: (key) => indexByKey[key],
+        itemBuilder: (context, index) {
+          final id = _entryId(entries[index]);
+          return MotionSlide(
+            key: ValueKey(id),
+            index: index,
+            enter: arriving.contains(id),
+            delay: motionStaggerDelay(index),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: Gap.md),
+              child: _entry(context, snapshot, entries[index]),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   /// A subject's entry keeps its subject's key as tasks join it.
   static String _entryOf(DownloadTask task) => switch (task.subjectId) {
@@ -646,7 +678,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final first = ready.firstOrNull;
     final episodic =
         subject != null &&
-        ready.any((task) => episodeFiles(subject, task).isNotEmpty);
+        ready.any((task) => _episodeFilesFor(subject, task).isNotEmpty);
     final choose = !episodic && first != null && first.videos.length > 1;
     final onPressed = first == null
         ? null
@@ -704,13 +736,13 @@ class _DownloadsPageState extends State<DownloadsPage> {
   }
 
   /// A batch's videos in episode order, each with its episode's label.
-  static List<(DownloadFile, String)> _batchVideos(
+  List<(DownloadFile, String)> _batchVideos(
     Subject? subject,
     DownloadTask task,
   ) {
     final episodes = <String, Episode>{
       if (subject != null)
-        for (final MapEntry(key: id, value: file) in episodeFiles(
+        for (final MapEntry(key: id, value: file) in _episodeFilesFor(
           subject,
           task,
         ).entries)
@@ -764,7 +796,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
           ),
           MotionReveal(
             visible: open,
-            child: Column(
+            childBuilder: (context) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Divider(

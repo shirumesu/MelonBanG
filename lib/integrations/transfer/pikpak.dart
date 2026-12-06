@@ -32,7 +32,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   final String directory;
   final PikPakClient client;
   final Notices notices;
-  final _http = RoutedClient();
+  final _http = RoutedClient(idleTimeout: const Duration(minutes: 5));
   @override
   CacheMethod get method => CacheMethod.pikpak;
   final _changes = StreamController<void>.broadcast();
@@ -417,11 +417,14 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
           'PikPak 云端下载失败：${remote['message'] ?? remote['phase']}',
         );
       }
-      task['cloudProgress'] = (pikPakInt(remote['progress']) / 100).clamp(
+      final nextProgress = (pikPakInt(remote['progress']) / 100).clamp(
         0.0,
         1.0,
       );
-      _emit();
+      if (task['cloudProgress'] != nextProgress) {
+        task['cloudProgress'] = nextProgress;
+        _emit();
+      }
       if (remote['phase'] == 'PHASE_TYPE_COMPLETE') break;
       await Future.any([
         Future<void>.delayed(const Duration(seconds: 3)),
@@ -498,6 +501,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     }
     if (!kept()) return;
     fetch.file['complete'] = true;
+    fetch.file['ranges'] = fetch.have.toJson();
     _checkComplete(task);
     await _persist(task);
     _emit();
@@ -547,7 +551,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       for (final fetch in _fetches.values)
         if (fetch.running != null) fetch.task,
     };
-    var changed = active.isNotEmpty;
+    var changed = false;
     for (final task in _tasks.values) {
       final speed = _received['${task['id']}'] ?? 0;
       if (task['downloadSpeedBytesPerSecond'] != speed) {
@@ -556,20 +560,24 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       }
     }
     _received.clear();
-    if (!changed) {
-      // Idle: no wakeups until the next download starts.
-      if (_worker == null) {
-        _ticker?.cancel();
-        _ticker = null;
-      }
-      return;
+    for (final task in active) {
+      final prevBytes = task['downloadedBytes'];
+      _updateProgress(task);
+      if (task['downloadedBytes'] != prevBytes) changed = true;
     }
-    active.forEach(_updateProgress);
-    if (++_ticks % 5 == 0) {
+    if (active.isNotEmpty && ++_ticks % 5 == 0) {
       for (final task in active) {
         // A failed save is retried by the next one.
         _persist(task).ignore();
       }
+    }
+    if (!changed) {
+      // Idle: no wakeups until the next download starts.
+      if (_worker == null && active.isEmpty) {
+        _ticker?.cancel();
+        _ticker = null;
+      }
+      return;
     }
     _emit();
   }
@@ -599,14 +607,25 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     _updateProgress(task);
   }
 
-  void _updateProgress(Json task) {
+  static int _rangesTotal(Object? value) {
+    if (value is! List) return 0;
+    var sum = 0;
+    for (final range in value) {
+      if (range case [final int start, final int end]) sum += end - start;
+    }
+    return sum;
+  }
+
+  void _updateProgress(Json task, {bool writeRanges = false}) {
     var total = 0;
     var bytes = 0;
     for (final file in (task['files'] as List).cast<Json>()) {
       final fetch = _fetches['${task['id']}/${file['id']}'];
-      if (fetch != null) file['ranges'] = fetch.have.toJson();
+      if (fetch != null && writeRanges) file['ranges'] = fetch.have.toJson();
       final size = pikPakInt(file['size']);
-      final have = _Ranges.fromJson(file['ranges']).total;
+      final have = fetch != null
+          ? fetch.have.total
+          : _rangesTotal(file['ranges']);
       file['downloadedBytes'] = have;
       file['progress'] = file['complete'] == true
           ? 1.0
@@ -661,19 +680,25 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   bool get available => client.isSignedIn && !client.needsAuthorization;
 
   @override
-  Future<bool> holds(String infoHash) => _held[infoHash] ??= client
-      .resolveMagnet('magnet:?xt=urn:btih:$infoHash')
-      .then(
-        (files) =>
-            files?.any(
-              (file) => mayBeVideo(file.name, file.size) && file.gcid != null,
-            ) ??
-            false,
-      )
-      .onError<Object>((error, stack) {
-        unawaited(_held.remove(infoHash));
-        Error.throwWithStackTrace(error, stack);
-      });
+  Future<bool> holds(String infoHash) {
+    if (_held.remove(infoHash) case final cached?) {
+      return _held[infoHash] = cached;
+    }
+    if (_held.length >= 1024) unawaited(_held.remove(_held.keys.first));
+    return _held[infoHash] = client
+        .resolveMagnet('magnet:?xt=urn:btih:$infoHash')
+        .then(
+          (files) =>
+              files?.any(
+                (file) => mayBeVideo(file.name, file.size) && file.gcid != null,
+              ) ??
+              false,
+        )
+        .onError<Object>((error, stack) {
+          unawaited(_held.remove(infoHash));
+          Error.throwWithStackTrace(error, stack);
+        });
+  }
 
   /// The signed-in account's name; null when signed out.
   String? get accountName =>
@@ -697,6 +722,8 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       );
     }
     _requireOpen();
+    _links.clear();
+    _held.clear();
     if (_runningId case final running? when !client.isSignedIn) {
       await _stopWorker(running);
     }
@@ -846,8 +873,9 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       return;
     }
     final size = fetch.size;
-    final range = RegExp(r'^bytes=(\d*)-(\d*)')
-        .firstMatch(request.headers.value(HttpHeaders.rangeHeader) ?? '');
+    final range = _rangeHeader.firstMatch(
+      request.headers.value(HttpHeaders.rangeHeader) ?? '',
+    );
     var start = 0;
     var end = size - 1;
     if (range != null) {
@@ -919,7 +947,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       _streams[streamId]?.have.spans;
 
   Future<void> _persist(Json task) {
-    _updateProgress(task);
+    _updateProgress(task, writeRanges: true);
     return _saved.put(task);
   }
 
@@ -962,6 +990,9 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     await _changes.close();
   }
 
+  static final _rangeHeader = RegExp(r'^bytes=(\d*)-(\d*)');
+  static final _invalidPathChars = RegExp(r'[<>:"|?*\x00-\x1f]');
+
   static bool _namedVideo(String name) => const {
     '.mkv',
     '.mp4',
@@ -979,7 +1010,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
         .replaceAll(r'\', '/')
         .split('/')
         .where((part) => part.isNotEmpty && part != '.' && part != '..')
-        .map((part) => part.replaceAll(RegExp(r'[<>:"|?*\x00-\x1f]'), '_')),
+        .map((part) => part.replaceAll(_invalidPathChars, '_')),
   );
 }
 
@@ -1108,38 +1139,44 @@ class _Fetch {
   /// fails it at once.
   Future<void> _worker() async {
     var failures = 0;
-    while (_wanted && !done && error == null) {
-      final claim = _pick();
-      if (claim == null) {
-        await _work.future;
-        continue;
-      }
-      claims.add(claim);
-      final start = claim.cursor;
-      try {
-        await _download(claim);
-        failures = 0;
-      } on http.RequestAbortedException {
-        // Stopped, or handed to a reader that seeked elsewhere.
-      } on PikPakException catch (failure, stackTrace) {
-        _fail(failure, stackTrace);
-      } on Object catch (failure, stackTrace) {
-        if (claim.cursor > start) failures = 0;
-        if (!_wanted || error != null) break;
-        if (++failures >= 6) {
-          _fail(failure, stackTrace);
-          break;
+    RandomAccessFile? output;
+    try {
+      while (_wanted && !done && error == null) {
+        final claim = _pick();
+        if (claim == null) {
+          await _work.future;
+          continue;
         }
-        await Future<void>.delayed(Duration(seconds: min(failures, 4)));
-      } finally {
-        claims.remove(claim);
-        _wake();
+        claims.add(claim);
+        final start = claim.cursor;
+        try {
+          output ??= await File(partPath).open(mode: FileMode.append);
+          await _download(claim, output);
+          failures = 0;
+        } on http.RequestAbortedException {
+          // Stopped, or handed to a reader that seeked elsewhere.
+        } on PikPakException catch (failure, stackTrace) {
+          _fail(failure, stackTrace);
+        } on Object catch (failure, stackTrace) {
+          if (claim.cursor > start) failures = 0;
+          if (!_wanted || error != null) break;
+          if (++failures >= 6) {
+            _fail(failure, stackTrace);
+            break;
+          }
+          await Future<void>.delayed(Duration(seconds: min(failures, 4)));
+        } finally {
+          claims.remove(claim);
+          _wake();
+        }
       }
+    } finally {
+      await output?.close();
+      _wake();
     }
-    _wake();
   }
 
-  Future<void> _download(_Claim claim) async {
+  Future<void> _download(_Claim claim, RandomAccessFile output) async {
     final link = transfer._link(this);
     final url = await link;
     if (!_wanted || claim.cursor >= claim.end) return;
@@ -1166,26 +1203,21 @@ class _Fetch {
       await response.stream.listen(null).cancel();
       throw HttpException('PikPak 文件下载失败（HTTP ${response.statusCode}）');
     }
-    final output = await File(partPath).open(mode: FileMode.append);
-    try {
-      await output.setPosition(claim.cursor);
-      await for (final bytes in response.stream.timeout(idle)) {
-        final length = min(bytes.length, claim.end - claim.cursor);
-        if (length > 0) {
-          await output.writeFrom(bytes, 0, length);
-          have.add(claim.cursor, claim.cursor + length);
-          claim.cursor += length;
-          transfer._received.update(
-            '${task['id']}',
-            (value) => value + length,
-            ifAbsent: () => length,
-          );
-          arrived();
-        }
-        if (claim.cursor >= claim.end || !_wanted) break;
+    await output.setPosition(claim.cursor);
+    await for (final bytes in response.stream.timeout(idle)) {
+      final length = min(bytes.length, claim.end - claim.cursor);
+      if (length > 0) {
+        await output.writeFrom(bytes, 0, length);
+        have.add(claim.cursor, claim.cursor + length);
+        claim.cursor += length;
+        transfer._received.update(
+          '${task['id']}',
+          (value) => value + length,
+          ifAbsent: () => length,
+        );
+        arrived();
       }
-    } finally {
-      await output.close();
+      if (claim.cursor >= claim.end || !_wanted) break;
     }
     if (_wanted && claim.cursor < claim.end) {
       throw const HttpException('PikPak 连接提前结束');

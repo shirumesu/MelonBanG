@@ -257,6 +257,9 @@ class _ChartDialog extends StatelessWidget {
 
   Widget _content(ChartView view) {
     final entries = view.entries;
+    final indexes = {
+      for (final (i, entry) in entries.indexed) entry.slot.subject.id: i,
+    };
     final body =
         _placeholder(view, const _DialogRowsSkeleton()) ??
         ListView.builder(
@@ -264,12 +267,8 @@ class _ChartDialog extends StatelessWidget {
           padding: const EdgeInsets.only(top: Gap.xs),
           itemCount: entries.length,
           // Rows keep their place in the glide when the heat reorders them.
-          findChildIndexCallback: (key) {
-            final index = entries.indexWhere(
-              (entry) => key == ValueKey(entry.slot.subject.id),
-            );
-            return index < 0 ? null : index;
-          },
+          findChildIndexCallback: (key) =>
+              indexes[(key as ValueKey<int>).value],
           itemBuilder: (context, index) => MotionSlide(
             key: ValueKey(entries[index].slot.subject.id),
             index: index,

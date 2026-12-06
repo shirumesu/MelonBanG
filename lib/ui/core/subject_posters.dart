@@ -307,53 +307,77 @@ class SubjectPoster extends StatefulWidget {
 }
 
 class _SubjectPosterState extends State<SubjectPoster> {
-  bool hovered = false;
-  bool focused = false;
-  bool pressed = false;
+  final _interaction =
+      ValueNotifier<({bool hovered, bool focused, bool pressed})>((
+        hovered: false,
+        focused: false,
+        pressed: false,
+      ));
+
+  void _update({bool? hovered, bool? focused, bool? pressed}) {
+    final cur = _interaction.value;
+    final next = (
+      hovered: hovered ?? cur.hovered,
+      focused: focused ?? cur.focused,
+      pressed: pressed ?? cur.pressed,
+    );
+    if (next != cur) _interaction.value = next;
+  }
+
+  @override
+  void dispose() {
+    _interaction.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
     final tracking = widget.tracking;
     final status = item.status;
+    final cover = Stack(
+      fit: StackFit.expand,
+      children: [
+        SubjectCover(url: item.coverUrl, title: item.title, id: item.id),
+        const DecoratedBox(decoration: _titleScrim),
+        _PosterTitle(item.title),
+        if (tracking && widget.statusBadge && status != null)
+          _PosterStatusBadge(status),
+        if (widget.mark case final mark?) UpdateRing(mark: mark, id: item.id),
+      ],
+    );
     return InkWell(
       onTap: () => widget.onOpen(item),
       onSecondaryTapUp: switch (widget.onMenu) {
         final onMenu? => (details) => onMenu(item, details.globalPosition),
         null => null,
       },
-      onHover: (value) => setState(() => hovered = value),
-      onFocusChange: (value) => setState(() => focused = value),
-      onHighlightChanged: (value) => setState(() => pressed = value),
+      onHover: (value) => _update(hovered: value),
+      onFocusChange: (value) => _update(focused: value),
+      onHighlightChanged: (value) => _update(pressed: value),
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
       borderRadius: posterBorderRadius,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: PosterLift(
-              raised: hovered || focused,
-              pressed: pressed,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  SubjectCover(
-                    url: item.coverUrl,
-                    title: item.title,
-                    id: item.id,
-                  ),
-                  const DecoratedBox(decoration: _titleScrim),
-                  _PosterTitle(item.title),
-                  if (tracking && widget.statusBadge && status != null)
-                    _PosterStatusBadge(status),
-                  if (widget.mark case final mark?)
-                    UpdateRing(mark: mark, id: item.id),
-                  _PosterFeedback(
-                    hovered: hovered,
-                    focused: focused,
-                    pressed: pressed,
-                  ),
-                ],
+            child: ValueListenableBuilder(
+              valueListenable: _interaction,
+              child: cover,
+              builder: (_, state, child) => PosterLift(
+                raised: state.hovered || state.focused,
+                pressed: state.pressed,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    child!,
+                    _PosterFeedback(
+                      hovered: state.hovered,
+                      focused: state.focused,
+                      pressed: state.pressed,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -710,11 +734,11 @@ class _PosterScore extends StatelessWidget {
 String scoreLabel(Object? value) =>
     value is num && value > 0 ? value.toStringAsFixed(1) : '—';
 
+final _thousandsPattern = RegExp(r'\B(?=(\d{3})+(?!\d))');
+
 /// [value] with a comma every three digits, as Bangumi writes counts.
-String thousands(int value) => value.toString().replaceAllMapped(
-  RegExp(r'\B(?=(\d{3})+(?!\d))'),
-  (_) => ',',
-);
+String thousands(int value) =>
+    value.toString().replaceAllMapped(_thousandsPattern, (_) => ',');
 Color collectionColor(CollectionStatus status) => switch (status) {
   CollectionStatus.wish => sky,
   CollectionStatus.onHold => gold,

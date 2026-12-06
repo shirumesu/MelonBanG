@@ -57,9 +57,8 @@ class StorageLocations {
   }
 
   /// Nothing has been stored yet, so the first locations can be chosen freely.
-  Future<bool> get fresh => Future.value(
-    !bootstrap.existsSync() && !Directory(defaultData).existsSync(),
-  );
+  Future<bool> get fresh async =>
+      !bootstrap.existsSync() && !Directory(defaultData).existsSync();
 
   /// Where a fresh installation keeps its media, before anything is stored.
   Future<void> choose(String mediaPath, {bool allowNonEmpty = false}) async {
@@ -326,14 +325,22 @@ class StorageLocations {
           where: 'scope IN (?, ?, ?)',
           whereArgs: ['downloads', 'pikpak_downloads', 'danmaku_matches'],
         );
+        final batch = tx.batch();
+        var dirty = false;
         for (final row in rows) {
-          await tx.update(
+          final moved = _movedDocument(row, oldMedia, nextMedia);
+          if (moved['id'] == row['id'] && moved['body'] == row['body']) {
+            continue;
+          }
+          dirty = true;
+          batch.update(
             'documents',
-            _movedDocument(row, oldMedia, nextMedia),
+            moved,
             where: 'scope=? AND id=?',
             whereArgs: [row['scope'], row['id']],
           );
         }
+        if (dirty) await batch.commit(noResult: true);
       });
     } finally {
       await store.close();
@@ -577,9 +584,10 @@ class _CopyPass {
     await _save();
 
     _progress('', now: true);
+    final buffers = (Uint8List(8 << 20), Uint8List(8 << 20));
     try {
       for (final file in _files) {
-        await _copyOne(file);
+        await _copyOne(file, buffers);
       }
     } finally {
       await _save();
@@ -587,7 +595,10 @@ class _CopyPass {
     return _left;
   }
 
-  Future<void> _copyOne(_PendingFile pending) async {
+  Future<void> _copyOne(
+    _PendingFile pending,
+    (Uint8List, Uint8List) buffers,
+  ) async {
     final (target, relative, file, stat) = pending;
     final manifest = _manifests[target]!;
     final output = File(p.join(target, relative));
@@ -602,7 +613,7 @@ class _CopyPass {
     final name = p.basename(file.path);
     _progress(name, now: true);
     try {
-      await _copyFile(file, output, (bytes) {
+      await _copyFile(file, output, buffers, (bytes) {
         _done += bytes;
         _progress(name);
       });
@@ -633,18 +644,19 @@ bool _isExcluded(String? excluded, String path) =>
     excluded != null &&
     (p.equals(path, excluded) || p.isWithin(excluded, path));
 
-/// Copies [source] to [target] in 8 MiB blocks, reading the next block
-/// while the last one is written, as the system's own copy does; [copied]
-/// receives each block's length.
+/// Copies [source] to [target] in 8 MiB blocks using reused [buffers], reading
+/// the next block while the last one is written; [copied] receives each
+/// block's length.
 Future<void> _copyFile(
   File source,
   File target,
+  (Uint8List, Uint8List) buffers,
   void Function(int bytes) copied,
 ) async {
   final input = await source.open();
   final output = await target.open(mode: FileMode.write);
   try {
-    var (writing, reading) = (Uint8List(8 << 20), Uint8List(8 << 20));
+    var (writing, reading) = buffers;
     var length = await input.readInto(writing);
     while (length > 0) {
       final next = await Future.wait([

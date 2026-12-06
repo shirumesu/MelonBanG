@@ -5,10 +5,28 @@ import '../../core/network.dart';
 import '../../domain/sources.dart';
 import 'rule_engine.dart';
 
+final _aliasSeparators = RegExp('[,，/、|]');
+final _digits = RegExp(r'\d+');
+
 /// MacCMS collection API (`/api.php/provide/vod/`): JSON search and detail,
 /// with lines separated by `$$$` and entries by `#`.
 class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
   MaccmsApiEngine(super.api, super.instance);
+
+  (String, Json)? _validated;
+  late final RegExp? _lineFilter = switch ('${config['lineFilter'] ?? ''}') {
+    '' => null,
+    final pattern => RegExp(pattern),
+  };
+
+  Json _decodePayload(String body) {
+    final cached = _validated;
+    if (cached != null && identical(cached.$1, body)) {
+      _validated = null;
+      return cached.$2;
+    }
+    return object(jsonDecode(body));
+  }
 
   @override
   void validate(String body) {
@@ -16,6 +34,7 @@ class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
     if (payload is! Map || payload['list'] is! List) {
       throw const FormatException('视频源未返回有效的资源列表');
     }
+    _validated = (body, object(payload));
   }
 
   @override
@@ -27,7 +46,7 @@ class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
       'query': query,
     }, cancel: cancel);
     return [
-      for (final row in objects(object(jsonDecode(body))['list']))
+      for (final row in objects(_decodePayload(body)['list']))
         if ('${row['vod_name'] ?? ''}'.isNotEmpty) _subject(row),
     ];
   });
@@ -36,12 +55,12 @@ class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
     id: '${row['vod_id']}',
     title: '${row['vod_name']}',
     aliases: [
-      for (final name in '${row['vod_sub'] ?? ''}'.split(RegExp('[,，/、|]')))
+      for (final name in '${row['vod_sub'] ?? ''}'.split(_aliasSeparators))
         if (name.trim().isNotEmpty) name.trim(),
     ],
     year: int.tryParse('${row['vod_year'] ?? ''}'),
     episodeTotal: int.tryParse(
-      RegExp(r'\d+').firstMatch('${row['vod_remarks'] ?? ''}')?[0] ?? '',
+      _digits.firstMatch('${row['vod_remarks'] ?? ''}')?[0] ?? '',
     ),
     data: row,
   );
@@ -58,15 +77,15 @@ class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
       final (body, _) = await request(object(config['detail']), {
         'id': subject.id,
       }, cancel: cancel);
-      raw = object(array(object(jsonDecode(body))['list']).firstOrNull);
+      raw = object(array(_decodePayload(body)['list']).firstOrNull);
     }
     final lines = '${raw['vod_play_from'] ?? ''}'.split(r'$$$');
     final groups = '${raw['vod_play_url'] ?? ''}'.split(r'$$$');
-    final filter = '${config['lineFilter'] ?? ''}';
+    final filter = _lineFilter;
     final result = <SourceEpisode>[];
     for (var line = 0; line < groups.length; line++) {
       final name = line < lines.length ? lines[line] : '${line + 1}';
-      if (filter.isNotEmpty && !RegExp(filter).hasMatch(name)) continue;
+      if (filter != null && !filter.hasMatch(name)) continue;
       for (final entry in groups[line].split('#')) {
         final separator = entry.indexOf(r'$');
         if (separator < 0) continue;

@@ -63,7 +63,8 @@ class NetworkRoutes extends ChangeNotifier {
   /// The sites sent through the proxy and when each was learned, oldest first.
   Map<String, DateTime> get proxied => Map.unmodifiable(_proxied);
 
-  bool usesProxy(String host) => _proxied.containsKey(siteOf(host));
+  bool usesProxy(String host) =>
+      _proxied.isNotEmpty && _proxied.containsKey(siteOf(host));
 
   /// Remembers that [host]'s site needs the proxy, or, with [proxied] false,
   /// connects directly again.

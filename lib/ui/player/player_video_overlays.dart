@@ -8,7 +8,6 @@ import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../domain/playback_session.dart';
 import '../../domain/transfer.dart';
-import '../../features/playback/opening_ending.dart';
 import '../../features/playback/playback.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
@@ -313,14 +312,12 @@ class SkipPrompt extends StatelessWidget {
   const SkipPrompt({
     super.key,
     required this.playback,
-    required this.marks,
     required this.failed,
     required this.controlsShown,
     required this.onSkip,
     required this.onSettled,
   });
   final Playback playback;
-  final OpeningEnding marks;
   final bool failed;
   final bool controlsShown;
   final void Function(String label, double target) onSkip;
@@ -328,46 +325,42 @@ class SkipPrompt extends StatelessWidget {
   /// After the countdown was confirmed or called off.
   final VoidCallback onSettled;
 
-  /// Seconds into the song the button shows without the controls.
-  static const _alone = 6;
-
   @override
-  Widget build(BuildContext context) => StreamBuilder<Duration>(
-    stream: playback.player.stream.position,
-    initialData: playback.player.state.position,
-    builder: (context, position) {
-      final now = position.data!.inMilliseconds / 1000;
-      // Offered until 3 s before the song ends.
-      bool inside(ChapterSpan? span) =>
-          span != null && now >= span.start && now < span.end - 3;
-      final span = inside(marks.opening)
-          ? marks.opening
-          : inside(marks.ending)
-          ? marks.ending
-          : null;
-      final upcoming = playback.upcomingSkip;
-      if ((span == null && upcoming == null) || failed) {
-        return const SizedBox.shrink();
-      }
-      final label = span == marks.opening ? '跳过 OP' : '跳过 ED';
+  Widget build(BuildContext context) {
+    if (failed) return const SizedBox.shrink();
+    final upcoming = playback.upcomingSkip;
+    if (upcoming != null) {
       return Padding(
         padding: const EdgeInsets.only(top: Gap.sm),
         child: MotionAppear(
-          key: ValueKey(upcoming ?? label),
+          key: ValueKey(upcoming),
           offset: 8,
           milliseconds: 260,
-          child: upcoming != null
-              ? _skipCountdown(upcoming, now)
-              : _skipButton(
-                  context,
-                  label,
-                  span!.end,
-                  shown: controlsShown || now < span.start + _alone,
-                ),
+          child: _skipCountdown(upcoming),
         ),
       );
-    },
-  );
+    }
+    return ValueListenableBuilder<({String label, double target, bool alone})?>(
+      valueListenable: playback.manualSkip,
+      builder: (context, manual, _) {
+        if (manual == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: Gap.sm),
+          child: MotionAppear(
+            key: ValueKey(manual.label),
+            offset: 8,
+            milliseconds: 260,
+            child: _skipButton(
+              context,
+              manual.label,
+              manual.target,
+              shown: controlsShown || manual.alone,
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   /// Fades out once its time alone is over, and back in with the controls.
   Widget _skipButton(
@@ -391,26 +384,26 @@ class SkipPrompt extends StatelessWidget {
           ),
   );
 
-  Widget _skipCountdown(String upcoming, double now) =>
-      ValueListenableBuilder<int>(
-        valueListenable: playback.skipSeconds,
-        builder: (_, seconds, _) => CountdownCard(
-          title: '即将跳过 $upcoming',
-          detail: '跳到 ${formatTime(playback.skipTarget!)}',
-          seconds: seconds,
-          // Five seconds of the media count down.
-          remaining: ((playback.skipAt - now) / 5).clamp(0, 1),
-          confirm: '立即跳过',
-          onConfirm: () {
-            playback.skipNow();
-            onSettled();
-          },
-          onCancel: () {
-            playback.cancelSkip();
-            onSettled();
-          },
-        ),
-      );
+  Widget _skipCountdown(String upcoming) => ValueListenableBuilder<int>(
+    valueListenable: playback.skipSeconds,
+    builder: (_, seconds, _) => CountdownCard(
+      title: '即将跳过 $upcoming',
+      detail: '跳到 ${formatTime(playback.skipTarget!)}',
+      seconds: seconds,
+      // Each second eases the ring down to where the next one starts.
+      remaining: ((seconds - 1) / playback.skipLength).clamp(0.0, 1.0),
+      ease: 1000,
+      confirm: '立即跳过',
+      onConfirm: () {
+        playback.skipNow();
+        onSettled();
+      },
+      onCancel: () {
+        playback.cancelSkip();
+        onSettled();
+      },
+    ),
+  );
 }
 
 /// Counts down to the next episode, or says why autoplay did not start it.

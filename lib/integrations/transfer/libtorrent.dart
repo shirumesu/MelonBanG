@@ -16,7 +16,7 @@ import 'records.dart';
 
 /// BT through libtorrent: queueing, seeding policy and streaming of
 /// incomplete files.
-class LibtorrentTransfer implements TorrentTransfer {
+class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   LibtorrentTransfer(this.store, this.preferences, String directory)
     : directory = p.normalize(p.absolute(directory)) {
     // Seeding changed on another device.
@@ -136,9 +136,9 @@ class LibtorrentTransfer implements TorrentTransfer {
     if (!preferences.isSet(settingsSetting)) {
       if (await store.get('settings', 'bittorrent') case final saved?) {
         await preferences.set(settingsSetting, saved);
+        await store.remove('settings', 'bittorrent');
       }
     }
-    await store.remove('settings', 'bittorrent');
     settings = BitTorrentSettings.fromJson(
       object(preferences.get(settingsSetting)),
     );
@@ -171,34 +171,50 @@ class LibtorrentTransfer implements TorrentTransfer {
       task['downloadSpeedBytesPerSecond'] = 0;
       task['uploadSpeedBytesPerSecond'] = 0;
       _files['${task['id']}'] = objects(task['files']);
-      try {
-        task['fingerprint'] = task['kind'] == 'magnet'
-            ? magnetInfoHash(Uri.parse('${task['input']}'))
-            : torrentInfoHash(await File('${task['input']}').readAsBytes());
-      } on FormatException {
-        // An invalid magnet or torrent: attaching below fails the task.
-      } on FileSystemException {
-        // A torrent file that is gone: attaching below fails the task unless
-        // its resume data stands in.
+      final existingFingerprint = task['fingerprint'];
+      if (existingFingerprint is! String || existingFingerprint.isEmpty) {
+        try {
+          task['fingerprint'] = task['kind'] == 'magnet'
+              ? magnetInfoHash(Uri.parse('${task['input']}'))
+              : torrentInfoHash(await File('${task['input']}').readAsBytes());
+        } on FormatException {
+          // An invalid magnet or torrent: attaching below fails the task.
+        } on FileSystemException {
+          // A torrent file that is gone: attaching below fails the task unless
+          // its resume data stands in.
+        }
       }
       _tasks['${task['id']}'] = task;
     }
-    // A cold DHT takes tens of seconds to find peers; start it before the
-    // first magnet is added.
-    await _engine();
-    var attached = 0;
-    for (final task in _tasks.values.toList()) {
-      if (task['detached'] == true) continue;
-      if (attached++ % 8 == 0) await Future<void>.delayed(Duration.zero);
-      try {
-        _attach(task, restoring: true);
-      } on Object catch (e) {
-        task['status'] = 'failed';
-        task['errorMessage'] = errorMessage(e);
+    // Without a task to seed or download, the engine waits for [prepare] or
+    // the first magnet instead of loading at startup.
+    final toAttach = [
+      for (final task in _tasks.values)
+        if (task['detached'] != true) task,
+    ];
+    if (toAttach.isNotEmpty) {
+      await _engine();
+      var attached = 0;
+      for (final task in toAttach) {
+        if (attached++ % 8 == 0) await Future<void>.delayed(Duration.zero);
+        try {
+          _attach(task, restoring: true);
+        } on Object catch (e) {
+          task['status'] = 'failed';
+          task['errorMessage'] = errorMessage(e);
+        }
       }
+      _schedule();
     }
-    _schedule();
     _emit();
+  }
+
+  /// A cold DHT takes tens of seconds to find peers: started by a release
+  /// search, it is warm by the time the magnet it finds is added. A failed
+  /// start is reported by the add that awaits it.
+  @override
+  void prepare() {
+    if (!_closed) _engine().ignore();
   }
 
   Future<void> _engine() => _initializing ??= () async {
@@ -410,11 +426,6 @@ class LibtorrentTransfer implements TorrentTransfer {
     'uploadSpeedBytesPerSecond',
     'peerCount',
     'seedCount',
-    'knownPeerCount',
-    'trackerCount',
-    'workingTrackers',
-    'failedTrackers',
-    'dhtNodes',
     'errorMessage',
     'totalBytes',
     'downloadedBytes',
@@ -424,10 +435,24 @@ class LibtorrentTransfer implements TorrentTransfer {
   ];
 
   /// What the downloads page shows of [task], seeding time in minutes.
-  static List<Object?> _shown(Json task) => [
-    for (final key in _shownKeys) task[key],
-    (number(task['seedSeconds']) / 60).floor(),
-  ];
+  /// Swarm diagnostics (DHT nodes, trackers) count only while a task fetches
+  /// metadata or downloads, where its hints read them; a seeding or paused
+  /// task would otherwise redraw every second as the DHT fluctuates.
+  static List<Object?> _shown(Json task) {
+    final active =
+        task['status'] == 'metadata' || task['status'] == 'downloading';
+    return [
+      for (final key in _shownKeys) task[key],
+      if (active) ...[
+        task['knownPeerCount'],
+        task['trackerCount'],
+        task['workingTrackers'],
+        task['failedTrackers'],
+        task['dhtNodes'],
+      ],
+      (number(task['seedSeconds']) / 60).floor(),
+    ];
+  }
 
   static bool _sameShown(List<Object?>? a, List<Object?> b) {
     if (a == null || a.length != b.length) return false;

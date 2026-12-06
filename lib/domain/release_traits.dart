@@ -1,9 +1,11 @@
 import 'chinese_script.dart';
 import 'resource_title.dart';
 
+final _groupWhitespace = RegExp(r'\s+');
+
 /// A group name compared across scripts, case and spacing.
 String groupKey(String name) =>
-    simplifiedChinese(name).toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    simplifiedChinese(name).toLowerCase().replaceAll(_groupWhitespace, '');
 
 /// The groups a release credits: the site's, then the title's leading
 /// bracket, since sites without group pages leave only that.

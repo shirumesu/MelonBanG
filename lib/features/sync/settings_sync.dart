@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -277,11 +276,11 @@ class SettingsSync extends ChangeNotifier {
     return syncNow();
   }
 
-  /// Something synced changed here: upload it now. Changes made together
-  /// (one save writing two settings) go up together.
+  /// Something synced changed here: upload after a short debounce so rapid
+  /// edits (sliders, batch toggles) go up together.
   void _changed() {
     _report = true;
-    _schedule();
+    _schedule(delay: const Duration(milliseconds: 1500));
   }
 
   void _accountChanged() {
@@ -311,10 +310,10 @@ class SettingsSync extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _schedule() {
+  void _schedule({Duration delay = Duration.zero}) {
     if (_closed) return;
     _timer?.cancel();
-    _timer = Timer(Duration.zero, () => unawaited(_start()));
+    _timer = Timer(delay, () => unawaited(_start()));
   }
 
   /// As the app quits: uploads what still waits to go up, such as the place
@@ -521,20 +520,25 @@ class SettingsSync extends ChangeNotifier {
       for (final key in {...local.keys, ...merged.keys})
         if (!sameJson(local[key], merged[key])) key: merged[key],
     };
+    var applied = false;
     for (final part in parts) {
       if (!part.enabled) continue;
       final own = {
         for (final MapEntry(:key, :value) in changes.entries)
           if (part.owns(key)) key: value,
       };
-      if (own.isNotEmpty) await part.apply(own);
+      if (own.isNotEmpty) {
+        await part.apply(own);
+        applied = true;
+      }
     }
     // What this device does not sync (a part turned off here, a setting
     // this version does not know) stays in the cloud copy as it was.
+    final currentLocal = applied ? await _local() : local;
     var upload = {
       for (final MapEntry(:key, :value) in remote.data.entries)
         if (!_owned(key)) key: value,
-      ...await _local(),
+      ...currentLocal,
     };
     final held = [
       for (final conflict in merge.conflicts)
@@ -574,7 +578,7 @@ class SettingsSync extends ChangeNotifier {
       await _remember(user, remote.rev, remote.data, held);
       return false;
     }
-    final saved = _Remote.fromJson(_decode(response.bodyBytes));
+    final saved = _Remote.fromJson(await _decode(response.bodyBytes));
     await _remember(user, saved.rev, upload, held);
     return true;
   }
@@ -594,7 +598,7 @@ class SettingsSync extends ChangeNotifier {
     if (response.statusCode == 304) {
       return _Remote((knownRev! as num).toInt(), baseData);
     }
-    return _Remote.fromJson(_decode(response.bodyBytes));
+    return _Remote.fromJson(await _decode(response.bodyBytes));
   }
 
   Future<void> _remember(
@@ -610,8 +614,8 @@ class SettingsSync extends ChangeNotifier {
     if (held.isNotEmpty) 'held': held,
   });
 
-  static Json _decode(List<int> bytes) =>
-      object(jsonDecode(utf8.decode(bytes)));
+  static Future<Json> _decode(List<int> bytes) async =>
+      object(await decodeJsonBytes(bytes));
 
   static Map<String, Object?> _map(Object? value) =>
       value is Map ? {for (final e in value.entries) '${e.key}': e.value} : {};

@@ -94,6 +94,17 @@ List<ReleaseJudgement> judgeReleases({
   List<String> preferredGroups = const [],
   DateTime? Function(Episode)? aired,
 }) {
+  final described = [
+    for (final candidate in candidates)
+      (
+        candidate,
+        describeResource(
+          candidate.release.title,
+          releaseGroups: candidate.release.releaseGroups,
+        ),
+        releasePublished(candidate.release.publishedAt),
+      ),
+  ];
   final names = filter.smart
       ? [
           for (final record in smartGroups(
@@ -115,25 +126,20 @@ List<ReleaseJudgement> judgeReleases({
     needs,
     names: names,
     preferredGroups: preferredGroups,
-    subtitlesOf: seriesSubtitles([
-      for (final candidate in candidates)
-        describeResource(
-          candidate.release.title,
-          releaseGroups: candidate.release.releaseGroups,
-        ),
-    ]),
+    subtitlesOf: seriesSubtitles([for (final (_, info, _) in described) info]),
   );
-  final ordered = candidates.toList()
-    ..sort((a, b) {
-      final x = releasePublished(a.release.publishedAt);
-      final y = releasePublished(b.release.publishedAt);
-      // Undated releases go last, keeping the order consistent.
-      if (x == null || y == null) {
-        return (x == null ? 1 : 0) - (y == null ? 1 : 0);
-      }
-      return x.compareTo(y);
-    });
-  ordered.forEach(judge.judge);
+  described.sort((a, b) {
+    final x = a.$3;
+    final y = b.$3;
+    // Undated releases go last, keeping the order consistent.
+    if (x == null || y == null) {
+      return (x == null ? 1 : 0) - (y == null ? 1 : 0);
+    }
+    return x.compareTo(y);
+  });
+  for (final (candidate, info, _) in described) {
+    judge.judge(candidate, info);
+  }
   <int>{...judge.exact.keys, ...judge.loose.keys}.forEach(judge.choose);
   return judge.judged;
 }
@@ -167,12 +173,8 @@ class _ReleaseJudge {
   final exact = <int, List<ReleaseJudgement>>{};
   final loose = <int, List<ReleaseJudgement>>{};
 
-  void judge(ReleaseCandidate candidate) {
+  void judge(ReleaseCandidate candidate, ResourceTitleInfo info) {
     final release = candidate.release;
-    final info = describeResource(
-      release.title,
-      releaseGroups: release.releaseGroups,
-    );
     ReleaseJudgement skip(Verdict verdict, String reason, {Episode? episode}) =>
         ReleaseJudgement(
           candidate,

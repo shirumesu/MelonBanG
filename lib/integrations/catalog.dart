@@ -43,6 +43,8 @@ class CatalogRepository implements Catalog {
   final BangumiSubjects bangumi;
 
   final _requests = <String, Future<Object?>>{};
+  final _creditRequests = <String, Future<CreditProfile>>{};
+  final _creditCache = <String, ({DateTime expires, CreditProfile profile})>{};
   bool _closed = false;
   final _coverChanges = StreamController<int>.broadcast();
   final _covers = <int, String>{};
@@ -56,6 +58,8 @@ class CatalogRepository implements Catalog {
     final id = number(value['subjectId'] ?? value['id']).toInt();
     final cover = coverAddress(value['coverUrl']);
     if (_closed || id <= 0 || cover == null || _covers[id] == cover) return;
+    _covers.remove(id);
+    if (_covers.length >= 2048) _covers.remove(_covers.keys.first);
     _covers[id] = cover;
     _coverChanges.add(id);
   }
@@ -100,13 +104,13 @@ class CatalogRepository implements Catalog {
     final cached = await store.get('catalog', key);
     if (_closed) throw StateError('番剧服务已关闭');
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (cached != null && onCached != null) await onCached(cached['value']);
     if (!refresh &&
         cached != null &&
         now - number(cached['savedAt']) < ttl.inMilliseconds &&
         _serverFresh(cached['value'], now)) {
       return cached['value'];
     }
+    if (cached != null && onCached != null) await onCached(cached['value']);
     try {
       return await _requests.putIfAbsent(key, () async {
         try {
@@ -379,8 +383,30 @@ class CatalogRepository implements Catalog {
   }
 
   @override
-  Future<CreditProfile> credit(int id, {required bool character}) =>
-      bangumi.credit(id, character: character);
+  Future<CreditProfile> credit(int id, {required bool character}) async {
+    if (_closed) throw StateError('番剧服务已关闭');
+    final key = '${character ? 'c' : 'p'}:$id';
+    final cached = _creditCache.remove(key);
+    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+      _creditCache[key] = cached;
+      return cached.profile;
+    }
+    return await _creditRequests.putIfAbsent(key, () async {
+      try {
+        final profile = await bangumi.credit(id, character: character);
+        _creditCache[key] = (
+          expires: DateTime.now().add(const Duration(minutes: 10)),
+          profile: profile,
+        );
+        while (_creditCache.length > 64) {
+          _creditCache.remove(_creditCache.keys.first);
+        }
+        return profile;
+      } finally {
+        unawaited(_creditRequests.remove(key));
+      }
+    });
+  }
 
   @override
   Future<Subject> subject(
@@ -388,6 +414,18 @@ class CatalogRepository implements Catalog {
     FutureOr<void> Function(Subject)? onAvailable,
     bool forPlayback = false,
   }) async {
+    // Full detail is a strict superset of playback detail: reuse a fresh one
+    // to avoid a duplicate set of Bangumi/Melon requests when starting playback.
+    if (forPlayback) {
+      final full = await store.get('catalog', 'detail:$id');
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (full != null &&
+          now - number(full['savedAt']) <
+              const Duration(hours: 1).inMilliseconds &&
+          _serverFresh(full['value'], now)) {
+        return _subject(id, full['value']);
+      }
+    }
     // Detail and list caches have distinct keys; a search cannot erase detail.
     // A saved detail stays shown while it refreshes and is replaced whole,
     // rather than by a partial one whose sections load again.

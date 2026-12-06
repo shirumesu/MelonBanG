@@ -94,29 +94,65 @@ class ShownClock extends StatefulWidget {
 }
 
 class _ShownClockState extends State<ShownClock> {
-  final ValueNotifier<int> _ticks = ValueNotifier(0);
-  late Timer _timer = _start();
+  ValueListenable<TickerModeData>? _shown;
+  Timer? _timer;
 
-  Timer _start() => Timer.periodic(widget.period, (_) => _ticks.value++);
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = TickerMode.getValuesNotifier(context);
+    if (shown != _shown) {
+      _shown?.removeListener(_shownChanged);
+      _shown = shown..addListener(_shownChanged);
+    }
+    _configureTimer();
+  }
+
+  void _shownChanged() {
+    final started = _configureTimer();
+    if (started && mounted) _tick();
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    setState(() {
+      // Periodic clock refresh while visible.
+      return;
+    });
+  }
+
+  /// Starts or stops the timer to match visibility; returns true when it just
+  /// resumed.
+  bool _configureTimer() {
+    final enabled = _shown!.value.enabled;
+    if (!enabled) {
+      _timer?.cancel();
+      _timer = null;
+      return false;
+    }
+    if (_timer != null) return false;
+    _timer = Timer.periodic(widget.period, (_) => _tick());
+    return true;
+  }
 
   @override
   void didUpdateWidget(ShownClock old) {
     super.didUpdateWidget(old);
     if (old.period == widget.period) return;
-    _timer.cancel();
-    _timer = _start();
+    _timer?.cancel();
+    _timer = null;
+    _configureTimer();
   }
 
   @override
   void dispose() {
-    _timer.cancel();
-    _ticks.dispose();
+    _shown?.removeListener(_shownChanged);
+    _timer?.cancel();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) =>
-      ShownListenableBuilder(listenable: _ticks, builder: widget.builder);
+  Widget build(BuildContext context) => widget.builder(context);
 }
 
 class PageScroll extends StatelessWidget {

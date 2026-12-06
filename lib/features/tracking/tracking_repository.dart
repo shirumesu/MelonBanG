@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import '../../core/error_message.dart';
 import '../../core/json.dart';
@@ -577,32 +578,38 @@ class TrackingRepository {
     // a page cut short, or a collection that changed between pages and
     // shifted entries past one, would drop shows until the next pull.
     final seen = <Object?>{};
-    int? total;
-    for (var offset = 0; ;) {
-      if (user != account.userId || _closed) return;
-      final response = object(
-        await account.request(
-          '/v0/users/$username/collections?subject_type=2&limit=50&offset=$offset',
-        ),
-      );
-      final rows = objects(response['data']);
-      final count = response['total'];
-      if (count is! int || count < 0 || (total != null && total != count)) {
+    const pageSize = 50;
+    Future<Json> fetchPage(int offset) async => object(
+      await account.request(
+        '/v0/users/$username/collections?subject_type=2&limit=$pageSize&offset=$offset',
+      ),
+    );
+    if (user != account.userId || _closed) return;
+    final first = await fetchPage(0);
+    final total = first['total'];
+    if (total is! int || total < 0) {
+      throw const FormatException('收藏列表未完整接收，请稍后再试');
+    }
+    final pages = [first, ...await _laterPages(total, pageSize, fetchPage)];
+    if (user != account.userId || _closed) return;
+    var received = 0;
+    for (final response in pages) {
+      if (response['total'] != total) {
         throw const FormatException('收藏列表未完整接收，请稍后再试');
       }
-      total = count;
+      final rows = objects(response['data']);
       for (final row in rows) {
         seen.add(row['subject_id']);
         if (number(row['type']) == 0) continue;
         remote['${row['subject_id']}'] = _remoteRow(row);
       }
-      offset += rows.length;
-      if (offset == total && seen.length == total) break;
-      if (rows.isEmpty || offset >= total) {
-        throw const FormatException('收藏列表未完整接收，请稍后再试');
-      }
+      received += rows.length;
+    }
+    if (received != total || seen.length != total) {
+      throw const FormatException('收藏列表未完整接收，请稍后再试');
     }
     if (user != account.userId || _closed) return;
+    _entryRefreshedAt.removeWhere((k, _) => !k.startsWith('$user:'));
     await store.mergeRemoteSubjects(
       _collection(user),
       remote,
@@ -644,6 +651,10 @@ class TrackingRepository {
     try {
       await request;
       if (!_closed && user == account.userId) {
+        _entryRefreshedAt.remove(key);
+        if (_entryRefreshedAt.length >= 256) {
+          _entryRefreshedAt.remove(_entryRefreshedAt.keys.first);
+        }
         _entryRefreshedAt[key] = DateTime.now();
       }
     } finally {
@@ -736,6 +747,37 @@ class TrackingRepository {
 
   Future<void> _refreshEpisodes(int subjectId, String user) async {
     final requestedAt = DateTime.now().millisecondsSinceEpoch;
+    final preserveEntities = await _pendingEpisodeEntities(user, subjectId);
+    const pageSize = 100;
+    Future<Json> fetchPage(int offset) async => object(
+      await account.request(
+        '/v0/users/-/collections/$subjectId/episodes?limit=$pageSize&offset=$offset',
+      ),
+    );
+    final first = await fetchPage(0);
+    if (user != account.userId || _closed) return;
+    final total = first['total'];
+    if (total is! int || total < 0) {
+      throw const FormatException('章节列表未完整接收，请稍后再试');
+    }
+    final pages = [first, ...await _laterPages(total, pageSize, fetchPage)];
+    if (user != account.userId || _closed) return;
+    final remote = _parseEpisodePages(subjectId, pages, total);
+    await store.mergeRemoteEpisodes(
+      _episodes(user),
+      remote,
+      (account: user, requestedAt: requestedAt),
+      collectionScope: _collection(user),
+      subjectId: subjectId,
+      preserveEntities: preserveEntities,
+    );
+    _changed();
+  }
+
+  Future<Set<String>> _pendingEpisodeEntities(
+    String user,
+    int subjectId,
+  ) async {
     final preserveEntities = <String>{};
     for (final row in await store.pending(user)) {
       final body = object(row['body']);
@@ -748,21 +790,21 @@ class TrackingRepository {
         }
       }
     }
+    return preserveEntities;
+  }
+
+  static Map<String, Json> _parseEpisodePages(
+    int subjectId,
+    List<Json> pages,
+    int total,
+  ) {
     final remote = <String, Json>{};
-    int? total;
-    for (var offset = 0; ;) {
-      final response = object(
-        await account.request(
-          '/v0/users/-/collections/$subjectId/episodes?limit=100&offset=$offset',
-        ),
-      );
-      final rows = objects(response['data']);
-      if (user != account.userId || _closed) return;
-      final count = response['total'];
-      if (count is! int || count < 0 || (total != null && total != count)) {
+    var received = 0;
+    for (final response in pages) {
+      if (response['total'] != total) {
         throw const FormatException('章节列表未完整接收，请稍后再试');
       }
-      total = count;
+      final rows = objects(response['data']);
       for (final row in rows) {
         final id = object(row['episode'])['id'];
         final value = number(row['type']).toInt();
@@ -777,21 +819,37 @@ class TrackingRepository {
           'status': status.key,
         };
       }
-      offset += rows.length;
-      if (offset == total && remote.length == total) break;
-      if (rows.isEmpty || offset >= total) {
-        throw const FormatException('章节列表未完整接收，请稍后再试');
+      received += rows.length;
+    }
+    if (received != total || remote.length != total) {
+      throw const FormatException('章节列表未完整接收，请稍后再试');
+    }
+    return remote;
+  }
+
+  /// The pages after the first, in order, a few at a time: Bangumi limits
+  /// how fast an account may ask.
+  static Future<List<Json>> _laterPages(
+    int total,
+    int pageSize,
+    Future<Json> Function(int offset) fetch,
+  ) async {
+    final offsets = [
+      for (var offset = pageSize; offset < total; offset += pageSize) offset,
+    ];
+    final pages = List<Json?>.filled(offsets.length, null);
+    var next = 0;
+    Future<void> worker() async {
+      while (next < offsets.length) {
+        final index = next++;
+        pages[index] = await fetch(offsets[index]);
       }
     }
-    await store.mergeRemoteEpisodes(
-      _episodes(user),
-      remote,
-      (account: user, requestedAt: requestedAt),
-      collectionScope: _collection(user),
-      subjectId: subjectId,
-      preserveEntities: preserveEntities,
-    );
-    _changed();
+
+    await Future.wait([
+      for (var i = 0; i < min(4, offsets.length); i++) worker(),
+    ]);
+    return [for (final page in pages) page!];
   }
 
   void _changed() {

@@ -123,16 +123,9 @@ class _SubjectCoverState extends State<SubjectCover> {
     super.didChangeDependencies();
     final catalog = SubjectCoverScope.of(context);
     if (_catalog == catalog) return;
-    unawaited(_subscription?.cancel());
+    _cancelSubscription();
     _catalog = catalog;
-    _subscription = catalog?.coverUpdates.listen((id) {
-      if (mounted && id == widget.id) {
-        setState(() {
-          // Rebuild to pick up the updated cover address.
-          return;
-        });
-      }
-    });
+    _syncSubscription();
     _resolve();
   }
 
@@ -141,7 +134,32 @@ class _SubjectCoverState extends State<SubjectCover> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.id != widget.id || oldWidget.url != widget.url) {
       _attempt = 0;
+      _syncSubscription();
       _resolve();
+    }
+  }
+
+  void _cancelSubscription() {
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+  }
+
+  /// Only subscribes to global cover-resolution updates while this cover
+  /// actually lacks an address, eliminating hundreds of idle stream listeners.
+  void _syncSubscription() {
+    final needsUpdate = _catalog != null && widget.id > 0 && _address == null;
+    if (needsUpdate && _subscription == null) {
+      _subscription = _catalog!.coverUpdates.listen((id) {
+        if (mounted && id == widget.id) {
+          setState(() {
+            // Rebuild to pick up the resolved cover address.
+            return;
+          });
+          if (_address != null) _cancelSubscription();
+        }
+      });
+    } else if (!needsUpdate && _subscription != null) {
+      _cancelSubscription();
     }
   }
 
@@ -204,21 +222,23 @@ class _SubjectCoverState extends State<SubjectCover> {
                   fit: widget.fit,
                   onMissing: (address) {
                     setState(() => _unusable.add(address));
+                    _syncSubscription();
                     _resolve();
                   },
-                  frameBuilder: (context, child, frame, synchronous) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      fallback,
-                      AnimatedOpacity(
-                        opacity: frame == null ? 0 : 1,
-                        duration: synchronous
-                            ? Duration.zero
-                            : motionDuration(context),
-                        child: child,
-                      ),
-                    ],
-                  ),
+                  frameBuilder: (context, child, frame, synchronous) {
+                    if (synchronous) return child;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        fallback,
+                        AnimatedOpacity(
+                          opacity: frame == null ? 0 : 1,
+                          duration: motionDuration(context),
+                          child: child,
+                        ),
+                      ],
+                    );
+                  },
                   errorBuilder: (_, _, _) => fallback,
                 );
                 return widget.viewable

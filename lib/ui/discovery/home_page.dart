@@ -20,7 +20,7 @@ import 'today_timeline.dart';
 /// arrival brings its blocks in one after another.
 bool _homeArrived = false;
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
     required this.discovery,
@@ -58,13 +58,44 @@ class HomePage extends StatelessWidget {
   final Map<int, SubscriptionMark> subscriptions;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([discovery, personal, resume, scheduleFilter]),
-    builder: (context, _) => LayoutBuilder(builder: _layout),
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  late Listenable _merged;
+
+  @override
+  void initState() {
+    super.initState();
+    _merged = _merge();
+  }
+
+  @override
+  void didUpdateWidget(HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.discovery != widget.discovery ||
+        oldWidget.personal != widget.personal ||
+        oldWidget.resume != widget.resume ||
+        oldWidget.scheduleFilter != widget.scheduleFilter) {
+      _merged = _merge();
+    }
+  }
+
+  Listenable _merge() => Listenable.merge([
+    widget.discovery,
+    widget.personal,
+    widget.resume,
+    widget.scheduleFilter,
+  ]);
+
+  @override
+  Widget build(BuildContext context) => ShownListenableBuilder(
+    listenable: _merged,
+    builder: (context) => LayoutBuilder(builder: _layout),
   );
 
   Widget _layout(BuildContext context, BoxConstraints constraints) {
-    final today = discovery.today;
+    final today = widget.discovery.today;
     final wide = constraints.maxWidth - 2 * pageGutter >= 860;
     // The lower row fills the window's rest, so the timeline scrolls inside.
     final lowerHeight = math.max(
@@ -92,7 +123,7 @@ class HomePage extends StatelessWidget {
         Gap.xl,
       ),
       children: [
-        FeedbackIssue(feedback: feedback, onRetry: onRefresh),
+        FeedbackIssue(feedback: widget.feedback, onRetry: widget.onRefresh),
         if (!wide)
           SectionTitle(
             title: '本季热度',
@@ -133,9 +164,10 @@ class HomePage extends StatelessWidget {
   }
 
   Widget _showcase({required bool wide, required bool arriving}) {
-    final trending = discovery.trending;
-    final error = discovery.trendingError;
-    final showcaseLoading = discovery.trendingLoading && trending.isEmpty;
+    final trending = widget.discovery.trending;
+    final error = widget.discovery.trendingError;
+    final showcaseLoading =
+        widget.discovery.trendingLoading && trending.isEmpty;
     return DelayedBusy(
       busy: showcaseLoading,
       immediate: arriving,
@@ -147,13 +179,13 @@ class HomePage extends StatelessWidget {
           ? EmptyState(
               text: error == null ? '暂时没有热门番剧' : '暂时无法加载番剧',
               detail: error,
-              action: onRefresh,
+              action: widget.onRefresh,
             )
           : TrendingShowcase(
               key: const PageStorageKey('trending-showcase'),
               items: trending,
               wide: wide,
-              onOpen: onOpenSubject,
+              onOpen: widget.onOpenSubject,
             ),
     );
   }
@@ -163,7 +195,7 @@ class HomePage extends StatelessWidget {
     DateTime now, {
     required bool arriving,
   }) {
-    final filter = scheduleFilter.value;
+    final filter = widget.scheduleFilter.value;
     final listedToday = [
       for (final item in today)
         if (filter.accepts(item, now)) item,
@@ -171,44 +203,44 @@ class HomePage extends StatelessWidget {
     return TodayTimeline(
       items: listedToday,
       hidden: today.length - listedToday.length,
-      loading: discovery.todayLoading,
+      loading: widget.discovery.todayLoading,
       skeletonAtOnce: arriving,
-      error: discovery.todayError,
-      watchingIds: {for (final item in personal.watching) item.id},
-      onOpen: onOpenSubject,
-      onCalendar: onCalendar,
-      onRetry: onRefresh,
+      error: widget.discovery.todayError,
+      watchingIds: {for (final item in widget.personal.watching) item.id},
+      onOpen: widget.onOpenSubject,
+      onCalendar: widget.onCalendar,
+      onRetry: widget.onRefresh,
     );
   }
 
   ContinueSection _continuation(List<Subject> today, DateTime now) {
-    final watching = personal.watching;
+    final watching = widget.personal.watching;
     final airings = <int, List<DateTime>>{};
-    for (final day in discovery.calendar) {
+    for (final day in widget.discovery.calendar) {
       for (final item in day.items) {
         if (item.airingAt case final at?) (airings[item.id] ??= []).add(at);
       }
     }
-    final from = range.from(now);
+    final from = widget.range.from(now);
     final listed = watching
         .where((item) => _inRange(item, airings, from))
         .toList();
     return ContinueSection(
-      loaded: personal.loaded,
+      loaded: widget.personal.loaded,
       watching: listed,
       outOfRange: watching.length - listed.length,
-      range: range,
-      subscriptions: subscriptions,
-      details: resume.watching,
-      playable: resume.watchingPlayable,
-      resumable: resume.resumable,
-      played: resume.played,
+      range: widget.range,
+      subscriptions: widget.subscriptions,
+      details: widget.resume.watching,
+      playable: widget.resume.watchingPlayable,
+      resumable: widget.resume.resumable,
+      played: widget.resume.played,
       airings: airings,
       airingToday: {for (final item in today) item.id},
-      onOpenSubject: onOpenSubject,
-      onPlayEpisode: onPlayEpisode,
-      onExplore: onExplore,
-      onOpenTracking: onOpenTracking,
+      onOpenSubject: widget.onOpenSubject,
+      onPlayEpisode: widget.onPlayEpisode,
+      onExplore: widget.onExplore,
+      onOpenTracking: widget.onOpenTracking,
     );
   }
 
@@ -222,7 +254,7 @@ class HomePage extends StatelessWidget {
     if (from == null || airings[item.id] != null) return true;
     final dates = [
       for (final episode
-          in resume.watching[item.id]?.episodes ?? const <Episode>[])
+          in widget.resume.watching[item.id]?.episodes ?? const <Episode>[])
         if (episode.main) ?episode.aired,
     ];
     final latest = dates.isEmpty

@@ -260,89 +260,65 @@ Future<void> _confirmSignOut(
   if (confirmed) onSignOut();
 }
 
-class _SyncRow extends StatefulWidget {
+class _SyncRow extends StatelessWidget {
   const _SyncRow({required this.sync});
   final SettingsSync sync;
 
   @override
-  State<_SyncRow> createState() => _SyncRowState();
-}
-
-class _SyncRowState extends State<_SyncRow> {
-  /// Rewrites "n 分钟前" as time passes.
-  Timer? _clock;
-
-  @override
-  void initState() {
-    super.initState();
-    _clock = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) {
-        setState(() {
-          // Refresh the relative sync timestamp.
-          return;
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _clock?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => watch(widget.sync, (context) {
-    final sync = widget.sync;
-    final (String? subtitle, NoticeTone? tone) = switch (sync.status) {
-      SettingsSyncStatus.off => (null, null),
-      SettingsSyncStatus.signedOut => ('登录 Bangumi 后，设置在登录同一账号的设备间同步', null),
-      SettingsSyncStatus.syncing => ('正在同步…', null),
-      SettingsSyncStatus.conflict => (
-        '${sync.conflicts.length} 项在这台和其他设备上改得不一样，选好保留哪边后同步这几项',
-        NoticeTone.warning,
-      ),
-      SettingsSyncStatus.failed => ('同步失败：${sync.error!}', NoticeTone.failed),
-      SettingsSyncStatus.idle => switch (sync.syncedAt) {
-        final at? => (_syncedAgo(at), null),
-        null => ('等待第一次同步', null),
-      },
-    };
-    final busy = sync.status == SettingsSyncStatus.syncing;
-    // Tapping the row flips the switch, as a switch row does; the switch
-    // stays its own keyboard stop beside the other actions.
-    return SettingRow(
-      title: '设置同步',
-      subtitle: subtitle,
-      subtitleColor: tone == null ? null : toneColor(context, tone),
-      help: '订阅、偏好来源、手动匹配的弹幕、播放记录等非设置项会一起同步',
-      onTap: () => unawaited(sync.setEnabled(!sync.enabled)),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Syncing carries on while a choice waits; the button stays.
-          if (sync.conflicts.isNotEmpty)
-            FilledButton(
-              onPressed: () => showSyncConflicts(context, sync),
-              child: const Text('选择'),
-            )
-          else if (sync.enabled && sync.status != SettingsSyncStatus.signedOut)
-            IconButton(
-              tooltip: '立即同步',
-              onPressed: busy ? null : () => unawaited(sync.syncNow()),
-              icon: busy
-                  ? const BusyIndicator()
-                  : const Icon(Icons.sync_rounded, size: 20),
+  Widget build(BuildContext context) => ShownClock(
+    period: const Duration(seconds: 30),
+    builder: (context) => watch(sync, (context) {
+      final (String? subtitle, NoticeTone? tone) = switch (sync.status) {
+        SettingsSyncStatus.off => (null, null),
+        SettingsSyncStatus.signedOut => ('登录 Bangumi 后，设置在登录同一账号的设备间同步', null),
+        SettingsSyncStatus.syncing => ('正在同步…', null),
+        SettingsSyncStatus.conflict => (
+          '${sync.conflicts.length} 项在这台和其他设备上改得不一样，选好保留哪边后同步这几项',
+          NoticeTone.warning,
+        ),
+        SettingsSyncStatus.failed => ('同步失败：${sync.error!}', NoticeTone.failed),
+        SettingsSyncStatus.idle => switch (sync.syncedAt) {
+          final at? => (_syncedAgo(at), null),
+          null => ('等待第一次同步', null),
+        },
+      };
+      final busy = sync.status == SettingsSyncStatus.syncing;
+      // Tapping the row flips the switch, as a switch row does; the switch
+      // stays its own keyboard stop beside the other actions.
+      return SettingRow(
+        title: '设置同步',
+        subtitle: subtitle,
+        subtitleColor: tone == null ? null : toneColor(context, tone),
+        help: '订阅、偏好来源、手动匹配的弹幕、播放记录等非设置项会一起同步',
+        onTap: () => unawaited(sync.setEnabled(!sync.enabled)),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Syncing carries on while a choice waits; the button stays.
+            if (sync.conflicts.isNotEmpty)
+              FilledButton(
+                onPressed: () => showSyncConflicts(context, sync),
+                child: const Text('选择'),
+              )
+            else if (sync.enabled &&
+                sync.status != SettingsSyncStatus.signedOut)
+              IconButton(
+                tooltip: '立即同步',
+                onPressed: busy ? null : () => unawaited(sync.syncNow()),
+                icon: busy
+                    ? const BusyIndicator()
+                    : const Icon(Icons.sync_rounded, size: 20),
+              ),
+            const SizedBox(width: Gap.sm),
+            Switch(
+              value: sync.enabled,
+              onChanged: (value) => unawaited(sync.setEnabled(value)),
             ),
-          const SizedBox(width: Gap.sm),
-          Switch(
-            value: sync.enabled,
-            onChanged: (value) => unawaited(sync.setEnabled(value)),
-          ),
-        ],
-      ),
-    );
-  });
+          ],
+        ),
+      );
+    }),
+  );
 }
 
 String _syncedAgo(DateTime at) {

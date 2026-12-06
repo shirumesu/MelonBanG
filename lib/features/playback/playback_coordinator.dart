@@ -263,19 +263,19 @@ class PlaybackCoordinator extends ChangeNotifier {
         current == null ||
         current.standalone ||
         playback.opening ||
-        playback.error != null ||
-        !playback.settings.autoMarkWatched) {
+        playback.error != null) {
       return;
     }
     final subjectId = current.subjectId;
     final episodeId = current.episodeId;
-    final duration = playback.player.state.duration.inMilliseconds;
     final key = (current.id, tracking.account.userId);
-    if (subjectId == null ||
-        episodeId == null ||
-        duration <= 0 ||
-        playback.player.state.position.inMilliseconds < duration * .8 ||
-        _watchedSession == key) {
+    if (subjectId == null || episodeId == null || _watchedSession == key) {
+      return;
+    }
+    if (!playback.settings.autoMarkWatched) return;
+    final duration = playback.player.state.duration.inMilliseconds;
+    if (duration <= 0 ||
+        playback.player.state.position.inMilliseconds < duration * .8) {
       return;
     }
     _watchedSession = key;
@@ -398,7 +398,6 @@ class PlaybackCoordinator extends ChangeNotifier {
     notifyListeners();
     try {
       await _queue(() async {
-        await playback.saveProgress();
         final session = await load();
         if (_closed || request != _selectionRequest) {
           downloads.releaseStreamsExcept(playback.session?.streamId);
@@ -944,16 +943,16 @@ class PlaybackCoordinator extends ChangeNotifier {
     final episode = _candidateEpisode;
     if (_closed ||
         current == null ||
+        _cacheNextSession == current.id ||
         current.standalone ||
         playback.opening ||
         playback.error != null ||
-        !playback.settings.cacheNext ||
         playing == null ||
         item == null ||
         episode == null ||
         current.subjectId != item.id ||
         current.episodeId != episode.id ||
-        _cacheNextSession == current.id) {
+        !playback.settings.cacheNext) {
       return;
     }
     final position = playback.player.state.position.inMilliseconds / 1000;
@@ -1109,7 +1108,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     final subjectId = playback.session?.subjectId;
     shell.enterPlayer();
     _preparingTicket++;
-    subject = null;
+    if (subject?.id != subjectId) subject = null;
     preparing = null;
     failure = null;
     notifyListeners();

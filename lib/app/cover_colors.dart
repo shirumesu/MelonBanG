@@ -5,38 +5,54 @@ import 'package:flutter/material.dart';
 import 'package:material_color_utilities/material_color_utilities.dart';
 
 import '../core/content_cache.dart';
+import '../core/image_sample.dart';
 import '../core/json.dart';
-import '../ui/core/image_sample.dart';
 
 /// Theme colours taken from subject covers, read from the shared image
-/// cache and kept for the rest of the run.
+/// cache and kept in a bounded LRU for the rest of the run.
 class CoverColors {
   CoverColors(this.cache);
   final ContentCache cache;
+  static const _maxEntries = 64;
   final _seeds = <String, Future<Color?>>{};
+  int _generation = -1;
 
   /// The cover's most representative colour, or null when the cover cannot
   /// be read.
   Future<Color?> seed(String? coverUrl) {
     final address = coverAddress(coverUrl);
     if (address == null) return Future.value();
-    return _seeds.putIfAbsent(address, () async {
-      try {
-        // What ColorScheme.fromImageProvider does, but decoding and
-        // quantizing off the UI isolate, where it takes long enough to
-        // drop frames.
-        final source = await sampleImage(
-          await cache.image(address),
-          96,
-          _sourceColor,
-        );
-        return ColorScheme.fromSeed(seedColor: Color(source)).primary;
-      } on Object catch (_) {
-        // A failed read can succeed on the next visit.
-        unawaited(_seeds.remove(address));
-        return null;
-      }
-    });
+    if (_generation != cache.generation) {
+      _seeds.clear();
+      _generation = cache.generation;
+    }
+    final existing = _seeds.remove(address);
+    if (existing != null) {
+      _seeds[address] = existing;
+      return existing;
+    }
+    if (_seeds.length >= _maxEntries) {
+      unawaited(_seeds.remove(_seeds.keys.first));
+    }
+    return _seeds[address] = _compute(address);
+  }
+
+  Future<Color?> _compute(String address) async {
+    try {
+      // What ColorScheme.fromImageProvider does, but decoding and
+      // quantizing off the UI isolate, where it takes long enough to
+      // drop frames.
+      final source = await sampleImage(
+        await cache.image(address),
+        96,
+        _sourceColor,
+      );
+      return ColorScheme.fromSeed(seedColor: Color(source)).primary;
+    } on Object catch (_) {
+      // A failed read can succeed on the next visit.
+      unawaited(_seeds.remove(address));
+      return null;
+    }
   }
 }
 

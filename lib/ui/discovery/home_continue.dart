@@ -510,7 +510,13 @@ class _HeroHeader extends StatefulWidget {
 }
 
 class _HeroHeaderState extends State<_HeroHeader> {
-  bool hovered = false;
+  final _hovered = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _hovered.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -519,7 +525,7 @@ class _HeroHeaderState extends State<_HeroHeader> {
       type: MaterialType.transparency,
       child: InkWell(
         onTap: widget.onOpen,
-        onHover: (value) => setState(() => hovered = value),
+        onHover: (value) => _hovered.value = value,
         borderRadius: controlBorderRadius,
         child: Padding(
           padding: const EdgeInsets.all(Gap.sm),
@@ -541,7 +547,11 @@ class _HeroHeaderState extends State<_HeroHeader> {
                 ),
                 const SizedBox(width: Gap.lg),
                 Expanded(
-                  child: _HeroHeaderText(widget.watch, hovered: hovered),
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _hovered,
+                    builder: (_, hovered, _) =>
+                        _HeroHeaderText(widget.watch, hovered: hovered),
+                  ),
                 ),
               ],
             ),
@@ -869,7 +879,13 @@ class _QueueRow extends StatefulWidget {
 }
 
 class _QueueRowState extends State<_QueueRow> {
-  bool hovered = false;
+  final _hovered = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _hovered.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -877,12 +893,13 @@ class _QueueRowState extends State<_QueueRow> {
     final item = watch.item;
     final next = watch.next;
     final detail = watch.detail;
+    final surface = Theme.of(context).colorScheme.surface;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
         borderRadius: controlBorderRadius,
         onTap: () => widget.onOpen(item),
-        onHover: (value) => setState(() => hovered = value),
+        onHover: (value) => _hovered.value = value,
         child: SizedBox(
           height: 64,
           child: Padding(
@@ -894,31 +911,39 @@ class _QueueRowState extends State<_QueueRow> {
                   child: SizedBox(
                     width: 40,
                     height: 56,
-                    child: Opacity(
-                      opacity: watch.ready ? 1 : .75,
-                      child: SubjectCover(
-                        url: item.coverUrl,
-                        title: item.title,
-                        id: item.id,
-                      ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        SubjectCover(
+                          url: item.coverUrl,
+                          title: item.title,
+                          id: item.id,
+                        ),
+                        if (!watch.ready)
+                          ColoredBox(color: surface.withValues(alpha: .28)),
+                      ],
                     ),
                   ),
                 ),
                 const SizedBox(width: Gap.md),
                 Expanded(child: _QueueRowText(watch, status: _status(context))),
                 if (detail != null && next != null && watch.ready)
-                  IgnorePointer(
-                    ignoring: !hovered,
-                    child: AnimatedOpacity(
-                      opacity: hovered ? 1 : 0,
-                      duration: motionDuration(context, 120),
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: Gap.sm),
-                        child: IconButton.filledTonal(
-                          tooltip: '播放${next.label}',
-                          onPressed: () => widget.onPlay(detail, next),
-                          icon: const Icon(Icons.play_arrow_rounded),
-                        ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _hovered,
+                    builder: (_, hovered, child) => IgnorePointer(
+                      ignoring: !hovered,
+                      child: AnimatedOpacity(
+                        opacity: hovered ? 1 : 0,
+                        duration: motionDuration(context, 120),
+                        child: child,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: Gap.sm),
+                      child: IconButton.filledTonal(
+                        tooltip: '播放${next.label}',
+                        onPressed: () => widget.onPlay(detail, next),
+                        icon: const Icon(Icons.play_arrow_rounded),
                       ),
                     ),
                   ),

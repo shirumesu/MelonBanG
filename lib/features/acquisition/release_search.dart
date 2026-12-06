@@ -41,6 +41,9 @@ class ReleaseSearch {
         )
         .toList();
     if (keywords.isEmpty) return const ReleaseSearchResult();
+    for (final transfer in downloads.transfers.whereType<PreparedTransfer>()) {
+      transfer.prepare();
+    }
     final run = _ReleaseSearchRun(
       registry,
       keywords,
@@ -98,13 +101,15 @@ class ReleaseSearch {
   }
 }
 
+final _keywordWhitespace = RegExp(r'\s+');
+
 /// Whether [title] holds every word of [keyword], as the site search matched
 /// it, ignoring case and script.
 bool _mentions(String title, String keyword) {
   String fold(String text) => simplifiedChinese(text).toLowerCase();
   final text = fold(title);
   return fold(keyword)
-      .split(RegExp(r'\s+'))
+      .split(_keywordWhitespace)
       .where((e) => e.isNotEmpty)
       .every(text.contains);
 }

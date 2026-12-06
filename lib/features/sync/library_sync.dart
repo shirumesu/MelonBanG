@@ -42,21 +42,24 @@ class LibrarySync implements SyncPart {
     required this.danmaku,
     required this.playback,
   }) {
-    for (final stream in [
-      subscriptions.edits.stream,
-      selection.rememberedChanges.stream,
-      danmaku.followChanges.stream,
-    ]) {
-      stream.listen((_) => _changes.add(null));
-    }
-    // A place is saved every few seconds while an episode plays: upload once
-    // it has stopped moving for a while, not each time.
-    playback.progressChanges.stream.listen((_) {
-      _progressTimer?.cancel();
-      _progressTimer = Timer(const Duration(seconds: 15), () {
-        if (!_changes.isClosed) _changes.add(null);
-      });
-    });
+    _subscriptions = [
+      for (final stream in [
+        subscriptions.edits.stream,
+        selection.rememberedChanges.stream,
+        danmaku.followChanges.stream,
+      ])
+        stream.listen((_) {
+          if (!_changes.isClosed) _changes.add(null);
+        }),
+      // A place is saved every few seconds while an episode plays: upload once
+      // it has stopped moving for a while, not each time.
+      playback.progressChanges.stream.listen((_) {
+        _progressTimer?.cancel();
+        _progressTimer = Timer(const Duration(seconds: 15), () {
+          if (!_changes.isClosed) _changes.add(null);
+        });
+      }),
+    ];
   }
 
   /// Whether this device's base already covers these records. Earlier
@@ -89,7 +92,16 @@ class LibrarySync implements SyncPart {
   final DanmakuRepository danmaku;
   final PlaybackLibrary playback;
   final _changes = StreamController<void>.broadcast(sync: true);
+  late final List<StreamSubscription<void>> _subscriptions;
   Timer? _progressTimer;
+
+  Future<void> dispose() async {
+    _progressTimer?.cancel();
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    await _changes.close();
+  }
 
   SubscriptionSync get subscriptionSync => settings.get(subscriptionsSetting);
 
@@ -167,6 +179,7 @@ class LibrarySync implements SyncPart {
         continue;
       }
       if (await playback.catalog.cached(id) case final subject?) {
+        if (_titles.length >= 128) _titles.remove(_titles.keys.first);
         _titles[id] = subject.title;
       }
     }
@@ -212,14 +225,10 @@ class LibrarySync implements SyncPart {
   /// The records of [scope] with when each was saved: a place's time orders
   /// 继续观看, and either settles a conflict for the later one.
   Future<Map<String, Object?>> _stamped(String scope, String prefix) async {
-    final saved = await store.entries(scope);
-    final times = await store.updatedAt(scope);
+    final saved = await store.entriesWithUpdated(scope);
     return {
-      for (final MapEntry(:key, :value) in saved.entries)
-        '$prefix$key': {
-          ...value,
-          'at': times[key]?.millisecondsSinceEpoch ?? 0,
-        },
+      for (final MapEntry(:key, value: (:body, :updated)) in saved.entries)
+        '$prefix$key': {...body, 'at': updated.millisecondsSinceEpoch},
     };
   }
 

@@ -109,6 +109,7 @@ class SubscriptionController extends ChangeNotifier {
 
   /// Each show's broadcasts in the coming week's schedule.
   Map<int, List<DateTime>> airings = {};
+  final _expandedAirings = <int, List<DateTime>>{};
   final _details = <int, Subject>{};
 
   /// Subscriptions to check at once, before their turn.
@@ -118,6 +119,7 @@ class SubscriptionController extends ChangeNotifier {
   DateTime? _ticked;
   DateTime? _watchedAt;
   Timer? _timer;
+  Timer? _startupTimer;
   StreamSubscription<TransferSnapshot>? _downloadChanges;
   bool _pumping = false;
   bool _closed = false;
@@ -137,10 +139,27 @@ class SubscriptionController extends ChangeNotifier {
     notifyListeners();
     _downloadChanges = downloads.changes.stream.listen(_downloadsChanged);
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => _tick());
-    // Launching counts as waking: everything due is checked now.
-    _soon.addAll(subscriptions.keys);
+    // The schedule decides which shows can be subscribed before they list
+    // episodes, so it loads at once (the calendar is cached).
     _scheduleTriedAt = DateTime.now();
-    unawaited(_refreshSchedule().whenComplete(_tick));
+    unawaited(
+      _refreshSchedule().whenComplete(() {
+        if (!_closed) notifyListeners();
+      }),
+    );
+    // Launching counts as waking, but the checks wait for the home page and
+    // its covers to load first, and skip what was checked minutes ago.
+    _startupTimer = Timer(const Duration(seconds: 15), () {
+      final now = DateTime.now();
+      for (final subscription in subscriptions.values) {
+        final checked = subscription.checkedAt;
+        if (checked == null ||
+            now.difference(checked) >= const Duration(minutes: 10)) {
+          _soon.add(subscription.subjectId);
+        }
+      }
+      _tick();
+    });
   }
 
   /// Checks every subscription now, one after another; each notes what it
@@ -202,14 +221,17 @@ class SubscriptionController extends ChangeNotifier {
 
   List<DateTime> airingsOf(int id) => airings[id] ?? const [];
 
+  List<DateTime> _expandedAiringsOf(int id) => _expandedAirings[id] ??= [
+    for (final at in airingsOf(id))
+      for (var week = -13; week <= 4; week++) at.add(Duration(days: 7 * week)),
+  ];
+
   /// When [episode] airs. The schedule covers one week and a show keeps
   /// its weekly slot, so the slot is carried to the weeks around it, back
   /// over a season for the episodes aired; a skipped week then still finds
   /// its hour.
-  Release? releaseOf(Episode episode) => episodeRelease(episode, [
-    for (final at in airingsOf(episode.subjectId))
-      for (var week = -13; week <= 4; week++) at.add(Duration(days: 7 * week)),
-  ]);
+  Release? releaseOf(Episode episode) =>
+      episodeRelease(episode, _expandedAiringsOf(episode.subjectId));
 
   /// When [episode] aired, where the schedule gives the hour.
   DateTime? airedAt(Episode episode) => switch (releaseOf(episode)) {
@@ -221,6 +243,7 @@ class SubscriptionController extends ChangeNotifier {
     try {
       final calendar = await catalog.calendar();
       airings = {};
+      _expandedAirings.clear();
       for (final day in calendar) {
         for (final item in day.items) {
           if (item.airingAt case final at?) {
@@ -416,10 +439,10 @@ class SubscriptionController extends ChangeNotifier {
     return found;
   }
 
-  /// The download tasks, taken again once they change.
+  /// The download tasks, taken again once task structure or status changes.
   TransferSnapshot _snapshot() {
-    if (_cachesRevision != downloads.revision) {
-      _cachesRevision = downloads.revision;
+    if (_cachesRevision != downloads.availabilityRevision) {
+      _cachesRevision = downloads.availabilityRevision;
       _caches.clear();
       _tasks = null;
     }
@@ -1278,6 +1301,7 @@ class SubscriptionController extends ChangeNotifier {
 
   Future<void> close() async {
     _closed = true;
+    _startupTimer?.cancel();
     _timer?.cancel();
     await edits.close();
     await _downloadChanges?.cancel();

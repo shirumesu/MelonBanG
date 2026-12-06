@@ -6,13 +6,54 @@ import '../../domain/catalog.dart';
 
 class PlaybackPreferences extends ChangeNotifier {
   PlaybackPreferences(this.settings) {
+    _syncCache();
     // The group counts change with every search and show nowhere live.
-    settings.watch([
+    _unwatch = settings.watch([
       for (final setting in all)
         if (setting != seenGroupsSetting) setting.key,
-    ], notifyListeners);
+    ], _onChanged);
   }
   final Settings settings;
+  late final VoidCallback _unwatch;
+
+  late String _subtitleLanguage;
+  late String _audioLanguage;
+  late bool _autoplay;
+  late bool _autoMarkWatched;
+  late String _hardwareDecoding;
+  late String _superResolution;
+  late bool _skipOpening;
+  late bool _skipEnding;
+  late bool _rememberSource;
+  late bool _cacheNext;
+  late bool _skipExtras;
+
+  static final _groupSeparators = RegExp('[,，;；、]');
+
+  void _syncCache() {
+    _subtitleLanguage = settings.get(subtitleLanguageSetting);
+    _audioLanguage = settings.get(audioLanguageSetting);
+    _autoplay = settings.get(autoplaySetting);
+    _autoMarkWatched = settings.get(autoMarkWatchedSetting);
+    _hardwareDecoding = settings.get(hardwareDecodingSetting);
+    _superResolution = settings.get(superResolutionSetting);
+    _skipOpening = settings.get(skipOpeningSetting);
+    _skipEnding = settings.get(skipEndingSetting);
+    _rememberSource = settings.get(rememberSourceSetting);
+    _cacheNext = settings.get(cacheNextSetting);
+    _skipExtras = settings.get(skipExtrasSetting);
+  }
+
+  void _onChanged() {
+    _syncCache();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _unwatch();
+    super.dispose();
+  }
 
   static const subtitleLanguageSetting = StringSetting(
     'player-subtitle-language',
@@ -143,10 +184,10 @@ class PlaybackPreferences extends ChangeNotifier {
     skipExtrasSetting,
   ];
 
-  String get subtitleLanguage => settings.get(subtitleLanguageSetting);
-  String get audioLanguage => settings.get(audioLanguageSetting);
-  bool get autoplay => settings.get(autoplaySetting);
-  bool get autoMarkWatched => settings.get(autoMarkWatchedSetting);
+  String get subtitleLanguage => _subtitleLanguage;
+  String get audioLanguage => _audioLanguage;
+  bool get autoplay => _autoplay;
+  bool get autoMarkWatched => _autoMarkWatched;
   String get airingPriority => settings.get(airingPrioritySetting);
   String get completedPriority => settings.get(completedPrioritySetting);
 
@@ -160,7 +201,7 @@ class PlaybackPreferences extends ChangeNotifier {
   /// themselves may hold spaces (`Nekomoe kissaten`).
   List<String> get preferredGroups => [
     for (final name
-        in settings.get(preferredGroupsSetting).split(RegExp('[,，;；、]')))
+        in settings.get(preferredGroupsSetting).split(_groupSeparators))
       if (name.trim().isNotEmpty) name.trim(),
   ];
 
@@ -190,27 +231,27 @@ class PlaybackPreferences extends ChangeNotifier {
 
   /// mpv `hwdec`: `auto`, `auto-copy` (decoded frames copied back to memory,
   /// for drivers whose direct output misbehaves) or `no`.
-  String get hardwareDecoding => settings.get(hardwareDecodingSetting);
+  String get hardwareDecoding => _hardwareDecoding;
 
   /// Anime4K shaders: `off`, `fast` or `quality`.
-  String get superResolution => settings.get(superResolutionSetting);
+  String get superResolution => _superResolution;
 
   /// The chain super-resolution turns back on with.
   String get superResolutionChain => settings.get(superResolutionChainSetting);
-  bool get skipOpening => settings.get(skipOpeningSetting);
-  bool get skipEnding => settings.get(skipEndingSetting);
+  bool get skipOpening => _skipOpening;
+  bool get skipEnding => _skipEnding;
 
   /// Each subject keeps the source last played, ahead of the global
   /// priority, until another one is played.
-  bool get rememberSource => settings.get(rememberSourceSetting);
+  bool get rememberSource => _rememberSource;
 
   /// Playing an episode starts caching the next aired one from the same
   /// source family.
-  bool get cacheNext => settings.get(cacheNextSetting);
+  bool get cacheNext => _cacheNext;
 
   /// Autoplay, the next episode and caching it pass over recaps and
   /// programmes about the show (总集篇, 特番).
-  bool get skipExtras => settings.get(skipExtrasSetting);
+  bool get skipExtras => _skipExtras;
   Future<void> setHardwareDecoding(String value) =>
       settings.set(hardwareDecodingSetting, value);
   Future<void> setSuperResolution(String value) async {
