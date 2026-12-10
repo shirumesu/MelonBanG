@@ -195,14 +195,10 @@ class _Spotlight extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          const ColoredBox(color: Color(0xff1d2a30)),
+          const ColoredBox(color: spotlightGround),
           _SpotlightBackdrop(item),
           const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Color(0xb3101a1e), Color(0x80101a1e)],
-              ),
-            ),
+            decoration: BoxDecoration(gradient: spotlightShade),
           ),
           Material(
             type: MaterialType.transparency,
@@ -407,18 +403,18 @@ class _SpotlightPoster extends StatelessWidget {
   Widget build(BuildContext context) => AspectRatio(
     aspectRatio: .72,
     child: DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         borderRadius: posterBorderRadius,
         boxShadow: [
           BoxShadow(
-            color: Color(0x66000000),
+            color: Colors.black.withValues(alpha: .4),
             blurRadius: 2,
-            offset: Offset(0, 1),
+            offset: const Offset(0, 1),
           ),
           BoxShadow(
-            color: Color(0x59000000),
+            color: Colors.black.withValues(alpha: .35),
             blurRadius: 24,
-            offset: Offset(0, 10),
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -488,18 +484,6 @@ class _SpotlightActions extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
-  static final _lightInkCache = <int, Color>{};
-
-  static Color _lightInk(Color accent) {
-    if (accent == mint) return const Color(0xff164d39);
-    // A cover's colour fading in passes through a new accent every frame.
-    if (_lightInkCache.length >= 64) _lightInkCache.clear();
-    return _lightInkCache.putIfAbsent(
-      accent.toARGB32(),
-      () => ColorScheme.fromSeed(seedColor: accent).onPrimaryContainer,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     const white = Colors.white;
@@ -511,7 +495,7 @@ class _SpotlightActions extends StatelessWidget {
             // The button stays white in both themes,
             // so its text takes the accent's ink
             // from the light theme.
-            foregroundColor: _lightInk(accentOf(context).accent),
+            foregroundColor: lightContainerInk(accentOf(context).accent),
           ),
           onPressed: onOpen,
           child: const Text('查看详情'),

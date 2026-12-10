@@ -96,14 +96,20 @@ class HoverPopoverState extends State<HoverPopover>
   }
 
   /// Opens after a short rest so sweeping across the bar does not flash
-  /// every popover on the way; with another already up, the pointer is
-  /// browsing them, so it switches at once unless a slider there is held.
+  /// every popover on the way. With another already up the pointer is
+  /// browsing them, so it switches almost at once, unless a slider there is
+  /// held or the pointer, crossing this control on its way to that popover,
+  /// reaches it first.
   void _update() {
     _timer?.cancel();
     final wanted = _overAnchor || _overPopover || _held;
     if (wanted == open) return;
     if (_shown case final other? when wanted && other != this) {
-      if (!other._held) _show();
+      if (other._held) return;
+      _timer = Timer(const Duration(milliseconds: 90), () {
+        final shown = _shown;
+        if (shown == null || !(shown._overPopover || shown._held)) _show();
+      });
       return;
     }
     _timer = Timer(

@@ -194,6 +194,11 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   final _episodeOverrides = <int, EpisodeStatus>{};
   String? _episodeError;
 
+  /// The last mark, with each episode's status before it, while it can be
+  /// taken back.
+  ({Map<int, EpisodeStatus> before, String text})? _episodeUndo;
+  Timer? _episodeUndoTimer;
+
   /// The episode under the pointer; only the summary beside 剧集 follows it.
   final _hoverEpisode = ValueNotifier<Episode?>(null);
 
@@ -233,7 +238,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       _feedbackTimer?.cancel();
       _selectedStatus = _feedback = _collectionError = _nudge = null;
       _undo = _hoverEpisode.value = null;
-      _episodeError = null;
+      _episodeError = _episodeUndo = null;
+      _episodeUndoTimer?.cancel();
       _savingCollection = _summaryExpanded = _infoExpanded = false;
       _tagsExpanded = false;
       _episodeOverrides.clear();
@@ -246,6 +252,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   @override
   void dispose() {
     _feedbackTimer?.cancel();
+    _episodeUndoTimer?.cancel();
     _releaseTimer?.cancel();
     _hoverEpisode.dispose();
     super.dispose();
@@ -434,17 +441,50 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     }
   }
 
+  /// Marks [episodes] and offers to take the mark back for a few seconds.
   Future<void> _markEpisodes(
     List<Episode> episodes,
     EpisodeStatus status,
   ) async {
+    if (episodes.isEmpty) return;
+    final before = {
+      for (final episode in episodes) episode.id: _episodeStatus(episode),
+    };
     final subjectId = widget.subject?.id;
-    final ids = [for (final episode in episodes) episode.id];
-    if (ids.isEmpty) return;
+    if (!await _saveEpisodes({for (final id in before.keys) id: status})) {
+      return;
+    }
+    if (!mounted || widget.subject?.id != subjectId) return;
+    final what = episodes.length == 1
+        ? episodes.single.label
+        : '${episodes.length} 话';
+    _episodeUndoTimer?.cancel();
+    setState(
+      () => _episodeUndo = (
+        before: before,
+        text: '已将$what标为${status == EpisodeStatus.watched ? '已看' : '未看'}',
+      ),
+    );
+    _episodeUndoTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _episodeUndo = null);
+    });
+  }
+
+  /// Puts back the statuses the last mark changed.
+  Future<void> _undoEpisodes() async {
+    final undo = _episodeUndo;
+    if (undo == null) return;
+    _episodeUndoTimer?.cancel();
+    setState(() => _episodeUndo = null);
+    await _saveEpisodes(undo.before);
+  }
+
+  /// Saves each episode's status in [changes], showing them at once; false
+  /// when saving failed, which then shows under the grid.
+  Future<bool> _saveEpisodes(Map<int, EpisodeStatus> changes) async {
+    final subjectId = widget.subject?.id;
     setState(() {
-      for (final id in ids) {
-        _episodeOverrides[id] = status;
-      }
+      _episodeOverrides.addAll(changes);
       _episodeError = null;
     });
     try {
@@ -456,14 +496,22 @@ class _SubjectDetailState extends State<_SubjectDetail> {
           )) {
         throw StateError('需要先加入收藏');
       }
-      await widget.onSaveEpisodes(ids, status);
+      final byStatus = <EpisodeStatus, List<int>>{};
+      for (final MapEntry(key: id, value: status) in changes.entries) {
+        (byStatus[status] ??= []).add(id);
+      }
+      for (final MapEntry(key: status, value: ids) in byStatus.entries) {
+        await widget.onSaveEpisodes(ids, status);
+      }
+      return true;
     } on Object catch (error) {
       if (mounted && widget.subject?.id == subjectId) {
         _episodeError = '标记失败：${errorMessage(error)}';
       }
+      return false;
     } finally {
       if (mounted && widget.subject?.id == subjectId) {
-        setState(() => ids.forEach(_episodeOverrides.remove));
+        setState(() => changes.keys.forEach(_episodeOverrides.remove));
       }
     }
   }
@@ -552,6 +600,10 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         collection: _collection,
         canWrite: widget.signedIn,
         onSaveComment: _saveComment,
+        // The header's 有草稿 follows a comment kept as a draft.
+        onDraftChanged: () => setState(() {
+          return;
+        }),
       ),
     );
     return SliverLayoutBuilder(
@@ -1044,6 +1096,24 @@ class _SubjectDetailState extends State<_SubjectDetail> {
           Padding(
             padding: const EdgeInsets.only(top: Gap.sm),
             child: InlineIssue(_episodeError!),
+          )
+        else if (_episodeUndo case final undo?)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.sm),
+            child: Semantics(
+              liveRegion: true,
+              child: Row(
+                children: [
+                  Flexible(child: Text(undo.text, style: text.bodySmall)),
+                  const SizedBox(width: Gap.xs),
+                  TextButton(
+                    style: compactTextButtonStyle,
+                    onPressed: () => unawaited(_undoEpisodes()),
+                    child: const Text('撤销'),
+                  ),
+                ],
+              ),
+            ),
           ),
       ],
     );

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../features/discovery/discovery_controller.dart';
 import '../core/action_feedback.dart';
@@ -63,6 +64,15 @@ class _SearchPageState extends State<SearchPage> {
             _title(query),
             _Filters(query: query, onQuery: widget.onQuery),
             const SizedBox(height: Gap.lg),
+            // Over the previous filters' results, which stay in view.
+            IssueBanner(
+              issue: search.stale && search.error != null
+                  ? '没能按新的条件搜索：${search.error}'
+                  : null,
+              actions: [
+                NoticeAction('重试', () => unawaited(discovery.retrySearch())),
+              ],
+            ),
             _body(query),
             ?_footer(),
           ],
@@ -81,7 +91,9 @@ class _SearchPageState extends State<SearchPage> {
         : '全部番剧',
     // Bangumi counts at most 1000 matches.
     subtitle:
-        search.items.isEmpty && (discovery.searching || search.error != null)
+        search.stale ||
+            search.items.isEmpty &&
+                (discovery.searching || search.error != null)
         ? null
         : search.total >= 1000
         ? '1000+ 部'
@@ -108,8 +120,16 @@ class _SearchPageState extends State<SearchPage> {
     final results = search.items;
     final error = search.error;
     if (results.isNotEmpty) {
+      // The previous filters' results, dimmed until the new ones arrive.
       return PageSliver(
-        child: SubjectPosterGrid(onOpen: widget.onOpenSubject, items: results),
+        child: SliverAnimatedOpacity(
+          opacity: search.stale ? .45 : 1,
+          duration: motionOpacityDuration(context, 160),
+          sliver: SubjectPosterGrid(
+            onOpen: widget.onOpenSubject,
+            items: results,
+          ),
+        ),
       );
     }
     if (discovery.searching) {
@@ -137,11 +157,12 @@ class _SearchPageState extends State<SearchPage> {
     return const EmptyState(text: '没有找到匹配的番剧', detail: '可用原名或别名搜索');
   }
 
-  /// Under the results: why more failed to load, or how to load more.
+  /// Under the results: why more failed to load, or how to load more. The
+  /// previous filters' results, still shown, have neither.
   Widget? _footer() {
     final busy = discovery.searching;
     final error = search.error;
-    if (search.items.isEmpty) return null;
+    if (search.items.isEmpty || search.stale) return null;
     if (error != null) {
       return Padding(
         padding: const EdgeInsets.only(top: Gap.xl),
@@ -296,6 +317,7 @@ class _TimeFilter extends StatelessWidget {
       label: '时间',
       multiple: false,
       columns: 4,
+      finerHint: '选好年份后可再选季度',
       summary: query.before
           ? '更早'
           : '$year年${query.month == null ? '' : '${query.month}月'}',

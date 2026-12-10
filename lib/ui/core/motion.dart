@@ -105,11 +105,6 @@ class DirectionalSpec {
   final double opacityShare;
 
   static const menu = DirectionalSpec();
-  static const submenu = DirectionalSpec(
-    axisSquash: 0.88,
-    crossSquash: 0.98,
-    offset: 8,
-  );
   static const panel = DirectionalSpec(
     axisSquash: 0.90,
     crossSquash: 0.97,
@@ -871,10 +866,11 @@ class MotionCount extends StatelessWidget {
   );
 }
 
-/// A list row that glides to its new place when rows around it are added or
-/// reordered, as when results arrive from several sites. Only a change of
-/// [index] starts a glide, so rows pushed by a resize or a row unfolding
-/// above follow at once. [enter] fades in a row added after the first build.
+/// A list row, or an item of a wrap, that glides to its new place when the
+/// ones around it are added or reordered, as when results arrive from
+/// several sites. Only a change of [index] starts a glide, so rows pushed by
+/// a resize or a row unfolding above follow at once. [enter] fades in a row
+/// added after the first build.
 class MotionSlide extends StatefulWidget {
   const MotionSlide({
     super.key,
@@ -948,20 +944,26 @@ class _RenderSlide extends RenderProxyBox {
   Duration duration;
   ScrollPosition? position;
 
-  double? _before;
-  double _from = 0;
+  Offset? _before;
+  Offset _from = Offset.zero;
   double _t = 1;
   Duration? _start;
   int? _frame;
 
-  /// [contentY] at the end of the last frame. A reorder cannot measure it:
-  /// the list forgets the place of each row it moves before rebuilding it.
-  double? _settled;
+  /// [contentOffset] at the end of the last frame. A reorder cannot measure
+  /// it: the list forgets the place of each row it moves before rebuilding
+  /// it.
+  Offset? _settled;
   bool _settling = false;
 
   /// Where it sits in the scrolled content, so scrolling is not a move.
-  double get contentY =>
-      localToGlobal(Offset.zero).dy + (position?.pixels ?? 0);
+  Offset get contentOffset {
+    final scrolled = position?.pixels ?? 0;
+    return localToGlobal(Offset.zero) +
+        (position?.axis == Axis.horizontal
+            ? Offset(scrolled, 0)
+            : Offset(0, scrolled));
+  }
 
   /// Whether every list holding it knows its place: a row kept alive out of
   /// view and moved has none until it is laid out again.
@@ -976,7 +978,7 @@ class _RenderSlide extends RenderProxyBox {
     return true;
   }
 
-  double get _offset => _from * (1 - MotionCurves.standard.transform(_t));
+  Offset get _offset => _from * (1 - MotionCurves.standard.transform(_t));
 
   void reorder() {
     _before = _settled;
@@ -990,7 +992,7 @@ class _RenderSlide extends RenderProxyBox {
       _settling = false;
       return;
     }
-    if (hasSize && _placed) _settled = contentY;
+    if (hasSize && _placed) _settled = contentOffset;
     SchedulerBinding.instance.addPostFrameCallback(_settle);
   }
 
@@ -1020,15 +1022,15 @@ class _RenderSlide extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     if (_before case final before?) {
       _before = null;
-      final moved = before - contentY;
-      if (moved.abs() > .5 && duration > Duration.zero) {
+      final moved = before - contentOffset;
+      if (moved.distance > .5 && duration > Duration.zero) {
         _from = _offset + moved;
         _t = 0;
         _start = null;
         _frame ??= SchedulerBinding.instance.scheduleFrameCallback(_tick);
       }
     }
-    super.paint(context, offset.translate(0, _offset));
+    super.paint(context, offset + _offset);
   }
 
   @override

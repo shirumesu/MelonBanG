@@ -232,7 +232,8 @@ class SettingRow extends StatelessWidget {
   }
 }
 
-/// A [SettingRow] that toggles [value]; tapping the row flips it too.
+/// A [SettingRow] that toggles [value]; tapping the row flips it too. Null
+/// [onChanged] holds it, such as while the system decides.
 class SettingSwitch extends StatelessWidget {
   const SettingSwitch({
     super.key,
@@ -246,7 +247,7 @@ class SettingSwitch extends StatelessWidget {
   final String? subtitle;
   final String? help;
   final bool value;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) => SettingRow(
@@ -254,7 +255,10 @@ class SettingSwitch extends StatelessWidget {
     subtitle: subtitle,
     help: help,
     toggled: value,
-    onTap: () => onChanged(!value),
+    onTap: switch (onChanged) {
+      final changed? => () => changed(!value),
+      null => null,
+    },
     trailing: Switch(value: value, onChanged: onChanged),
   );
 }

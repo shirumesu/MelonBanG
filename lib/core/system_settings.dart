@@ -1,9 +1,19 @@
+import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'windows_registry.dart';
+
+typedef _ParametersNative = Int32 Function(
+  Uint32,
+  Uint32,
+  Pointer<Void>,
+  Uint32,
+);
+typedef _ParametersDart = int Function(int, int, Pointer<Void>, int);
 
 /// The proxy servers the operating system is set to, as `host:port` or
 /// `scheme://host:port`.
@@ -87,6 +97,30 @@ abstract final class SystemSettings {
       (value >> 16) & 0xff,
     );
   }
+
+  /// Whether the system asks apps to keep motion down: Windows with its
+  /// animation effects off, macOS with 减弱动态效果 on. Null on Linux, where
+  /// Flutter passes the desktop's setting on itself.
+  static Future<bool?> reduceMotion() async {
+    if (Platform.isLinux) return null;
+    if (Platform.isMacOS) {
+      return await _channel.invokeMethod<bool>('reduceMotion');
+    }
+    return _windowsAnimationsOff();
+  }
+
+  static bool _windowsAnimationsOff() => using((arena) {
+    final enabled = arena<Int32>();
+    if (_systemParameters(_getClientAreaAnimation, 0, enabled.cast(), 0) == 0) {
+      throw StateError('无法读取 Windows 的动画效果设置');
+    }
+    return enabled.value == 0;
+  });
+
+  static const _getClientAreaAnimation = 0x1042;
+  static final _ParametersDart _systemParameters = DynamicLibrary.open(
+    'user32.dll',
+  ).lookupFunction<_ParametersNative, _ParametersDart>('SystemParametersInfoW');
 
   /// The system's manual proxy configuration; automatic configuration
   /// scripts (PAC) are not evaluated.

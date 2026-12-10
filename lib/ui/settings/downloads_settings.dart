@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -187,7 +188,7 @@ class _BitTorrentForm extends ChangeNotifier {
       fields[key] = TextEditingController();
       focusNodes[key] = FocusNode()
         ..addListener(() {
-          if (!focusNodes[key]!.hasFocus) commit();
+          if (!focusNodes[key]!.hasFocus) commit(field: key);
         });
     }
     load(settings);
@@ -265,6 +266,7 @@ class _BitTorrentForm extends ChangeNotifier {
 
   @override
   void dispose() {
+    _savedMark?.cancel();
     for (final controller in fields.values) {
       controller.dispose();
     }
@@ -291,8 +293,13 @@ class _BitTorrentForm extends ChangeNotifier {
     fieldErrors.clear();
   }
 
-  /// Validates the draft with the typed numbers and saves it when valid.
-  void commit() {
+  /// The number field whose change was just saved, marked for a moment.
+  String? savedField;
+  Timer? _savedMark;
+
+  /// Validates the draft with the typed numbers and saves it when valid;
+  /// a change typed into [field] is marked saved once it is.
+  void commit({String? field}) {
     if (_disposed) return;
     final (:values, :errors) = _check();
     fieldErrors
@@ -300,7 +307,9 @@ class _BitTorrentForm extends ChangeNotifier {
       ..addAll(errors);
     error = null;
     _changed();
-    if (errors.isEmpty) _save(values);
+    if (errors.isEmpty) {
+      _save(values, field: mapEquals(values, draft) ? null : field);
+    }
   }
 
   ({Map<String, dynamic> values, Map<String, String> errors}) _check() {
@@ -347,7 +356,7 @@ class _BitTorrentForm extends ChangeNotifier {
     return (values: values, errors: errors);
   }
 
-  void _save(Map<String, dynamic> values) {
+  void _save(Map<String, dynamic> values, {String? field}) {
     // Typed numbers join the draft, which a change of byte units shows
     // again and the next commit starts from.
     draft = values;
@@ -361,7 +370,16 @@ class _BitTorrentForm extends ChangeNotifier {
       } on Object catch (failure) {
         error = '保存失败：${errorMessage(failure)}';
         _changed();
+        return;
       }
+      if (field == null || _disposed) return;
+      _savedMark?.cancel();
+      savedField = field;
+      _changed();
+      _savedMark = Timer(const Duration(seconds: 2), () {
+        savedField = null;
+        _changed();
+      });
     });
   }
 
@@ -370,24 +388,42 @@ class _BitTorrentForm extends ChangeNotifier {
     commit();
   }
 
+  /// A number, saved when submitted or left; a check in the field says a
+  /// change was saved, as the proxy address says 已保存.
   Widget numberField(String key, {String? unit, String? hint}) => SizedBox(
     width: 220,
-    child: TextField(
-      controller: fields[key],
-      focusNode: focusNodes[key],
-      keyboardType: TextInputType.numberWithOptions(
-        decimal: key == 'seedRatio' || key.endsWith('KiB'),
+    child: Builder(
+      builder: (context) => TextField(
+        controller: fields[key],
+        focusNode: focusNodes[key],
+        keyboardType: TextInputType.numberWithOptions(
+          decimal: key == 'seedRatio' || key.endsWith('KiB'),
+        ),
+        decoration: InputDecoration(
+          suffixText: unit,
+          suffixIcon: savedField == key
+              ? Semantics(
+                  liveRegion: true,
+                  label: '已保存',
+                  child: Tooltip(
+                    message: '已保存',
+                    child: Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: accentOf(context).accent,
+                    ),
+                  ),
+                )
+              : null,
+          hintText: hint,
+          errorText: fieldErrors[key],
+          errorMaxLines: 2,
+        ),
+        onChanged: (_) {
+          if (fieldErrors.remove(key) != null) _changed();
+        },
+        onSubmitted: (_) => commit(field: key),
       ),
-      decoration: InputDecoration(
-        suffixText: unit,
-        hintText: hint,
-        errorText: fieldErrors[key],
-        errorMaxLines: 2,
-      ),
-      onChanged: (_) {
-        if (fieldErrors.remove(key) != null) _changed();
-      },
-      onSubmitted: (_) => commit(),
     ),
   );
 

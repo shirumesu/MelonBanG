@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../domain/catalog.dart';
 import 'collection_labels.dart';
 import 'motion.dart';
+import 'overlay_glass.dart';
 import 'page_widgets.dart';
 import 'poster_zoom.dart';
 import 'subject_cover.dart';
@@ -280,6 +281,23 @@ class _PosterMotionState extends State<_PosterMotion>
   );
 }
 
+/// The poster to give the keyboard back to when it is built again, as on
+/// returning from its subject's page; asked for only from the keyboard,
+/// and only just after.
+abstract final class PosterFocus {
+  static ({int id, DateTime at})? _pending;
+
+  static void returnTo(int id) => _pending = (id: id, at: DateTime.now());
+
+  /// Whether [id]'s poster should take the focus, which only it can do.
+  static bool take(int id) {
+    final pending = _pending;
+    if (pending == null || pending.id != id) return false;
+    _pending = null;
+    return DateTime.now().difference(pending.at) < const Duration(seconds: 2);
+  }
+}
+
 class SubjectPoster extends StatefulWidget {
   const SubjectPoster({
     super.key,
@@ -324,9 +342,12 @@ class _SubjectPosterState extends State<SubjectPoster> {
     if (next != cur) _interaction.value = next;
   }
 
+  final _focus = FocusNode();
+
   @override
   void dispose() {
     _interaction.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -334,6 +355,11 @@ class _SubjectPosterState extends State<SubjectPoster> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final tracking = widget.tracking;
+    if (PosterFocus.take(item.id)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+    }
     final status = item.status;
     final cover = Stack(
       fit: StackFit.expand,
@@ -347,6 +373,7 @@ class _SubjectPosterState extends State<SubjectPoster> {
       ],
     );
     return InkWell(
+      focusNode: _focus,
       onTap: () => widget.onOpen(item),
       onSecondaryTapUp: switch (widget.onMenu) {
         final onMenu? => (details) => onMenu(item, details.globalPosition),
@@ -398,7 +425,7 @@ const _titleScrim = BoxDecoration(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
     stops: [.4, 1],
-    colors: [Colors.transparent, Color(0xcc000000)],
+    colors: [Colors.transparent, overlayScrimDeep],
   ),
 );
 

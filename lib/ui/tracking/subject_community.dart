@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/error_message.dart';
@@ -17,6 +18,7 @@ import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
+import 'collection_editor.dart';
 import 'community_posts.dart';
 
 class SubjectCommunity extends StatefulWidget {
@@ -27,6 +29,7 @@ class SubjectCommunity extends StatefulWidget {
     required this.collection,
     required this.canWrite,
     required this.onSaveComment,
+    required this.onDraftChanged,
   });
   final SubjectCommunitySource client;
   final int subjectId;
@@ -35,6 +38,10 @@ class SubjectCommunity extends StatefulWidget {
   final SubjectCollection? collection;
   final bool canWrite;
   final Future<void> Function(String comment) onSaveComment;
+
+  /// A comment left unsaved was kept in, or cleared from, the collection's
+  /// draft.
+  final VoidCallback onDraftChanged;
 
   @override
   State<SubjectCommunity> createState() => _SubjectCommunityState();
@@ -250,15 +257,64 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     } on Object catch (e) {
       return '吐槽保存失败：${errorMessage(e)}';
     }
-    if (mounted) setState(() => _editing = _confirmDelete = false);
+    if (mounted) {
+      _keepDraft(text, saved: text);
+      setState(() => _editing = _confirmDelete = false);
+    }
     return null;
   });
 
+  String get _draftKey =>
+      CollectionDrafts.key(widget.client.userId, widget.subjectId);
+
+  /// Starts on the comment the editing drawer or a cancelled edit left
+  /// unsaved, else on [text].
   void _startEditing(String text) => setState(() {
-    _composer.text = text;
+    _composer.text =
+        CollectionDrafts.read(_draftKey)?.collection.comment ?? text;
     _editing = true;
     _composerChecked = _confirmDelete = false;
   });
+
+  /// Cancelling keeps what was typed as the draft the drawer also opens.
+  void _cancelEditing() {
+    _keepDraft(_composer.text);
+    setState(() => _editing = false);
+  }
+
+  /// Puts [comment] in the collection's draft, shared with the editing
+  /// drawer, beside its other unsaved fields; with nothing left unsaved
+  /// against the collection, whose comment is [saved] when given, the
+  /// draft goes.
+  void _keepDraft(String comment, {String? saved}) {
+    final collection = widget.collection ?? const SubjectCollection();
+    final draft = CollectionDrafts.read(_draftKey);
+    final base = draft?.collection ?? collection;
+    final completeEpisodes = draft?.completeEpisodes ?? false;
+    final unsaved =
+        comment != (saved ?? collection.comment) ||
+        base.status != collection.status ||
+        base.score != collection.score ||
+        !listEquals(base.tags, collection.tags) ||
+        completeEpisodes;
+    if (unsaved) {
+      CollectionDrafts.write(
+        _draftKey,
+        CollectionDraft(
+          SubjectCollection(
+            status: base.status,
+            score: base.score,
+            tags: base.tags,
+            comment: comment,
+          ),
+          completeEpisodes: completeEpisodes,
+        ),
+      );
+    } else {
+      CollectionDrafts.clear(_draftKey);
+    }
+    widget.onDraftChanged();
+  }
 
   String? get _composerIssue {
     if (_composer.text.runes.length > collectionCommentLimit) {
@@ -369,21 +425,39 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
                 Text('未评分', style: small),
               const Spacer(),
               TextButton(
-                onPressed: _commentFeedback.busy
-                    ? null
-                    : () => setState(() => _editing = false),
+                onPressed: _commentFeedback.busy ? null : _cancelEditing,
                 child: const Text('取消'),
               ),
               const SizedBox(width: Gap.sm),
-              FilledButton(
-                onPressed:
-                    _commentFeedback.busy ||
-                        _composer.text.trim().isEmpty ||
-                        length > collectionCommentLimit ||
-                        _composer.text == comment
-                    ? null
-                    : _publishComment,
-                child: Text(comment.isEmpty ? '发布' : '保存'),
+              DelayedBusy(
+                busy: _commentFeedback.busy,
+                builder: (context, saving) => FilledButton(
+                  onPressed:
+                      _commentFeedback.busy ||
+                          _composer.text.trim().isEmpty ||
+                          length > collectionCommentLimit ||
+                          _composer.text == comment
+                      ? null
+                      : _publishComment,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (saving) ...[
+                        BusyIndicator(
+                          size: 14,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: Gap.sm),
+                      ],
+                      Text(switch ((comment.isEmpty, saving)) {
+                        (true, false) => '发布',
+                        (true, true) => '发布中…',
+                        (false, false) => '保存',
+                        (false, true) => '保存中…',
+                      }),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),

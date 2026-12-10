@@ -95,13 +95,18 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
     if (_sending) return;
     setState(() => _sending = true);
     final player = widget.playback.player;
+    final sent = widget.draft.text;
     try {
       await widget.playback.danmaku.send(
         player.state.position.inMilliseconds / 1000,
         text,
       );
-      widget.draft.clear();
-      widget.onDone();
+      // Text typed while it was sending is the next comment: it stays, and
+      // so do the keys.
+      if (widget.draft.text == sent) {
+        widget.draft.clear();
+        widget.onDone();
+      }
     } on Object catch (e) {
       widget.onFeedback(
         e is StateError ? errorMessage(e) : '弹幕发送失败：${errorMessage(e)}',
@@ -168,8 +173,14 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
                 ),
                 _SendButton(
                   message:
-                      blocked ?? (wait > 0 ? '$wait 秒后才能再发送' : '发送 (Enter)'),
+                      blocked ??
+                      (_sending
+                          ? '正在发送…'
+                          : wait > 0
+                          ? '$wait 秒后才能再发送'
+                          : '发送 (Enter)'),
                   wait: wait,
+                  sending: _sending,
                   onSend: sendable ? () => unawaited(_send()) : null,
                 ),
               ],
@@ -228,15 +239,18 @@ class _DraftField extends StatelessWidget {
   );
 }
 
-/// Sends while [onSend] is set; during a [wait] it counts the seconds left.
+/// Sends while [onSend] is set; during a [wait] it counts the seconds left,
+/// and a send that takes a moment spins in its place.
 class _SendButton extends StatelessWidget {
   const _SendButton({
     required this.message,
     required this.wait,
+    required this.sending,
     required this.onSend,
   });
   final String message;
   final int wait;
+  final bool sending;
   final VoidCallback? onSend;
 
   @override
@@ -267,10 +281,18 @@ class _SendButton extends StatelessWidget {
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
                         )
-                      : Icon(
-                          Icons.send_rounded,
-                          size: 16,
-                          color: sendable ? overlayInk : Colors.white38,
+                      : DelayedBusy(
+                          busy: sending,
+                          builder: (context, spinning) => spinning
+                              ? const BusyIndicator(
+                                  size: 14,
+                                  color: overlayMuted,
+                                )
+                              : Icon(
+                                  Icons.send_rounded,
+                                  size: 16,
+                                  color: sendable ? overlayInk : Colors.white38,
+                                ),
                         ),
                 ),
               ),

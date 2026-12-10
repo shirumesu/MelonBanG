@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../features/playback/playback_preferences.dart';
+import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
@@ -29,7 +31,70 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
   /// The order while a tag is dragged; saved when it is dropped.
   List<String>? dragging;
 
+  /// The order the drag began with, back in place once Escape cancels it.
+  List<String>? _original;
+  bool _cancelled = false;
+
+  /// Where the pointer is while dragging, to tell which half of a tag it
+  /// is over.
+  Offset? _pointer;
+
   List<String> get groups => dragging ?? widget.prefs.preferredGroups;
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  void _startDrag() {
+    final original = [...groups];
+    _original = original;
+    _cancelled = false;
+    HardwareKeyboard.instance.addHandler(_onKey);
+    setState(() => dragging = [...original]);
+  }
+
+  /// Escape puts the tags back as they were; the drop then saves nothing.
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return false;
+    }
+    final original = _original;
+    if (original == null) return false;
+    setState(() {
+      dragging = original;
+      _cancelled = true;
+    });
+    return true;
+  }
+
+  void _endDrag() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    final order = _cancelled ? null : dragging;
+    setState(() {
+      dragging = _original = null;
+      _cancelled = false;
+    });
+    if (order != null) save(order);
+  }
+
+  /// Puts [dragged] before or after [name] by which half of [name]'s tag,
+  /// laid out in [target], the pointer is over. A pointer that stays then
+  /// keeps the same order, however different the tags' widths, instead of
+  /// swapping them back and forth.
+  void _dragOver(String dragged, String name, BuildContext target) {
+    final box = target.findRenderObject();
+    final pointer = _pointer;
+    if (_cancelled || dragged == name || box is! RenderBox || pointer == null) {
+      return;
+    }
+    final after = box.globalToLocal(pointer).dx > box.size.width / 2;
+    final order = [...groups]..remove(dragged);
+    order.insert(order.indexOf(name) + (after ? 1 : 0), dragged);
+    if (!listEquals(order, groups)) setState(() => dragging = order);
+  }
 
   void save(List<String> value) => widget.prefs.setPreferredGroups(value);
 
@@ -93,18 +158,21 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
           help:
               'BT 和 PikPak 资源里这些字幕组的发布排在前面并优先推荐\n'
               '订阅选“偏好字幕组”时缓存最先发布的，同时发布时按这个顺序挑\n'
-              '选中后按 Alt + ← / → 移动，Delete 移除',
+              '拖动时按 Esc 取消；选中后按 Alt + ← / → 移动，Delete 移除',
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.lg),
-          child: Wrap(
-            spacing: Gap.sm,
-            runSpacing: Gap.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final (index, name) in groups.indexed) _tag(index, name),
-              _AddGroup(suggestions: suggestions, onAdd: add),
-            ],
+          child: Listener(
+            onPointerMove: (event) => _pointer = event.position,
+            child: Wrap(
+              spacing: Gap.sm,
+              runSpacing: Gap.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final (index, name) in groups.indexed) _tag(index, name),
+                _AddGroup(suggestions: suggestions, onAdd: add),
+              ],
+            ),
           ),
         ),
       ],
@@ -117,37 +185,43 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
       name: name,
       onRemove: () => remove(name),
     );
-    // Keyed by name, so a tag moved from the keyboard keeps its focus.
-    return DragTarget<String>(
+    // Keyed by name, so a tag moved from the keyboard keeps its focus; the
+    // others glide aside as it moves.
+    return MotionSlide(
       key: ValueKey(name),
-      onWillAcceptWithDetails: (details) {
-        final order = [...groups];
-        final from = order.indexOf(details.data);
-        if (from >= 0 && from != index) {
-          order.insert(index, order.removeAt(from));
-          setState(() => dragging = order);
-        }
-        return true;
-      },
-      builder: (context, _, _) => Draggable<String>(
-        data: name,
-        onDragStarted: () => setState(() => dragging = [...groups]),
-        onDragEnd: (_) {
-          final order = dragging;
-          setState(() => dragging = null);
-          if (order != null) save(order);
-        },
-        feedback: Material(
-          type: MaterialType.transparency,
-          child: Opacity(opacity: .9, child: tag),
-        ),
-        childWhenDragging: Opacity(opacity: .35, child: tag),
-        child: MouseRegion(
-          cursor: SystemMouseCursors.grab,
-          child: _GroupKeys(
-            onMove: (step) => move(name, step),
-            onRemove: () => remove(name),
-            child: tag,
+      index: index,
+      child: Builder(
+        builder: (target) => DragTarget<String>(
+          onWillAcceptWithDetails: (_) => true,
+          onMove: (details) => _dragOver(details.data, name, target),
+          builder: (context, _, _) => Draggable<String>(
+            data: name,
+            onDragStarted: _startDrag,
+            onDragEnd: (_) => _endDrag(),
+            feedback: Material(
+              type: MaterialType.transparency,
+              child: Opacity(opacity: .9, child: tag),
+            ),
+            // Where it lands: the tag faint inside an outline.
+            childWhenDragging: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: controlBorderRadius,
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 1.5,
+                ),
+              ),
+              child: Opacity(opacity: .35, child: tag),
+            ),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.grab,
+              child: _GroupKeys(
+                onMove: (step) => move(name, step),
+                onRemove: () => remove(name),
+                child: tag,
+              ),
+            ),
           ),
         ),
       ),

@@ -56,9 +56,9 @@ const accentPresets = <AccentPreset>[
   (id: 'ink', name: '墨灰', color: Color(0xff6b7a8f)),
 ];
 
-/// Theme mode, theme colour, cover-coloured subject pages and byte units.
-/// The system accent is reread when the window regains focus, since it can
-/// change while the app runs.
+/// Theme mode, theme colour, cover-coloured subject pages, byte units and
+/// reduced motion. The system accent and reduced motion are reread when the
+/// window regains focus, since they can change while the app runs.
 class Appearance extends ChangeNotifier {
   Appearance(this.settings) {
     settings.watch([for (final setting in all) setting.key], notifyListeners);
@@ -91,11 +91,18 @@ class Appearance extends ChangeNotifier {
     sync: SettingSync.synced,
     label: '外观 › 容量单位',
   );
+  static const reduceMotionSetting = BoolSetting(
+    'reduce-motion',
+    false,
+    sync: SettingSync.synced,
+    label: '外观 › 减弱动效',
+  );
   static const all = <Setting<Object?>>[
     modeSetting,
     accentSetting,
     coverColorSetting,
     byteUnitsSetting,
+    reduceMotionSetting,
   ];
 
   ThemeChoice get mode => settings.get(modeSetting);
@@ -108,8 +115,22 @@ class Appearance extends ChangeNotifier {
 
   ByteUnits get byteUnits => settings.get(byteUnitsSetting);
 
+  /// Set in the app, whatever the system says.
+  bool get reduceMotion => settings.get(reduceMotionSetting);
+
   /// The system accent colour, once read; null where there is none.
   Color? systemAccent;
+
+  /// The system's reduced motion as read here on Windows and macOS, where
+  /// Flutter does not pass it on.
+  bool _systemReducedMotion = false;
+
+  /// Whether the system asks for less motion; [platform] is what Flutter
+  /// reports, which only Linux sets.
+  bool systemReducesMotion(bool platform) => _systemReducedMotion || platform;
+
+  bool reducesMotion(bool platform) =>
+      reduceMotion || systemReducesMotion(platform);
 
   /// The colour the theme is seeded with outside cover-coloured pages.
   Color get seed {
@@ -140,6 +161,24 @@ class Appearance extends ChangeNotifier {
     systemAccent = value;
     notifyListeners();
   }
+
+  /// Read on every focus as well, since the setting can change while the
+  /// app runs.
+  Future<void> refreshSystemMotion() async {
+    final bool value;
+    try {
+      value = await SystemSettings.reduceMotion() ?? false;
+    } on Exception {
+      // A failed read keeps the value last read, as the accent does.
+      return;
+    }
+    if (value == _systemReducedMotion) return;
+    _systemReducedMotion = value;
+    notifyListeners();
+  }
+
+  Future<void> setReduceMotion(bool value) =>
+      settings.set(reduceMotionSetting, value);
 
   Future<void> setMode(ThemeChoice value) => settings.set(modeSetting, value);
 

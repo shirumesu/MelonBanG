@@ -15,6 +15,7 @@ import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/context_menu.dart';
 import '../core/motion.dart';
+import '../core/overlay_glass.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
@@ -39,6 +40,7 @@ class DownloadsPage extends StatefulWidget {
     required this.onOpenSubject,
     required this.subscriptions,
     required this.preferredGroups,
+    required this.onOpenNetworkSettings,
   });
   final DownloadsController downloads;
   final VoidCallback onExplore;
@@ -59,6 +61,9 @@ class DownloadsPage extends StatefulWidget {
   /// for its first episode has an entry of its own.
   final SubscriptionController subscriptions;
   final List<String> Function() preferredGroups;
+
+  /// Settings › 网络, offered when a BT download finds no peer.
+  final VoidCallback onOpenNetworkSettings;
   @override
   State<DownloadsPage> createState() => _DownloadsPageState();
 }
@@ -86,9 +91,21 @@ class _DownloadsPageState extends State<DownloadsPage> {
   /// Rows picked to delete together; only rows of open entries stay picked.
   final selection = CacheSelection();
 
+  /// Tasks being deleted, dimmed until they go.
+  final _deleting = <String>{};
+
+  /// The entries each group showed last, in order.
+  final _lastShown = <String, List<List<DownloadTask>>>{};
+
+  /// Entries just deleted, by id, with where they stood: kept folding away
+  /// so the ones below close up behind them instead of jumping.
+  final _leaving =
+      <String, ({String group, List<DownloadTask> tasks, int index})>{};
+  final _leaveTimers = <Timer>[];
+
   @override
   void dispose() {
-    for (final timer in _retryTimers.values) {
+    for (final timer in [..._retryTimers.values, ..._leaveTimers]) {
       timer.cancel();
     }
     _retryTimers.clear();
@@ -135,14 +152,26 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
+  /// How much the confirmation says goes: [bytes] of files, in [count]
+  /// videos when there are several.
+  String _scope(int bytes, {int count = 1}) {
+    final size = ByteUnitsScope.of(context).format(bytes);
+    if (bytes <= 0) return count > 1 ? '共 $count 个视频' : '';
+    return count > 1 ? '共 $count 个视频，$size' : '共 $size';
+  }
+
   Future<void> _remove(DownloadTask task) async {
+    final scope = _scope(task.totalBytes, count: task.videos.length);
     final remove = await ConfirmDialog(
       title: '删除缓存？',
-      message: '将删除下载任务及本机缓存文件：${task.title}',
+      message: [
+        '将删除下载任务及本机缓存文件：${task.title}',
+        if (scope.isNotEmpty) scope,
+      ].join('\n'),
       confirmLabel: '删除',
       destructive: true,
     ).show(context);
-    if (remove) await _perform(() => widget.downloads.remove(task.id));
+    if (remove) await _removeAll([task.id], const {});
   }
 
   /// Deletes one video of a finished batch.
@@ -151,21 +180,28 @@ class _DownloadsPageState extends State<DownloadsPage> {
       title: '删除这个视频？',
       message: [
         '将删除本机文件：${file.name}',
+        if (file.size > 0) _scope(file.size),
         if (task.seeds) '删除后这个合集不再做种，其余视频仍可观看',
       ].join('\n'),
       confirmLabel: '删除',
       destructive: true,
     ).show(context);
     if (remove) {
-      await _perform(() => widget.downloads.removeFiles(task.id, {file.id}));
+      await _removeAll(const [], {
+        task.id: {file.id},
+      });
     }
   }
 
   /// Deletes every cache of an entry.
   Future<void> _removeEntry(String title, List<DownloadTask> tasks) async {
+    final bytes = tasks.fold<int>(0, (sum, task) => sum + task.totalBytes);
     final remove = await ConfirmDialog(
       title: '删除这部番的全部缓存？',
-      message: '将删除「$title」的 ${tasks.length} 项缓存及其本机文件',
+      message: [
+        '将删除「$title」的 ${tasks.length} 项缓存及其本机文件',
+        if (bytes > 0) _scope(bytes),
+      ].join('\n'),
       confirmLabel: '删除',
       destructive: true,
     ).show(context);
@@ -177,10 +213,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
   Future<void> _removeSelected(TransferSnapshot snapshot) async {
     final tasks = {for (final task in snapshot.tasks) task.id: task};
     final (tasks: whole, :files) = selection.resolve(tasks);
+    final bytes = selection.bytes(tasks);
     final remove = await ConfirmDialog(
       title: '删除所选缓存？',
       message: [
         '将删除所选的 ${selection.length} 项及其本机缓存文件',
+        if (bytes > 0) _scope(bytes),
         if (files.keys.any((id) => tasks[id]!.seeds)) '删除合集中的部分视频后，该合集不再做种',
       ].join('\n'),
       confirmLabel: '删除',
@@ -191,26 +229,38 @@ class _DownloadsPageState extends State<DownloadsPage> {
     await _removeAll(whole, files);
   }
 
-  /// One that fails leaves the others to be deleted, and is reported.
+  /// Dims what is being deleted until it goes. One that fails leaves the
+  /// others to be deleted, and is reported.
   Future<void> _removeAll(
     Iterable<String> tasks,
     Map<String, Set<String>> files,
   ) async {
+    if (!mounted) return;
+    final whole = tasks.toSet();
+    setState(() => _deleting.addAll({...whole, ...files.keys}));
     Object? failure;
-    Future<void> attempt(Future<void> Function() action) async {
+    for (final id in whole) {
       try {
-        await action();
+        await widget.downloads.remove(id);
+      } on Object catch (e) {
+        failure ??= e;
+        _deleting.remove(id);
+      }
+    }
+    // A batch keeps its other videos, so it shows again in full.
+    for (final MapEntry(key: id, value: fileIds) in files.entries) {
+      try {
+        await widget.downloads.removeFiles(id, fileIds);
       } on Object catch (e) {
         failure ??= e;
       }
+      _deleting.remove(id);
     }
-
-    for (final id in tasks) {
-      await attempt(() => widget.downloads.remove(id));
-    }
-    for (final MapEntry(key: id, value: fileIds) in files.entries) {
-      await attempt(() => widget.downloads.removeFiles(id, fileIds));
-    }
+    if (!mounted) return;
+    setState(() {
+      // Undims what failed or stays.
+      return;
+    });
     if (failure case final error?) widget.onError(error);
   }
 
@@ -474,10 +524,19 @@ class _DownloadsPageState extends State<DownloadsPage> {
           if (!tasks.any((task) => task.subjectId == subscription.subjectId))
             subscription,
     ];
+    _noteLeaving({'进行中': active, '已缓存': cached});
+    // Tasks deleted and gone need no dimming any more.
+    _deleting.removeWhere((id) => !tasks.any((task) => task.id == id));
+    // Each group's count leaves out entries folding away.
     final groups = [
-      ('进行中', active, const <Subscription>[]),
-      ('订阅中', const <List<DownloadTask>>[], waiting),
-      ('已缓存', cached, const <Subscription>[]),
+      ('进行中', _withLeaving('进行中', active), const <Subscription>[], active),
+      (
+        '订阅中',
+        const <List<DownloadTask>>[],
+        waiting,
+        const <List<DownloadTask>>[],
+      ),
+      ('已缓存', _withLeaving('已缓存', cached), const <Subscription>[], cached),
     ].where((group) => group.$2.isNotEmpty || group.$3.isNotEmpty).toList();
     final arriving = _arrivals(active: active, cached: cached);
     return PageScroll(
@@ -491,10 +550,10 @@ class _DownloadsPageState extends State<DownloadsPage> {
             child: InlineIssue('$issue，这类缓存暂时不能下载或播放，重新启动应用后再试'),
           ),
         if (filter != '全部' && groups.isNotEmpty) const SizedBox(height: Gap.lg),
-        for (final (name, entries, subscriptions) in groups) ...[
+        for (final (name, entries, subscriptions, counted) in groups) ...[
           if (filter == '全部')
             SectionTitle(
-              title: '$name ${entries.length + subscriptions.length}',
+              title: '$name ${counted.length + subscriptions.length}',
             ),
           for (final subscription in subscriptions)
             Padding(
@@ -622,6 +681,47 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
+  /// Starts folding away the entries of each group in [groups] gone since
+  /// the last build because they were deleted here; entries that left
+  /// otherwise, such as by a filter, just go.
+  void _noteLeaving(Map<String, List<List<DownloadTask>>> groups) {
+    for (final MapEntry(key: group, value: entries) in groups.entries) {
+      final ids = {for (final entry in entries) _entryId(entry)};
+      for (final (index, entry) in (_lastShown[group] ?? const []).indexed) {
+        final id = _entryId(entry);
+        if (ids.contains(id) ||
+            _leaving.containsKey(id) ||
+            !entry.every((task) => _deleting.contains(task.id))) {
+          continue;
+        }
+        _leaving[id] = (group: group, tasks: entry, index: index);
+        _leaveTimers.add(
+          Timer(motionDuration(context, 260), () {
+            if (mounted) setState(() => _leaving.remove(id));
+          }),
+        );
+      }
+      _lastShown[group] = entries;
+    }
+  }
+
+  /// [entries] with those of [group] folding away back in their places.
+  List<List<DownloadTask>> _withLeaving(
+    String group,
+    List<List<DownloadTask>> entries,
+  ) {
+    final ids = {for (final entry in entries) _entryId(entry)};
+    final leaving = [
+      for (final MapEntry(key: id, :value) in _leaving.entries)
+        if (value.group == group && !ids.contains(id)) value,
+    ]..sort((a, b) => a.index.compareTo(b.index));
+    final all = [...entries];
+    for (final (group: _, :tasks, :index) in leaving) {
+      all.insert(index.clamp(0, all.length), tasks);
+    }
+    return all;
+  }
+
   Widget _entryList(
     TransferSnapshot snapshot,
     List<List<DownloadTask>> entries,
@@ -636,15 +736,29 @@ class _DownloadsPageState extends State<DownloadsPage> {
         // Entries keep their state when others join or leave.
         findChildIndexCallback: (key) => indexByKey[key],
         itemBuilder: (context, index) {
-          final id = _entryId(entries[index]);
+          final entry = entries[index];
+          final id = _entryId(entry);
+          final leaving = _leaving.containsKey(id);
+          final deleting =
+              leaving || entry.any((task) => _deleting.contains(task.id));
           return MotionSlide(
             key: ValueKey(id),
             index: index,
             enter: arriving.contains(id),
             delay: motionStaggerDelay(index),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: Gap.md),
-              child: _entry(context, snapshot, entries[index]),
+            child: MotionReveal(
+              visible: !leaving,
+              child: IgnorePointer(
+                ignoring: deleting,
+                child: AnimatedOpacity(
+                  opacity: deleting ? .45 : 1,
+                  duration: motionOpacityDuration(context, 160),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: Gap.md),
+                    child: _entry(context, snapshot, entry),
+                  ),
+                ),
+              ),
             ),
           );
         },
@@ -838,7 +952,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
         if (lone.errorMessage ?? lone.persistenceError case final issue?)
           InlineIssue(issue),
         if (stalledHint(lone) case final hint?)
-          InlineIssue(hint, tone: NoticeTone.warning),
+          InlineIssue(
+            hint,
+            tone: NoticeTone.warning,
+            onRetry: widget.onOpenNetworkSettings,
+            actionLabel: '网络设置',
+          ),
       ],
     ];
     return Column(
@@ -941,6 +1060,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             onToggle: _toggle,
             onPlay: widget.onPlay,
             onRemove: () => _remove(task),
+            onOpenNetworkSettings: widget.onOpenNetworkSettings,
           ),
           for (final (file, label)
               in videos[task.id] ?? const <(DownloadFile, String)>[])
@@ -1076,6 +1196,7 @@ class _SubjectCoverLink extends StatefulWidget {
 
 class _SubjectCoverLinkState extends State<_SubjectCoverLink> {
   bool hovered = false;
+  bool focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1089,10 +1210,10 @@ class _SubjectCoverLinkState extends State<_SubjectCoverLink> {
             SubjectCover(url: widget.url, title: widget.title, id: widget.id),
             if (widget.onOpen != null)
               AnimatedOpacity(
-                opacity: hovered ? 1 : 0,
+                opacity: hovered || focused ? 1 : 0,
                 duration: motionDuration(context, 150),
                 child: const ColoredBox(
-                  color: Color(0x66000000),
+                  color: overlayScrim,
                   child: Icon(
                     Icons.info_outline_rounded,
                     size: 22,
@@ -1105,13 +1226,19 @@ class _SubjectCoverLinkState extends State<_SubjectCoverLink> {
       ),
     );
     if (widget.onOpen == null) return cover;
+    // Reached from the keyboard as well; the wash shows it, so the ink
+    // draws nothing of its own.
     return Tooltip(
       message: '番剧详情',
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => hovered = true),
-        onExit: (_) => setState(() => hovered = false),
-        child: GestureDetector(onTap: widget.onOpen, child: cover),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: widget.onOpen,
+          onHover: (value) => setState(() => hovered = value),
+          onFocusChange: (value) => setState(() => focused = value),
+          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+          child: cover,
+        ),
       ),
     );
   }
@@ -1130,9 +1257,11 @@ class _SubjectTitleLink extends StatefulWidget {
 
 class _SubjectTitleLinkState extends State<_SubjectTitleLink> {
   bool hovered = false;
+  bool focused = false;
 
   @override
   Widget build(BuildContext context) {
+    final lit = hovered || focused;
     final text = Text(
       widget.title,
       maxLines: 2,
@@ -1140,16 +1269,21 @@ class _SubjectTitleLinkState extends State<_SubjectTitleLink> {
       style: TextStyle(
         fontSize: FontSize.emphasis,
         fontWeight: FontWeight.w700,
-        color: hovered ? Theme.of(context).colorScheme.primary : null,
-        decoration: hovered ? TextDecoration.underline : null,
+        color: lit ? Theme.of(context).colorScheme.primary : null,
+        decoration: lit ? TextDecoration.underline : null,
       ),
     );
     if (widget.onOpen == null) return text;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => hovered = true),
-      onExit: (_) => setState(() => hovered = false),
-      child: GestureDetector(onTap: widget.onOpen, child: text),
+    // Reached from the keyboard as well, underlined there too.
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: widget.onOpen,
+        onHover: (value) => setState(() => hovered = value),
+        onFocusChange: (value) => setState(() => focused = value),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        child: Semantics(link: true, child: text),
+      ),
     );
   }
 }

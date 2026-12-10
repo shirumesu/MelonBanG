@@ -473,10 +473,22 @@ class PlayerPageState extends State<PlayerPage>
     if (mounted && ticket == seekTicket) dragging.value = null;
   }
 
-  /// Relative seeks add up while an earlier one is still in flight.
+  /// The seeks of one run of presses one way, which the feedback sums.
+  int _seekRun = 0;
+  DateTime? _seekAt;
+
+  /// Relative seeks add up while an earlier one is still in flight, and so
+  /// does what the feedback says while the presses keep coming.
   Future<void> seekRelative(int seconds) async {
     final from = dragging.value ?? player.state.position.inMilliseconds / 1000;
-    showFeedback(seconds > 0 ? '快进 $seconds 秒' : '快退 ${-seconds} 秒');
+    final now = DateTime.now();
+    final continuing =
+        _seekRun.sign == seconds.sign &&
+        _seekAt != null &&
+        now.difference(_seekAt!) < const Duration(milliseconds: 1200);
+    _seekRun = continuing ? _seekRun + seconds : seconds;
+    _seekAt = now;
+    showFeedback(_seekRun > 0 ? '快进 $_seekRun 秒' : '快退 ${-_seekRun} 秒');
     await seekTo(from + seconds);
   }
 
@@ -739,7 +751,6 @@ class PlayerPageState extends State<PlayerPage>
       position: position,
       color: overlaySurface,
       shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-      menuPadding: const EdgeInsets.all(Gap.xs),
       items: [
         item('screenshot', '截图', enabled: playable),
         if (!widget.mini) item('stats', '详细参数', checked: stats),

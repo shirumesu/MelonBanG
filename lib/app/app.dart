@@ -44,6 +44,7 @@ import '../ui/core/page_widgets.dart';
 import '../ui/core/pointer_lamp.dart';
 import '../ui/core/poster_zoom.dart';
 import '../ui/core/subject_cover.dart';
+import '../ui/core/subject_posters.dart';
 import '../ui/core/theme.dart';
 import '../ui/discovery/calendar_page.dart';
 import '../ui/discovery/home_page.dart';
@@ -235,6 +236,7 @@ class _MelonAppState extends State<MelonApp>
     WidgetsBinding.instance.addObserver(this);
     appearance.addListener(servicesChanged);
     unawaited(appearance.refreshSystemAccent());
+    unawaited(appearance.refreshSystemMotion());
     recentSearches = widget.settings.get(recentSearchesSetting);
     windowListener = window.addListener(windowEvent);
     Background.listen(onQuit: quit, onEndSession: endSession);
@@ -476,6 +478,11 @@ class _MelonAppState extends State<MelonApp>
 
   void goBack() {
     final leavingPlayer = route == 'player';
+    // From the keyboard, back from a subject lands on its poster again.
+    if (route == 'subject' &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional) {
+      if (subjects.subject?.id case final id?) PosterFocus.returnTo(id);
+    }
     leavePlayer();
     // Leaving the player always unloads its video, so a remembered player
     // has nothing to return to; playback.uri may not be cleared yet.
@@ -838,6 +845,26 @@ class _MelonAppState extends State<MelonApp>
     unawaited(widget.settings.remove(recentSearchesSetting));
   }
 
+  void removeRecentSearch(String query) {
+    setState(
+      () => recentSearches = [
+        for (final item in recentSearches)
+          if (item != query) item,
+      ],
+    );
+    unawaited(widget.settings.set(recentSearchesSetting, recentSearches));
+  }
+
+  /// Titles for the search field to offer while typing.
+  Future<List<Subject>> suggestSubjects(String keyword) async =>
+      (await service.catalog.search(SubjectQuery(keyword: keyword))).items;
+
+  /// Opens a title the search field offered.
+  void openSuggestedSubject(Subject subject) {
+    searchFocus.unfocus();
+    unawaited(openSubject(subject));
+  }
+
   /// Searches typed text, where `#百合` searches the tag 百合. On the search
   /// page the filters stay, so empty text searches by them alone; elsewhere
   /// it lists every anime.
@@ -869,7 +896,7 @@ class _MelonAppState extends State<MelonApp>
   /// Changes the filters or order of the search page in place.
   Future<void> refineSearch(SubjectQuery query) {
     search.text = query.text;
-    return discovery.searchSubjects(query);
+    return discovery.searchSubjects(query, keepShown: true);
   }
 
   /// The settings section [openSettings] shows first.
@@ -964,8 +991,10 @@ class _MelonAppState extends State<MelonApp>
       request.cancel();
       unawaited(closeWindow());
     } else if (event is WindowFocusedEvent) {
-      // System colours and system proxy settings can change while the app runs.
+      // System colours, motion and proxy settings can change while the app
+      // runs.
       unawaited(appearance.refreshSystemAccent());
+      unawaited(appearance.refreshSystemMotion());
       unawaited(service.proxy.refresh(probeLocal: false));
     } else if (event is WindowEnteredFullScreenEvent) {
       fullScreenChanged(true);
@@ -1359,6 +1388,9 @@ class _MelonAppState extends State<MelonApp>
       return const MaterialApp(home: Scaffold(body: SizedBox.shrink()));
     }
     final theme = appTheme(dark, accent: themeAccent);
+    final reducedMotion = appearance.reducesMotion(
+      MediaQuery.disableAnimationsOf(context),
+    );
     followWindowBackground(
       route == 'player' ? Colors.black : theme.scaffoldBackgroundColor,
     );
@@ -1368,135 +1400,143 @@ class _MelonAppState extends State<MelonApp>
       // One animated theme for the whole window, dialogs included:
       // switching it fades between light and dark. A reveal replaces the
       // fade.
-      themeAnimationDuration: instantTheme
+      themeAnimationDuration: instantTheme || reducedMotion
           ? Duration.zero
-          : motionDuration(context, 300),
+          : const Duration(milliseconds: 300),
       themeAnimationCurve: Curves.easeInOut,
-      builder: (context, child) => LampTracker(
-        child: ThemeReveal(
-          key: themeReveal,
-          child: BackdropRecedeScope(
-            child: ByteUnitsScope(
-              units: appearance.byteUnits,
-              child: NoticesScope(
-                notices: service.notices,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (ready)
-                      ContentCacheScope(
-                        cache: service.cache,
-                        child: SubjectCoverScope(
-                          covers: service.catalog,
-                          child: child!,
-                        ),
-                      )
-                    else
-                      child!,
-                    // Over every page and dialog; the player shows them on
-                    // the video instead.
-                    if (route != 'player')
-                      Positioned(
-                        right: Gap.lg,
-                        bottom: Gap.lg,
-                        child: NoticeStack(notices: service.notices),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+      // The motion helpers read reduced motion from here, which Flutter
+      // leaves unset on Windows and macOS.
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: reducedMotion),
+        child: _app(child!),
       ),
       navigatorKey: navigation,
       theme: theme,
-      home: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
-              focusSearch,
-          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-              focusSearch,
-          const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true):
-              goBack,
-          const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true):
-              goBack,
-          if (Platform.isMacOS)
-            const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
-                navigate('settings'),
-        },
-        // The mouse's back button goes back like the title-bar action.
-        child: Listener(
-          onPointerDown: (event) {
-            if (event.buttons & kBackMouseButton != 0 && history.isNotEmpty) {
-              goBack();
-            }
-          },
-          child: BackdropRecedeSurface(
-            enabled: route != 'player',
-            child: Scaffold(
-              body: Column(
-                children: [
-                  if (!fullScreen && !miniPlayer)
-                    AppTitleBar(
-                      window: window,
-                      immersive: route == 'player' && windowFullScreen,
-                      dark: dark,
-                      sidebarVisible: showSidebar,
-                      onBack: history.isEmpty ? null : goBack,
-                      onToggleSidebar: () => setState(() {
-                        if (route == 'player') {
-                          playerSidebarVisible = !playerSidebarVisible;
-                        } else {
-                          sidebarVisible = !sidebarVisible;
-                        }
-                      }),
-                      onToggleTheme: revealTheme,
-                      search: search,
-                      searchFocusNode: searchFocus,
-                      onSearch: (query) => searchSubjects(query: query),
-                      recentSearches: recentSearches,
-                      onClearRecentSearches: clearRecentSearches,
-                      update: ready ? service.update : null,
-                      onRestartToUpdate: restartToUpdate,
+      home: _home(),
+    );
+  }
+
+  /// What wraps every page and dialog: the notices over them all.
+  Widget _app(Widget child) => LampTracker(
+    child: ThemeReveal(
+      key: themeReveal,
+      child: BackdropRecedeScope(
+        child: ByteUnitsScope(
+          units: appearance.byteUnits,
+          child: NoticesScope(
+            notices: service.notices,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (ready)
+                  ContentCacheScope(
+                    cache: service.cache,
+                    child: SubjectCoverScope(
+                      covers: service.catalog,
+                      child: child,
                     ),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        if (!fullScreen &&
-                            !miniPlayer &&
-                            !(route == 'player' && windowFullScreen))
-                          MotionReveal(
-                            visible: showSidebar,
-                            axis: Axis.horizontal,
-                            child: SizedBox(
-                              width: sidebarWidth,
-                              child: sidebar(),
-                            ),
-                          ),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              _busyIndicator(),
-                              Expanded(
-                                child: PageStorage(
-                                  bucket: pageStorage,
-                                  child: pages(),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                  )
+                else
+                  child,
+                // Over every page and dialog; the player shows them on
+                // the video instead.
+                if (route != 'player')
+                  Positioned(
+                    right: Gap.lg,
+                    bottom: Gap.lg,
+                    child: NoticeStack(notices: service.notices),
                   ),
-                ],
-              ),
+              ],
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+
+  Widget _home() => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.keyF, meta: true): focusSearch,
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+          focusSearch,
+      const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): goBack,
+      const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true): goBack,
+      if (Platform.isMacOS)
+        const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
+            navigate('settings'),
+    },
+    // The mouse's back button goes back like the title-bar action.
+    child: Listener(
+      onPointerDown: (event) {
+        if (event.buttons & kBackMouseButton != 0 && history.isNotEmpty) {
+          goBack();
+        }
+      },
+      child: BackdropRecedeSurface(
+        enabled: route != 'player',
+        child: Scaffold(
+          body: Column(
+            children: [
+              if (!fullScreen && !miniPlayer) _titleBar(),
+              Expanded(
+                child: Row(
+                  children: [
+                    if (!fullScreen &&
+                        !miniPlayer &&
+                        !(route == 'player' && windowFullScreen))
+                      MotionReveal(
+                        visible: showSidebar,
+                        axis: Axis.horizontal,
+                        child: SizedBox(width: sidebarWidth, child: sidebar()),
+                      ),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          _busyIndicator(),
+                          Expanded(
+                            child: PageStorage(
+                              bucket: pageStorage,
+                              child: pages(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _titleBar() => AppTitleBar(
+    window: window,
+    immersive: route == 'player' && windowFullScreen,
+    dark: dark,
+    sidebarVisible: showSidebar,
+    onBack: history.isEmpty ? null : goBack,
+    onToggleSidebar: () => setState(() {
+      if (route == 'player') {
+        playerSidebarVisible = !playerSidebarVisible;
+      } else {
+        sidebarVisible = !sidebarVisible;
+      }
+    }),
+    onToggleTheme: revealTheme,
+    search: search,
+    searchFocusNode: searchFocus,
+    onSearch: (query) => searchSubjects(query: query),
+    recentSearches: recentSearches,
+    onClearRecentSearches: clearRecentSearches,
+    onRemoveRecentSearch: removeRecentSearch,
+    suggest: ready ? suggestSubjects : null,
+    onOpenSubject: openSuggestedSubject,
+    update: ready ? service.update : null,
+    onRestartToUpdate: restartToUpdate,
+  );
 
   Widget _busyIndicator() {
     if (!ready) return const SizedBox.shrink();
@@ -1921,6 +1961,7 @@ class _MelonAppState extends State<MelonApp>
     hasProgress: (id) async => await service.library.lastPlayed(id) != null,
     subscriptions: service.subscriptions,
     preferredGroups: () => playback.settings.preferredGroups,
+    onOpenNetworkSettings: () => openSettings('network'),
     onOpenSubject: (id) => unawaited(
       perform(() async {
         await openSubject(await service.catalog.cached(id) ?? Subject(id: id));
@@ -2014,17 +2055,55 @@ class _KeptPage extends StatefulWidget {
 class _KeptPageState extends State<_KeptPage> {
   Widget? page;
 
+  /// Holds the page, to tell whether the keyboard was in it.
+  final _area = FocusNode(skipTraversal: true, canRequestFocus: false);
+
+  /// Where the keyboard was when the page was hidden, given back when it
+  /// shows again; a pointer user's focus is not moved.
+  FocusNode? _lastFocus;
+
+  @override
+  void didUpdateWidget(_KeptPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.shown && !widget.shown) {
+      final focus = FocusManager.instance.primaryFocus;
+      _lastFocus = focus != null && focus.ancestors.contains(_area)
+          ? focus
+          : null;
+    } else if (!oldWidget.shown && widget.shown) {
+      final last = _lastFocus;
+      _lastFocus = null;
+      if (last == null ||
+          FocusManager.instance.highlightMode !=
+              FocusHighlightMode.traditional) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && (last.context?.mounted ?? false)) last.requestFocus();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _area.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.shown || page == null) page = widget.builder();
     return Visibility(
       visible: widget.shown,
       maintainState: true,
-      child: ExcludeFocus(
-        excluding: !widget.shown,
-        child: _ThemeWhileShown(
-          shown: widget.shown,
-          child: PageEntrance(child: page!),
+      child: Focus(
+        focusNode: _area,
+        child: ExcludeFocus(
+          excluding: !widget.shown,
+          child: _ThemeWhileShown(
+            shown: widget.shown,
+            child: PageEntrance(child: page!),
+          ),
         ),
       ),
     );

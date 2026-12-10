@@ -106,9 +106,12 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
-  /// The accent colour and the manual proxy configuration of the system.
+  /// The accent colour, the reduced motion setting and the manual proxy
+  /// configuration of the system.
   private static func handleSystem(_ call: FlutterMethodCall, result: FlutterResult) {
     switch call.method {
+    case "reduceMotion":
+      result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     case "accentColor":
       guard let color = NSColor.controlAccentColor.usingColorSpace(.sRGB) else {
         result(nil)

@@ -104,7 +104,7 @@ String? stalledHint(DownloadTask task) {
       (swarm.failedTrackers ?? 0) > 0 &&
       (swarm.workingTrackers ?? 0) == 0 &&
       (swarm.dhtNodes ?? 0) <= 0;
-  return stalled ? '没有找到下载节点，请检查网络是否允许 BT，或换一个资源' : null;
+  return stalled ? '没有找到下载节点：代理开着 TUN 或全局模式时，给 MelonBanG 加一条直连规则，或换一个资源' : null;
 }
 
 /// `45 分钟`, `3 小时 20 分钟`.

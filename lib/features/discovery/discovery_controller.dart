@@ -16,6 +16,7 @@ class SearchResults {
     this.hasMore = false,
     this.error,
     this.requestOffset = 0,
+    this.stale = false,
   });
   final SubjectQuery query;
   final List<Subject> items;
@@ -27,6 +28,10 @@ class SearchResults {
   /// Offset of the latest request, retried on failure.
   final int requestOffset;
 
+  /// [items] are the previous filters' results, kept in place until the
+  /// first page of [query] replaces them.
+  final bool stale;
+
   /// These results while the page at [offset] loads, or after it failed
   /// with [error].
   SearchResults requesting(int offset, {String? error}) => SearchResults(
@@ -37,6 +42,7 @@ class SearchResults {
     hasMore: hasMore,
     error: error,
     requestOffset: offset,
+    stale: stale,
   );
 }
 
@@ -302,9 +308,13 @@ class DiscoveryController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Starts a new search for [query].
-  Future<void> searchSubjects(SubjectQuery query) {
-    search = SearchResults(query: query);
+  /// Starts a new search for [query]. With [keepShown], as when only the
+  /// filters or the order change, the results shown stay until the new
+  /// ones arrive, so the page neither empties nor jumps.
+  Future<void> searchSubjects(SubjectQuery query, {bool keepShown = false}) {
+    search = keepShown && search.items.isNotEmpty
+        ? SearchResults(query: query, items: search.items, stale: true)
+        : SearchResults(query: query);
     return _loadSearchPage(0);
   }
 

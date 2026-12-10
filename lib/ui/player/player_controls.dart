@@ -141,7 +141,7 @@ class PlayerControls extends StatelessWidget {
       gradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Colors.transparent, overlayScrim, Color(0xcc000000)],
+        colors: [Colors.transparent, overlayScrim, overlayScrimDeep],
         stops: [0, .55, 1],
       ),
     ),

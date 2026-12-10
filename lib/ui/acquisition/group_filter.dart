@@ -45,7 +45,11 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
   /// The tallest the group list grows, leaving room in the menu for the
   /// caption, the last row and the menu's 清除.
   static const _listHeight = 300.0;
+
+  /// The row under the pointer, and the one the keyboard is on: either
+  /// offers its preference button.
   String? hovered;
+  String? focused;
 
   void prefer(List<String> preferred) =>
       widget.prefs.setPreferredGroups(preferred);
@@ -139,25 +143,37 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
       onExit: (_) => setState(() {
         if (hovered == name) hovered = null;
       }),
-      // The drag starts only once the pointer moves, so taps reach the
-      // row and its button.
-      child: ReorderableDragStartListener(
-        index: index,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: controlBorderRadius,
-            onTap: count > 0 || on ? () => widget.onToggle(name, !on) : null,
-            child: _GroupRowContent(
-              name: name,
-              count: count,
-              on: on,
-              rank: isPreferred ? index + 1 : null,
-              hovered: hovered == name,
-              onPrefer: () => prefer(
-                isPreferred
-                    ? (List.of(preferred)..remove(name))
-                    : [...preferred, name],
+      // Focus on the row or on its button keeps the button shown.
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (value) => setState(() {
+          if (value) {
+            focused = name;
+          } else if (focused == name) {
+            focused = null;
+          }
+        }),
+        // The drag starts only once the pointer moves, so taps reach the
+        // row and its button.
+        child: ReorderableDragStartListener(
+          index: index,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: controlBorderRadius,
+              onTap: count > 0 || on ? () => widget.onToggle(name, !on) : null,
+              child: _GroupRowContent(
+                name: name,
+                count: count,
+                on: on,
+                rank: isPreferred ? index + 1 : null,
+                hovered: hovered == name || focused == name,
+                onPrefer: () => prefer(
+                  isPreferred
+                      ? (List.of(preferred)..remove(name))
+                      : [...preferred, name],
+                ),
               ),
             ),
           ),

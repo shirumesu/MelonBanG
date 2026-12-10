@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core/error_message.dart';
+import '../domain/catalog.dart';
 import '../features/update/app_update.dart';
 import '../ui/core/motion.dart';
 import '../ui/core/theme.dart';
@@ -22,6 +24,9 @@ class AppTitleBar extends StatelessWidget {
     required this.onSearch,
     required this.recentSearches,
     required this.onClearRecentSearches,
+    required this.onRemoveRecentSearch,
+    this.suggest,
+    this.onOpenSubject,
     this.onBack,
     this.backLabel = '返回',
     this.immersive = false,
@@ -42,6 +47,12 @@ class AppTitleBar extends StatelessWidget {
   final FocusNode searchFocusNode;
   final ValueChanged<String> onSearch;
   final List<String> recentSearches;
+  final ValueChanged<String> onRemoveRecentSearch;
+
+  /// Titles matching the typed text, offered under the field; null while
+  /// the catalogue cannot be asked.
+  final Future<List<Subject>> Function(String keyword)? suggest;
+  final ValueChanged<Subject>? onOpenSubject;
 
   /// Offers a restart while a downloaded update waits to be installed.
   final AppUpdate? update;
@@ -113,6 +124,9 @@ class AppTitleBar extends StatelessWidget {
                     onSearch: onSearch,
                     recent: recentSearches,
                     onClearRecent: onClearRecentSearches,
+                    onRemoveRecent: onRemoveRecentSearch,
+                    suggest: suggest,
+                    onOpenSubject: onOpenSubject,
                   ),
                 ),
               ),
@@ -249,12 +263,18 @@ class _CatalogueSearch extends StatefulWidget {
     required this.onSearch,
     required this.recent,
     required this.onClearRecent,
+    required this.onRemoveRecent,
+    required this.suggest,
+    required this.onOpenSubject,
   });
   final TextEditingController controller;
   final FocusNode focusNode;
   final ValueChanged<String> onSearch;
   final List<String> recent;
   final VoidCallback onClearRecent;
+  final ValueChanged<String> onRemoveRecent;
+  final Future<List<Subject>> Function(String keyword)? suggest;
+  final ValueChanged<Subject>? onOpenSubject;
 
   @override
   State<_CatalogueSearch> createState() => _CatalogueSearchState();
@@ -279,8 +299,62 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
   /// Typed text can also be searched as a tag, written `#text`.
   bool get offersTag => typed.isNotEmpty && !typed.startsWith('#');
 
-  /// What each suggestion searches, in the order shown.
-  List<String> get queries => [if (offersTag) '#$typed', ...options];
+  /// Titles the catalogue matched to the typed text, kept until the next
+  /// answer replaces them so the list does not flicker while typing.
+  List<Subject> _matches = const [];
+  String? _matchIssue;
+  Timer? _matchTimer;
+  int _matchTicket = 0;
+
+  /// What each suggestion does, in the order shown: text searches, a
+  /// subject opens.
+  List<Object> get picks => [if (offersTag) '#$typed', ...options, ..._matches];
+
+  void _choose(int index) {
+    switch (picks[index]) {
+      case final Subject subject:
+        widget.onOpenSubject?.call(subject);
+      case final query:
+        widget.onSearch('$query');
+    }
+  }
+
+  /// Asks the catalogue for titles once typing rests, from two characters
+  /// on; a tag is not looked up.
+  void _askMatches() {
+    _matchTimer?.cancel();
+    final ticket = ++_matchTicket;
+    final text = typed;
+    final suggest = widget.suggest;
+    if (suggest == null || text.characters.length < 2 || text.startsWith('#')) {
+      _matches = const [];
+      _matchIssue = null;
+      return;
+    }
+    _matchTimer = Timer(
+      const Duration(milliseconds: 350),
+      () => unawaited(_fetchMatches(suggest, text, ticket)),
+    );
+  }
+
+  /// Shows what the catalogue matched to [text], unless typing went on.
+  Future<void> _fetchMatches(
+    Future<List<Subject>> Function(String keyword) suggest,
+    String text,
+    int ticket,
+  ) async {
+    try {
+      final found = await suggest(text);
+      if (!mounted || ticket != _matchTicket) return;
+      _matches = found.take(5).toList();
+      _matchIssue = null;
+    } on Object catch (error) {
+      if (!mounted || ticket != _matchTicket) return;
+      _matches = const [];
+      _matchIssue = errorMessage(error);
+    }
+    sync(force: true);
+  }
 
   /// The suggestion the arrow keys moved to; -1 leaves Enter to search the
   /// typed text.
@@ -315,6 +389,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
 
   @override
   void dispose() {
+    _matchTimer?.cancel();
     _anim.dispose();
     widget.focusNode.removeListener(sync);
     widget.controller.removeListener(sync);
@@ -335,8 +410,10 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
       nextHighlight = -1;
       nextDismissed = false;
     }
-    final visible = focused && !nextDismissed && queries.isNotEmpty;
-    if (!visible || nextHighlight >= queries.length) nextHighlight = -1;
+    if (textChanged) _askMatches();
+    final visible =
+        focused && !nextDismissed && (picks.isNotEmpty || _matchIssue != null);
+    if (!visible || nextHighlight >= picks.length) nextHighlight = -1;
     setState(() {
       _text = text;
       _focused = focused;
@@ -370,7 +447,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
       sync(force: true);
       return;
     }
-    final slots = queries.length + 1;
+    final slots = picks.length + 1;
     setState(() => highlight = (highlight + 1 + step + slots) % slots - 1);
   }
 
@@ -389,13 +466,13 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
         const SingleActivator(LogicalKeyboardKey.arrowUp): () => _move(-1),
         const SingleActivator(LogicalKeyboardKey.escape): _dismiss,
       },
-      if (open || (dismissed && queries.isNotEmpty))
+      if (open || (dismissed && picks.isNotEmpty))
         const SingleActivator(LogicalKeyboardKey.arrowDown): () => _move(1),
       if (open && highlight >= 0) ...{
         const SingleActivator(LogicalKeyboardKey.enter): () =>
-            widget.onSearch(queries[highlight]),
+            _choose(highlight),
         const SingleActivator(LogicalKeyboardKey.numpadEnter): () =>
-            widget.onSearch(queries[highlight]),
+            _choose(highlight),
       },
     };
   }
@@ -404,6 +481,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     required int index,
     required IconData icon,
     required String label,
+    VoidCallback? onRemove,
   }) {
     final highlighted = index == highlight;
     return Builder(
@@ -422,23 +500,56 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
               : null,
           leading: Icon(icon, size: 18),
           title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          onTap: () => widget.onSearch(queries[index]),
+          trailing: onRemove == null
+              ? null
+              : IconButton(
+                  tooltip: '删除这条记录',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onRemove,
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                ),
+          onTap: () => _choose(index),
         );
       },
     );
   }
 
-  List<Widget> _suggestionRows() => [
-    if (offersTag)
-      _suggestion(index: 0, icon: Icons.sell_outlined, label: '按标签搜索 #$typed'),
-    if (options.isNotEmpty) _RecentHeader(onClear: widget.onClearRecent),
-    for (final (index, option) in options.indexed)
-      _suggestion(
-        index: index + (offersTag ? 1 : 0),
-        icon: option.startsWith('#') ? Icons.sell_outlined : Icons.history,
-        label: option,
-      ),
-  ];
+  List<Widget> _suggestionRows() {
+    final recentFrom = offersTag ? 1 : 0;
+    final matchesFrom = recentFrom + options.length;
+    return [
+      if (offersTag)
+        _suggestion(
+          index: 0,
+          icon: Icons.sell_outlined,
+          label: '按标签搜索 #$typed',
+        ),
+      if (options.isNotEmpty)
+        _PanelHeader('最近搜索', onClear: widget.onClearRecent),
+      for (final (index, option) in options.indexed)
+        _suggestion(
+          index: recentFrom + index,
+          icon: option.startsWith('#') ? Icons.sell_outlined : Icons.history,
+          label: option,
+          onRemove: () => widget.onRemoveRecent(option),
+        ),
+      if (_matches.isNotEmpty || _matchIssue != null) const _PanelHeader('番剧'),
+      for (final (index, subject) in _matches.indexed)
+        _suggestion(
+          index: matchesFrom + index,
+          icon: Icons.movie_outlined,
+          label: subject.title,
+        ),
+      if (_matchIssue case final issue?)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, Gap.sm),
+          child: Text(
+            '暂时无法联想番剧：$issue',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -539,19 +650,26 @@ class _SuggestionPanel extends StatelessWidget {
   );
 }
 
-class _RecentHeader extends StatelessWidget {
-  const _RecentHeader({required this.onClear});
-  final VoidCallback onClear;
+/// The caption over a kind of suggestion, with 清除 when [onClear] is set.
+class _PanelHeader extends StatelessWidget {
+  const _PanelHeader(this.label, {this.onClear});
+  final String label;
+  final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.xs, 0),
-    child: Row(
-      children: [
-        Text('最近搜索', style: Theme.of(context).textTheme.bodySmall),
-        const Spacer(),
-        TextButton(onPressed: onClear, child: const Text('清除')),
-      ],
+    child: SizedBox(
+      // As tall as the row with the button, so the captions line up.
+      height: 36,
+      child: Row(
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          const Spacer(),
+          if (onClear case final clear?)
+            TextButton(onPressed: clear, child: const Text('清除')),
+        ],
+      ),
     ),
   );
 }

@@ -14,7 +14,6 @@ Future<T?> showContextMenu<T>(
   required List<PopupMenuEntry<T>> items,
   Color? color,
   ShapeBorder? shape,
-  EdgeInsetsGeometry? menuPadding,
 }) {
   final navigator = Navigator.of(context);
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
@@ -33,10 +32,7 @@ Future<T?> showContextMenu<T>(
             shape ??
             popupTheme.shape ??
             const RoundedRectangleBorder(borderRadius: panelBorderRadius),
-        padding:
-            menuPadding ??
-            popupTheme.menuPadding ??
-            const EdgeInsets.symmetric(vertical: Gap.xs),
+        padding: popupTheme.menuPadding ?? const EdgeInsets.all(Gap.xs),
       ),
     ),
   );
@@ -88,6 +84,18 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   Duration get reverseTransitionDuration =>
       Duration(milliseconds: reduced ? 100 : 120);
 
+  /// The panel's corner less its inset, so both share a centre.
+  BorderRadius get _itemCorner {
+    final inset = style.padding.resolve(TextDirection.ltr).left;
+    return switch (style.shape) {
+      RoundedRectangleBorder(:final BorderRadius borderRadius) => insetRadius(
+        borderRadius,
+        inset,
+      ),
+      _ => insetRadius(panelBorderRadius, inset),
+    };
+  }
+
   @override
   Widget buildPage(
     BuildContext context,
@@ -114,7 +122,18 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: items,
+              children: [
+                // Each its own Material, so an item's highlight takes the
+                // corner inset in the panel's, as menu items do elsewhere:
+                // ink paints on the nearest Material, clipped to its shape.
+                for (final item in items)
+                  Material(
+                    type: MaterialType.transparency,
+                    borderRadius: _itemCorner,
+                    clipBehavior: Clip.antiAlias,
+                    child: item,
+                  ),
+              ],
             ),
           ),
         ),

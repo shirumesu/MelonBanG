@@ -19,9 +19,11 @@ import '../core/tone.dart';
 /// the main episodes, behind an SP label; past 100 main episodes, fifty at
 /// a time with the specials on a page of their own. A click plays the
 /// episode's cache or opens its resources, a right-click offers more and a
-/// long press marks; still pressed, dragging selects the range from the
-/// pressed cell to the pointer. Releasing well outside the cells, the right
-/// button or Escape cancels the mark.
+/// long press marks, the cell filling while it is held; still pressed,
+/// dragging selects the range from the pressed cell to the pointer.
+/// Releasing well outside the cells, the right button or Escape cancels the
+/// mark. From the keyboard the arrows move between cells, Enter plays and
+/// the menu key or Shift+F10 offers the rest, marking included.
 class EpisodeGrid extends StatefulWidget {
   const EpisodeGrid({
     super.key,
@@ -56,12 +58,14 @@ class EpisodeGrid extends StatefulWidget {
   State<EpisodeGrid> createState() => _EpisodeGridState();
 }
 
-class _EpisodeGridState extends State<EpisodeGrid> {
+class _EpisodeGridState extends State<EpisodeGrid>
+    with SingleTickerProviderStateMixin {
   static const _gap = 8.0;
   static const _minWidth = 40.0;
   static const _height = 32.0;
   static const _rows = 4;
   static const _cancelMargin = 48.0;
+  static const _holdDuration = Duration(milliseconds: 600);
 
   /// Main episodes past which the grid pages, and how many a page holds:
   /// a year-round show's thousand episodes would fill screens.
@@ -78,6 +82,10 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   /// The cell under the pointer. Its outline is drawn over the cells, so
   /// moving between them rebuilds none.
   final hovered = ValueNotifier<int?>(null);
+
+  /// The cell held down, filling over [_holdDuration] until it marks.
+  final pressing = ValueNotifier<int?>(null);
+  late final _hold = AnimationController(vsync: this, duration: _holdDuration);
 
   /// Pending mark while a long press is held: the range between the pressed
   /// and the current episode, by id so it survives data refreshes.
@@ -116,7 +124,19 @@ class _EpisodeGridState extends State<EpisodeGrid> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
     hovered.dispose();
+    pressing.dispose();
+    _hold.dispose();
     super.dispose();
+  }
+
+  void _startHold(int index) {
+    pressing.value = index;
+    _hold.forward(from: 0);
+  }
+
+  void _endHold() {
+    pressing.value = null;
+    _hold.value = 0;
   }
 
   void _turn(int value) {
@@ -335,6 +355,7 @@ class _EpisodeGridState extends State<EpisodeGrid> {
                           ],
                         ),
                         _hoverOutline(context, layout),
+                        _holdFill(context, layout),
                       ],
                     ),
                   ),
@@ -382,11 +403,14 @@ class _EpisodeGridState extends State<EpisodeGrid> {
         ),
     LongPressGestureRecognizer:
         GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
-          () => LongPressGestureRecognizer(
-            duration: const Duration(milliseconds: 600),
-          ),
+          () => LongPressGestureRecognizer(duration: _holdDuration),
           (recognizer) => recognizer
+            ..onLongPressDown = (details) {
+              final index = layout.indexAt(details.localPosition);
+              if (index != null) _startHold(index);
+            }
             ..onLongPressStart = (details) {
+              _endHold();
               final index = layout.indexAt(details.localPosition);
               if (index != null) _start(layout.visible[index]!);
             }
@@ -396,7 +420,10 @@ class _EpisodeGridState extends State<EpisodeGrid> {
             ..onLongPressEnd = (_) {
               _end();
             }
-            ..onLongPressCancel = _cancel,
+            ..onLongPressCancel = () {
+              _endHold();
+              _cancel();
+            },
         ),
   };
 
@@ -418,6 +445,54 @@ class _EpisodeGridState extends State<EpisodeGrid> {
       aired: widget.aired(episode),
       cached: widget.cached(episode),
       onSelect: () => widget.onSelect(episode),
+      onMenu: (position) => unawaited(_menu(position, episode)),
+    );
+  }
+
+  /// The held cell filling toward its mark: after a quarter of the hold, so
+  /// a click shows nothing; under reduced motion it brightens in place.
+  Widget _holdFill(BuildContext context, _GridLayout layout) {
+    final scheme = Theme.of(context).colorScheme;
+    final reduced = motionReduced(context);
+    return ValueListenableBuilder<int?>(
+      valueListenable: pressing,
+      builder: (context, index, _) {
+        if (index == null || index >= layout.visible.length) {
+          return const SizedBox.shrink();
+        }
+        final unmarking =
+            widget.statusOf(layout.visible[index]!) == EpisodeStatus.watched;
+        final color = unmarking
+            ? scheme.surface.withValues(alpha: .6)
+            : scheme.primary.withValues(alpha: .3);
+        return Positioned(
+          left: index % layout.columns * (layout.width + _gap),
+          top: index ~/ layout.columns * (_height + _gap),
+          width: layout.width,
+          height: _height,
+          child: IgnorePointer(
+            child: ClipRRect(
+              borderRadius: badgeBorderRadius,
+              child: AnimatedBuilder(
+                animation: _hold,
+                builder: (context, _) {
+                  final t = const Interval(.25, 1).transform(_hold.value);
+                  if (reduced) {
+                    return ColoredBox(
+                      color: color.withValues(alpha: color.a * t),
+                    );
+                  }
+                  return FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: t,
+                    child: ColoredBox(color: color),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -599,7 +674,13 @@ class _EmptySlot extends StatelessWidget {
   );
 }
 
-class _EpisodeCell extends StatelessWidget {
+class _MenuIntent extends Intent {
+  const _MenuIntent();
+}
+
+/// A cell, also a keyboard stop: Enter and Space play it like a click, the
+/// menu key and Shift+F10 open its menu at the cell.
+class _EpisodeCell extends StatefulWidget {
   const _EpisodeCell({
     required this.episode,
     required this.width,
@@ -607,6 +688,7 @@ class _EpisodeCell extends StatelessWidget {
     required this.aired,
     required this.cached,
     required this.onSelect,
+    required this.onMenu,
   });
   final Episode episode;
   final double width;
@@ -617,8 +699,49 @@ class _EpisodeCell extends StatelessWidget {
   final bool cached;
   final VoidCallback onSelect;
 
+  /// Opens the cell's menu at a point of the window.
+  final ValueChanged<Offset> onMenu;
+
   @override
-  Widget build(BuildContext context) {
+  State<_EpisodeCell> createState() => _EpisodeCellState();
+}
+
+class _EpisodeCellState extends State<_EpisodeCell> {
+  bool _focused = false;
+
+  void _openMenu() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached) return;
+    widget.onMenu(box.localToGlobal(box.size.center(Offset.zero)));
+  }
+
+  @override
+  Widget build(BuildContext context) => FocusableActionDetector(
+    shortcuts: const {
+      SingleActivator(LogicalKeyboardKey.contextMenu): _MenuIntent(),
+      SingleActivator(LogicalKeyboardKey.f10, shift: true): _MenuIntent(),
+    },
+    actions: {
+      ActivateIntent: CallbackAction<ActivateIntent>(
+        onInvoke: (_) => widget.onSelect(),
+      ),
+      _MenuIntent: CallbackAction<_MenuIntent>(onInvoke: (_) => _openMenu()),
+    },
+    onShowFocusHighlight: (value) => setState(() => _focused = value),
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: badgeBorderRadius,
+        border: _focused
+            ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2)
+            : null,
+      ),
+      child: _face(context),
+    ),
+  );
+
+  Widget _face(BuildContext context) {
+    final _EpisodeCell(:episode, :width, :watched, :aired, :cached) = widget;
     final scheme = Theme.of(context).colorScheme;
     final (background, foreground, outline) = watched
         ? (
@@ -639,7 +762,7 @@ class _EpisodeCell extends StatelessWidget {
       label:
           '${episode.placedLabel} ${watched ? '已看' : (aired ? '未看' : '未更新')}'
           '${cached ? ' 已缓存' : ''}',
-      onTap: onSelect,
+      onTap: widget.onSelect,
       child: AnimatedContainer(
         duration: motionDuration(context, 120),
         width: width,
@@ -726,7 +849,10 @@ class _Legend extends StatelessWidget {
           )
         else
           const HelpHint(
-            message: '点击观看已缓存的一话，未缓存时选择资源\n长按标为已看，按住拖动可选多话\n右键查看更多操作',
+            message:
+                '点击观看已缓存的一话，未缓存时选择资源\n'
+                '长按标为已看，按住拖动可选多话\n'
+                '右键查看更多操作；用键盘时方向键选择，Enter 观看，菜单键打开更多操作',
           ),
         if (expandLabel case final label?)
           TextButton(

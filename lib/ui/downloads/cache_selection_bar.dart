@@ -112,11 +112,18 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              _bytes > 0
-                  ? '已选 $_count 项 · ${ByteUnitsScope.of(context).format(_bytes)}'
-                  : '已选 $_count 项',
+              '已选 $_count 项',
               style: const TextStyle(fontSize: FontSize.body),
             ),
+            if (_bytes > 0) ...[
+              const SizedBox(width: Gap.sm),
+              Text(
+                ByteUnitsScope.of(context).format(_bytes),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
             const SizedBox(width: Gap.lg),
             Opacity(
               opacity: buttonsOpacity,

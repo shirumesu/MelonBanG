@@ -257,6 +257,28 @@ Color coverEdgeColor(BuildContext context) =>
     ? Colors.white.withValues(alpha: .08)
     : Colors.black.withValues(alpha: .07);
 
+/// The home page's spotlight: a dark ground under its blurred cover, then
+/// a shade over it, in either theme.
+const spotlightGround = Color(0xff1d2a30);
+const spotlightShade = LinearGradient(
+  colors: [Color(0xb3101a1e), Color(0x80101a1e)],
+);
+
+final _lightContainerInks = <int, Color>{};
+
+/// Text on [accent]'s container in the light theme, for something that
+/// stays light in either theme, such as a white button on the spotlight.
+Color lightContainerInk(Color accent) {
+  final argb = accent.toARGB32();
+  if (_lightContainerInks[argb] case final cached?) return cached;
+  // A cover's colour fading in passes through a new accent every frame.
+  if (_lightContainerInks.length >= 64) _lightContainerInks.clear();
+  return _lightContainerInks[argb] = _primaryRoles(
+    false,
+    accent,
+  ).onPrimaryContainer;
+}
+
 /// A block sunk into a panel, such as the hero of 继续观看 or a resource
 /// group's episodes: below the panel in both themes.
 Color insetSurface(BuildContext context) =>

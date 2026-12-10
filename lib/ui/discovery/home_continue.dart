@@ -859,7 +859,7 @@ class _SubscribedMark extends StatelessWidget {
 }
 
 /// A subject in the queue beside [_Hero]; a play button shows under the
-/// pointer.
+/// pointer, and while the keyboard is on the row or the button.
 class _QueueRow extends StatefulWidget {
   const _QueueRow({
     required this.watch,
@@ -879,11 +879,19 @@ class _QueueRow extends StatefulWidget {
 }
 
 class _QueueRowState extends State<_QueueRow> {
-  final _hovered = ValueNotifier<bool>(false);
+  final _revealed = ValueNotifier<bool>(false);
+  bool _hovered = false;
+  bool _focused = false;
+
+  void _reveal({bool? hovered, bool? focused}) {
+    _hovered = hovered ?? _hovered;
+    _focused = focused ?? _focused;
+    _revealed.value = _hovered || _focused;
+  }
 
   @override
   void dispose() {
-    _hovered.dispose();
+    _revealed.dispose();
     super.dispose();
   }
 
@@ -894,60 +902,68 @@ class _QueueRowState extends State<_QueueRow> {
     final next = watch.next;
     final detail = watch.detail;
     final surface = Theme.of(context).colorScheme.surface;
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        borderRadius: controlBorderRadius,
-        onTap: () => widget.onOpen(item),
-        onHover: (value) => _hovered.value = value,
-        child: SizedBox(
-          height: 64,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
-            child: Row(
-              children: [
-                CoverFrame(
-                  radius: badgeBorderRadius,
-                  child: SizedBox(
-                    width: 40,
-                    height: 56,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        SubjectCover(
-                          url: item.coverUrl,
-                          title: item.title,
-                          id: item.id,
+    // Focus anywhere in the row, the row's own or its button's, counts.
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (value) => _reveal(focused: value),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: controlBorderRadius,
+          onTap: () => widget.onOpen(item),
+          onHover: (value) => _reveal(hovered: value),
+          child: SizedBox(
+            height: 64,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+              child: Row(
+                children: [
+                  CoverFrame(
+                    radius: badgeBorderRadius,
+                    child: SizedBox(
+                      width: 40,
+                      height: 56,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          SubjectCover(
+                            url: item.coverUrl,
+                            title: item.title,
+                            id: item.id,
+                          ),
+                          if (!watch.ready)
+                            ColoredBox(color: surface.withValues(alpha: .28)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: Gap.md),
+                  Expanded(
+                    child: _QueueRowText(watch, status: _status(context)),
+                  ),
+                  if (detail != null && next != null && watch.ready)
+                    ValueListenableBuilder<bool>(
+                      valueListenable: _revealed,
+                      builder: (_, revealed, child) => IgnorePointer(
+                        ignoring: !revealed,
+                        child: AnimatedOpacity(
+                          opacity: revealed ? 1 : 0,
+                          duration: motionDuration(context, 120),
+                          child: child,
                         ),
-                        if (!watch.ready)
-                          ColoredBox(color: surface.withValues(alpha: .28)),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: Gap.md),
-                Expanded(child: _QueueRowText(watch, status: _status(context))),
-                if (detail != null && next != null && watch.ready)
-                  ValueListenableBuilder<bool>(
-                    valueListenable: _hovered,
-                    builder: (_, hovered, child) => IgnorePointer(
-                      ignoring: !hovered,
-                      child: AnimatedOpacity(
-                        opacity: hovered ? 1 : 0,
-                        duration: motionDuration(context, 120),
-                        child: child,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: Gap.sm),
+                        child: IconButton.filledTonal(
+                          tooltip: '播放${next.label}',
+                          onPressed: () => widget.onPlay(detail, next),
+                          icon: const Icon(Icons.play_arrow_rounded),
+                        ),
                       ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: Gap.sm),
-                      child: IconButton.filledTonal(
-                        tooltip: '播放${next.label}',
-                        onPressed: () => widget.onPlay(detail, next),
-                        icon: const Icon(Icons.play_arrow_rounded),
-                      ),
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

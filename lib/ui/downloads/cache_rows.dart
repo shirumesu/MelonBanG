@@ -67,6 +67,7 @@ class CacheTaskRow extends StatelessWidget {
     required this.onToggle,
     required this.onPlay,
     required this.onRemove,
+    required this.onOpenNetworkSettings,
   });
   final DownloadTask task;
   final String label;
@@ -76,6 +77,9 @@ class CacheTaskRow extends StatelessWidget {
   final ValueChanged<DownloadTask> onToggle;
   final void Function(String id, String? fileId) onPlay;
   final VoidCallback onRemove;
+
+  /// Settings › 网络, offered when a BT download finds no peer.
+  final VoidCallback onOpenNetworkSettings;
 
   /// The file's name where it differs from the release title shown.
   String get _fileName {
@@ -153,7 +157,12 @@ class CacheTaskRow extends StatelessWidget {
       if (task.errorMessage ?? task.persistenceError case final issue?)
         InlineIssue(issue),
       if (stalledHint(task) case final hint?)
-        InlineIssue(hint, tone: NoticeTone.warning),
+        InlineIssue(
+          hint,
+          tone: NoticeTone.warning,
+          onRetry: onOpenNetworkSettings,
+          actionLabel: '网络设置',
+        ),
     ];
     return _RowGround(
       selected: selected,

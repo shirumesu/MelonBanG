@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/notices.dart';
@@ -480,8 +484,8 @@ class MelonFilterOption<T> {
   final Color? detailColor;
   final bool enabled;
 
-  /// Finer choices opening below this one in a grid, such as a year's
-  /// quarters.
+  /// Finer choices shown in a row under the grid once this one is picked,
+  /// such as a year's quarters.
   final List<MelonFilterOption<T>> more;
 }
 
@@ -511,6 +515,7 @@ class MelonFilterMenu<T> extends StatefulWidget {
     this.multiple = true,
     this.columns = 1,
     this.panel,
+    this.finerHint,
   });
 
   final String label;
@@ -540,6 +545,10 @@ class MelonFilterMenu<T> extends StatefulWidget {
   /// Menu content in place of [sections], such as options the user orders.
   final Widget? panel;
 
+  /// Under a grid with finer choices until an option holding some is
+  /// picked, saying how to reach them.
+  final String? finerHint;
+
   @override
   State<MelonFilterMenu<T>> createState() => _MelonFilterMenuState<T>();
 }
@@ -548,9 +557,37 @@ class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
   final _menu = MenuController();
   bool _open = false;
 
+  /// The option whose finer choices show under the grid: the one last
+  /// picked while the menu is open, else the one holding the selection.
+  T? _finerOf;
+
   void _pick(T value) {
     widget.onToggle(value, !widget.selected.contains(value));
     if (!widget.multiple) _menu.close();
+  }
+
+  /// Picks an option with finer choices and keeps the menu open on them.
+  void _pickHolder(T value) {
+    setState(() => _finerOf = value);
+    widget.onToggle(value, !widget.selected.contains(value));
+  }
+
+  MelonFilterOption<T>? _finerHolder() {
+    final holders = [
+      for (final section in widget.sections)
+        for (final option in section.options)
+          if (option.more.isNotEmpty) option,
+    ];
+    return holders.where((option) => option.value == _finerOf).firstOrNull ??
+        holders
+            .where(
+              (option) =>
+                  widget.selected.contains(option.value) ||
+                  option.more.any(
+                    (finer) => widget.selected.contains(finer.value),
+                  ),
+            )
+            .firstOrNull;
   }
 
   List<Widget> _buildMenuChildren({
@@ -591,7 +628,9 @@ class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
                                 option: option,
                                 selected: widget.selected,
                                 width: width,
-                                onPick: _pick,
+                                onPick: option.more.isEmpty
+                                    ? _pick
+                                    : _pickHolder,
                               ),
                             )
                           : item(option),
@@ -599,6 +638,10 @@ class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
                 ],
               ),
         ],
+      if (_finer(cells) case final finer?) ...[
+        const Divider(height: 9, indent: Gap.sm, endIndent: Gap.sm),
+        finer,
+      ],
       if (widget.actions.isNotEmpty) ...[
         const Divider(height: 9, indent: Gap.sm, endIndent: Gap.sm),
         _FilterMenuActions(widget.actions),
@@ -606,11 +649,28 @@ class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
     ];
   }
 
+  /// Under the grid: the finer choices of the option holding them, or how
+  /// to reach them.
+  Widget? _finer(bool cells) {
+    if (!cells) return null;
+    if (_finerHolder() case final holder?) {
+      return _FinerRow<T>(
+        holder: holder,
+        selected: widget.selected,
+        onPick: _pick,
+      );
+    }
+    return switch (widget.finerHint) {
+      final hint? => _FilterSectionTitle(hint),
+      null => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final on = widget.active ?? widget.selected.isNotEmpty;
-    // Options with finer choices sit in a grid of centred cells; the finer
-    // choices open below the hovered one.
+    // Options with finer choices sit in a grid of centred cells, the finer
+    // choices in a row under it.
     final cells = widget.sections.any(
       (section) => section.options.any((option) => option.more.isNotEmpty),
     );
@@ -622,7 +682,12 @@ class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
       controller: _menu,
       crossAxisUnconstrained: false,
       onOpen: () {
-        if (!_open) setState(() => _open = true);
+        if (!_open) {
+          setState(() {
+            _open = true;
+            _finerOf = null;
+          });
+        }
       },
       onClose: () {
         if (_open) setState(() => _open = false);
@@ -797,8 +862,10 @@ class _FilterOptionLabel extends StatelessWidget {
   }
 }
 
-/// A centred cell of a [MelonFilterMenu]'s grid; one with finer choices
-/// opens them below it on hover.
+/// A centred cell of a [MelonFilterMenu]'s grid. One with finer choices
+/// keeps the menu open when picked and shows them in a row under the grid,
+/// rather than in a submenu that would cover the cells below; its label
+/// takes the accent while one of them is picked.
 class _FilterMenuCell<T> extends StatelessWidget {
   const _FilterMenuCell({
     required this.option,
@@ -813,71 +880,62 @@ class _FilterMenuCell<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    // Grid cells sit Gap.xs + 2 inside the panel, the finer choices Gap.xs
-    // inside theirs; each corner follows the panel's.
-    final cellRadius = insetRadius(panelBorderRadius, Gap.xs + 2);
-    final finerRadius = insetRadius(panelBorderRadius, Gap.xs);
     final on = selected.contains(option.value);
     final picked = option.more.any((finer) => selected.contains(finer.value));
-    if (option.more.isEmpty) {
-      return MenuItemButton(
-        style: _pillStyle(scheme, on, cellRadius),
-        onPressed: () => onPick(option.value),
-        child: _CentredLabel(option.label, width: width - 4, bold: on),
-      );
-    }
-    // The submenu keeps a gap for its arrow; the same gap on the left
-    // keeps the label centred.
-    final gap = math.max(
-      4.0,
-      12 + Theme.of(context).visualDensity.horizontal * 2,
-    );
-    return SubmenuButton(
-      style: _pillStyle(scheme, on, cellRadius, picked: picked, left: gap),
-      submenuIcon: const WidgetStatePropertyAll(SizedBox.shrink()),
-      alignmentOffset: const Offset(0, 3),
-      menuStyle: const MenuStyle(
-        alignment: AlignmentDirectional.bottomStart,
-        padding: WidgetStatePropertyAll(EdgeInsets.all(Gap.xs)),
+    return MenuItemButton(
+      closeOnActivate: option.more.isEmpty,
+      // Grid cells sit Gap.xs + 2 inside the panel.
+      style: _pillStyle(
+        Theme.of(context).colorScheme,
+        on,
+        insetRadius(panelBorderRadius, Gap.xs + 2),
+        picked: picked,
       ),
-      menuChildren: [
-        _SubmenuEntrance(
-          child: Row(
-            children: [
-              for (final finer in option.more)
-                SizedBox(
-                  width: 34,
-                  child: MenuItemButton(
-                    style: _pillStyle(
-                      scheme,
-                      selected.contains(finer.value),
-                      finerRadius,
-                    ),
-                    onPressed: () => onPick(finer.value),
-                    child: _CentredLabel(
-                      finer.label,
-                      width: 34,
-                      bold: selected.contains(finer.value),
-                    ),
-                  ),
+      onPressed: () => onPick(option.value),
+      child: _CentredLabel(option.label, width: width - 4),
+    );
+  }
+}
+
+/// The finer choices of [holder] under a [MelonFilterMenu]'s grid, such as
+/// a year's quarters, after its label.
+class _FinerRow<T> extends StatelessWidget {
+  const _FinerRow({
+    required this.holder,
+    required this.selected,
+    required this.onPick,
+  });
+  final MelonFilterOption<T> holder;
+  final Set<T> selected;
+  final ValueChanged<T> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.md, 0, 2, 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              holder.label,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          for (final finer in holder.more)
+            Padding(
+              padding: const EdgeInsets.all(2),
+              child: MenuItemButton(
+                style: _pillStyle(
+                  scheme,
+                  selected.contains(finer.value),
+                  insetRadius(panelBorderRadius, Gap.xs + 2),
                 ),
-            ],
-          ),
-        ),
-      ],
-      // Hovering opens the finer choices; a click picks the option itself.
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onPick(option.value),
-        child: SizedBox(
-          height: 36,
-          child: _CentredLabel(
-            option.label,
-            width: width - 4 - gap * 2,
-            bold: on || picked,
-          ),
-        ),
+                onPressed: () => onPick(finer.value),
+                child: _CentredLabel(finer.label, width: 56),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -888,9 +946,8 @@ ButtonStyle _pillStyle(
   bool on,
   BorderRadius radius, {
   bool picked = false,
-  double left = 0,
 }) => ButtonStyle(
-  padding: WidgetStatePropertyAll(EdgeInsets.only(left: left)),
+  padding: const WidgetStatePropertyAll(EdgeInsets.zero),
   minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
   backgroundColor: on ? WidgetStatePropertyAll(scheme.primaryContainer) : null,
   foregroundColor: on || picked
@@ -899,21 +956,17 @@ ButtonStyle _pillStyle(
   shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
 );
 
+/// A choice's label, the same weight selected or not, so the text never
+/// shifts as it is picked.
 class _CentredLabel extends StatelessWidget {
-  const _CentredLabel(this.label, {required this.width, required this.bold});
+  const _CentredLabel(this.label, {required this.width});
   final String label;
   final double width;
-  final bool bold;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     width: width,
-    child: Center(
-      child: Text(
-        label,
-        style: TextStyle(fontWeight: bold ? FontWeight.w700 : null),
-      ),
-    ),
+    child: Center(child: Text(label)),
   );
 }
 
@@ -1039,8 +1092,10 @@ Color menuSurface(BuildContext context) =>
 
 /// A [MenuAnchor] whose panel settles in from just above as it fades in,
 /// instead of appearing at once. It draws the panel itself: MenuAnchor's own
-/// can only open with Material's 500 ms unfolding. Closing is immediate.
-class MelonMenuAnchor extends StatelessWidget {
+/// can only open with Material's 500 ms unfolding. MenuAnchor removes a
+/// closed panel at once, so a picture of it fades out in its place, as a
+/// context menu does.
+class MelonMenuAnchor extends StatefulWidget {
   const MelonMenuAnchor({
     super.key,
     required this.menuChildren,
@@ -1075,38 +1130,80 @@ class MelonMenuAnchor extends StatelessWidget {
   static const _margin = EdgeInsets.fromLTRB(8, 2, 8, 10);
 
   @override
-  Widget build(BuildContext context) => MenuAnchor(
-    controller: controller,
-    crossAxisUnconstrained: crossAxisUnconstrained,
-    clipBehavior: Clip.none,
-    alignmentOffset: alignmentOffset - Offset(_margin.left, _margin.top),
-    onOpen: onOpen,
-    onClose: onClose,
-    style: MenuStyle(
-      backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
-      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
-      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-      elevation: const WidgetStatePropertyAll(0),
-      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-      maximumSize: WidgetStatePropertyAll(
-        Size(
-          maxWidth == null ? double.infinity : maxWidth! + _margin.horizontal,
-          double.infinity,
+  State<MelonMenuAnchor> createState() => _MelonMenuAnchorState();
+}
+
+class _MelonMenuAnchorState extends State<MelonMenuAnchor> {
+  final _panel = GlobalKey<_MenuPanelState>();
+
+  /// Lays a picture of the panel just closed over where it was and fades it
+  /// out. MenuAnchor calls onClose before the panel leaves the screen.
+  void _fadeOut() {
+    final panel = _panel.currentState;
+    final shot = panel?.snapshot();
+    if (panel == null || shot == null) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final origin = (overlay.context.findRenderObject()! as RenderBox)
+        .globalToLocal(shot.rect.topLeft);
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _MenuGhost(
+        image: shot.image,
+        rect: origin & shot.rect.size,
+        direction: panel._direction,
+        alignment: panel._alignment,
+        onDone: () {
+          entry
+            ..remove()
+            ..dispose();
+          shot.image.dispose();
+        },
+      ),
+    );
+    overlay.insert(entry);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const margin = MelonMenuAnchor._margin;
+    final maxWidth = widget.maxWidth;
+    return MenuAnchor(
+      controller: widget.controller,
+      crossAxisUnconstrained: widget.crossAxisUnconstrained,
+      clipBehavior: Clip.none,
+      alignmentOffset: widget.alignmentOffset - Offset(margin.left, margin.top),
+      onOpen: widget.onOpen,
+      onClose: () {
+        _fadeOut();
+        widget.onClose?.call();
+      },
+      style: MenuStyle(
+        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+        shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        elevation: const WidgetStatePropertyAll(0),
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        maximumSize: WidgetStatePropertyAll(
+          Size(
+            maxWidth == null ? double.infinity : maxWidth + margin.horizontal,
+            double.infinity,
+          ),
         ),
       ),
-    ),
-    menuChildren: [
-      _MenuPanel(
-        margin: _margin,
-        maxHeight: maxHeight,
-        footer: footer,
-        // Read when the menu opens: by then the anchor may have scrolled.
-        anchor: () => context.mounted ? _anchorOf(context) : null,
-        children: menuChildren,
-      ),
-    ],
-    builder: builder,
-  );
+      menuChildren: [
+        _MenuPanel(
+          key: _panel,
+          margin: margin,
+          maxHeight: widget.maxHeight,
+          footer: widget.footer,
+          // Read when the menu opens: by then the anchor may have scrolled.
+          anchor: () => mounted ? _anchorOf(context) : null,
+          children: widget.menuChildren,
+        ),
+      ],
+      builder: widget.builder,
+    );
+  }
 
   static Rect? _anchorOf(BuildContext context) {
     final box = context.findRenderObject();
@@ -1115,8 +1212,69 @@ class MelonMenuAnchor extends StatelessWidget {
   }
 }
 
+/// The picture of a closed [MelonMenuAnchor] panel, leaving as a context
+/// menu does: 120 ms back toward its anchor, 100 ms fading under reduced
+/// motion. It takes no pointer.
+class _MenuGhost extends StatefulWidget {
+  const _MenuGhost({
+    required this.image,
+    required this.rect,
+    required this.direction,
+    required this.alignment,
+    required this.onDone,
+  });
+  final ui.Image image;
+  final Rect rect;
+  final MotionDirection direction;
+  final Alignment alignment;
+  final VoidCallback onDone;
+
+  @override
+  State<_MenuGhost> createState() => _MenuGhostState();
+}
+
+class _MenuGhostState extends State<_MenuGhost>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, value: 1);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller.isAnimating || _controller.isDismissed) return;
+    _controller.reverseDuration = Duration(
+      milliseconds: motionReduced(context) ? 100 : 120,
+    );
+    unawaited(_controller.reverse().whenComplete(widget.onDone));
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Positioned.fromRect(
+    rect: widget.rect,
+    child: IgnorePointer(
+      child: DirectionalEntrance(
+        animation: _controller,
+        direction: widget.direction,
+        alignment: widget.alignment,
+        child: RawImage(
+          image: widget.image,
+          width: widget.rect.width,
+          height: widget.rect.height,
+          fit: BoxFit.fill,
+        ),
+      ),
+    ),
+  );
+}
+
 class _MenuPanel extends StatefulWidget {
   const _MenuPanel({
+    super.key,
     required this.margin,
     required this.maxHeight,
     required this.footer,
@@ -1137,6 +1295,36 @@ class _MenuPanelState extends State<_MenuPanel> {
   bool _resolved = false;
   MotionDirection _direction = MotionDirection.down;
   Alignment _alignment = Alignment.topLeft;
+  final GlobalKey _boundary = GlobalKey();
+
+  /// Set once a frame has painted the panel, which a picture needs.
+  bool _painted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _painted = true);
+  }
+
+  /// The panel as last painted and where it sits in the window; null when
+  /// it is not on screen yet. A debug build skips a panel waiting to
+  /// repaint, which it may not picture.
+  ({ui.Image image, Rect rect})? snapshot() {
+    final box = _boundary.currentContext?.findRenderObject();
+    if (!_painted ||
+        box is! RenderRepaintBoundary ||
+        !box.attached ||
+        !box.hasSize) {
+      return null;
+    }
+    if (kDebugMode && box.debugNeedsPaint) return null;
+    return (
+      image: box.toImageSync(
+        pixelRatio: MediaQuery.devicePixelRatioOf(context),
+      ),
+      rect: box.localToGlobal(Offset.zero) & box.size,
+    );
+  }
 
   /// Which way the panel grows, settled once as it opens: up when the
   /// anchor sits low, from the right when it sits at the right edge.
@@ -1185,71 +1373,54 @@ class _MenuPanelState extends State<_MenuPanel> {
               MediaQuery.sizeOf(context).height - widget.margin.vertical - 32,
             ),
           );
-    return Padding(
-      padding: widget.margin,
-      child: MotionToggle(
-        shown: true,
-        appear: true,
-        enter: 230,
-        exit: 230,
-        builder: (context, animation, child) => DirectionalEntrance(
-          animation: animation,
-          direction: _direction,
-          alignment: _alignment,
-          child: child!,
-        ),
-        child: Material(
-          color: style.backgroundColor!.resolve(none),
-          shadowColor: style.shadowColor!.resolve(none),
-          surfaceTintColor: Colors.transparent,
-          elevation: style.elevation!.resolve(none)!,
-          shape: style.shape!.resolve(none),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: footer == null
-                ? list
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Its own Material keeps the hover of a row
-                      // scrolled half under the footer from showing
-                      // through it: ink paints on the nearest Material.
-                      Flexible(
-                        child: Material(
-                          type: MaterialType.transparency,
-                          clipBehavior: Clip.hardEdge,
-                          child: list,
+    // Pictured as it closes, shadow included.
+    return RepaintBoundary(
+      key: _boundary,
+      child: Padding(
+        padding: widget.margin,
+        child: MotionToggle(
+          shown: true,
+          appear: true,
+          enter: 230,
+          exit: 230,
+          builder: (context, animation, child) => DirectionalEntrance(
+            animation: animation,
+            direction: _direction,
+            alignment: _alignment,
+            child: child!,
+          ),
+          child: Material(
+            color: style.backgroundColor!.resolve(none),
+            shadowColor: style.shadowColor!.resolve(none),
+            surfaceTintColor: Colors.transparent,
+            elevation: style.elevation!.resolve(none)!,
+            shape: style.shape!.resolve(none),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight),
+              child: footer == null
+                  ? list
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Its own Material keeps the hover of a row
+                        // scrolled half under the footer from showing
+                        // through it: ink paints on the nearest Material.
+                        Flexible(
+                          child: Material(
+                            type: MaterialType.transparency,
+                            clipBehavior: Clip.hardEdge,
+                            child: list,
+                          ),
                         ),
-                      ),
-                      footer,
-                    ],
-                  ),
+                        footer,
+                      ],
+                    ),
+            ),
           ),
         ),
       ),
     );
   }
-}
-
-class _SubmenuEntrance extends StatelessWidget {
-  const _SubmenuEntrance({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => MotionToggle(
-    shown: true,
-    appear: true,
-    enter: 230,
-    exit: 230,
-    child: child,
-    builder: (context, animation, child) => DirectionalEntrance(
-      animation: animation,
-      direction: MotionDirection.down,
-      alignment: Alignment.topLeft,
-      spec: DirectionalSpec.submenu,
-      child: child!,
-    ),
-  );
 }

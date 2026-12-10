@@ -122,6 +122,26 @@ SettingsGroup _displayGroup(Appearance appearance, ContinuePreference range) =>
           ),
         ),
       ),
+      SettingsItem(
+        '减弱动效 动画 动态效果 过渡 弹跳 缩放 晕眩',
+        watch(appearance, (context) {
+          final system = appearance.systemReducesMotion(
+            WidgetsBinding
+                .instance
+                .platformDispatcher
+                .accessibilityFeatures
+                .disableAnimations,
+          );
+          return SettingSwitch(
+            title: '减弱动效',
+            subtitle: system ? '系统已关闭动画效果，应用随之减弱' : '页面、菜单和弹窗只淡入淡出，不再滑动、弹跳和缩放',
+            value: system || appearance.reduceMotion,
+            onChanged: system
+                ? null
+                : (value) => unawaited(appearance.setReduceMotion(value)),
+          );
+        }),
+      ),
     ], title: '显示');
 
 class _AccentPicker extends StatelessWidget {
@@ -159,15 +179,17 @@ class _AccentPicker extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: color,
+                  // The system's colour, unknown here: a wheel of the
+                  // brand's colours and the presets'.
                   gradient: color == null
-                      ? const SweepGradient(
+                      ? SweepGradient(
                           colors: [
-                            Color(0xffff6b81),
-                            Color(0xffffb83d),
-                            Color(0xff22b388),
-                            Color(0xff3b82e6),
-                            Color(0xff8b6cf0),
-                            Color(0xffff6b81),
+                            coral,
+                            gold,
+                            mint,
+                            for (final preset in accentPresets.skip(1).take(2))
+                              preset.color,
+                            coral,
                           ],
                         )
                       : null,

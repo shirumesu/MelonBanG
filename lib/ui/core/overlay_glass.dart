@@ -27,6 +27,10 @@ const overlayOutline = Color(0x4dffffff);
 /// The dark wash under text laid straight on the picture.
 const overlayScrim = Color(0x99000000);
 
+/// [overlayScrim] at its deepest, where a gradient of it ends under text,
+/// as at the foot of the controls or of a poster.
+const overlayScrimDeep = Color(0xcc000000);
+
 /// Text buttons on [OverlayGlass]: white and filled when [primary], quiet
 /// otherwise.
 ButtonStyle overlayTextButtonStyle({bool primary = false}) =>
@@ -52,7 +56,8 @@ const _glassTint = Color(0x9e121315);
 /// lit at the top and faint below the middle. [visibility] fades it in; an
 /// [Opacity] around a backdrop blur would blur nothing on some renderers, so
 /// the fade happens inside. Glass under one [BackdropGroup] shares a single
-/// read of the picture.
+/// read of the picture. Under the system's high contrast it is a solid dark
+/// panel with a plain white edge, which no picture behind can wash out.
 class OverlayGlass extends StatelessWidget {
   const OverlayGlass({
     super.key,
@@ -65,7 +70,27 @@ class OverlayGlass extends StatelessWidget {
   final double visibility;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
+  Widget build(BuildContext context) {
+    if (MediaQuery.highContrastOf(context)) {
+      return Opacity(
+        opacity: visibility,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black,
+            borderRadius: borderRadius,
+            border: Border.all(color: Colors.white),
+          ),
+          child: ClipRRect(
+            borderRadius: borderRadius,
+            child: Material(type: MaterialType.transparency, child: child),
+          ),
+        ),
+      );
+    }
+    return _glass();
+  }
+
+  Widget _glass() => ClipRRect(
     borderRadius: borderRadius,
     child: BackdropFilter.grouped(
       filter: ImageFilter.blur(
