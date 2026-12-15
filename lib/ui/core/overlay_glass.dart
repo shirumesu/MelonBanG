@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import 'slider_knob.dart';
 import 'theme.dart';
 
 /// Popovers and menus that float over the video: dark and neutral in either
@@ -100,7 +101,7 @@ class OverlayGlass extends StatelessWidget {
       child: Opacity(
         opacity: visibility,
         child: CustomPaint(
-          foregroundPainter: _GlassEdge(borderRadius),
+          foregroundPainter: GlassEdge(borderRadius),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: _glassTint,
@@ -115,9 +116,10 @@ class OverlayGlass extends StatelessWidget {
 }
 
 /// The glass's hairline: white at the top, fading to a trace by a little
-/// below the middle.
-class _GlassEdge extends CustomPainter {
-  const _GlassEdge(this.radius);
+/// below the middle. Also the edge of other dark things over the video, such
+/// as the seek preview, so all of them catch the light alike.
+class GlassEdge extends CustomPainter {
+  const GlassEdge(this.radius);
   final BorderRadius radius;
 
   static final _paint = Paint()
@@ -141,7 +143,7 @@ class _GlassEdge extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GlassEdge old) => old.radius != radius;
+  bool shouldRepaint(GlassEdge old) => old.radius != radius;
 }
 
 /// The theme of menus and panels over the video.
@@ -161,13 +163,24 @@ ThemeData _overlayTheme() {
   );
   return base.copyWith(
     colorScheme: scheme,
+    extensions: [
+      ...base.extensions.values.where((e) => e is! MelonSurfaces),
+      MelonSurfaces(
+        inset: overlayFill,
+        raised: Colors.white,
+        onRaised: overlayInk,
+        floating: overlaySurface,
+        edge: Colors.white.withValues(alpha: .1),
+        edgeLight: Colors.white.withValues(alpha: .2),
+      ),
+    ],
     sliderTheme: base.sliderTheme.copyWith(
       trackHeight: 3,
       activeTrackColor: Colors.white,
       inactiveTrackColor: Colors.white24,
       thumbColor: Colors.white,
       overlayColor: Colors.white12,
-      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+      thumbShape: const SliderKnob(radius: 6),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
       showValueIndicator: ShowValueIndicator.never,
     ),

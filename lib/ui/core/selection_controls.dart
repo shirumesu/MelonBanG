@@ -8,7 +8,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/notices.dart';
+import 'floating_surface.dart';
 import 'motion.dart';
+import 'press.dart';
 import 'theme.dart';
 import 'tone.dart';
 
@@ -20,6 +22,7 @@ class MelonSegmentedControl<T> extends StatefulWidget {
     required this.onChanged,
     this.allowDrag = false,
     this.semanticLabel,
+    this.dense = false,
   });
 
   final Map<T, String> options;
@@ -27,6 +30,14 @@ class MelonSegmentedControl<T> extends StatefulWidget {
   final ValueChanged<T>? onChanged;
   final bool allowDrag;
   final String? semanticLabel;
+
+  /// 28 high instead of 44, for a popover over the video.
+  final bool dense;
+
+  double get _height => dense ? 28 : 44;
+
+  /// The gap round the thumb inside the track.
+  double get _inset => dense ? 2 : 3;
 
   @override
   State<MelonSegmentedControl<T>> createState() =>
@@ -61,19 +72,20 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
   }
 
   void _drag(Offset point, double width, bool rtl) {
-    final segmentWidth = (width - 6) / widget.options.length;
-    final physical = ((point.dx - 3) / segmentWidth - .5).clamp(
+    final inset = widget._inset;
+    final segmentWidth = (width - 2 * inset) / widget.options.length;
+    final physical = ((point.dx - inset) / segmentWidth - .5).clamp(
       0.0,
       widget.options.length - 1.0,
     );
-    final target = ((point.dx - 3) / segmentWidth).floor().clamp(
+    final target = ((point.dx - inset) / segmentWidth).floor().clamp(
       0,
       widget.options.length - 1,
     );
     setState(() {
       _dragInside =
           point.dy >= -12 &&
-          point.dy <= 56 &&
+          point.dy <= widget._height + 12 &&
           point.dx >= -12 &&
           point.dx <= width + 12;
       _dragPosition = physical;
@@ -121,7 +133,7 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
 
   Widget _segments(List<MapEntry<T, String>> entries, int selected, bool rtl) =>
       Padding(
-        padding: const EdgeInsets.all(3),
+        padding: EdgeInsets.all(widget._inset),
         child: Row(
           children: [
             for (var i = 0; i < entries.length; i++)
@@ -129,6 +141,7 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
                 child: _Segment(
                   label: entries[i].value,
                   selected: selected == i,
+                  radius: _thumbRadius,
                   focusNode: _focus.putIfAbsent(entries[i].key, FocusNode.new),
                   onKeyEvent: (_, event) => _moveFocus(entries, i, event, rtl),
                   onTap: widget.onChanged == null
@@ -144,10 +157,12 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
         ),
       );
 
+  BorderRadius get _thumbRadius =>
+      insetRadius(controlBorderRadius, widget._inset);
+
   @override
   Widget build(BuildContext context) {
     if (widget.options.isEmpty) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
     final entries = widget.options.entries.toList();
     final selected = entries.indexWhere((e) => e.key == widget.value);
     final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -158,10 +173,11 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
       explicitChildNodes: true,
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final inset = widget._inset;
           final width = constraints.hasBoundedWidth
               ? constraints.maxWidth
-              : entries.length * 84.0 + 6;
-          final segmentWidth = (width - 6) / entries.length;
+              : entries.length * 84.0 + 2 * inset;
+          final segmentWidth = (width - 2 * inset) / entries.length;
           final physical = selected < 0
               ? 0
               : rtl
@@ -178,12 +194,14 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
             onHorizontalDragCancel: draggable
                 ? () => _finishDrag(cancelled: true)
                 : null,
+            // The track is filled like the fields and filter buttons beside
+            // it; the thumb is lighter than the track in either theme.
             child: Material(
-              color: scheme.surfaceContainerLow,
+              color: Theme.of(context).colorScheme.surfaceContainerHigh,
               borderRadius: controlBorderRadius,
               child: SizedBox(
                 width: width,
-                height: 44,
+                height: widget._height,
                 child: Stack(
                   children: [
                     if (selected >= 0 || _dragPosition != null)
@@ -191,10 +209,12 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
                         key: const ValueKey('selection-indicator'),
                         dragging: _dragPosition != null,
                         left:
-                            3 +
+                            inset +
                             (_dragPosition ?? physical.toDouble()) *
                                 segmentWidth,
+                        inset: inset,
                         width: segmentWidth,
+                        radius: _thumbRadius,
                       ),
                     _segments(entries, selected, rtl),
                   ],
@@ -208,52 +228,69 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
   }
 }
 
-/// The raised block under the selected segment, following a drag at once.
+/// The thumb under the selected segment: raised off the track on a close
+/// shadow, lit along its top in the dark theme. It glides to a new segment
+/// on a spring, follows a drag at once and gives a little while dragged.
 class _SegmentIndicator extends StatelessWidget {
   const _SegmentIndicator({
     super.key,
     required this.dragging,
     required this.left,
+    required this.inset,
     required this.width,
+    required this.radius,
   });
   final bool dragging;
   final double left;
+  final double inset;
   final double width;
+  final BorderRadius radius;
 
   @override
-  Widget build(BuildContext context) => AnimatedPositioned(
-    duration: dragging ? Duration.zero : motionDuration(context, 200),
-    curve: MotionCurves.standard,
-    left: left,
-    top: 3,
-    bottom: 3,
-    width: width,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: insetRadius(controlBorderRadius, 3),
-        boxShadow: [
-          BoxShadow(
-            color: Theme.of(context).shadowColor,
-            blurRadius: 4,
-            offset: const Offset(0, 1),
+  Widget build(BuildContext context) {
+    final surfaces = surfacesOf(context);
+    return AnimatedPositioned(
+      duration: dragging ? Duration.zero : motionDuration(context, 300),
+      curve: MotionCurves.selection,
+      left: left,
+      top: inset,
+      bottom: inset,
+      width: width,
+      child: AnimatedScale(
+        scale: dragging ? .97 : 1,
+        duration: motionDuration(context, dragging ? 90 : 220),
+        curve: dragging ? MotionCurves.press : MotionCurves.standard,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: surfaces.raised,
+            borderRadius: radius,
+            boxShadow: controlShadows(context),
           ),
-        ],
+          child: CustomPaint(
+            foregroundPainter: EdgeLight(
+              color: surfaces.edgeLight,
+              radius: radius,
+              depth: 8,
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Segment extends StatelessWidget {
   const _Segment({
     required this.label,
     required this.selected,
+    required this.radius,
     required this.focusNode,
     required this.onKeyEvent,
     required this.onTap,
   });
   final String label;
   final bool selected;
+  final BorderRadius radius;
   final FocusNode focusNode;
   final FocusOnKeyEventCallback onKeyEvent;
 
@@ -273,17 +310,18 @@ class _Segment extends StatelessWidget {
         child: InkWell(
           focusNode: focusNode,
           onTap: onTap,
-          borderRadius: insetRadius(controlBorderRadius, 3),
+          borderRadius: radius,
           child: Center(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: AnimatedDefaultTextStyle(
                 duration: motionDuration(context, 140),
+                curve: MotionCurves.fade,
                 style: Theme.of(context).textTheme.labelMedium!.copyWith(
                   color: onTap == null
                       ? scheme.onSurfaceVariant.withValues(alpha: .5)
                       : selected
-                      ? scheme.primary
+                      ? surfacesOf(context).onRaised
                       : scheme.onSurfaceVariant,
                   fontWeight: FontWeight.w400,
                 ),
@@ -377,8 +415,9 @@ class MelonChoiceMenu<T> extends StatelessWidget {
 /// A choice as a small rounded button: [icon], [label], then [count]
 /// quieter, filled when [selected]. [tinted] fills it while unselected too
 /// and makes it [tintedHeight] tall, for chips on a menu or panel rather
-/// than in a toolbar.
-class MelonChip extends StatelessWidget {
+/// than in a toolbar. Its fill and label fade between states, and it gives
+/// a little under a press.
+class MelonChip extends StatefulWidget {
   const MelonChip({
     super.key,
     required this.label,
@@ -395,63 +434,107 @@ class MelonChip extends StatelessWidget {
   final IconData? icon;
   final bool selected;
   final bool tinted;
+
+  /// Null disables it, dimmed.
   final VoidCallback? onPressed;
 
   static const height = 32.0;
   static const tintedHeight = 28.0;
 
   @override
+  State<MelonChip> createState() => _MelonChipState();
+}
+
+class _MelonChipState extends State<MelonChip> {
+  final _states = WidgetStatesController();
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final ink = selected ? scheme.onPrimaryContainer : scheme.onSurface;
+    final MelonChip(:selected, :tinted, :count, :icon) = widget;
+    final enabled = widget.onPressed != null;
+    final ink = !enabled
+        ? scheme.onSurface.withValues(alpha: .38)
+        : selected
+        ? scheme.onPrimaryContainer
+        : scheme.onSurface;
+    final duration = motionDuration(context, 140);
     final chip = Semantics(
       button: true,
       selected: selected,
-      child: Material(
-        color: selected
-            ? scheme.primaryContainer
-            : tinted
-            ? scheme.surfaceContainer
-            : Colors.transparent,
-        borderRadius: controlBorderRadius,
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: controlBorderRadius,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: tinted ? tintedHeight : height,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: 16, color: ink),
-                    const SizedBox(width: 6),
-                  ],
-                  Text(
-                    label,
-                    style: TextStyle(fontSize: FontSize.body, color: ink),
-                  ),
-                  if (count != null) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      count!,
-                      style: TextStyle(
-                        fontSize: FontSize.small,
-                        color: selected ? ink : scheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
+      child: PressScale(
+        states: _states,
+        enabled: enabled,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: MotionCurves.fade,
+          decoration: BoxDecoration(
+            color: selected
+                ? scheme.primaryContainer
+                : tinted
+                ? scheme.surfaceContainer
+                : scheme.surfaceContainer.withValues(alpha: 0),
+            borderRadius: controlBorderRadius,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              statesController: _states,
+              onTap: widget.onPressed,
+              borderRadius: controlBorderRadius,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: tinted ? MelonChip.tintedHeight : MelonChip.height,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: AnimatedDefaultTextStyle(
+                    duration: duration,
+                    curve: MotionCurves.fade,
+                    style: appFont.copyWith(
+                      fontSize: FontSize.body,
+                      color: ink,
                     ),
-                  ],
-                ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (icon != null) ...[
+                          Icon(icon, size: 16, color: ink),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(widget.label),
+                        if (count != null) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            count,
+                            style: TextStyle(
+                              fontSize: FontSize.small,
+                              color: selected || !enabled
+                                  ? ink
+                                  : scheme.onSurfaceVariant,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+    final tooltip = widget.tooltip;
     return tooltip == null ? chip : Tooltip(message: tooltip, child: chip);
   }
 }
@@ -727,7 +810,7 @@ class _FilterSectionTitle extends StatelessWidget {
     child: Text(
       title,
       style: Theme.of(context).textTheme.bodySmall
-          ?.copyWith(fontSize: FontSize.caption),
+          ?.copyWith(fontSize: FontSize.small),
     ),
   );
 }
@@ -854,7 +937,7 @@ class _FilterOptionLabel extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(fontSize: FontSize.caption),
+                ?.copyWith(fontSize: FontSize.small),
           ),
         ],
       ),
@@ -1028,20 +1111,7 @@ class _FilterMenuButton extends StatelessWidget {
               child: content,
             )
           : TextButton(
-              style: TextButton.styleFrom(
-                backgroundColor: on
-                    ? scheme.primaryContainer
-                    : scheme.surfaceContainerHigh,
-                foregroundColor: on
-                    ? scheme.onPrimaryContainer
-                    : scheme.onSurface,
-                minimumSize: const Size(0, 36),
-                padding: const EdgeInsets.symmetric(horizontal: Gap.md),
-                textStyle: appFont.copyWith(
-                  fontSize: FontSize.body,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
+              style: filterButtonStyle(scheme, on: on),
               onPressed: toggle,
               child: content,
             ),
@@ -1049,7 +1119,23 @@ class _FilterMenuButton extends StatelessWidget {
   }
 }
 
-// The check box of a multi-select filter option; [mixed] marks one whose
+/// A button among a row of filters, such as [MelonFilterMenu]'s or a
+/// filter of its own: filled, in the primary container while [on].
+ButtonStyle filterButtonStyle(ColorScheme scheme, {required bool on}) =>
+    TextButton.styleFrom(
+      backgroundColor: on
+          ? scheme.primaryContainer
+          : scheme.surfaceContainerHigh,
+      foregroundColor: on ? scheme.onPrimaryContainer : scheme.onSurface,
+      minimumSize: const Size(0, 36),
+      padding: const EdgeInsets.symmetric(horizontal: Gap.md),
+      textStyle: appFont.copyWith(
+        fontSize: FontSize.body,
+        fontWeight: FontWeight.w400,
+      ),
+    );
+
+/// The check box of a multi-select filter option; [mixed] marks one whose
 /// choices are partly selected.
 class FilterCheck extends StatelessWidget {
   const FilterCheck(this.value, {super.key, this.mixed = false});
@@ -1075,7 +1161,7 @@ class FilterCheck extends StatelessWidget {
       child: AnimatedScale(
         scale: value ? 1 : 0,
         duration: motionDuration(context, 160),
-        curve: value ? Curves.easeOutBack : Curves.easeIn,
+        curve: value ? MotionCurves.gentleBounce : MotionCurves.exitForward,
         child: Icon(
           mixed && !this.value ? Icons.remove_rounded : Icons.check_rounded,
           size: 12,
@@ -1085,10 +1171,6 @@ class FilterCheck extends StatelessWidget {
     );
   }
 }
-
-/// The fill of popup menus.
-Color menuSurface(BuildContext context) =>
-    Theme.of(context).popupMenuTheme.color!;
 
 /// A [MenuAnchor] whose panel settles in from just above as it fades in,
 /// instead of appearing at once. It draws the panel itself: MenuAnchor's own
@@ -1127,7 +1209,7 @@ class MelonMenuAnchor extends StatefulWidget {
 
   /// Room around the panel for its shadow, which MenuAnchor's own scroll
   /// view would clip; the anchor offset takes it back out.
-  static const _margin = EdgeInsets.fromLTRB(8, 2, 8, 10);
+  static const _margin = EdgeInsets.fromLTRB(14, 6, 14, 20);
 
   @override
   State<MelonMenuAnchor> createState() => _MelonMenuAnchorState();
@@ -1178,6 +1260,9 @@ class _MelonMenuAnchorState extends State<MelonMenuAnchor> {
         widget.onClose?.call();
       },
       style: MenuStyle(
+        // The panel below draws the menu; the theme's own outline would
+        // ring the margin round it.
+        shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
         backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
         shadowColor: const WidgetStatePropertyAll(Colors.transparent),
         surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -1389,13 +1474,7 @@ class _MenuPanelState extends State<_MenuPanel> {
             alignment: _alignment,
             child: child!,
           ),
-          child: Material(
-            color: style.backgroundColor!.resolve(none),
-            shadowColor: style.shadowColor!.resolve(none),
-            surfaceTintColor: Colors.transparent,
-            elevation: style.elevation!.resolve(none)!,
-            shape: style.shape!.resolve(none),
-            clipBehavior: Clip.antiAlias,
+          child: FloatingSurface(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxHeight: maxHeight),
               child: footer == null

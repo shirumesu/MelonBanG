@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../features/playback/playback_preferences.dart';
+import '../core/floating_surface.dart';
+import '../core/focus_ring.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
-import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import 'setting_rows.dart';
 
@@ -271,18 +272,9 @@ class _GroupKeysState extends State<_GroupKeys> {
     onShowFocusHighlight: (value) => setState(() => highlighted = value),
     child: Semantics(
       hint: 'Alt 加左右方向键调整顺序，Delete 移除',
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: controlBorderRadius,
-          border: highlighted
-              ? Border.all(
-                  color: Theme.of(context).colorScheme.primary
-                      .withValues(alpha: .7),
-                  width: 1.5,
-                )
-              : null,
-        ),
+      child: FocusRing(
+        focused: highlighted,
+        borderRadius: controlBorderRadius,
         child: widget.child,
       ),
     ),
@@ -427,11 +419,7 @@ class _OptionsMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Align(
     alignment: Alignment.topLeft,
-    child: Material(
-      color: menuSurface(context),
-      elevation: 4,
-      shadowColor: Colors.black.withValues(alpha: .2),
-      borderRadius: panelBorderRadius,
+    child: FloatingSurface(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 300, maxHeight: 340),
         child: ScrollEdgeFade(

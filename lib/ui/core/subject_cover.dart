@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/json.dart' show coverAddress, coverOriginal;
 import '../../domain/catalog.dart';
 import 'cached_image.dart';
+import 'focus_ring.dart';
 import 'image_viewer.dart';
 import 'motion.dart';
 import 'theme.dart';
@@ -233,7 +234,7 @@ class _SubjectCoverState extends State<SubjectCover> {
                         fallback,
                         AnimatedOpacity(
                           opacity: frame == null ? 0 : 1,
-                          duration: motionDuration(context),
+                          duration: motionOpacityDuration(context),
                           child: child,
                         ),
                       ],
@@ -276,9 +277,6 @@ class _ViewableCoverState extends State<_ViewableCover> {
 
   @override
   Widget build(BuildContext context) {
-    final ring =
-        focused &&
-        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     return Tooltip(
       message: '查看大图',
       child: InkWell(
@@ -292,29 +290,27 @@ class _ViewableCoverState extends State<_ViewableCover> {
         onFocusChange: (value) => setState(() => focused = value),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         borderRadius: posterBorderRadius,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            widget.child,
-            IgnorePointer(
-              child: AnimatedContainer(
-                duration: motionDuration(context, 120),
-                curve: Curves.easeOut,
-                decoration: BoxDecoration(
-                  borderRadius: posterBorderRadius,
-                  color: hovered
-                      ? Colors.white.withValues(alpha: .06)
-                      : Colors.transparent,
-                  border: ring
-                      ? Border.all(
-                          color: Theme.of(context).colorScheme.primary,
-                          width: 2,
-                        )
-                      : null,
+        child: FocusRing(
+          focused: focused,
+          borderRadius: posterBorderRadius,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              widget.child,
+              IgnorePointer(
+                child: AnimatedContainer(
+                  duration: motionDuration(context, 120),
+                  curve: MotionCurves.fade,
+                  decoration: BoxDecoration(
+                    borderRadius: posterBorderRadius,
+                    color: hovered
+                        ? Colors.white.withValues(alpha: .06)
+                        : Colors.transparent,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -1,14 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
-
-import 'pointer_lamp.dart';
-import 'theme.dart';
 
 bool motionReduced(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context);
@@ -59,23 +55,39 @@ class SpringCurve extends Curve {
   }
 }
 
+/// The app's curves, by what moves; pages use these rather than [Curves].
 abstract final class MotionCurves {
+  /// Something moving, growing or arriving: quick, then settling softly.
   static const Curve standard = Cubic(0.22, 1, 0.36, 1);
+
+  /// A fade, and the colour of a control changing state.
+  static const Curve fade = Curves.easeOut;
+
+  /// A press sinking in.
+  static const Curve press = Curves.easeOut;
+
+  /// A press let go, played in reverse: straight back, a slight overshoot,
+  /// then still.
+  static const Curve release = Curves.easeInBack;
+
+  /// A selection gliding to another item, or a knob to its other side: a
+  /// spring damped to about 1.5% overshoot.
+  static const Curve selection = SpringCurve(
+    stiffness: 800,
+    damping: 45,
+    durationSeconds: 0.3,
+  );
+
+  /// A drawer sliding in from the edge: fast, then settling with no bounce.
+  static const Curve drawer = Cubic(0.32, 0.72, 0, 1);
   static const Curve menuBounce = Cubic(0.2, 1.45, 0.35, 1);
   static const Curve gentleBounce = Cubic(0.2, 1.22, 0.35, 1);
-  static const Curve backdrop = Cubic(0.2, 0.9, 0.1, 1);
+
+  /// Something leaving, or running back to where it was.
   static const Curve exit = Curves.easeOutCubic;
+
+  /// Something leaving by moving on, gathering speed as it goes.
   static const Curve exitForward = Curves.easeInCubic;
-  static const Curve panelSpring = SpringCurve(
-    stiffness: 1050,
-    damping: 44.1,
-    durationSeconds: 0.26,
-  );
-  static const Curve previewSpring = SpringCurve(
-    stiffness: 1100,
-    damping: 37.1,
-    durationSeconds: 0.34,
-  );
   static const Curve previewActionSpring = SpringCurve(
     stiffness: 1200,
     damping: 52,
@@ -216,157 +228,6 @@ class DirectionalEntrance extends StatelessWidget {
             child: Transform(
               alignment: alignment,
               transform: Matrix4.diagonal3Values(frame.scaleX, frame.scaleY, 1),
-              child: child,
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class BackdropRecedeController extends ChangeNotifier {
-  int _depth = 0;
-
-  bool get active => _depth > 0;
-
-  void push() {
-    _depth++;
-    if (_depth == 1) notifyListeners();
-  }
-
-  void pop() {
-    if (_depth == 0) return;
-    _depth--;
-    if (_depth == 0) notifyListeners();
-  }
-}
-
-class BackdropRecedeScope extends StatefulWidget {
-  const BackdropRecedeScope({super.key, required this.child});
-  final Widget child;
-
-  static BackdropRecedeController? maybeOf(BuildContext context) => context
-      .getInheritedWidgetOfExactType<_BackdropRecedeInherited>()
-      ?.controller;
-
-  @override
-  State<BackdropRecedeScope> createState() => _BackdropRecedeScopeState();
-}
-
-class _BackdropRecedeScopeState extends State<BackdropRecedeScope> {
-  final _controller = BackdropRecedeController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      _BackdropRecedeInherited(controller: _controller, child: widget.child);
-}
-
-class _BackdropRecedeInherited extends InheritedWidget {
-  const _BackdropRecedeInherited({
-    required this.controller,
-    required super.child,
-  });
-  final BackdropRecedeController controller;
-
-  @override
-  bool updateShouldNotify(_BackdropRecedeInherited old) =>
-      old.controller != controller;
-}
-
-/// Recedes [child] while a window opened through [BackdropRecedeScope] is
-/// up. Off when not [enabled], as over a playing video, where the blur would
-/// run every frame.
-class BackdropRecedeSurface extends StatefulWidget {
-  const BackdropRecedeSurface({
-    super.key,
-    this.enabled = true,
-    required this.child,
-  });
-  final bool enabled;
-  final Widget child;
-
-  @override
-  State<BackdropRecedeSurface> createState() => _BackdropRecedeSurfaceState();
-}
-
-class _BackdropRecedeSurfaceState extends State<BackdropRecedeSurface>
-    with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 260),
-    reverseDuration: const Duration(milliseconds: 160),
-  );
-  late final _curve = CurvedAnimation(
-    parent: _controller,
-    curve: MotionCurves.backdrop,
-    reverseCurve: MotionCurves.exit,
-  );
-  BackdropRecedeController? _recede;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final next = BackdropRecedeScope.maybeOf(context);
-    if (next != _recede) {
-      _recede?.removeListener(_sync);
-      _recede = next?..addListener(_sync);
-      _sync();
-    } else {
-      _sync();
-    }
-  }
-
-  @override
-  void didUpdateWidget(BackdropRecedeSurface oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.enabled != oldWidget.enabled) _sync();
-  }
-
-  void _sync() {
-    if (!mounted) return;
-    if (!widget.enabled || motionReduced(context)) {
-      _controller.value = 0;
-      return;
-    }
-    if (_recede?.active ?? false) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _recede?.removeListener(_sync);
-    _curve.dispose();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final background = Theme.of(context).scaffoldBackgroundColor;
-    return AnimatedBuilder(
-      animation: _curve,
-      child: RepaintBoundary(child: widget.child),
-      // The same widgets at rest as receded: a different shape would rebuild
-      // the whole window, and every page would lose its state.
-      builder: (context, child) {
-        final v = _curve.value;
-        return ColoredBox(
-          color: background,
-          child: Transform.scale(
-            scale: 1 - 0.05 * v,
-            child: ImageFiltered(
-              enabled: v > 0,
-              imageFilter: ImageFilter.blur(sigmaX: 4 * v, sigmaY: 4 * v),
               child: child,
             ),
           ),
@@ -1154,8 +1015,8 @@ class _MotionSelectionState<T> extends State<MotionSelection<T>> {
           if (rect != null)
             AnimatedPositioned.fromRect(
               rect: rect,
-              duration: _slide ? motionDuration(context, 240) : Duration.zero,
-              curve: MotionCurves.standard,
+              duration: _slide ? motionDuration(context, 300) : Duration.zero,
+              curve: MotionCurves.selection,
               child: IgnorePointer(
                 child: AnimatedOpacity(
                   opacity: widget.selected == null ? 0 : 1,
@@ -1167,6 +1028,54 @@ class _MotionSelectionState<T> extends State<MotionSelection<T>> {
             ),
           widget.builder(context, _keyOf),
         ],
+      );
+    },
+  );
+}
+
+/// Shakes [child] side to side once whenever [trigger] changes to a new
+/// value other than null, as a field does when what was typed is refused:
+/// 4 pixels each way, dying out over 260 ms without a bounce. A count of
+/// refusals shakes on every one; an error's text, whenever it changes. Still
+/// under reduced motion.
+class MotionShake extends StatefulWidget {
+  const MotionShake({super.key, required this.trigger, required this.child});
+  final Object? trigger;
+  final Widget child;
+
+  @override
+  State<MotionShake> createState() => _MotionShakeState();
+}
+
+class _MotionShakeState extends State<MotionShake>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+  );
+
+  @override
+  void didUpdateWidget(MotionShake oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.trigger == oldWidget.trigger || widget.trigger == null) return;
+    if (!motionReduced(context)) _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _controller,
+    child: widget.child,
+    builder: (context, child) {
+      final t = _controller.value;
+      return Transform.translate(
+        offset: Offset(4 * (1 - t) * math.sin(4 * math.pi * t), 0),
+        child: child,
       );
     },
   );
@@ -1275,48 +1184,6 @@ class GestureIcon extends StatelessWidget {
   );
 }
 
-/// Breathes gently while content loads.
-class MotionPulse extends StatefulWidget {
-  const MotionPulse({super.key, required this.child});
-  final Widget child;
-
-  @override
-  State<MotionPulse> createState() => _MotionPulseState();
-}
-
-class _MotionPulseState extends State<MotionPulse>
-    with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-    value: 1,
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _controller.value = 1;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => FadeTransition(
-    opacity: _controller
-        .drive(CurveTween(curve: Curves.easeInOut))
-        .drive(Tween(begin: .5, end: 1)),
-    child: widget.child,
-  );
-}
-
 /// An [Image.frameBuilder] body: the picture fades in over [placeholder]
 /// once decoded, and shows at once when it was already in memory. Until then
 /// the placeholder keeps the pointer, so its tooltip and tap handling apply.
@@ -1344,301 +1211,12 @@ class ImageFadeIn extends StatelessWidget {
           ignoring: frame == null,
           child: AnimatedOpacity(
             opacity: frame == null ? 0 : 1,
-            duration: motionDuration(context, 240),
-            curve: Curves.easeOut,
+            duration: motionOpacityDuration(context, 240),
+            curve: MotionCurves.fade,
             child: child,
           ),
         ),
       ],
-    );
-  }
-}
-
-/// [showDialog] whose dialog settles in from slightly smaller as it fades.
-Future<T?> showMelonDialog<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-}) => _pushDialog<T>(context: context, builder: builder, preview: false);
-
-/// A window opened by clicking content: springs from the click point at
-/// scale 0.78 while the background recedes without bouncing.
-Future<T?> showMelonPreviewDialog<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-  Offset? origin,
-}) => _pushDialog<T>(
-  context: context,
-  builder: builder,
-  preview: true,
-  origin: origin ?? LampPointer.instance.position,
-);
-
-Future<T?> _pushDialog<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-  required bool preview,
-  Offset? origin,
-}) {
-  final navigator = Navigator.of(context, rootNavigator: true);
-  final themes = InheritedTheme.capture(from: context, to: navigator.context);
-  final reduced = motionReduced(context);
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  return navigator.push<T>(
-    _MelonDialogRoute<T>(
-      builder: builder,
-      themes: themes,
-      recede: BackdropRecedeScope.maybeOf(context),
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: Colors.black.withValues(alpha: dark ? 0.44 : 0.28),
-      style: _DialogStyle(preview: preview, reduced: reduced, origin: origin),
-    ),
-  );
-}
-
-/// Staggers a preview window's own floating actions 60ms after the window,
-/// from scale 0.7 on a softer spring.
-class PreviewActionAppear extends StatelessWidget {
-  const PreviewActionAppear({super.key, required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (motionReduced(context)) return child;
-    const delay = 45;
-    const duration = 240;
-    const total = delay + duration;
-    const start = delay / total;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: total),
-      child: child,
-      builder: (context, raw, child) {
-        final local = ((raw - start) / (1 - start)).clamp(0.0, 1.0);
-        final scale =
-            0.7 + 0.3 * MotionCurves.previewActionSpring.transform(local);
-        final opacity = Curves.easeOut.transform(
-          (local / 0.35).clamp(0.0, 1.0),
-        );
-        return Opacity(
-          opacity: opacity,
-          child: Transform.scale(scale: scale, child: child),
-        );
-      },
-    );
-  }
-}
-
-/// Asks to confirm [title], with [message] or [content]; [show] completes
-/// with true only when confirmed. [destructive] is for what cannot be undone:
-/// confirming is red and cancelling takes the focus, so Enter changes nothing.
-class ConfirmDialog extends StatelessWidget {
-  const ConfirmDialog({
-    required this.title,
-    required this.confirmLabel,
-    this.message,
-    this.content,
-    this.destructive = false,
-    this.enabled = true,
-    super.key,
-  }) : assert(
-         (message == null) != (content == null),
-         'Provide either message or content, not both',
-       );
-
-  final String title;
-  final String confirmLabel;
-  final String? message;
-  final Widget? content;
-  final bool destructive;
-  final bool enabled;
-
-  Future<bool> show(BuildContext context) async {
-    final confirmed = await showMelonDialog<bool>(
-      context: context,
-      builder: (context) => this,
-    );
-    return confirmed ?? false;
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(title),
-    content: SizedBox(width: 420, child: content ?? Text(message!)),
-    actions: [
-      TextButton(
-        autofocus: destructive,
-        onPressed: () => Navigator.pop(context, false),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        style: destructive
-            ? destructiveButtonStyle(Theme.of(context).colorScheme)
-            : null,
-        onPressed: enabled ? () => Navigator.pop(context, true) : null,
-        child: Text(confirmLabel),
-      ),
-    ],
-  );
-}
-
-/// A dialog's title row with a close button at its end.
-class DialogHeader extends StatelessWidget {
-  const DialogHeader(this.title, {super.key});
-  final String title;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-      ),
-      IconButton(
-        tooltip: '关闭',
-        onPressed: () => Navigator.pop(context),
-        icon: const Icon(Icons.close),
-      ),
-    ],
-  );
-}
-
-class _DialogStyle {
-  const _DialogStyle({
-    required this.preview,
-    required this.reduced,
-    this.origin,
-  });
-  final bool preview;
-  final bool reduced;
-  final Offset? origin;
-}
-
-class _MelonDialogRoute<T> extends PopupRoute<T> {
-  _MelonDialogRoute({
-    required this.builder,
-    required this.themes,
-    required this.recede,
-    required this.barrierLabel,
-    required this.barrierColor,
-    required this.style,
-  });
-  final WidgetBuilder builder;
-  final CapturedThemes themes;
-  final BackdropRecedeController? recede;
-  @override
-  final String barrierLabel;
-  @override
-  final Color barrierColor;
-  final _DialogStyle style;
-  bool _receding = false;
-
-  @override
-  bool get barrierDismissible => true;
-
-  @override
-  Duration get transitionDuration =>
-      Duration(milliseconds: style.reduced ? 100 : (style.preview ? 340 : 260));
-
-  @override
-  Duration get reverseTransitionDuration =>
-      Duration(milliseconds: style.reduced ? 100 : (style.preview ? 150 : 140));
-
-  @override
-  void install() {
-    super.install();
-    if (!style.reduced) {
-      _receding = true;
-      recede?.push();
-    }
-  }
-
-  void _releaseBackdrop() {
-    if (!_receding) return;
-    _receding = false;
-    recede?.pop();
-  }
-
-  @override
-  bool didPop(T? result) {
-    _releaseBackdrop();
-    return super.didPop(result);
-  }
-
-  @override
-  void dispose() {
-    _releaseBackdrop();
-    super.dispose();
-  }
-
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) => themes.wrap(SafeArea(child: Builder(builder: builder)));
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    final t = animation.value.clamp(0.0, 1.0);
-    if (style.reduced) {
-      return Opacity(opacity: Curves.easeOut.transform(t), child: child);
-    }
-    final reversing = motionReversing(animation);
-    if (style.preview) {
-      return _previewTransition(context, child, t, reversing);
-    }
-    return _panelTransition(child, t, reversing);
-  }
-
-  Widget _panelTransition(Widget child, double t, bool reversing) {
-    final opacity = reversing
-        ? MotionCurves.exit.transform(t)
-        : Curves.easeOut.transform((t / 0.31).clamp(0.0, 1.0));
-    final p = reversing
-        ? MotionCurves.exit.transform(t)
-        : MotionCurves.panelSpring.transform(t);
-    final scale = reversing ? 0.96 + 0.04 * p : 0.94 + 0.06 * p;
-    final dy = (reversing ? 4.0 : 8.0) * (1 - p);
-    return Opacity(
-      opacity: opacity,
-      child: Transform.translate(
-        offset: Offset(0, dy),
-        child: Transform.scale(scale: scale, child: child),
-      ),
-    );
-  }
-
-  Widget _previewTransition(
-    BuildContext context,
-    Widget child,
-    double t,
-    bool reversing,
-  ) {
-    final opacity = reversing
-        ? MotionCurves.exit.transform(t)
-        : Curves.easeOut.transform((t / 0.26).clamp(0.0, 1.0));
-    final p = reversing
-        ? MotionCurves.exit.transform(t)
-        : MotionCurves.previewSpring.transform(t);
-    final scale = reversing ? 0.90 + 0.10 * p : 0.78 + 0.22 * p;
-    final alignment = _clickAlignment(context, style.origin);
-    return Opacity(
-      opacity: opacity,
-      child: Transform.scale(scale: scale, alignment: alignment, child: child),
-    );
-  }
-
-  static Alignment _clickAlignment(BuildContext context, Offset? click) {
-    if (click == null) return Alignment.center;
-    final size = MediaQuery.sizeOf(context);
-    if (size.width <= 0 || size.height <= 0) return Alignment.center;
-    return Alignment(
-      (click.dx / size.width * 2 - 1).clamp(-0.85, 0.85),
-      (click.dy / size.height * 2 - 1).clamp(-0.85, 0.85),
     );
   }
 }

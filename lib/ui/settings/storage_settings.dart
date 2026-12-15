@@ -12,7 +12,7 @@ import '../../core/storage_usage.dart';
 import '../../features/update/uninstall.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
-import '../core/motion.dart';
+import '../core/dialogs.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';
 import 'setting_rows.dart';

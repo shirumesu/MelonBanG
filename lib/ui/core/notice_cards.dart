@@ -1,11 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../core/notices.dart';
+import 'floating_surface.dart';
 import 'motion.dart';
 import 'overlay_glass.dart';
-import 'selection_controls.dart';
 import 'theme.dart';
 import 'tone.dart';
 
@@ -45,7 +46,8 @@ void showMessage(
 /// The notices as a column of cards, the newest at the bottom, nearest the
 /// corner they sit in. Cards slide in from the side, a line along each one's
 /// foot runs down the time it has left, and the others close up when one
-/// goes. Over the video they are the player's dark glass ([glass]);
+/// goes. A card swiped toward the window's edge, by a drag or two fingers on
+/// a trackpad, is dismissed as by its close button. Over the video they are the player's dark glass ([glass]);
 /// elsewhere raised panels.
 ///
 /// It may sit above the navigator, so it uses nothing that needs an
@@ -173,6 +175,35 @@ class _NoticeTileState extends State<_NoticeTile>
   );
   bool started = false;
 
+  /// How far the card has been swiped toward the window's right edge.
+  late final swipe = AnimationController.unbounded(vsync: this);
+
+  void _drag(DragUpdateDetails details) {
+    if (widget.leaving) return;
+    swipe.value = math.max(0, swipe.value + details.delta.dx);
+  }
+
+  /// Dismisses the card when it was swiped a third of its width or flung;
+  /// otherwise it springs back.
+  void _release(double velocity) {
+    if (widget.leaving) return;
+    final width = context.size!.width;
+    if (velocity > 700 || swipe.value > width / 3) {
+      widget.onClose();
+      swipe.animateTo(
+        width,
+        duration: motionDuration(context, 160),
+        curve: MotionCurves.exitForward,
+      );
+    } else {
+      swipe.animateTo(
+        0,
+        duration: motionDuration(context, 220),
+        curve: MotionCurves.standard,
+      );
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -224,6 +255,7 @@ class _NoticeTileState extends State<_NoticeTile>
   void dispose() {
     controller.dispose();
     countdown.dispose();
+    swipe.dispose();
     super.dispose();
   }
 
@@ -236,16 +268,32 @@ class _NoticeTileState extends State<_NoticeTile>
       child: MouseRegion(
         onEnter: (_) => widget.onHold(true),
         onExit: (_) => widget.onHold(false),
-        child: NoticeCard(
-          title: notice.title,
-          detail: notice.detail,
-          tone: notice.tone,
-          actions: notice.actions,
-          onOpen: notice.onOpen,
-          onClose: widget.onClose,
-          // A card waiting on a decision has no time to run down.
-          remaining: notice.sticky ? null : countdown,
-          glass: widget.glass,
+        child: GestureDetector(
+          onHorizontalDragUpdate: _drag,
+          onHorizontalDragEnd: (details) =>
+              _release(details.velocity.pixelsPerSecond.dx),
+          onHorizontalDragCancel: () => _release(0),
+          child: AnimatedBuilder(
+            animation: swipe,
+            builder: (context, child) => Opacity(
+              opacity: 1 - (swipe.value / NoticeStack.width).clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(swipe.value, 0),
+                child: child,
+              ),
+            ),
+            child: NoticeCard(
+              title: notice.title,
+              detail: notice.detail,
+              tone: notice.tone,
+              actions: notice.actions,
+              onOpen: notice.onOpen,
+              onClose: widget.onClose,
+              // A card waiting on a decision has no time to run down.
+              remaining: notice.sticky ? null : countdown,
+              glass: widget.glass,
+            ),
+          ),
         ),
       ),
     );
@@ -255,12 +303,12 @@ class _NoticeTileState extends State<_NoticeTile>
       builder: (context, child) {
         final t = controller.value.clamp(0.0, 1.0);
         if (reduced) {
-          return Opacity(opacity: Curves.easeOut.transform(t), child: child);
+          return Opacity(opacity: MotionCurves.fade.transform(t), child: child);
         }
         final reversing = motionReversing(controller);
         final opacity = reversing
             ? MotionCurves.exit.transform(t)
-            : Curves.easeOut.transform((t / 0.36).clamp(0.0, 1.0));
+            : MotionCurves.fade.transform((t / 0.36).clamp(0.0, 1.0));
         final p = reversing
             ? MotionCurves.exit.transform(t)
             : MotionCurves.toastSpring.transform(t);
@@ -343,7 +391,7 @@ class NoticeCard extends StatelessWidget {
       children: [
         AnimatedSize(
           duration: motionDuration(context),
-          curve: Curves.easeOutCubic,
+          curve: MotionCurves.standard,
           alignment: Alignment.topCenter,
           child: open == null
               ? content
@@ -370,14 +418,7 @@ class NoticeCard extends StatelessWidget {
       liveRegion: true,
       child: glass
           ? OverlayGlass(borderRadius: panelBorderRadius, child: body)
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                color: menuSurface(context),
-                borderRadius: panelBorderRadius,
-                boxShadow: panelShadows(context),
-              ),
-              child: ClipRRect(borderRadius: panelBorderRadius, child: body),
-            ),
+          : FloatingSurface(child: body),
     );
   }
 }

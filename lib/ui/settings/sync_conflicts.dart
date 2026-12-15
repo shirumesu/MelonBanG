@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../features/sync/settings_sync.dart';
-import '../core/motion.dart';
+import '../core/dialogs.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 

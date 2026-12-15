@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../domain/collection_edit.dart';
 import '../core/collection_labels.dart';
+import '../core/focus_ring.dart';
 import '../core/motion.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
@@ -108,7 +109,6 @@ class _StarRatingState extends State<StarRating> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final shown = widget.enabled && hover > 0 ? hover : widget.value;
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -137,18 +137,9 @@ class _StarRatingState extends State<StarRating> {
           child: Semantics(
             label: '评分',
             hint: '左右方向键选择，回车确认',
-            child: DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                borderRadius: badgeBorderRadius,
-                border: highlighted
-                    ? Border.all(
-                        color: scheme.primary.withValues(alpha: .7),
-                        width: 1.5,
-                        strokeAlign: BorderSide.strokeAlignOutside,
-                      )
-                    : null,
-              ),
+            child: FocusRing(
+              focused: highlighted,
+              borderRadius: badgeBorderRadius,
               child: _stars(shown),
             ),
           ),
@@ -199,7 +190,7 @@ class _Star extends StatelessWidget {
     child: AnimatedScale(
       scale: lifted ? 1.18 : 1,
       duration: motionDuration(context, 160),
-      curve: Curves.easeOutCubic,
+      curve: MotionCurves.standard,
       child: TweenAnimationBuilder<Color?>(
         tween: ColorTween(end: color),
         duration: motionDuration(context, 140),
@@ -259,11 +250,11 @@ class TagToggles extends StatelessWidget {
     runSpacing: Gap.sm,
     children: [
       for (final tag in tags)
-        FilterChip(
-          label: Text(tag),
-          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        MelonChip(
+          tinted: true,
+          label: tag,
           selected: selected.contains(tag),
-          onSelected: (_) => onToggle(tag),
+          onPressed: () => onToggle(tag),
         ),
     ],
   );
@@ -323,23 +314,29 @@ class _TagAdderState extends State<TagAdder> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: input,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    hintText: '输入标签，回车或逗号添加',
-                    errorText: error,
+                MotionShake(
+                  trigger: error,
+                  child: TextField(
+                    controller: input,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      hintText: '输入标签，回车或逗号添加',
+                      errorText: error,
+                    ),
+                    onSubmitted: (value) => unawaited(
+                      _save([...widget.tags, ...splitCollectionTags(value)]),
+                    ),
+                    onChanged: (value) {
+                      if (endsWithTagSeparator(value)) {
+                        unawaited(
+                          _save([
+                            ...widget.tags,
+                            ...splitCollectionTags(value),
+                          ]),
+                        );
+                      }
+                    },
                   ),
-                  onSubmitted: (value) => unawaited(
-                    _save([...widget.tags, ...splitCollectionTags(value)]),
-                  ),
-                  onChanged: (value) {
-                    if (endsWithTagSeparator(value)) {
-                      unawaited(
-                        _save([...widget.tags, ...splitCollectionTags(value)]),
-                      );
-                    }
-                  },
                 ),
                 if (widget.popular.isNotEmpty) ...[
                   const SizedBox(height: Gap.md),

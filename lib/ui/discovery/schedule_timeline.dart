@@ -339,8 +339,9 @@ class _ScheduleEntry extends StatelessWidget {
   }
 }
 
-/// Raises [child] a little toward the pointer while hovered or focused.
-/// Only the lift rebuilds; [child] is kept as built.
+/// Raises [child], a panel, a little toward the pointer while hovered or
+/// focused, its shadow deepening. Only the lift rebuilds; [child] is kept as
+/// built.
 class _HoverLift extends StatefulWidget {
   const _HoverLift({required this.child});
   final Widget child;
@@ -365,9 +366,13 @@ class _HoverLiftState extends State<_HoverLift> {
         skipTraversal: true,
         onFocusChange: (value) => setState(() => focused = value),
         child: AnimatedContainer(
-          duration: motionDuration(context, 200),
-          curve: Curves.easeOut,
+          duration: motionDuration(context, 220),
+          curve: MotionCurves.standard,
           transform: Matrix4.translationValues(lift ? 2 : 0, lift ? -2 : 0, 0),
+          decoration: BoxDecoration(
+            borderRadius: panelBorderRadius,
+            boxShadow: lift ? liftShadows(context) : const [],
+          ),
           child: widget.child,
         ),
       ),

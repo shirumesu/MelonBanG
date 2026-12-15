@@ -14,6 +14,7 @@ import '../../features/subscriptions/subscription_controller.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/context_menu.dart';
+import '../core/dialogs.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
 import '../core/page_widgets.dart';
@@ -1211,7 +1212,7 @@ class _SubjectCoverLinkState extends State<_SubjectCoverLink> {
             if (widget.onOpen != null)
               AnimatedOpacity(
                 opacity: hovered || focused ? 1 : 0,
-                duration: motionDuration(context, 150),
+                duration: motionOpacityDuration(context, 150),
                 child: const ColoredBox(
                   color: overlayScrim,
                   child: Icon(

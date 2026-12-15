@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/catalog.dart';
+import '../core/dialogs.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';

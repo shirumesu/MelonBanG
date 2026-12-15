@@ -221,12 +221,12 @@ class _Spotlight extends StatelessWidget {
                         final t = animation.value;
                         if (reduced) {
                           return Opacity(
-                            opacity: Curves.easeOut.transform(t),
+                            opacity: MotionCurves.fade.transform(t),
                             child: child,
                           );
                         }
                         final opacity = incoming
-                            ? Curves.easeOut.transform(
+                            ? MotionCurves.fade.transform(
                                 (t / 0.6).clamp(0.0, 1.0),
                               )
                             : MotionCurves.exit.transform(t);

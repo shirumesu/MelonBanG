@@ -403,15 +403,9 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       };
 
   Future<void> play(PlayCandidate candidate, Episode target) async {
+    // A possible match plays without asking: its row is marked, and a
+    // wrong episode is one step back.
     if (opening != null) return;
-    if (candidate.possibleMatch) {
-      final confirmed = await ConfirmDialog(
-        title: '确认条目匹配',
-        message: '请确认所选资源对应${target.label}：\n${candidate.title}',
-        confirmLabel: '观看',
-      ).show(context);
-      if (!confirmed || !mounted) return;
-    }
     setState(() => opening = candidate.id);
     try {
       await widget.onPlay(candidate, target);
@@ -1184,7 +1178,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                     Expanded(
                       child: Text(
                         '资源',
-                        style: small?.copyWith(fontSize: FontSize.caption),
+                        style: small?.copyWith(fontSize: FontSize.small),
                       ),
                     ),
                     for (final (label, width) in [
@@ -1197,7 +1191,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                         width: width,
                         child: Text(
                           label,
-                          style: small?.copyWith(fontSize: FontSize.caption),
+                          style: small?.copyWith(fontSize: FontSize.small),
                         ),
                       ),
                     ],
@@ -1814,7 +1808,7 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
     final shadow = Theme.of(context).shadowColor;
     return AnimatedContainer(
       duration: motionDuration(context, 150),
-      curve: Curves.easeOut,
+      curve: MotionCurves.fade,
       // Behind the bar's own background, so only the part below it shows.
       decoration: BoxDecoration(
         boxShadow: [

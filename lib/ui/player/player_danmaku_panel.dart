@@ -8,6 +8,7 @@ import '../../domain/danmaku.dart';
 import '../../features/danmaku/danmaku_controller.dart';
 import '../../features/playback/playback.dart';
 import '../core/action_feedback.dart';
+import '../core/melon_switch.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
@@ -254,7 +255,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
                           : '匹配',
                     ),
                   ),
-                Switch(
+                MelonSwitch(
                   value: source.enabled,
                   onChanged: busy
                       ? null

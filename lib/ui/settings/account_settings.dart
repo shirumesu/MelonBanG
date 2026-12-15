@@ -13,7 +13,9 @@ import '../../integrations/sources/bilibili_account.dart';
 import '../../integrations/transfer/pikpak.dart';
 import '../core/account_avatar.dart';
 import '../core/action_feedback.dart';
+import '../core/dialogs.dart';
 import '../core/external_link.dart';
+import '../core/melon_switch.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
@@ -310,7 +312,7 @@ class _SyncRow extends StatelessWidget {
                     : const Icon(Icons.sync_rounded, size: 20),
               ),
             const SizedBox(width: Gap.sm),
-            Switch(
+            MelonSwitch(
               value: sync.enabled,
               onChanged: (value) => unawaited(sync.setEnabled(value)),
             ),

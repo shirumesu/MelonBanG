@@ -2,55 +2,35 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'floating_surface.dart';
 import 'motion.dart';
-import 'selection_controls.dart';
 import 'theme.dart';
 
 /// Opens a menu where a secondary click landed, [position] in global
-/// coordinates, and gives the chosen value, or null when dismissed.
+/// coordinates, and gives the chosen value, or null when dismissed. [theme]
+/// draws it in another theme, such as the overlay's over the video.
 Future<T?> showContextMenu<T>(
   BuildContext context, {
   required Offset position,
   required List<PopupMenuEntry<T>> items,
-  Color? color,
-  ShapeBorder? shape,
+  ThemeData? theme,
+  BorderRadius borderRadius = panelBorderRadius,
 }) {
   final navigator = Navigator.of(context);
   final themes = InheritedTheme.capture(from: context, to: navigator.context);
-  final popupTheme = PopupMenuTheme.of(context);
   return navigator.push<T>(
     _ContextMenuRoute<T>(
       position: position,
       items: items,
       themes: themes,
+      theme: theme,
       reduced: motionReduced(context),
-      style: _ContextMenuStyle(
-        color: color ?? menuSurface(context),
-        shadowColor: popupTheme.shadowColor ?? Theme.of(context).shadowColor,
-        elevation: popupTheme.elevation ?? 4,
-        shape:
-            shape ??
-            popupTheme.shape ??
-            const RoundedRectangleBorder(borderRadius: panelBorderRadius),
-        padding: popupTheme.menuPadding ?? const EdgeInsets.all(Gap.xs),
-      ),
+      borderRadius: borderRadius,
+      padding:
+          PopupMenuTheme.of(context).menuPadding ??
+          const EdgeInsets.all(Gap.xs),
     ),
   );
-}
-
-class _ContextMenuStyle {
-  const _ContextMenuStyle({
-    required this.color,
-    required this.shadowColor,
-    required this.elevation,
-    required this.shape,
-    required this.padding,
-  });
-  final Color color;
-  final Color shadowColor;
-  final double elevation;
-  final ShapeBorder shape;
-  final EdgeInsetsGeometry padding;
 }
 
 class _ContextMenuRoute<T> extends PopupRoute<T> {
@@ -58,14 +38,18 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
     required this.position,
     required this.items,
     required this.themes,
+    required this.theme,
     required this.reduced,
-    required this.style,
+    required this.borderRadius,
+    required this.padding,
   });
   final Offset position;
   final List<PopupMenuEntry<T>> items;
   final CapturedThemes themes;
+  final ThemeData? theme;
   final bool reduced;
-  final _ContextMenuStyle style;
+  final BorderRadius borderRadius;
+  final EdgeInsetsGeometry padding;
 
   @override
   Color? get barrierColor => null;
@@ -85,16 +69,8 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
       Duration(milliseconds: reduced ? 100 : 120);
 
   /// The panel's corner less its inset, so both share a centre.
-  BorderRadius get _itemCorner {
-    final inset = style.padding.resolve(TextDirection.ltr).left;
-    return switch (style.shape) {
-      RoundedRectangleBorder(:final BorderRadius borderRadius) => insetRadius(
-        borderRadius,
-        inset,
-      ),
-      _ => insetRadius(panelBorderRadius, inset),
-    };
-  }
+  BorderRadius get _itemCorner =>
+      insetRadius(borderRadius, padding.resolve(TextDirection.ltr).left);
 
   @override
   Widget buildPage(
@@ -107,18 +83,13 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
     final left = position.dx > size.width * 0.65;
     final alignment = Alignment(left ? 1 : -1, up ? 1 : -1);
     final direction = up ? MotionDirection.up : MotionDirection.down;
-    final panel = Material(
-      color: style.color,
-      shadowColor: style.shadowColor,
-      surfaceTintColor: Colors.transparent,
-      elevation: style.elevation,
-      shape: style.shape,
-      clipBehavior: Clip.antiAlias,
+    Widget panel = FloatingSurface(
+      borderRadius: borderRadius,
       child: IntrinsicWidth(
         child: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 120, maxWidth: 280),
           child: SingleChildScrollView(
-            padding: style.padding,
+            padding: padding,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -139,6 +110,7 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
         ),
       ),
     );
+    if (theme case final theme?) panel = Theme(data: theme, child: panel);
     return themes.wrap(
       CustomSingleChildLayout(
         delegate: _ContextMenuLayout(position, up: up, left: left),

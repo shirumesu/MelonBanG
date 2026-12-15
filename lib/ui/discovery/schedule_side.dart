@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../domain/catalog.dart';
 import '../../domain/episode_release.dart';
 import '../../features/discovery/schedule_week.dart';
+import '../core/dialogs.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';

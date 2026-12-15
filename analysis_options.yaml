@@ -87,6 +87,9 @@ dart_code_linter:
     maximum-nesting-level: 5
     number-of-parameters: 6
     source-lines-of-code: 80
+  metrics-exclude:
+    # Its paint override takes the 12 parameters SliderComponentShape fixes.
+    - lib/ui/core/slider_knob.dart
   unused-code:
     analyze-private-members: true
   rules:

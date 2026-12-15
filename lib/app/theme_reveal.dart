@@ -25,7 +25,7 @@ class ThemeRevealState extends State<ThemeReveal>
   late final _progress = AnimationController(vsync: this);
   late final _eased = CurvedAnimation(
     parent: _progress,
-    curve: const Cubic(.22, 1, .36, 1),
+    curve: MotionCurves.standard,
   );
   ui.Image? _old;
   Offset _center = Offset.zero;

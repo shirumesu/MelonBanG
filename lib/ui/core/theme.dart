@@ -3,6 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:material_color_utilities/material_color_utilities.dart';
 
+import 'field_border.dart';
+import 'floating_surface.dart';
+import 'press.dart';
+import 'slider_knob.dart';
+
 // Layout, spacing, radius and type tokens; the design spec's
 // foundations.md explains their use.
 const pageGutter = 24.0;
@@ -31,6 +36,9 @@ const panelBorderRadius = BorderRadius.all(Radius.circular(12));
 const controlBorderRadius = BorderRadius.all(Radius.circular(8));
 const badgeBorderRadius = BorderRadius.all(Radius.circular(6));
 
+/// Dialogs and drawers: a step rounder than the panels they float over.
+const dialogBorderRadius = BorderRadius.all(Radius.circular(16));
+
 /// The smallest corner: a check box, a key cap, a highlight inset in a badge.
 const tightBorderRadius = BorderRadius.all(Radius.circular(4));
 
@@ -46,6 +54,8 @@ BorderRadius insetRadius(BorderRadius outer, double padding) =>
 /// The type scale. Sizes outside it are not used; bold (700) is for titles
 /// and headings only, never for text at [small] or below.
 abstract final class FontSize {
+  /// Numbers, key caps and badges of a word or two only: rounded Chinese
+  /// strokes crowd at this size, so sentences and labels take [small].
   static const caption = 11.0;
   static const small = 12.0;
   static const body = 13.0;
@@ -223,6 +233,29 @@ List<BoxShadow> panelShadows(BuildContext context) =>
     ? _darkPanelShadows
     : _lightPanelShadows;
 
+final _lightLiftShadows = [
+  BoxShadow(
+    color: const Color(0xff1e322a).withValues(alpha: .09),
+    blurRadius: 20,
+    offset: const Offset(0, 8),
+  ),
+];
+
+final _darkLiftShadows = [
+  BoxShadow(
+    color: Colors.black.withValues(alpha: .32),
+    blurRadius: 20,
+    offset: const Offset(0, 8),
+  ),
+];
+
+/// The deeper shade under a panel lifted toward the pointer, on top of its
+/// [panelShadows].
+List<BoxShadow> liftShadows(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? _darkLiftShadows
+    : _lightLiftShadows;
+
 /// A tight contact shadow under a wide ambient one, both cast downward;
 /// [raised] lifts the poster under the pointer by deepening the ambient one.
 List<BoxShadow> posterShadows(BuildContext context, {bool raised = false}) {
@@ -279,12 +312,146 @@ Color lightContainerInk(Color accent) {
   ).onPrimaryContainer;
 }
 
-/// A block sunk into a panel, such as the hero of 继续观看 or a resource
-/// group's episodes: below the panel in both themes.
-Color insetSurface(BuildContext context) =>
+/// The surfaces between a panel and the window's floating layers, one step
+/// each way: a trough sunk into the panel, a thumb raised out of it, and the
+/// fill of menus and bars that float over the page. The player's overlay
+/// theme has its own.
+@immutable
+class MelonSurfaces extends ThemeExtension<MelonSurfaces> {
+  const MelonSurfaces({
+    required this.inset,
+    required this.raised,
+    required this.onRaised,
+    required this.floating,
+    required this.edge,
+    required this.edgeLight,
+  });
+
+  /// Below the panel in either theme: the hero of 继续观看, a resource
+  /// group's episodes.
+  final Color inset;
+
+  /// Above a control's fill in either theme: a segmented control's thumb.
+  final Color raised;
+
+  /// The selected label on [raised].
+  final Color onRaised;
+
+  /// Menus, suggestion lists, floating bars and drawers.
+  final Color floating;
+
+  /// The hairline round something floating; clear in the light theme.
+  final Color edge;
+
+  /// The light along its top edge; clear where shadows show the depth.
+  final Color edgeLight;
+
+  @override
+  MelonSurfaces copyWith({
+    Color? inset,
+    Color? raised,
+    Color? onRaised,
+    Color? floating,
+    Color? edge,
+    Color? edgeLight,
+  }) => MelonSurfaces(
+    inset: inset ?? this.inset,
+    raised: raised ?? this.raised,
+    onRaised: onRaised ?? this.onRaised,
+    floating: floating ?? this.floating,
+    edge: edge ?? this.edge,
+    edgeLight: edgeLight ?? this.edgeLight,
+  );
+
+  @override
+  MelonSurfaces lerp(MelonSurfaces? other, double t) => other == null
+      ? this
+      : MelonSurfaces(
+          inset: Color.lerp(inset, other.inset, t)!,
+          raised: Color.lerp(raised, other.raised, t)!,
+          onRaised: Color.lerp(onRaised, other.onRaised, t)!,
+          floating: Color.lerp(floating, other.floating, t)!,
+          edge: Color.lerp(edge, other.edge, t)!,
+          edgeLight: Color.lerp(edgeLight, other.edgeLight, t)!,
+        );
+}
+
+MelonSurfaces surfacesOf(BuildContext context) =>
+    Theme.of(context).extension<MelonSurfaces>()!;
+
+/// A block sunk into a panel: [MelonSurfaces.inset].
+Color insetSurface(BuildContext context) => surfacesOf(context).inset;
+
+/// The fill of menus and other floating layers: [MelonSurfaces.floating].
+Color menuSurface(BuildContext context) => surfacesOf(context).floating;
+
+final _lightControlShadows = <BoxShadow>[
+  BoxShadow(
+    color: const Color(0xff1e322a).withValues(alpha: .16),
+    blurRadius: 1.5,
+    offset: const Offset(0, 1),
+  ),
+  BoxShadow(
+    color: const Color(0xff1e322a).withValues(alpha: .08),
+    blurRadius: 4,
+    offset: const Offset(0, 1.5),
+  ),
+];
+
+final _darkControlShadows = <BoxShadow>[
+  BoxShadow(
+    color: Colors.black.withValues(alpha: .32),
+    blurRadius: 1.5,
+    offset: const Offset(0, 1),
+  ),
+  BoxShadow(
+    color: Colors.black.withValues(alpha: .2),
+    blurRadius: 4,
+    offset: const Offset(0, 1.5),
+  ),
+];
+
+/// Under a thumb or knob resting on its track: a contact shadow and a
+/// slightly wider one, both close.
+List<BoxShadow> controlShadows(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
-    ? const Color(0xff191e28)
-    : const Color(0xfff3f5f4);
+    ? _darkControlShadows
+    : _lightControlShadows;
+
+final _edgePaint = Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeWidth = 1;
+
+/// Strokes [rect]'s rounded outline inside its bounds: [hairline] all round,
+/// then [light] along the top, fading out [depth] pixels down the sides.
+void paintEdge(
+  Canvas canvas,
+  Rect rect,
+  BorderRadius radius, {
+  Color hairline = Colors.transparent,
+  Color light = Colors.transparent,
+  double depth = 12,
+}) {
+  final outline = radius.toRRect(rect.deflate(.5));
+  if (hairline.a > 0) {
+    canvas.drawRRect(
+      outline,
+      _edgePaint
+        ..shader = null
+        ..color = hairline,
+    );
+  }
+  if (light.a > 0) {
+    _edgePaint.shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [light, light.withValues(alpha: 0)],
+      stops: [0, math.min(1, depth / rect.height)],
+    ).createShader(rect);
+    canvas.drawRRect(outline, _edgePaint);
+    _edgePaint.shader = null;
+  }
+}
 
 /// The light falling on a raised edge from above: a panel's top in dark
 /// mode, a prominent button's top.
@@ -296,21 +463,9 @@ class EdgeLight extends CustomPainter {
   /// How far down the sides the light runs before it fades out.
   final double depth;
 
-  static final _strokePaint = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1;
-
   @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    _strokePaint.shader = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [color, color.withValues(alpha: 0)],
-      stops: [0, math.min(1, depth / size.height)],
-    ).createShader(rect);
-    canvas.drawRRect(radius.toRRect(rect.deflate(.5)), _strokePaint);
-  }
+  void paint(Canvas canvas, Size size) =>
+      paintEdge(canvas, Offset.zero & size, radius, light: color, depth: depth);
 
   @override
   bool shouldRepaint(EdgeLight old) =>
@@ -335,16 +490,22 @@ LinearGradient sidebarTopFade(BuildContext context) => LinearGradient(
   ],
 );
 
-/// A ring on a button reached from the keyboard; pointer focus shows
-/// nothing extra. [rest] is the button's own outline.
+/// The ring on whatever the keyboard reached, drawn just inside its edge so
+/// it fits inside a button's clip as well as round a cover; the pointer
+/// shows none. `FocusRing` draws it round anything that is not a button.
+BorderSide focusRingSide(ColorScheme scheme) =>
+    BorderSide(color: scheme.primary, width: 2);
+
+/// [focusRingSide] on a button reached from the keyboard, fading in with
+/// the button's own animation. [rest] is the button's own outline.
 WidgetStateBorderSide focusRing(ColorScheme scheme, [BorderSide? rest]) =>
     WidgetStateBorderSide.resolveWith(
       (states) =>
           states.contains(WidgetState.focused) &&
               FocusManager.instance.highlightMode ==
                   FocusHighlightMode.traditional
-          ? BorderSide(color: scheme.primary.withValues(alpha: .7), width: 1.5)
-          : rest,
+          ? focusRingSide(scheme)
+          : rest ?? focusRingSide(scheme).copyWith(color: Colors.transparent),
     );
 
 /// A text button that fits inside a line of text or a card's last line,
@@ -381,10 +542,11 @@ ThemeData appTheme(bool dark, {Color accent = mint}) {
 
 ThemeData _appTheme(bool dark, Color accent) {
   final scheme = _colorScheme(dark, accent);
+  final surfaces = _surfaces(scheme);
   final menu = (
-    // Menus sit on panels; in dark mode a lighter fill keeps their edge visible.
-    color: dark ? scheme.surfaceContainerHigh : scheme.surface,
+    color: surfaces.floating,
     shadow: Colors.black.withValues(alpha: dark ? .3 : .16),
+    shape: FloatingBorder(edge: surfaces.edge, light: surfaces.edgeLight),
   );
   final theme = ThemeData(
     useMaterial3: true,
@@ -394,7 +556,11 @@ ThemeData _appTheme(bool dark, Color accent) {
         : scheme.surfaceContainer,
     fontFamily: appFont.fontFamily,
     fontFamilyFallback: appFont.fontFamilyFallback,
-    shadowColor: const Color(0xff203b30).withValues(alpha: dark ? .16 : .06),
+    // A green cast lifts the light theme's shadows off its grey-green page;
+    // on the dark blue-grey one only black reads as shade.
+    shadowColor: dark
+        ? Colors.black.withValues(alpha: .3)
+        : const Color(0xff203b30).withValues(alpha: .06),
     // Desktop feedback without Material's ripple: neutral washes for hover
     // and press.
     splashFactory: NoSplash.splashFactory,
@@ -404,7 +570,11 @@ ThemeData _appTheme(bool dark, Color accent) {
     dialogTheme: DialogThemeData(
       backgroundColor: scheme.surface,
       surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(borderRadius: panelBorderRadius),
+      shape: FloatingBorder(
+        borderRadius: dialogBorderRadius,
+        edge: surfaces.edge,
+        light: surfaces.edgeLight,
+      ),
     ),
     dividerTheme: DividerThemeData(
       color: scheme.outlineVariant,
@@ -428,9 +598,8 @@ ThemeData _appTheme(bool dark, Color accent) {
       selectedTileColor: scheme.primaryContainer,
       iconColor: scheme.onSurfaceVariant,
     ),
-    switchTheme: const SwitchThemeData(
-      trackOutlineColor: WidgetStatePropertyAll(Colors.transparent),
-    ),
+    switchTheme: _switchTheme(scheme, accent),
+    sliderTheme: _sliderTheme(scheme, accent),
     inputDecorationTheme: _inputDecorationTheme(scheme),
     filledButtonTheme: _filledButtonTheme(scheme),
     outlinedButtonTheme: _outlinedButtonTheme(scheme),
@@ -445,8 +614,30 @@ ThemeData _appTheme(bool dark, Color accent) {
     ),
     tooltipTheme: _tooltipTheme(scheme, menu.shadow),
   );
-  return _withTypeScale(theme, scheme, accent);
+  return _withTypeScale(theme, scheme, accent, surfaces);
 }
+
+MelonSurfaces _surfaces(ColorScheme scheme) =>
+    scheme.brightness == Brightness.dark
+    ? MelonSurfaces(
+        inset: const Color(0xff191e28),
+        // Above the controls' surfaceContainerHigh fill.
+        raised: scheme.surfaceContainerHighest,
+        onRaised: scheme.primary,
+        floating: scheme.surfaceContainerHigh,
+        edge: Colors.white.withValues(alpha: .06),
+        edgeLight: Colors.white.withValues(alpha: .1),
+      )
+    : MelonSurfaces(
+        inset: const Color(0xfff3f5f4),
+        raised: Colors.white,
+        onRaised: scheme.primary,
+        floating: scheme.surface,
+        // Shadows carry the edge here: a hairline inside a dialog's rim
+        // reads as a pale frame against the dimmed page.
+        edge: Colors.transparent,
+        edgeLight: Colors.transparent,
+      );
 
 ColorScheme _colorScheme(bool dark, Color accent) {
   final primaries = _primaryRoles(dark, accent);
@@ -476,8 +667,9 @@ ColorScheme _colorScheme(bool dark, Color accent) {
     surfaceContainerLowest: dark
         ? const Color(0xff151922)
         : const Color(0xfffbfcfb),
+    // Dark surfaces lighten one step per role, light ones darken.
     surfaceContainerLow: dark
-        ? const Color(0xff262d3a)
+        ? const Color(0xff222834)
         : const Color(0xfff6f8f6),
     surfaceContainer: dark ? const Color(0xff262d3a) : const Color(0xfff3f5f4),
     surfaceContainerHigh: dark
@@ -532,14 +724,14 @@ _PrimaryRoles _primaryRoles(bool dark, Color accent) {
         );
 }
 
-typedef _MenuSurface = ({Color color, Color shadow});
+typedef _MenuSurface = ({Color color, Color shadow, FloatingBorder shape});
 
 PopupMenuThemeData _popupMenuTheme(_MenuSurface menu) => PopupMenuThemeData(
   color: menu.color,
   surfaceTintColor: Colors.transparent,
   elevation: 3,
   shadowColor: menu.shadow,
-  shape: const RoundedRectangleBorder(borderRadius: panelBorderRadius),
+  shape: menu.shape,
 );
 
 // Menus are panels: items inset by Gap.xs keep controlBorderRadius,
@@ -551,9 +743,7 @@ MenuThemeData _menuTheme(_MenuSurface menu) => MenuThemeData(
     elevation: const WidgetStatePropertyAll(3),
     shadowColor: WidgetStatePropertyAll(menu.shadow),
     padding: const WidgetStatePropertyAll(EdgeInsets.all(Gap.xs)),
-    shape: const WidgetStatePropertyAll(
-      RoundedRectangleBorder(borderRadius: panelBorderRadius),
-    ),
+    shape: WidgetStatePropertyAll(menu.shape),
   ),
 );
 
@@ -565,38 +755,40 @@ const _menuButtonTheme = MenuButtonThemeData(
   ),
 );
 
-InputDecorationTheme _inputDecorationTheme(ColorScheme scheme) {
-  const inputBorder = OutlineInputBorder(
-    borderRadius: controlBorderRadius,
-    borderSide: BorderSide.none,
-  );
-  return InputDecorationTheme(
-    isDense: true,
-    filled: true,
-    fillColor: scheme.surfaceContainerHigh,
-    // Ten, not twelve, keeps a field 36 high, level with the buttons.
-    contentPadding: const EdgeInsets.symmetric(
-      horizontal: Gap.md,
-      vertical: 10,
-    ),
-    hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
-    border: inputBorder,
-    enabledBorder: inputBorder,
-    errorBorder: inputBorder.copyWith(
-      borderSide: BorderSide(color: scheme.error),
-    ),
-    focusedErrorBorder: inputBorder.copyWith(
-      borderSide: BorderSide(color: scheme.error, width: 2),
-    ),
-    focusedBorder: inputBorder.copyWith(
-      borderSide: BorderSide(color: scheme.primary),
-    ),
-  );
-}
+// Fields are filled like the other controls on a panel, with no outline
+// at rest; focused, a ring with a soft halo, in the error colour when the
+// text is refused. The ring keeps its width while clear, so the text does
+// not move when it shows.
+InputDecorationTheme _inputDecorationTheme(ColorScheme scheme) =>
+    InputDecorationTheme(
+      isDense: true,
+      filled: true,
+      fillColor: scheme.surfaceContainerHigh,
+      // Ten, not twelve, keeps a field 36 high, level with the buttons.
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: Gap.md,
+        vertical: 10,
+      ),
+      hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+      border: WidgetStateInputBorder.resolveWith((states) {
+        final focused = states.contains(WidgetState.focused);
+        final tint = states.contains(WidgetState.error)
+            ? scheme.error
+            : focused
+            ? scheme.primary
+            : Colors.transparent;
+        return FieldBorder(
+          borderSide: BorderSide(color: tint),
+          halo: focused ? tint.withValues(alpha: .18) : Colors.transparent,
+        );
+      }),
+    );
 
-FilledButtonThemeData _filledButtonTheme(ColorScheme scheme) =>
-    FilledButtonThemeData(
-      style: FilledButton.styleFrom(
+FilledButtonThemeData _filledButtonTheme(
+  ColorScheme scheme,
+) => FilledButtonThemeData(
+  style:
+      FilledButton.styleFrom(
         backgroundColor: scheme.primaryContainer,
         foregroundColor: scheme.onPrimaryContainer,
         minimumSize: const Size(64, 36),
@@ -606,28 +798,42 @@ FilledButtonThemeData _filledButtonTheme(ColorScheme scheme) =>
         ),
         textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
         shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-      ).copyWith(side: focusRing(scheme)),
-    );
+      ).copyWith(
+        side: focusRing(scheme),
+        backgroundBuilder: pressedLabel(PressDepth.control),
+      ),
+);
 
 OutlinedButtonThemeData _outlinedButtonTheme(
   ColorScheme scheme,
 ) => OutlinedButtonThemeData(
-  style: OutlinedButton.styleFrom(
-    foregroundColor: scheme.onSurface,
-    backgroundColor: scheme.surface,
-    shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-    minimumSize: const Size(64, 36),
-    padding: const EdgeInsets.symmetric(horizontal: Gap.lg, vertical: Gap.sm),
-    textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
-  ).copyWith(side: focusRing(scheme, BorderSide(color: scheme.outlineVariant))),
+  style:
+      OutlinedButton.styleFrom(
+        foregroundColor: scheme.onSurface,
+        backgroundColor: scheme.surface,
+        shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
+        minimumSize: const Size(64, 36),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Gap.lg,
+          vertical: Gap.sm,
+        ),
+        textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
+      ).copyWith(
+        side: focusRing(scheme, BorderSide(color: scheme.outlineVariant)),
+        backgroundBuilder: pressedLabel(PressDepth.control),
+      ),
 );
 
 TextButtonThemeData _textButtonTheme(ColorScheme scheme) => TextButtonThemeData(
-  style: TextButton.styleFrom(
-    shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-    // Bold CJK at 12 px fills in dense strokes; links stay Regular.
-    textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w400),
-  ).copyWith(side: focusRing(scheme)),
+  style:
+      TextButton.styleFrom(
+        shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
+        // Bold CJK at 12 px fills in dense strokes; links stay Regular.
+        textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w400),
+      ).copyWith(
+        side: focusRing(scheme),
+        backgroundBuilder: pressedLabel(PressDepth.control),
+      ),
 );
 
 // Icon buttons take the rounded square of the other controls, so their
@@ -638,8 +844,39 @@ IconButtonThemeData _iconButtonTheme(ColorScheme scheme) => IconButtonThemeData(
     shape: const WidgetStatePropertyAll(
       RoundedRectangleBorder(borderRadius: controlBorderRadius),
     ),
+    backgroundBuilder: pressedLabel(PressDepth.icon),
   ),
 );
+
+// A switch is on in the accent, as progress is; its knob stays white.
+SwitchThemeData _switchTheme(ColorScheme scheme, Color accent) =>
+    SwitchThemeData(
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? accent
+            : scheme.surfaceContainerHighest,
+      ),
+      thumbColor: const WidgetStatePropertyAll(Colors.white),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+    );
+
+// A thin track filled in the accent, as progress is, under a raised knob.
+SliderThemeData _sliderTheme(ColorScheme scheme, Color accent) =>
+    SliderThemeData(
+      trackHeight: 4,
+      activeTrackColor: accent,
+      inactiveTrackColor: scheme.surfaceContainerHighest,
+      disabledActiveTrackColor: scheme.onSurface.withValues(alpha: .3),
+      disabledInactiveTrackColor: scheme.onSurface.withValues(alpha: .1),
+      thumbColor: Colors.white,
+      disabledThumbColor: scheme.surfaceContainerHighest,
+      overlayColor: accent.withValues(alpha: .14),
+      activeTickMarkColor: Colors.white.withValues(alpha: .7),
+      inactiveTickMarkColor: scheme.onSurfaceVariant.withValues(alpha: .45),
+      thumbShape: const SliderKnob(),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+      tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 1.5),
+    );
 
 ScrollbarThemeData _scrollbarTheme(ColorScheme scheme) => ScrollbarThemeData(
   thickness: const WidgetStatePropertyAll(6),
@@ -689,7 +926,12 @@ TooltipThemeData _tooltipTheme(ColorScheme scheme, Color shadow) =>
       ),
     );
 
-ThemeData _withTypeScale(ThemeData theme, ColorScheme scheme, Color accent) {
+ThemeData _withTypeScale(
+  ThemeData theme,
+  ColorScheme scheme,
+  Color accent,
+  MelonSurfaces surfaces,
+) {
   final dark = scheme.brightness == Brightness.dark;
   final textTheme = theme.textTheme.apply(
     bodyColor: scheme.onSurface,
@@ -697,6 +939,7 @@ ThemeData _withTypeScale(ThemeData theme, ColorScheme scheme, Color accent) {
   );
   return theme.copyWith(
     extensions: [
+      surfaces,
       MelonAccent(
         accent: accent,
         navigation: LinearGradient(

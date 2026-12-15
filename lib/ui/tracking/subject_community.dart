@@ -397,21 +397,24 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
       builder: (context, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _composer,
-            focusNode: _composerFocus,
-            autofocus: true,
-            minLines: 3,
-            maxLines: 8,
-            onChanged: (_) => setState(() {
-              // Refresh character counter, hint and submit button state.
-              return;
-            }),
-            decoration: InputDecoration(
-              hintText: '写一句吐槽…',
-              counterText: '$length/$collectionCommentLimit',
-              errorText: _composerIssue,
-              errorMaxLines: 2,
+          MotionShake(
+            trigger: _composerIssue,
+            child: TextField(
+              controller: _composer,
+              focusNode: _composerFocus,
+              autofocus: true,
+              minLines: 3,
+              maxLines: 8,
+              onChanged: (_) => setState(() {
+                // Refresh character counter, hint and submit button state.
+                return;
+              }),
+              decoration: InputDecoration(
+                hintText: '写一句吐槽…',
+                counterText: '$length/$collectionCommentLimit',
+                errorText: _composerIssue,
+                errorMaxLines: 2,
+              ),
             ),
           ),
           const SizedBox(height: Gap.sm),
@@ -632,8 +635,8 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     return TweenAnimationBuilder<double>(
       key: ValueKey(segment),
       tween: Tween(begin: 0, end: 1),
-      duration: motionDuration(context, 240),
-      curve: Curves.easeOut,
+      duration: motionOpacityDuration(context, 240),
+      curve: MotionCurves.fade,
       builder: (context, value, sliver) =>
           SliverOpacity(opacity: value, sliver: sliver),
       child: SliverMainAxisGroup(

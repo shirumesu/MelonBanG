@@ -14,8 +14,10 @@ import '../acquisition/resource_labels.dart' show resourceDateLabel;
 import '../core/action_feedback.dart';
 import '../core/external_link.dart';
 import '../core/help_hint.dart';
+import '../core/melon_switch.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 import '../settings/network_settings.dart' show ProbeStatus;
@@ -547,24 +549,30 @@ class _SourcesPageState extends State<SourcesPage> {
           spacing: Gap.sm,
           runSpacing: Gap.sm,
           children: [
-            ChoiceChip(
-              label: Text('全部 ${all.length}'),
+            MelonChip(
+              tinted: true,
+              label: '全部',
+              count: '${all.length}',
               selected: _kind == null,
-              onSelected: (_) => setState(() => _kind = null),
+              onPressed: () => setState(() => _kind = null),
             ),
             for (final kind in _Kind.values)
               if (count(kind) > 0)
-                ChoiceChip(
-                  label: Text('${kind.label} ${count(kind)}'),
+                MelonChip(
+                  tinted: true,
+                  label: kind.label,
+                  count: '${count(kind)}',
                   selected: _kind == kind,
-                  onSelected: (_) =>
+                  onPressed: () =>
                       setState(() => _kind = _kind == kind ? null : kind),
                 ),
             if (problems > 0)
-              FilterChip(
-                label: Text('异常 $problems'),
+              MelonChip(
+                tinted: true,
+                label: '异常',
+                count: '$problems',
                 selected: _problemsOnly,
-                onSelected: (value) => setState(() => _problemsOnly = value),
+                onPressed: () => setState(() => _problemsOnly = !_problemsOnly),
               ),
           ],
         ),
@@ -1001,16 +1009,15 @@ class _SourcesPageState extends State<SourcesPage> {
             runSpacing: Gap.sm,
             children: [
               for (final episode in _episodes.where((e) => e.line == line))
-                Tooltip(
+                MelonChip(
+                  tinted: true,
+                  label: episode.label,
                   // An episode's own title, or a part's length.
-                  message: episode.description ?? '',
-                  child: ChoiceChip(
-                    label: Text(episode.label),
-                    selected: _episode == episode,
-                    onSelected: _resolve.busy
-                        ? null
-                        : (_) => _resolveEpisode(episode),
-                  ),
+                  tooltip: episode.description,
+                  selected: _episode == episode,
+                  onPressed: _resolve.busy
+                      ? null
+                      : () => _resolveEpisode(episode),
                 ),
             ],
           ),
@@ -1098,7 +1105,7 @@ class _SourceRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 2),
       child: AnimatedContainer(
         duration: motionDuration(context, 200),
-        curve: Curves.easeOut,
+        curve: MotionCurves.fade,
         decoration: BoxDecoration(
           color: selected
               ? theme.listTileTheme.selectedTileColor
@@ -1145,14 +1152,7 @@ class _SourceRow extends StatelessWidget {
                         ),
                       ),
                     ),
-                  Transform.scale(
-                    scale: .8,
-                    child: Switch(
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      value: entry.enabled,
-                      onChanged: entry.onToggle,
-                    ),
-                  ),
+                  MelonSwitch(value: entry.enabled, onChanged: entry.onToggle),
                 ],
               ),
             ),

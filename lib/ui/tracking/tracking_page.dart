@@ -300,12 +300,14 @@ class _TrackingPageState extends State<TrackingPage> {
             }),
           ),
         ),
-        // Unselected, the same fill as the filter menus beside it.
-        FilterChip(
-          label: const Text('7 天内更新'),
-          selected: airingOnly,
-          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-          onSelected: (value) => updateFilters(() => airingOnly = value),
+        // A filter of its own, beside the menus of the others.
+        TextButton(
+          style: filterButtonStyle(
+            Theme.of(context).colorScheme,
+            on: airingOnly,
+          ),
+          onPressed: () => updateFilters(() => airingOnly = !airingOnly),
+          child: const Text('7 天内更新'),
         ),
         _seasonMenu(shelf),
         MelonChoiceMenu<_Order>(
@@ -538,7 +540,7 @@ class _SyncStatusState extends State<_SyncStatus>
         liveRegion: true,
         child: AnimatedOpacity(
           opacity: label == null ? 0 : 1,
-          duration: motionDuration(context, 200),
+          duration: motionOpacityDuration(context, 200),
           child: label == null
               ? const SizedBox.shrink()
               : Padding(

@@ -155,11 +155,14 @@ class _PointerLampState extends State<PointerLamp> {
         child: RepaintBoundary(child: CustomPaint(painter: painter)),
       ),
     );
+    // The face's wash lies over the content as light would, so what covers
+    // the panel's face, such as the fade at a list's edge, catches it too
+    // rather than cutting a shadow through it.
     return Stack(
       fit: StackFit.passthrough,
       children: [
-        layer(_FacePainter(_glow, lamp.color, lamp.strength)),
         widget.child,
+        layer(_FacePainter(_glow, lamp.color, lamp.strength)),
         layer(_EdgePainter(_glow, lamp.color, lamp.strength, widget.radius)),
       ],
     );

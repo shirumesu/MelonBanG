@@ -197,7 +197,9 @@ class _AccentPicker extends StatelessWidget {
                 child: AnimatedScale(
                   scale: selected ? 1 : 0,
                   duration: motionDuration(context, 220),
-                  curve: selected ? Curves.easeOutBack : Curves.easeIn,
+                  curve: selected
+                      ? MotionCurves.gentleBounce
+                      : MotionCurves.exitForward,
                   child: const Icon(Icons.check, size: 15, color: Colors.white),
                 ),
               ),
@@ -587,10 +589,11 @@ class _DanmakuRows {
   );
 
   Widget chip(String label, bool value, void Function(bool) change) =>
-      FilterChip(
-        label: Text(label),
+      MelonChip(
+        tinted: true,
+        label: label,
         selected: value,
-        onSelected: (value) => prefs.update(() => change(value)),
+        onPressed: () => prefs.update(() => change(!value)),
       );
 
   SettingsItem get enabled => SettingsItem(

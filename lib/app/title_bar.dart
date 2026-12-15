@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import '../core/error_message.dart';
 import '../domain/catalog.dart';
 import '../features/update/app_update.dart';
+import '../ui/core/floating_surface.dart';
 import '../ui/core/motion.dart';
 import '../ui/core/theme.dart';
 
@@ -78,10 +79,15 @@ class AppTitleBar extends StatelessWidget {
                     visible: sidebarVisible,
                     onPressed: onToggleSidebar,
                   ),
-                  IconButton(
-                    tooltip: backLabel,
-                    onPressed: onBack,
-                    icon: const Icon(Icons.arrow_back, size: 18),
+                  IconHover(
+                    child: IconButton(
+                      tooltip: backLabel,
+                      onPressed: onBack,
+                      icon: const GestureIcon(
+                        IconGesture.back,
+                        child: Icon(Icons.arrow_back, size: 18),
+                      ),
+                    ),
                   ),
                 ],
                 const Spacer(),
@@ -236,8 +242,8 @@ class _ThemeGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
     duration: motionDuration(context, 320),
-    switchInCurve: Curves.easeOutCubic,
-    switchOutCurve: Curves.easeInCubic,
+    switchInCurve: MotionCurves.standard,
+    switchOutCurve: MotionCurves.exitForward,
     transitionBuilder: (child, animation) => FadeTransition(
       opacity: animation,
       child: RotationTransition(
@@ -592,13 +598,10 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
               style: const TextStyle(fontSize: FontSize.body, height: 1.25),
               onSubmitted: (value) => widget.onSearch(value.trim()),
               decoration: InputDecoration(
+                // On the page rather than a panel, it stands up off it.
                 fillColor: scheme.surface,
                 hintText: '搜索番剧或 #标签',
                 contentPadding: const EdgeInsets.symmetric(horizontal: Gap.md),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: controlBorderRadius,
-                  borderSide: BorderSide(color: scheme.outlineVariant),
-                ),
                 prefixIconConstraints: const BoxConstraints(
                   minWidth: 34,
                   minHeight: 32,
@@ -632,12 +635,7 @@ class _SuggestionPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     width: width,
-    child: Material(
-      color: Theme.of(context).colorScheme.surface,
-      elevation: 3,
-      shadowColor: Theme.of(context).popupMenuTheme.shadowColor,
-      shape: const RoundedRectangleBorder(borderRadius: panelBorderRadius),
-      clipBehavior: Clip.antiAlias,
+    child: FloatingSurface(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 340),
         child: ListView(
@@ -690,11 +688,21 @@ class _SearchSuffix extends StatelessWidget {
       value: focused,
       alignment: Alignment.centerRight,
       child: focused
-          ? IconButton(
-              tooltip: '搜索番剧',
-              visualDensity: VisualDensity.compact,
-              onPressed: onSearch,
-              icon: const Icon(Icons.arrow_forward, size: 16),
+          // Out of the Tab order: it shows only while the field has the
+          // focus, so reaching it would hide it and hand the focus back to
+          // the field. Enter searches from the keyboard.
+          ? ExcludeFocus(
+              child: IconHover(
+                child: IconButton(
+                  tooltip: '搜索番剧',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onSearch,
+                  icon: const GestureIcon(
+                    IconGesture.forward,
+                    child: Icon(Icons.arrow_forward, size: 16),
+                  ),
+                ),
+              ),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,

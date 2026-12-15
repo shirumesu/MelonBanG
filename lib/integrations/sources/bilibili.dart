@@ -376,14 +376,20 @@ const _asideZones = {
   '152',
 };
 
-/// The track's Bilibili-hosted `upos-` mirror; the primary URL is often a
-/// third-party PCDN edge whose TLS handshakes fail intermittently.
+/// The first of the track's URLs most likely to play: a Bilibili-hosted
+/// `upos-` mirror, then any other, and Akamai's `upos-*.akamaized.net` last.
+/// The primary URL is often a third-party PCDN edge whose TLS handshakes
+/// fail intermittently; the Akamai mirror answers a player's open-ended
+/// first range (`bytes=0-`) with 403, so a track served from it would not
+/// open, and an audio track lost that way left the video silent.
 String _mediaUrl(Json track) {
-  final urls = _mediaUrls(track);
-  return urls.firstWhere(
-    (url) => Uri.tryParse(url)?.host.startsWith('upos-') ?? false,
-    orElse: () => urls.first,
-  );
+  int rank(String url) {
+    final host = Uri.parse(url).host;
+    if (host.endsWith('.akamaized.net')) return 2;
+    return host.startsWith('upos-') ? 0 : 1;
+  }
+
+  return _mediaUrls(track).reduce((a, b) => rank(b) < rank(a) ? b : a);
 }
 
 List<String> _mediaUrls(Json track) => [

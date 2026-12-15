@@ -177,23 +177,26 @@ class _ProxyAddressState extends State<_ProxyAddress> {
     subtitle: saved ? '已保存' : null,
     trailing: SizedBox(
       width: 300,
-      child: TextField(
-        controller: input,
-        focusNode: focus,
-        decoration: InputDecoration(
-          hintText: 'http:// 或 https:// 或 socks5://127.0.0.1:7890',
-          errorText: error,
-          errorMaxLines: 2,
+      child: MotionShake(
+        trigger: error,
+        child: TextField(
+          controller: input,
+          focusNode: focus,
+          decoration: InputDecoration(
+            hintText: 'http:// 或 https:// 或 socks5://127.0.0.1:7890',
+            errorText: error,
+            errorMaxLines: 2,
+          ),
+          onChanged: (_) {
+            if (saved || error != null) {
+              setState(() {
+                saved = false;
+                error = null;
+              });
+            }
+          },
+          onSubmitted: (_) => save(),
         ),
-        onChanged: (_) {
-          if (saved || error != null) {
-            setState(() {
-              saved = false;
-              error = null;
-            });
-          }
-        },
-        onSubmitted: (_) => save(),
       ),
     ),
   );
@@ -280,17 +283,21 @@ class _ConnectivityState extends State<_Connectivity> {
       runSpacing: Gap.sm,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        ChoiceChip(
-          label: Text('全部 ${targets.length}'),
+        MelonChip(
+          tinted: true,
+          label: '全部',
+          count: '${targets.length}',
           selected: _filter == _ProbeFilter.all,
-          onSelected: (_) => setState(() => _filter = _ProbeFilter.all),
+          onPressed: () => setState(() => _filter = _ProbeFilter.all),
         ),
-        ChoiceChip(
-          label: Text('有问题 ${failed + limited}'),
+        MelonChip(
+          tinted: true,
+          label: '有问题',
+          count: '${failed + limited}',
           selected: _filter == _ProbeFilter.problems,
-          onSelected: failed + limited == 0
+          onPressed: failed + limited == 0
               ? null
-              : (_) => setState(() => _filter = _ProbeFilter.problems),
+              : () => setState(() => _filter = _ProbeFilter.problems),
         ),
         const SizedBox(width: Gap.xs),
         _Tally(

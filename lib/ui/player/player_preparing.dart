@@ -243,7 +243,7 @@ class _PreparingStatus extends StatelessWidget {
         Flexible(
           child: AnimatedSize(
             duration: motionDuration(context, 220),
-            curve: Curves.easeOutCubic,
+            curve: MotionCurves.standard,
             child: MotionSwap(
               value: failed ?? status,
               scale: 1,

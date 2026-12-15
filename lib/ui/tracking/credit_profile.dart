@@ -8,6 +8,7 @@ import '../../domain/catalog.dart';
 import '../core/action_feedback.dart';
 import '../core/bbcode.dart';
 import '../core/cached_image.dart';
+import '../core/dialogs.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
@@ -164,7 +165,7 @@ class _CreditBrowserState extends State<_CreditBrowser> {
             clipBehavior: Clip.antiAlias,
             child: AnimatedSize(
               duration: duration,
-              curve: Curves.easeOutCubic,
+              curve: MotionCurves.standard,
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
                 constraints: BoxConstraints(
@@ -208,10 +209,13 @@ class _CreditBrowserState extends State<_CreditBrowser> {
         builder: (context, child) {
           final t = animation.value;
           if (reduced) {
-            return Opacity(opacity: Curves.easeOut.transform(t), child: child);
+            return Opacity(
+              opacity: MotionCurves.fade.transform(t),
+              child: child,
+            );
           }
           final opacity = incoming
-              ? Curves.easeOut.transform((t / 0.67).clamp(0.0, 1.0))
+              ? MotionCurves.fade.transform((t / 0.67).clamp(0.0, 1.0))
               : MotionCurves.exit.transform(t);
           final p = incoming
               ? MotionCurves.standard.transform(t)
@@ -438,7 +442,7 @@ class _ProfileSkeleton extends StatelessWidget {
                                   ),
                                   SkeletonLine(
                                     style: text.bodySmall?.copyWith(
-                                      fontSize: FontSize.caption,
+                                      fontSize: FontSize.small,
                                     ),
                                     width: 32,
                                   ),
@@ -735,7 +739,7 @@ class _ProfileView extends StatelessWidget {
                         role,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: small?.copyWith(fontSize: FontSize.caption),
+                        style: small?.copyWith(fontSize: FontSize.small),
                       ),
                   ],
                 ),
@@ -785,7 +789,7 @@ class _ProfileView extends StatelessWidget {
                       role,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: small?.copyWith(fontSize: FontSize.caption),
+                      style: small?.copyWith(fontSize: FontSize.small),
                     ),
                 ],
               ),

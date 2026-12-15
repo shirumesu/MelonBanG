@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../core/byte_units.dart';
+import '../core/floating_surface.dart';
 import '../core/motion.dart';
-import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
 /// Floats at the foot of the cache page while several rows are picked:
@@ -58,7 +58,7 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
           if (t == 0 && !visible) return const SizedBox.shrink();
           if (reduced) {
             return Opacity(
-              opacity: Curves.easeOut.transform(t),
+              opacity: MotionCurves.fade.transform(t),
               child: _surface(context, 1, 0),
             );
           }
@@ -67,7 +67,7 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
           // tenth in, sliding the last 8 pixels.
           final surfaceOpacity = reversing
               ? MotionCurves.exit.transform(t)
-              : Curves.easeOut.transform((t / 0.45).clamp(0.0, 1.0));
+              : MotionCurves.fade.transform((t / 0.45).clamp(0.0, 1.0));
           final surfaceP = reversing
               ? MotionCurves.exit.transform(t)
               : MotionCurves.standard.transform((t / 0.52).clamp(0.0, 1.0));
@@ -101,11 +101,7 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
     double buttonsSlide,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: menuSurface(context),
-      elevation: 3,
-      shadowColor: Theme.of(context).popupMenuTheme.shadowColor,
-      shape: const RoundedRectangleBorder(borderRadius: panelBorderRadius),
+    return FloatingSurface(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.sm, Gap.sm, Gap.sm),
         child: Row(

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/notices.dart';
 import '../../domain/transfer.dart';
 import '../core/byte_units.dart';
+import '../core/dialogs.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';

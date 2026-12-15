@@ -105,10 +105,10 @@ class _PlayerTimeFieldState extends State<PlayerTimeField> {
           child: AnimatedScale(
             scale: lit ? 1.06 : 1,
             duration: motionDuration(context, 160),
-            curve: Curves.easeOutCubic,
+            curve: MotionCurves.standard,
             child: AnimatedContainer(
               duration: motionDuration(context, 160),
-              curve: Curves.easeOutCubic,
+              curve: MotionCurves.fade,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: lit ? Colors.white12 : Colors.transparent,

@@ -312,7 +312,7 @@ class _AccountCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: FontSize.caption,
+                      fontSize: FontSize.small,
                       color: accountIssue == null
                           ? Theme.of(context).colorScheme.onSurfaceVariant
                           : toneColor(context, NoticeTone.failed),

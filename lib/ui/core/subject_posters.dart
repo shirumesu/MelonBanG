@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 
 import '../../domain/catalog.dart';
 import 'collection_labels.dart';
+import 'focus_ring.dart';
 import 'motion.dart';
 import 'overlay_glass.dart';
 import 'page_widgets.dart';
 import 'poster_zoom.dart';
+import 'press.dart';
 import 'subject_cover.dart';
 import 'theme.dart';
 
@@ -211,7 +213,7 @@ class _PosterMotion extends StatefulWidget {
 class _PosterMotionState extends State<_PosterMotion>
     with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(vsync: this, value: 1);
-  Curve _curve = Curves.easeOutCubic;
+  Curve _curve = MotionCurves.standard;
 
   /// Offset from the cell when the animation starts.
   Offset _from = Offset.zero;
@@ -235,7 +237,7 @@ class _PosterMotionState extends State<_PosterMotion>
     if (from.distance > widget.stride.dy * 3) return _enter();
     _from = from;
     _fade = false;
-    _run(widget.duration, Curves.easeOutCubic);
+    _run(widget.duration, MotionCurves.standard);
   }
 
   void _enter() {
@@ -343,11 +345,13 @@ class _SubjectPosterState extends State<SubjectPoster> {
   }
 
   final _focus = FocusNode();
+  final _states = WidgetStatesController();
 
   @override
   void dispose() {
     _interaction.dispose();
     _focus.dispose();
+    _states.dispose();
     super.dispose();
   }
 
@@ -374,6 +378,7 @@ class _SubjectPosterState extends State<SubjectPoster> {
     );
     return InkWell(
       focusNode: _focus,
+      statesController: _states,
       onTap: () => widget.onOpen(item),
       onSecondaryTapUp: switch (widget.onMenu) {
         final onMenu? => (details) => onMenu(item, details.globalPosition),
@@ -391,19 +396,25 @@ class _SubjectPosterState extends State<SubjectPoster> {
             child: ValueListenableBuilder(
               valueListenable: _interaction,
               child: cover,
-              builder: (_, state, child) => PosterLift(
-                raised: state.hovered || state.focused,
-                pressed: state.pressed,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    child!,
-                    _PosterFeedback(
-                      hovered: state.hovered,
-                      focused: state.focused,
-                      pressed: state.pressed,
+              builder: (_, state, child) => PressScale(
+                states: _states,
+                scale: PressDepth.prominent,
+                child: PosterLift(
+                  raised: (state.hovered || state.focused) && !state.pressed,
+                  child: FocusRing(
+                    focused: state.focused,
+                    borderRadius: posterBorderRadius,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        child!,
+                        _PosterFeedback(
+                          hovered: state.hovered,
+                          pressed: state.pressed,
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -471,22 +482,17 @@ class _PosterStatusBadge extends StatelessWidget {
   );
 }
 
-/// The wash of a hovered or pressed poster and the ring of a focused one.
+/// The wash of a hovered or pressed poster.
 class _PosterFeedback extends StatelessWidget {
-  const _PosterFeedback({
-    required this.hovered,
-    required this.focused,
-    required this.pressed,
-  });
+  const _PosterFeedback({required this.hovered, required this.pressed});
   final bool hovered;
-  final bool focused;
   final bool pressed;
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: AnimatedContainer(
       duration: motionDuration(context, pressed ? 80 : 120),
-      curve: Curves.easeOut,
+      curve: MotionCurves.fade,
       decoration: BoxDecoration(
         borderRadius: posterBorderRadius,
         color: pressed
@@ -494,9 +500,6 @@ class _PosterFeedback extends StatelessWidget {
             : hovered
             ? Colors.white.withValues(alpha: .06)
             : Colors.transparent,
-        border: focused
-            ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2)
-            : null,
       ),
     ),
   );
@@ -531,7 +534,7 @@ class _UpdateRingState extends State<UpdateRing>
       tween: Tween(
         begin: 0.0,
         end: 1.0,
-      ).chain(CurveTween(curve: Curves.easeOut)),
+      ).chain(CurveTween(curve: MotionCurves.fade)),
       weight: 12,
     ),
     TweenSequenceItem(tween: ConstantTween(1.0), weight: 38),
@@ -539,7 +542,7 @@ class _UpdateRingState extends State<UpdateRing>
       tween: Tween(
         begin: 1.0,
         end: 0.0,
-      ).chain(CurveTween(curve: Curves.easeIn)),
+      ).chain(CurveTween(curve: MotionCurves.exitForward)),
       weight: 50,
     ),
   ]).animate(_controller);
@@ -607,33 +610,23 @@ class _UpdateRingState extends State<UpdateRing>
 }
 
 /// A poster's cover that rises a little toward the pointer, its shadow
-/// deepening, and gives slightly under a press.
+/// deepening; a [PressScale] round it gives under a press.
 class PosterLift extends StatelessWidget {
-  const PosterLift({
-    super.key,
-    required this.raised,
-    required this.child,
-    this.pressed = false,
-  });
+  const PosterLift({super.key, required this.raised, required this.child});
   final bool raised;
-  final bool pressed;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => AnimatedScale(
-    scale: pressed
-        ? .98
-        : raised
-        ? 1.02
-        : 1,
-    duration: motionDuration(context, pressed ? 100 : 260),
-    curve: Curves.easeOutCubic,
+    scale: raised ? 1.02 : 1,
+    duration: motionDuration(context, 260),
+    curve: MotionCurves.standard,
     child: AnimatedContainer(
       duration: motionDuration(context, 260),
-      curve: Curves.easeOutCubic,
+      curve: MotionCurves.standard,
       decoration: BoxDecoration(
         borderRadius: posterBorderRadius,
-        boxShadow: posterShadows(context, raised: raised && !pressed),
+        boxShadow: posterShadows(context, raised: raised),
       ),
       child: CoverFrame(child: child),
     ),

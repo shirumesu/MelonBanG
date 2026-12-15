@@ -38,6 +38,7 @@ import '../ui/acquisition/resource_search_view.dart';
 import '../ui/core/action_feedback.dart';
 import '../ui/core/byte_units.dart';
 import '../ui/core/cached_image.dart';
+import '../ui/core/dialogs.dart';
 import '../ui/core/motion.dart';
 import '../ui/core/notice_cards.dart';
 import '../ui/core/page_widgets.dart';
@@ -1403,7 +1404,7 @@ class _MelonAppState extends State<MelonApp>
       themeAnimationDuration: instantTheme || reducedMotion
           ? Duration.zero
           : const Duration(milliseconds: 300),
-      themeAnimationCurve: Curves.easeInOut,
+      themeAnimationCurve: MotionCurves.fade,
       // The motion helpers read reduced motion from here, which Flutter
       // leaves unset on Windows and macOS.
       builder: (context, child) => MediaQuery(
@@ -1420,34 +1421,32 @@ class _MelonAppState extends State<MelonApp>
   Widget _app(Widget child) => LampTracker(
     child: ThemeReveal(
       key: themeReveal,
-      child: BackdropRecedeScope(
-        child: ByteUnitsScope(
-          units: appearance.byteUnits,
-          child: NoticesScope(
-            notices: service.notices,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (ready)
-                  ContentCacheScope(
-                    cache: service.cache,
-                    child: SubjectCoverScope(
-                      covers: service.catalog,
-                      child: child,
-                    ),
-                  )
-                else
-                  child,
-                // Over every page and dialog; the player shows them on
-                // the video instead.
-                if (route != 'player')
-                  Positioned(
-                    right: Gap.lg,
-                    bottom: Gap.lg,
-                    child: NoticeStack(notices: service.notices),
+      child: ByteUnitsScope(
+        units: appearance.byteUnits,
+        child: NoticesScope(
+          notices: service.notices,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (ready)
+                ContentCacheScope(
+                  cache: service.cache,
+                  child: SubjectCoverScope(
+                    covers: service.catalog,
+                    child: child,
                   ),
-              ],
-            ),
+                )
+              else
+                child,
+              // Over every page and dialog; the player shows them on
+              // the video instead.
+              if (route != 'player')
+                Positioned(
+                  right: Gap.lg,
+                  bottom: Gap.lg,
+                  child: NoticeStack(notices: service.notices),
+                ),
+            ],
           ),
         ),
       ),
@@ -1472,41 +1471,38 @@ class _MelonAppState extends State<MelonApp>
           goBack();
         }
       },
-      child: BackdropRecedeSurface(
-        enabled: route != 'player',
-        child: Scaffold(
-          body: Column(
-            children: [
-              if (!fullScreen && !miniPlayer) _titleBar(),
-              Expanded(
-                child: Row(
-                  children: [
-                    if (!fullScreen &&
-                        !miniPlayer &&
-                        !(route == 'player' && windowFullScreen))
-                      MotionReveal(
-                        visible: showSidebar,
-                        axis: Axis.horizontal,
-                        child: SizedBox(width: sidebarWidth, child: sidebar()),
-                      ),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          _busyIndicator(),
-                          Expanded(
-                            child: PageStorage(
-                              bucket: pageStorage,
-                              child: pages(),
-                            ),
-                          ),
-                        ],
-                      ),
+      child: Scaffold(
+        body: Column(
+          children: [
+            if (!fullScreen && !miniPlayer) _titleBar(),
+            Expanded(
+              child: Row(
+                children: [
+                  if (!fullScreen &&
+                      !miniPlayer &&
+                      !(route == 'player' && windowFullScreen))
+                    MotionReveal(
+                      visible: showSidebar,
+                      axis: Axis.horizontal,
+                      child: SizedBox(width: sidebarWidth, child: sidebar()),
                     ),
-                  ],
-                ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _busyIndicator(),
+                        Expanded(
+                          child: PageStorage(
+                            bucket: pageStorage,
+                            child: pages(),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     ),

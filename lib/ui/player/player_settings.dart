@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../../features/danmaku/danmaku_preferences.dart';
 import '../../features/playback/playback.dart';
+import '../core/melon_switch.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
+import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import 'player_glyphs.dart';
 import 'player_popovers.dart';
@@ -67,11 +69,11 @@ class PlaybackMenu extends StatelessWidget {
               toggle('自动连播', settings.autoplay, settings.setAutoplay),
               _Row(
                 label: '画面比例',
-                child: OverlayChoice(
-                  value: aspects.keys.toList().indexOf(playback.aspect),
-                  options: aspects.values.toList(),
-                  onChanged: (index) =>
-                      playback.setAspect(aspects.keys.elementAt(index)),
+                child: MelonSegmentedControl(
+                  dense: true,
+                  options: aspects,
+                  value: playback.aspect,
+                  onChanged: playback.setAspect,
                 ),
               ),
             ],
@@ -201,17 +203,19 @@ class DanmakuQuickSettings extends StatelessWidget {
       ),
       _Row(
         label: '速度',
-        child: OverlayChoice(
+        child: MelonSegmentedControl<int>(
+          dense: true,
+          options: const {0: '极慢', 1: '较慢', 2: '适中', 3: '较快', 4: '极快'},
           value: prefs.speed,
-          options: const ['极慢', '较慢', '适中', '较快', '极快'],
           onChanged: (value) => prefs.update(() => prefs.speed = value),
         ),
       ),
       _Row(
         label: '密度',
-        child: OverlayChoice(
+        child: MelonSegmentedControl<int>(
+          dense: true,
+          options: const {0: '稀疏', 1: '正常', 2: '密集', 3: '全部'},
           value: prefs.density,
-          options: const ['稀疏', '正常', '密集', '全部'],
           onChanged: (value) => prefs.update(() => prefs.density = value),
         ),
       ),
@@ -362,10 +366,7 @@ class _SwitchRow extends StatelessWidget {
     labelWidth: 120,
     child: Align(
       alignment: Alignment.centerRight,
-      child: Transform.scale(
-        scale: .75,
-        child: Switch(value: value, onChanged: onChanged),
-      ),
+      child: MelonSwitch(value: value, onChanged: onChanged),
     ),
   );
 }

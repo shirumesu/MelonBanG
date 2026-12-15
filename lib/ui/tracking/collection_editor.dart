@@ -7,6 +7,8 @@ import '../../domain/catalog.dart';
 import '../../domain/collection_edit.dart';
 import '../core/action_feedback.dart';
 import '../core/collection_labels.dart';
+import '../core/dialogs.dart';
+import '../core/floating_surface.dart';
 import '../core/motion.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
@@ -37,26 +39,13 @@ Future<CollectionChange?> showCollectionDrawer(
   required Subject subject,
   required String draftKey,
   bool focusComment = false,
-}) => showGeneralDialog<CollectionChange>(
+}) => showMelonDrawer<CollectionChange>(
   context: context,
-  barrierDismissible: true,
   barrierLabel: '关闭编辑收藏',
-  barrierColor: Colors.black.withValues(alpha: .18),
-  transitionDuration: motionDuration(context, 220),
-  pageBuilder: (_, _, _) => Align(
-    alignment: Alignment.centerRight,
-    child: _CollectionDrawer(
-      subject: subject,
-      draftKey: draftKey,
-      focusComment: focusComment,
-    ),
-  ),
-  transitionBuilder: (_, animation, _, child) => SlideTransition(
-    position: Tween(
-      begin: const Offset(1, 0),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
-    child: child,
+  builder: (_) => _CollectionDrawer(
+    subject: subject,
+    draftKey: draftKey,
+    focusComment: focusComment,
   ),
 );
 
@@ -89,6 +78,10 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   bool commentChecked = false;
   final tagInput = TextEditingController();
   String? tagError;
+
+  /// How many times saving or adding was refused, each shaking its field.
+  int commentRefusals = 0;
+  int tagRefusals = 0;
 
   CollectionStatus? get status => draft.collection.status;
   int get score => draft.collection.score;
@@ -152,7 +145,10 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
       _update(tags: updated);
       return true;
     } on FormatException catch (error) {
-      setState(() => tagError = error.message);
+      setState(() {
+        tagError = error.message;
+        tagRefusals++;
+      });
       return false;
     }
   }
@@ -179,12 +175,15 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   /// cannot keep its text.
   bool _commentAccepted() {
     if (collectionTextIssue(comment.text) == null) return true;
-    setState(() => commentChecked = true);
+    setState(() {
+      commentChecked = true;
+      commentRefusals++;
+    });
     commentFocus.requestFocus();
     Scrollable.ensureVisible(
       commentSection.currentContext!,
       duration: motionDuration(context, 220),
-      curve: Curves.easeOutCubic,
+      curve: MotionCurves.standard,
     );
     return false;
   }
@@ -232,14 +231,11 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
       child: Focus(
         autofocus: !widget.focusComment,
         skipTraversal: true,
-        child: Material(
+        child: FloatingSurface(
           color: scheme.surface,
-          elevation: 6,
-          shadowColor: Theme.of(context).shadowColor,
           borderRadius: BorderRadius.horizontal(
-            left: panelBorderRadius.topLeft,
+            left: dialogBorderRadius.topLeft,
           ),
-          clipBehavior: Clip.antiAlias,
           child: SizedBox(
             width: 440,
             height: double.infinity,
@@ -337,18 +333,21 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   Widget _commentField() => _Section(
     key: commentSection,
     title: '吐槽',
-    child: TextField(
-      controller: comment,
-      focusNode: commentFocus,
-      autofocus: widget.focusComment,
-      minLines: 4,
-      maxLines: 8,
-      onChanged: (value) => _update(comment: value),
-      decoration: InputDecoration(
-        hintText: '写一句吐槽…',
-        counterText: '${comment.text.runes.length}/$collectionCommentLimit',
-        errorText: _commentError,
-        errorMaxLines: 2,
+    child: MotionShake(
+      trigger: commentRefusals,
+      child: TextField(
+        controller: comment,
+        focusNode: commentFocus,
+        autofocus: widget.focusComment,
+        minLines: 4,
+        maxLines: 8,
+        onChanged: (value) => _update(comment: value),
+        decoration: InputDecoration(
+          hintText: '写一句吐槽…',
+          counterText: '${comment.text.runes.length}/$collectionCommentLimit',
+          errorText: _commentError,
+          errorMaxLines: 2,
+        ),
       ),
     ),
   );
@@ -377,24 +376,27 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
                   onDeleted: () => _toggleTag(tag),
                   deleteButtonTooltipMessage: '移除 $tag',
                 ),
-              SizedBox(
-                width: 180,
-                child: TextField(
-                  controller: tagInput,
-                  decoration: const InputDecoration(
-                    hintText: '回车或逗号添加',
-                    filled: false,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: Gap.xs,
-                      vertical: Gap.sm,
+              MotionShake(
+                trigger: tagRefusals,
+                child: SizedBox(
+                  width: 180,
+                  child: TextField(
+                    controller: tagInput,
+                    decoration: const InputDecoration(
+                      hintText: '回车或逗号添加',
+                      filled: false,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: Gap.xs,
+                        vertical: Gap.sm,
+                      ),
                     ),
+                    onSubmitted: _addTags,
+                    onChanged: (value) {
+                      if (endsWithTagSeparator(value)) {
+                        _addTags(value);
+                      }
+                    },
                   ),
-                  onSubmitted: _addTags,
-                  onChanged: (value) {
-                    if (endsWithTagSeparator(value)) {
-                      _addTags(value);
-                    }
-                  },
                 ),
               ),
             ],

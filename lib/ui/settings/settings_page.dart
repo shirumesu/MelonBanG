@@ -458,7 +458,7 @@ class _JumpFlashState extends State<_JumpFlash>
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           color: primary.withValues(
-            alpha: .16 * (1 - Curves.easeOut.transform(_controller.value)),
+            alpha: .16 * (1 - MotionCurves.fade.transform(_controller.value)),
           ),
           borderRadius: panelBorderRadius,
         ),

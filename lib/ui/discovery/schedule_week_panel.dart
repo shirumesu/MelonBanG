@@ -358,7 +358,7 @@ class _DayCell extends StatelessWidget {
                   height: 3,
                   child: AnimatedOpacity(
                     opacity: selected ? 1 : 0,
-                    duration: motionDuration(context, 160),
+                    duration: motionOpacityDuration(context, 160),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: accentOf(context).accent,

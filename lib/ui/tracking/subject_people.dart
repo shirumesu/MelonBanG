@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../domain/catalog.dart';
 import '../core/action_feedback.dart';
 import '../core/cached_image.dart';
+import '../core/dialogs.dart';
 import '../core/external_link.dart';
 import '../core/image_viewer.dart';
 import '../core/motion.dart';

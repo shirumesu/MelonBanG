@@ -957,7 +957,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         children: [
           AnimatedSize(
             duration: motionDuration(context, 260),
-            curve: Curves.easeOutCubic,
+            curve: MotionCurves.standard,
             alignment: Alignment.topLeft,
             // Selectable folded too: copying it shouldn't need unfolding.
             child: loading
@@ -1337,7 +1337,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
           const SizedBox(height: Gap.sm),
           AnimatedSize(
             duration: motionDuration(context, 280),
-            curve: Curves.easeOutCubic,
+            curve: MotionCurves.standard,
             alignment: Alignment.topLeft,
             child: Column(
               children: [

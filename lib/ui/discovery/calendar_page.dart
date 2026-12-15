@@ -450,7 +450,9 @@ class _CalendarPageState extends State<CalendarPage> {
                       context,
                       compact ? 100 : 120,
                     ),
-                    curve: compact ? Curves.easeOut : MotionCurves.exitForward,
+                    curve: compact
+                        ? MotionCurves.fade
+                        : MotionCurves.exitForward,
                     child: child,
                   ),
                 ),

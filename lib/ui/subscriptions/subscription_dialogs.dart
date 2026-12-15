@@ -17,6 +17,7 @@ import '../../features/tracking/tracking_controller.dart';
 import '../acquisition/resource_labels.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
+import '../core/dialogs.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
@@ -1057,7 +1058,7 @@ class _PicksPreview extends StatelessWidget {
         // do: it resizes and crossfades rather than jumping.
         child: AnimatedSize(
           duration: motionDuration(context, 220),
-          curve: Curves.easeInOutCubic,
+          curve: MotionCurves.standard,
           alignment: Alignment.topLeft,
           child: MotionSwap(
             value: rows.isEmpty,

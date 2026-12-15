@@ -124,7 +124,7 @@ class PausedPlayButton extends StatelessWidget {
               child: AnimatedOpacity(
                 opacity: paused ? 1 : 0,
                 duration: motionOpacityDuration(context, paused ? 100 : 120),
-                curve: paused ? Curves.easeOut : MotionCurves.exitForward,
+                curve: paused ? MotionCurves.fade : MotionCurves.exitForward,
                 child: AnimatedScale(
                   scale: paused || reduced ? 1 : .88,
                   duration: motionDuration(context, paused ? 200 : 140),
@@ -178,7 +178,7 @@ class PlayerFeedbackToast extends StatelessWidget {
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: visible ? 1 : 0),
         duration: motionOpacityDuration(context, visible ? 120 : 160),
-        curve: visible ? Curves.easeOut : MotionCurves.exitForward,
+        curve: visible ? MotionCurves.fade : MotionCurves.exitForward,
         builder: (context, visibility, child) => Offstage(
           offstage: visibility == 0 && !visible,
           child: AnimatedScale(
@@ -190,7 +190,7 @@ class PlayerFeedbackToast extends StatelessWidget {
         ),
         child: AnimatedSize(
           duration: motionDuration(context),
-          curve: Curves.easeOutCubic,
+          curve: MotionCurves.standard,
           child: Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: Gap.lg,
@@ -247,7 +247,7 @@ class PlayerTitleBar extends StatelessWidget {
         child: AnimatedOpacity(
           opacity: visible ? 1 : 0,
           duration: motionOpacityDuration(context, 140),
-          curve: visible ? Curves.easeOut : MotionCurves.exitForward,
+          curve: visible ? MotionCurves.fade : MotionCurves.exitForward,
           child: Container(
             padding: const EdgeInsets.fromLTRB(
               pageGutter,
@@ -371,7 +371,7 @@ class SkipPrompt extends StatelessWidget {
   }) => TweenAnimationBuilder<double>(
     tween: Tween(end: shown ? 1 : 0),
     duration: motionDuration(context, 220),
-    curve: Curves.easeOutCubic,
+    curve: MotionCurves.standard,
     builder: (_, visibility, _) => visibility == 0 && !shown
         ? const SizedBox.shrink()
         : IgnorePointer(

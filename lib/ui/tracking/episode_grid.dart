@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../core/context_menu.dart';
+import '../core/focus_ring.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
@@ -330,7 +331,7 @@ class _EpisodeGridState extends State<EpisodeGrid>
               ),
             AnimatedSize(
               duration: motionDuration(context, 280),
-              curve: Curves.easeOutCubic,
+              curve: MotionCurves.standard,
               alignment: Alignment.topLeft,
               child: Listener(
                 onPointerDown: _cancelOnSecondary,
@@ -364,7 +365,7 @@ class _EpisodeGridState extends State<EpisodeGrid>
             ),
             const SizedBox(height: Gap.md),
             DefaultTextStyle.merge(
-              style: small?.copyWith(fontSize: FontSize.caption),
+              style: small?.copyWith(fontSize: FontSize.small),
               child: _Legend(
                 anyCached: widget.episodes.any(widget.cached),
                 hint: hint,
@@ -728,14 +729,9 @@ class _EpisodeCellState extends State<_EpisodeCell> {
       _MenuIntent: CallbackAction<_MenuIntent>(onInvoke: (_) => _openMenu()),
     },
     onShowFocusHighlight: (value) => setState(() => _focused = value),
-    child: DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: badgeBorderRadius,
-        border: _focused
-            ? Border.all(color: Theme.of(context).colorScheme.primary, width: 2)
-            : null,
-      ),
+    child: FocusRing(
+      focused: _focused,
+      borderRadius: badgeBorderRadius,
       child: _face(context),
     ),
   );
@@ -971,7 +967,7 @@ class EpisodeGridSkeleton extends StatelessWidget {
               ),
               const SizedBox(height: Gap.md),
               SkeletonLine(
-                style: small?.copyWith(fontSize: FontSize.caption),
+                style: small?.copyWith(fontSize: FontSize.small),
                 width: 180,
               ),
             ],

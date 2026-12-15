@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
 import 'pointer_lamp.dart';
+import 'press.dart';
 import 'theme.dart';
 
 /// A [ListenableBuilder] for a page kept while another is shown: hidden,
@@ -203,6 +205,8 @@ class PageSliver extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
+/// A rounded panel on the page. With [onTap] the whole panel opens
+/// something, and gives a little under a press.
 class MelonPanel extends StatelessWidget {
   const MelonPanel({
     super.key,
@@ -215,9 +219,16 @@ class MelonPanel extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
+    final onTap = this.onTap;
+    if (onTap == null) return _panel(context, null);
+    return _PressablePanel(onTap: onTap, builder: _panel);
+  }
+
+  Widget _panel(BuildContext context, WidgetStatesController? states) {
     Widget content = Padding(padding: padding, child: child);
-    if (onTap != null) {
+    if (states != null) {
       content = InkWell(
+        statesController: states,
         onTap: onTap,
         customBorder: CardTheme.of(context).shape,
         child: content,
@@ -244,6 +255,34 @@ class MelonPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Holds the pressed state of a [MelonPanel] that opens something.
+class _PressablePanel extends StatefulWidget {
+  const _PressablePanel({required this.onTap, required this.builder});
+  final VoidCallback onTap;
+  final Widget Function(BuildContext context, WidgetStatesController states)
+  builder;
+
+  @override
+  State<_PressablePanel> createState() => _PressablePanelState();
+}
+
+class _PressablePanelState extends State<_PressablePanel> {
+  final _states = WidgetStatesController();
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => PressScale(
+    states: _states,
+    scale: PressDepth.card,
+    child: widget.builder(context, _states),
+  );
 }
 
 /// A panel that fills its height under a heading row: [icon], [title],
@@ -385,7 +424,7 @@ class FoldHeader extends StatelessWidget {
             AnimatedRotation(
               turns: open ? .25 : 0,
               duration: motionDuration(context, 200),
-              curve: Curves.easeOutCubic,
+              curve: MotionCurves.standard,
               child: Icon(Icons.chevron_right, size: 18, color: chevronColor),
             ),
             const SizedBox(width: Gap.xs),
@@ -622,25 +661,6 @@ class ProminentButton extends StatefulWidget {
 class _ProminentButtonState extends State<ProminentButton> {
   final _states = WidgetStatesController();
 
-  /// Whether it is held down, the one state it rebuilds for. The button
-  /// sets its other states, and drops this one when disabled, while it
-  /// builds, when this cannot rebuild.
-  bool _pressed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _states.addListener(() {
-      final pressed = _states.value.contains(WidgetState.pressed);
-      if (pressed == _pressed) return;
-      if (widget.onPressed == null) {
-        _pressed = pressed;
-      } else {
-        setState(() => _pressed = pressed);
-      }
-    });
-  }
-
   @override
   void dispose() {
     _states.dispose();
@@ -668,14 +688,16 @@ class _ProminentButtonState extends State<ProminentButton> {
                   ? 2
                   : 1,
             ),
+            // The whole button gives instead of its label.
+            backgroundBuilder: (context, states, child) => child!,
           ),
       icon: widget.icon,
       label: widget.label,
     );
-    return AnimatedScale(
-      scale: _pressed && widget.onPressed != null ? .98 : 1,
-      duration: motionDuration(context, 80),
-      curve: Curves.easeOut,
+    return PressScale(
+      states: _states,
+      scale: PressDepth.prominent,
+      enabled: widget.onPressed != null,
       // Along the button's own edge: a foregroundBuilder only wraps the
       // label, and would draw a second outline inside.
       child: CustomPaint(
@@ -693,8 +715,9 @@ class _ProminentButtonState extends State<ProminentButton> {
 }
 
 /// [SkeletonBlock]s and [SkeletonLine]s standing in for loading content:
-/// read out as [label], breathing, fading in over 200 ms once [shown] and
-/// only taking the space until then. [DelayedBusy] decides [shown].
+/// read out as [label], a faint light sweeping across them all together,
+/// fading in over 200 ms once [shown] and only taking the space until then.
+/// [DelayedBusy] decides [shown].
 class SkeletonGroup extends StatelessWidget {
   const SkeletonGroup({
     super.key,
@@ -714,11 +737,72 @@ class SkeletonGroup extends StatelessWidget {
           ? MotionAppear(
               offset: 0,
               milliseconds: 200,
-              child: MotionPulse(child: child),
+              child: _Shimmer(child: child),
             )
           : Opacity(opacity: 0, child: child),
     ),
   );
+}
+
+/// Runs the light across a [SkeletonGroup]'s blocks: one sweep every
+/// 1.6 s, then a pause; none under reduced motion.
+class _Shimmer extends StatefulWidget {
+  const _Shimmer({required this.child});
+  final Widget child;
+
+  @override
+  State<_Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<_Shimmer>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (motionReduced(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _ShimmerScope(
+    sweep: motionReduced(context) ? null : _controller,
+    group: context,
+    child: RepaintBoundary(child: widget.child),
+  );
+}
+
+class _ShimmerScope extends InheritedWidget {
+  const _ShimmerScope({
+    required this.sweep,
+    required this.group,
+    required super.child,
+  });
+  final Animation<double>? sweep;
+
+  /// The group the light crosses, so every block takes its share of one
+  /// band rather than a band of its own.
+  final BuildContext group;
+
+  static _ShimmerScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_ShimmerScope>();
+
+  @override
+  bool updateShouldNotify(_ShimmerScope old) =>
+      old.sweep != sweep || old.group != group;
 }
 
 /// A grey block standing in for content that is loading, in its layout;
@@ -739,14 +823,86 @@ class SkeletonBlock extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: width,
-    height: height,
-    decoration: BoxDecoration(
-      color: color ?? Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: radius,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final shimmer = _ShimmerScope.maybeOf(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      width: width,
+      height: height,
+      child: CustomPaint(
+        painter: _SkeletonPainter(
+          color: color ?? Theme.of(context).colorScheme.surfaceContainerHigh,
+          light: Colors.white.withValues(alpha: dark ? .05 : .55),
+          radius: radius,
+          sweep: shimmer?.sweep,
+          block: context,
+          group: shimmer?.group,
+        ),
+      ),
+    );
+  }
+}
+
+class _SkeletonPainter extends CustomPainter {
+  _SkeletonPainter({
+    required this.color,
+    required this.light,
+    required this.radius,
+    required this.sweep,
+    required this.block,
+    required this.group,
+  }) : super(repaint: sweep);
+  final Color color;
+  final Color light;
+  final BorderRadius radius;
+  final Animation<double>? sweep;
+  final BuildContext block;
+  final BuildContext? group;
+
+  /// The band runs 15° off vertical, leaning like the light from above.
+  static final _across = Offset(math.cos(math.pi / 12), math.sin(math.pi / 12));
+
+  static final _fill = Paint();
+  static final _band = Paint();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shape = radius.toRRect(Offset.zero & size);
+    canvas.drawRRect(shape, _fill..color = color);
+    final sweep = this.sweep;
+    final area = group?.findRenderObject();
+    final self = block.findRenderObject();
+    if (sweep == null ||
+        area is! RenderBox ||
+        self is! RenderBox ||
+        !area.hasSize ||
+        !self.attached) {
+      return;
+    }
+    // Across the first three quarters of each cycle, then a rest.
+    final t = (sweep.value / .75).clamp(0.0, 1.0);
+    if (t == 1) return;
+    final span = area.size;
+    final half = math.max(120, span.width * .18);
+    final reach = span.width * _across.dx + span.height * _across.dy;
+    final centre = -half + t * (reach + 2 * half);
+    final origin = self.localToGlobal(Offset.zero, ancestor: area);
+    _band.shader = ui.Gradient.linear(
+      _across * (centre - half) - origin,
+      _across * (centre + half) - origin,
+      [light.withValues(alpha: 0), light, light.withValues(alpha: 0)],
+      const [0, .5, 1],
+    );
+    canvas.drawRRect(shape, _band);
+  }
+
+  @override
+  bool shouldRepaint(_SkeletonPainter old) =>
+      old.color != color ||
+      old.light != light ||
+      old.radius != radius ||
+      old.sweep != sweep ||
+      old.group != group;
 }
 
 /// A line of text in [style] still loading: as tall as that line, so the
@@ -842,7 +998,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
           valueListenable: shown,
           builder: (context, value, child) => AnimatedOpacity(
             opacity: value ? 1 : 0,
-            duration: motionDuration(context, 150),
+            duration: motionOpacityDuration(context, 150),
             child: child,
           ),
           child: DecoratedBox(

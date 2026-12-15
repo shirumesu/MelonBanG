@@ -124,7 +124,7 @@ class _ClampedPostState extends State<_ClampedPost>
     super.build(context);
     return AnimatedSize(
       duration: motionDuration(context, 260),
-      curve: Curves.easeOutCubic,
+      curve: MotionCurves.standard,
       alignment: Alignment.topLeft,
       child: _post(context),
     );
@@ -282,7 +282,7 @@ class _ReviewPostState extends State<ReviewPost>
     super.build(context);
     return AnimatedSize(
       duration: motionDuration(context, 260),
-      curve: Curves.easeOutCubic,
+      curve: MotionCurves.standard,
       alignment: Alignment.topLeft,
       child: _body(),
     );

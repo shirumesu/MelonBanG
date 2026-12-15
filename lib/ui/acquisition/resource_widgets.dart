@@ -9,6 +9,7 @@ import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
+import '../core/press.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 import '../downloads/download_labels.dart';
@@ -42,48 +43,50 @@ class _ResourceAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
-    child: AnimatedContainer(
-      duration: motionDuration(context, 150),
-      decoration: BoxDecoration(
-        color: background,
+    child: PressScale(enabled: onTap != null, child: _face(context)),
+  );
+
+  Widget _face(BuildContext context) => AnimatedContainer(
+    duration: motionDuration(context, 150),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: controlBorderRadius,
+    ),
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
         borderRadius: controlBorderRadius,
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: controlBorderRadius,
-          onTap: onTap,
-          child: SizedBox(
-            width: width,
-            height: 34,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox.square(
-                  dimension: 18,
-                  // A progress ring updates in place; a new state's symbol
-                  // replaces the old one.
-                  child: MotionSwap(
-                    value: switch (icon) {
-                      Icon(icon: final symbol) => symbol,
-                      _ => icon.runtimeType,
-                    },
-                    child: icon,
+        onTap: onTap,
+        child: SizedBox(
+          width: width,
+          height: 34,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SizedBox.square(
+                dimension: 18,
+                // A progress ring updates in place; a new state's symbol
+                // replaces the old one.
+                child: MotionSwap(
+                  value: switch (icon) {
+                    Icon(icon: final symbol) => symbol,
+                    _ => icon.runtimeType,
+                  },
+                  child: icon,
+                ),
+              ),
+              if (label != null) ...[
+                const SizedBox(width: Gap.xs),
+                Text(
+                  label!,
+                  style: TextStyle(
+                    fontSize: FontSize.small,
+                    color: foreground,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                if (label != null) ...[
-                  const SizedBox(width: Gap.xs),
-                  Text(
-                    label!,
-                    style: TextStyle(
-                      fontSize: FontSize.small,
-                      color: foreground,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -629,7 +632,7 @@ class _ResourceRowFrame extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: small?.copyWith(color: scheme.onSurface),
             ),
-            Text(source, style: small?.copyWith(fontSize: FontSize.caption)),
+            Text(source, style: small?.copyWith(fontSize: FontSize.small)),
           ],
         ),
       ),
@@ -729,7 +732,7 @@ class _OriginalTitle extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedSize(
     duration: motionDuration(context),
     alignment: Alignment.topLeft,
-    curve: Curves.easeOutCubic,
+    curve: MotionCurves.standard,
     child: title == null
         ? const SizedBox(width: double.infinity)
         : Padding(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/notices.dart';
 import '../../features/danmaku/danmaku_preferences.dart';
+import '../core/melon_switch.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
@@ -127,7 +128,7 @@ class _FilterRow extends StatelessWidget {
                 ),
               ),
             ),
-          Switch(value: rule.enabled, onChanged: onEnabled),
+          MelonSwitch(value: rule.enabled, onChanged: onEnabled),
           IconButton(
             tooltip: '删除屏蔽规则',
             icon: const Icon(Icons.close, size: 18),

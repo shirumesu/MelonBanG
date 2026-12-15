@@ -6,7 +6,7 @@ import '../../domain/play_candidate.dart';
 import '../../features/playback/playback.dart';
 import '../../features/playback/resource_search.dart';
 import '../acquisition/resource_search_view.dart';
-import '../core/theme.dart';
+import '../core/floating_surface.dart';
 
 class PlayerResourceSheet extends StatefulWidget {
   const PlayerResourceSheet({
@@ -94,11 +94,8 @@ class _PlayerResourceSheetState extends State<PlayerResourceSheet> {
       }
       return KeyEventResult.ignored;
     },
-    child: Material(
+    child: FloatingSurface(
       color: Theme.of(context).colorScheme.surface,
-      elevation: 12,
-      borderRadius: panelBorderRadius,
-      clipBehavior: Clip.antiAlias,
       child: !initialized ? const SizedBox.shrink() : view(episode),
     ),
   );

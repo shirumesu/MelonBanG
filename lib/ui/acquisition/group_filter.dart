@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../features/playback/playback_preferences.dart';
+import '../core/floating_surface.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
@@ -83,7 +84,7 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
               height: math.min(rows.length * _rowHeight + 8, _listHeight),
               child: ScrollEdgeFade(
                 color: menuSurface(context),
-                child: _list(context, rows, preferred, others),
+                child: _list(rows, preferred, others),
               ),
             ),
             const Divider(height: Gap.sm, indent: Gap.sm, endIndent: Gap.sm),
@@ -102,19 +103,13 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
   );
 
   Widget _list(
-    BuildContext context,
     List<String> rows,
     List<String> preferred,
     List<String> others,
   ) => ReorderableListView.builder(
     buildDefaultDragHandles: false,
-    proxyDecorator: (child, index, animation) => Material(
-      color: menuSurface(context),
-      elevation: 3,
-      shadowColor: Theme.of(context).popupMenuTheme.shadowColor,
-      shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-      child: child,
-    ),
+    proxyDecorator: (child, index, animation) =>
+        FloatingSurface(borderRadius: controlBorderRadius, child: child),
     itemCount: rows.length,
     onReorderItem: (from, to) {
       final order = [...rows];
@@ -193,7 +188,7 @@ class _Caption extends StatelessWidget {
     child: Text(
       text,
       style: Theme.of(context).textTheme.bodySmall
-          ?.copyWith(fontSize: FontSize.caption),
+          ?.copyWith(fontSize: FontSize.small),
     ),
   );
 }

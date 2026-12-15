@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/help_hint.dart';
+import '../core/melon_switch.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';
 
@@ -259,7 +260,7 @@ class SettingSwitch extends StatelessWidget {
       final changed? => () => changed(!value),
       null => null,
     },
-    trailing: Switch(value: value, onChanged: onChanged),
+    trailing: MelonSwitch(value: value, onChanged: onChanged),
   );
 }
 

@@ -749,8 +749,8 @@ class PlayerPageState extends State<PlayerPage>
     final choice = await showContextMenu<String>(
       context,
       position: position,
-      color: overlaySurface,
-      shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
+      theme: overlayTheme,
+      borderRadius: controlBorderRadius,
       items: [
         item('screenshot', '截图', enabled: playable),
         if (!widget.mini) item('stats', '详细参数', checked: stats),
@@ -1186,8 +1186,8 @@ class PlayerPageState extends State<PlayerPage>
             ignoring: panel && !controlsShown,
             child: AnimatedOpacity(
               opacity: (panel ? controlsShown : handleHovered) ? 1 : 0,
-              duration: motionDuration(context),
-              curve: Curves.easeOutCubic,
+              duration: motionOpacityDuration(context),
+              curve: MotionCurves.fade,
               child: MouseRegion(
                 onEnter: (_) => hoverControls(hovered: true),
                 onExit: (_) => hoverControls(hovered: false),
@@ -1218,7 +1218,7 @@ class PlayerPageState extends State<PlayerPage>
           child: AnimatedOpacity(
             opacity: controlsShown ? 1 : 0,
             duration: motionOpacityDuration(context, 140),
-            curve: controlsShown ? Curves.easeOut : MotionCurves.exitForward,
+            curve: controlsShown ? MotionCurves.fade : MotionCurves.exitForward,
             child: MouseRegion(
               onEnter: (_) => hoverControls(hovered: true),
               onExit: (_) => hoverControls(hovered: false),
@@ -1306,7 +1306,7 @@ class PlayerPageState extends State<PlayerPage>
 
   Widget overloadCard(BuildContext context, String mode) => AnimatedPositioned(
     duration: motionDuration(context),
-    curve: Curves.easeOutCubic,
+    curve: MotionCurves.standard,
     left: pageGutter,
     right: pageGutter,
     bottom: controls ? _transportInset : pageGutter,
@@ -1374,7 +1374,7 @@ class PlayerPageState extends State<PlayerPage>
   }) => AnimatedPositioned(
     key: const ValueKey('player-corner'),
     duration: motionDuration(context),
-    curve: Curves.easeOutCubic,
+    curve: MotionCurves.standard,
     right: pageGutter,
     bottom: controls || autoplayShown ? _transportInset : pageGutter,
     // Holds the controls, and so the corner's place, while
@@ -1527,10 +1527,10 @@ class _RiseIn extends StatelessWidget {
             final t = animation.value;
             final reversing = motionReversing(animation);
             final opacity = reduced
-                ? Curves.easeOut.transform(t)
+                ? MotionCurves.fade.transform(t)
                 : reversing
                 ? MotionCurves.exit.transform(t)
-                : Curves.easeOut.transform((t / 0.62).clamp(0.0, 1.0));
+                : MotionCurves.fade.transform((t / 0.62).clamp(0.0, 1.0));
             final p = reduced || !reversing
                 ? MotionCurves.standard.transform(t)
                 : MotionCurves.exit.transform(t);

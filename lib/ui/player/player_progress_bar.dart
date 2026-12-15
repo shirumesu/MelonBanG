@@ -240,7 +240,7 @@ class _PreviewFrame extends StatelessWidget {
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: FontSize.caption,
+                  fontSize: FontSize.small,
                   color: overlayMuted,
                 ),
               ),
@@ -249,11 +249,8 @@ class _PreviewFrame extends StatelessWidget {
         ],
       );
     }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: badgeBorderRadius,
-        border: Border.all(color: Colors.white24),
-      ),
+    return CustomPaint(
+      foregroundPainter: const GlassEdge(badgeBorderRadius),
       child: ClipRRect(
         borderRadius: badgeBorderRadius,
         child: AspectRatio(
@@ -293,22 +290,25 @@ class _TimeBubble extends StatelessWidget {
   final String? label;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(vertical: 3, horizontal: Gap.xs),
-    decoration: const BoxDecoration(
-      color: overlaySurface,
-      borderRadius: badgeBorderRadius,
-    ),
-    child: Text.rich(
-      TextSpan(
-        text: formatTime(time),
-        children: [if (label case final label?) TextSpan(text: '  $label')],
+  Widget build(BuildContext context) => CustomPaint(
+    foregroundPainter: const GlassEdge(badgeBorderRadius),
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: Gap.xs),
+      decoration: const BoxDecoration(
+        color: overlaySurface,
+        borderRadius: badgeBorderRadius,
       ),
-      textAlign: TextAlign.center,
-      style: const TextStyle(
-        fontSize: FontSize.caption,
-        color: Colors.white,
-        fontFeatures: [FontFeature.tabularFigures()],
+      child: Text.rich(
+        TextSpan(
+          text: formatTime(time),
+          children: [if (label case final label?) TextSpan(text: '  $label')],
+        ),
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: FontSize.caption,
+          color: Colors.white,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
       ),
     ),
   );

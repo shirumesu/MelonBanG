@@ -83,8 +83,8 @@ class FeedbackButton extends StatelessWidget {
       dimension: 18,
       child: AnimatedSwitcher(
         duration: motionDuration(context, 150),
-        switchInCurve: Curves.easeOut,
-        switchOutCurve: Curves.easeOut,
+        switchInCurve: MotionCurves.fade,
+        switchOutCurve: MotionCurves.fade,
         child: spinning
             ? const Padding(
                 key: ValueKey('busy'),
@@ -143,8 +143,8 @@ class _FeedbackLabel extends StatelessWidget {
           width: width.ceilToDouble(),
           child: AnimatedSwitcher(
             duration: motionDuration(context, 150),
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeOut,
+            switchInCurve: MotionCurves.fade,
+            switchOutCurve: MotionCurves.fade,
             child: Text(current, key: ValueKey(current)),
           ),
         ),

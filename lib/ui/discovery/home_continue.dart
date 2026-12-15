@@ -597,7 +597,7 @@ class _HeroHeaderText extends StatelessWidget {
               ),
             AnimatedOpacity(
               opacity: hovered ? 1 : 0,
-              duration: motionDuration(context, 120),
+              duration: motionOpacityDuration(context),
               child: Padding(
                 padding: const EdgeInsets.only(top: 1),
                 child: Icon(
@@ -949,7 +949,7 @@ class _QueueRowState extends State<_QueueRow> {
                         ignoring: !revealed,
                         child: AnimatedOpacity(
                           opacity: revealed ? 1 : 0,
-                          duration: motionDuration(context, 120),
+                          duration: motionOpacityDuration(context),
                           child: child,
                         ),
                       ),
@@ -1087,7 +1087,7 @@ class _EpisodeStrip extends StatelessWidget {
     return TweenAnimationBuilder<_Fills>(
       tween: _FillsTween(end: fills),
       duration: motionDuration(context, 320),
-      curve: Curves.easeOutCubic,
+      curve: MotionCurves.standard,
       builder: (context, value, _) => CustomPaint(
         size: Size.fromHeight(height),
         painter: _StripPainter(

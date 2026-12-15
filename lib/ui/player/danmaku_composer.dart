@@ -9,6 +9,7 @@ import '../../features/danmaku/danmaku_preferences.dart';
 import '../../features/playback/playback.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
+import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import 'player_popovers.dart';
 
@@ -375,11 +376,12 @@ class _SendStylePicker extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            OverlayChoice(
-              value: modes.keys.toList().indexOf(style.mode),
-              options: modes.values.toList(),
-              onChanged: (index) => preferences.sendStyle.value = (
-                mode: modes.keys.elementAt(index),
+            MelonSegmentedControl<DanmakuMode>(
+              dense: true,
+              options: modes,
+              value: style.mode,
+              onChanged: (mode) => preferences.sendStyle.value = (
+                mode: mode,
                 color: style.color,
               ),
             ),

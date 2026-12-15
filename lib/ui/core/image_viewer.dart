@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'cached_image.dart';
+import 'dialogs.dart';
 import 'external_link.dart';
 import 'motion.dart';
 import 'theme.dart';
@@ -234,8 +235,8 @@ class _OriginalImage extends StatelessWidget {
         children: [
           AnimatedOpacity(
             opacity: frame == null ? 0 : 1,
-            duration: motionDuration(context, 240),
-            curve: Curves.easeOut,
+            duration: motionOpacityDuration(context, 240),
+            curve: MotionCurves.fade,
             child: child,
           ),
           if (frame == null)

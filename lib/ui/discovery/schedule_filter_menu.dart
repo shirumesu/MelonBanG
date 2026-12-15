@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../domain/catalog.dart';
 import '../../features/discovery/schedule_filter.dart';
 import '../../features/discovery/schedule_week.dart';
+import '../core/melon_switch.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
@@ -449,9 +450,6 @@ class _ScoreSlider extends StatelessWidget {
           Expanded(
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
-                trackHeight: 4,
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
                 tickMarkShape: SliderTickMarkShape.noTickMark,
                 showValueIndicator: ShowValueIndicator.never,
               ),
@@ -546,16 +544,7 @@ class _FoldSwitch extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: Gap.sm),
-              SizedBox(
-                height: 24,
-                child: FittedBox(
-                  child: Switch(
-                    value: value,
-                    onChanged: onChanged,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ),
+              MelonSwitch(value: value, onChanged: onChanged),
             ],
           ),
         ),

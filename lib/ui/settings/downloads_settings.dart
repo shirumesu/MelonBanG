@@ -393,36 +393,39 @@ class _BitTorrentForm extends ChangeNotifier {
   Widget numberField(String key, {String? unit, String? hint}) => SizedBox(
     width: 220,
     child: Builder(
-      builder: (context) => TextField(
-        controller: fields[key],
-        focusNode: focusNodes[key],
-        keyboardType: TextInputType.numberWithOptions(
-          decimal: key == 'seedRatio' || key.endsWith('KiB'),
-        ),
-        decoration: InputDecoration(
-          suffixText: unit,
-          suffixIcon: savedField == key
-              ? Semantics(
-                  liveRegion: true,
-                  label: '已保存',
-                  child: Tooltip(
-                    message: '已保存',
-                    child: Icon(
-                      Icons.check_rounded,
-                      size: 16,
-                      color: accentOf(context).accent,
+      builder: (context) => MotionShake(
+        trigger: fieldErrors[key],
+        child: TextField(
+          controller: fields[key],
+          focusNode: focusNodes[key],
+          keyboardType: TextInputType.numberWithOptions(
+            decimal: key == 'seedRatio' || key.endsWith('KiB'),
+          ),
+          decoration: InputDecoration(
+            suffixText: unit,
+            suffixIcon: savedField == key
+                ? Semantics(
+                    liveRegion: true,
+                    label: '已保存',
+                    child: Tooltip(
+                      message: '已保存',
+                      child: Icon(
+                        Icons.check_rounded,
+                        size: 16,
+                        color: accentOf(context).accent,
+                      ),
                     ),
-                  ),
-                )
-              : null,
-          hintText: hint,
-          errorText: fieldErrors[key],
-          errorMaxLines: 2,
+                  )
+                : null,
+            hintText: hint,
+            errorText: fieldErrors[key],
+            errorMaxLines: 2,
+          ),
+          onChanged: (_) {
+            if (fieldErrors.remove(key) != null) _changed();
+          },
+          onSubmitted: (_) => commit(field: key),
         ),
-        onChanged: (_) {
-          if (fieldErrors.remove(key) != null) _changed();
-        },
-        onSubmitted: (_) => commit(field: key),
       ),
     ),
   );
@@ -433,10 +436,8 @@ class _BitTorrentForm extends ChangeNotifier {
     return SizedBox(
       width: 260,
       child: SliderTheme(
-        data: SliderTheme.of(context).copyWith(
-          showValueIndicator: ShowValueIndicator.onlyForDiscrete,
-          tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 2),
-        ),
+        data: SliderTheme.of(context)
+            .copyWith(showValueIndicator: ShowValueIndicator.onlyForDiscrete),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
