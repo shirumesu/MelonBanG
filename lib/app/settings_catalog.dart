@@ -51,6 +51,7 @@ const List<Setting<Object?>> settingsCatalog = [
   AppUpdate.autoCheckSetting,
   AppUpdate.autoDownloadSetting,
   AppUpdate.betaSetting,
+  sidebarVisibleSetting,
   recentSearchesSetting,
   trackingPosterZoomSetting,
   // 设置同步自己的状态
@@ -65,6 +66,14 @@ final List<SettingFamily<Object?>> settingFamilies = [
   SourceRegistry.enabledFamily,
   Playback.progressFamily,
 ];
+
+/// Whether the sidebar stands beside the pages. How much room it takes from
+/// them is another matter on another screen, so it stays here.
+const sidebarVisibleSetting = BoolSetting(
+  'sidebar-visible',
+  true,
+  sync: SettingSync.local,
+);
 
 /// The title bar's recent searches, newest first: this device's history.
 const recentSearchesSetting = StringListSetting(

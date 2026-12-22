@@ -102,6 +102,13 @@ class WindowPlacement extends ChangeNotifier {
     );
   }
 
+  /// Saves the last place noted at once: quitting is over before the window
+  /// has rested.
+  Future<void> settle() {
+    _settling?.cancel();
+    return _save();
+  }
+
   Future<void> _save() async {
     if (!remember) return;
     await _settings.set(placeSetting, {

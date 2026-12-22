@@ -21,11 +21,6 @@ const twoColumnWidth = 860.0;
 /// The width of a page whose content is [twoColumnWidth] wide.
 const double twoColumnPageWidth = twoColumnWidth + 2 * pageGutter;
 
-/// The narrowest window that shows the sidebar unasked: it leaves a page both
-/// its columns, and 44 more so that a window being dragged narrower does not
-/// fold them before the sidebar is out of the way.
-const double sidebarWindowWidth = sidebarWidth + twoColumnPageWidth + 44;
-
 abstract final class Gap {
   static const xs = 4.0;
   static const sm = 8.0;

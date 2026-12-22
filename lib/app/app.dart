@@ -130,13 +130,7 @@ class _MelonAppState extends State<MelonApp>
   bool ready = false;
   bool fullScreen = false;
   bool closing = false;
-  bool sidebarVisible = true;
-
-  /// Whether the window is narrower than [sidebarWindowWidth]. The sidebar is
-  /// put away then, so pages keep both their columns; opened there, it stays
-  /// until the window grows past that width again.
-  bool narrowWindow = false;
-  bool narrowSidebarVisible = false;
+  late bool sidebarVisible = widget.settings.get(sidebarVisibleSetting);
   bool windowFullScreen = false;
 
   /// The player alone in a small window above the others, and where the
@@ -220,11 +214,8 @@ class _MelonAppState extends State<MelonApp>
   DownloadsController get downloads => service.downloadList;
   ResumeController get resume => service.resume;
 
-  bool get showSidebar => route == 'player'
-      ? playerSidebarVisible
-      : narrowWindow
-      ? narrowSidebarVisible
-      : sidebarVisible;
+  bool get showSidebar =>
+      route == 'player' ? playerSidebarVisible : sidebarVisible;
 
   bool get loading =>
       ready &&
@@ -957,6 +948,15 @@ class _MelonAppState extends State<MelonApp>
     if (discovery.calendar.isEmpty) unawaited(discovery.loadCalendar());
   }
 
+  void toggleSidebar() {
+    if (route == 'player') {
+      setState(() => playerSidebarVisible = !playerSidebarVisible);
+      return;
+    }
+    setState(() => sidebarVisible = !sidebarVisible);
+    unawaited(widget.settings.set(sidebarVisibleSetting, sidebarVisible));
+  }
+
   /// Brings the window back from the background or the Dock.
   void showWindow() {
     if (window.isMinimized) window.restore();
@@ -1045,7 +1045,7 @@ class _MelonAppState extends State<MelonApp>
     Background.yieldResources(false);
     await videoDetached();
     try {
-      if (ready) await coordinator.close();
+      await Future.wait([keepPlace(), if (ready) coordinator.close()]);
     } finally {
       try {
         await closeServices();
@@ -1053,6 +1053,13 @@ class _MelonAppState extends State<MelonApp>
         await exitProcess();
       }
     }
+  }
+
+  /// Saves where the window is as the app goes; the small player's place is
+  /// not the window's.
+  Future<void> keepPlace() async {
+    if (!miniPlayer) widget.placement.follow();
+    await widget.placement.settle();
   }
 
   /// What closing the window does, asked the first time; null when the
@@ -1127,9 +1134,8 @@ class _MelonAppState extends State<MelonApp>
     // Each step runs whether the one before failed or ran out of time; the
     // failure then reaches the runner, which ends the session either way.
     try {
-      if (ready) {
-        await coordinator.close().timeout(const Duration(seconds: 1));
-      }
+      await Future.wait([keepPlace(), if (ready) coordinator.close()])
+          .timeout(const Duration(seconds: 1));
     } finally {
       try {
         await service.close().timeout(const Duration(milliseconds: 2500));
@@ -1196,29 +1202,6 @@ class _MelonAppState extends State<MelonApp>
               state == AppLifecycleState.paused) &&
           !(ready && playback.playing),
     );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    narrowWindow = _measureNarrow();
-  }
-
-  bool _measureNarrow() {
-    final view = View.of(context);
-    final width = view.physicalSize.width / view.devicePixelRatio;
-    // A minimized window has no size on Windows.
-    return width == 0 ? narrowWindow : width < sidebarWindowWidth;
-  }
-
-  @override
-  void didChangeMetrics() {
-    final narrow = _measureNarrow();
-    if (narrow == narrowWindow) return;
-    setState(() {
-      narrowWindow = narrow;
-      narrowSidebarVisible = false;
-    });
   }
 
   @override
@@ -1557,15 +1540,7 @@ class _MelonAppState extends State<MelonApp>
     dark: dark,
     sidebarVisible: showSidebar,
     onBack: history.isEmpty ? null : goBack,
-    onToggleSidebar: () => setState(() {
-      if (route == 'player') {
-        playerSidebarVisible = !playerSidebarVisible;
-      } else if (narrowWindow) {
-        narrowSidebarVisible = !narrowSidebarVisible;
-      } else {
-        sidebarVisible = !sidebarVisible;
-      }
-    }),
+    onToggleSidebar: toggleSidebar,
     onToggleTheme: revealTheme,
     search: search,
     searchFocusNode: searchFocus,
