@@ -11,6 +11,7 @@ import '../../core/notices.dart';
 import 'floating_surface.dart';
 import 'motion.dart';
 import 'press.dart';
+import 'rolling_text.dart';
 import 'theme.dart';
 import 'tone.dart';
 
@@ -511,16 +512,13 @@ class _MelonChipState extends State<MelonChip> {
                         Text(widget.label),
                         if (count != null) ...[
                           const SizedBox(width: 6),
-                          Text(
+                          RollingText(
                             count,
                             style: TextStyle(
                               fontSize: FontSize.small,
                               color: selected || !enabled
                                   ? ink
                                   : scheme.onSurfaceVariant,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
                             ),
                           ),
                         ],

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'motion.dart';
 import 'pointer_lamp.dart';
 import 'press.dart';
+import 'rolling_text.dart';
 import 'theme.dart';
 
 /// A [ListenableBuilder] for a page kept while another is shown: hidden,
@@ -320,11 +321,9 @@ class HeadedPanel extends StatelessWidget {
                 Text(title, style: text.titleSmall),
                 const SizedBox(width: Gap.sm),
                 Expanded(
-                  child: Text(
-                    detail ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: RollingText(detail ?? '', style: text.bodySmall),
                   ),
                 ),
                 ?action,
@@ -343,6 +342,7 @@ class SectionTitle extends StatelessWidget {
   const SectionTitle({
     super.key,
     required this.title,
+    this.count,
     this.trailing,
     this.subtitle,
     this.icon,
@@ -350,6 +350,9 @@ class SectionTitle extends StatelessWidget {
     this.top = Gap.xl,
   });
   final String title;
+
+  /// How many the section holds, after the title.
+  final int? count;
   final double top;
   final String? subtitle;
   final Widget? trailing;
@@ -376,7 +379,13 @@ class SectionTitle extends StatelessWidget {
             spacing: Gap.sm,
             runSpacing: Gap.xs,
             children: [
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              if (count case final count?)
+                RollingText(
+                  '$title $count',
+                  style: Theme.of(context).textTheme.titleMedium,
+                )
+              else
+                Text(title, style: Theme.of(context).textTheme.titleMedium),
               if (subtitle != null)
                 Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
             ],
@@ -430,7 +439,7 @@ class FoldHeader extends StatelessWidget {
             const SizedBox(width: Gap.xs),
             Text(title, style: text.titleSmall),
             const SizedBox(width: Gap.sm),
-            Text('$count', style: text.bodySmall),
+            RollingText('$count', style: text.bodySmall),
             const Spacer(),
             ?trailing,
           ],
@@ -481,7 +490,7 @@ class MelonBadge extends StatelessWidget {
             dark,
           ),
         ),
-        child: Text(text),
+        child: RollingText(text),
       ),
     );
     if (onTap == null) {

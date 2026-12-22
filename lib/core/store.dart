@@ -266,15 +266,16 @@ class AppStore {
   /// [replace]. A field edited locally since the pull, queued, or named in
   /// [preserveFields] keeps its local value, and so does the watched count
   /// of a subject in [preserveEpisodeCounts] or with queued episode edits.
-  Future<void> mergeRemoteSubjects(
+  /// Returns whether anything saved changed; unchanged rows are not written.
+  Future<bool> mergeRemoteSubjects(
     String scope,
     Map<String, Json> values,
     RemotePull pull, {
     bool replace = false,
     Set<String> preserveEpisodeCounts = const {},
     Map<String, Set<String>> preserveFields = const {},
-  }) async {
-    await database.transaction((tx) async {
+  }) {
+    return database.transaction((tx) async {
       final queued = await _queuedMutations(tx, pull.account);
       final subjectFields = <String, Set<String>>{};
       final episodeSubjects = <String>{};
@@ -298,11 +299,10 @@ class AppStore {
             )
           : await _queryIds(tx, scope, values.keys, columns: ['id', 'body']);
       final merged = Map<String, Json>.from(values);
+      final saved = _bodies(local);
       // Preserve edits made while the request was in flight, even if their
       // queued writes were already acknowledged before the response arrived.
-      for (final row in local) {
-        final id = row['id']! as String;
-        final body = object(jsonDecode(row['body']! as String));
+      for (final MapEntry(key: id, value: body) in saved.entries) {
         final fields = {...?preserveFields[id], ...?subjectFields[id]};
         final fieldTimes = object(body['_collectionFieldUpdated']);
         fields.addAll(
@@ -322,12 +322,33 @@ class AppStore {
           ),
         );
       }
-      if (replace) {
-        await tx.delete('documents', where: 'scope=?', whereArgs: [scope]);
+      final gone = [
+        if (replace)
+          for (final id in saved.keys)
+            if (!merged.containsKey(id)) id,
+      ];
+      for (final id in gone) {
+        await tx.delete(
+          'documents',
+          where: 'scope=? AND id=?',
+          whereArgs: [scope, id],
+        );
       }
-      await _insertMerged(tx, scope, merged, (_) => pull.requestedAt);
+      final written = await _writeMerged(
+        tx,
+        scope,
+        merged,
+        saved,
+        (_) => pull.requestedAt,
+      );
+      return written || gone.isNotEmpty;
     });
   }
+
+  static Map<String, Json> _bodies(List<Map<String, Object?>> rows) => {
+    for (final row in rows)
+      row['id']! as String: object(jsonDecode(row['body']! as String)),
+  };
 
   static Future<List<Map<String, Object?>>> _queryIds(
     DatabaseExecutor db,
@@ -360,16 +381,17 @@ class AppStore {
   /// Saves the episode rows of [pull] for [subjectId] into [scope] and
   /// recounts the subject's watched episodes in [collectionScope]. An
   /// episode changed locally since the pull, queued, or in
-  /// [preserveEntities] keeps its local row.
-  Future<void> mergeRemoteEpisodes(
+  /// [preserveEntities] keeps its local row. Returns whether an episode or
+  /// the count changed; unchanged episodes are not written.
+  Future<bool> mergeRemoteEpisodes(
     String scope,
     Map<String, Json> values,
     RemotePull pull, {
     required String collectionScope,
     required int subjectId,
     Set<String> preserveEntities = const {},
-  }) async {
-    await database.transaction((tx) async {
+  }) {
+    return database.transaction((tx) async {
       final queued = {
         for (final mutation in await _queuedMutations(tx, pull.account))
           mutation.entity,
@@ -380,6 +402,7 @@ class AppStore {
         whereArgs: [scope, subjectId],
       );
       final merged = Map<String, Json>.from(values);
+      final saved = _bodies(local);
       final updated = <String, int>{};
       // Preserve edits made while the request was in flight, even if their
       // queued writes were already acknowledged before the response arrived.
@@ -389,17 +412,18 @@ class AppStore {
         if (queued.contains('episode:$id') ||
             preserveEntities.contains('episode:$id') ||
             rowUpdated >= pull.requestedAt) {
-          merged[id] = object(jsonDecode(row['body']! as String));
+          merged[id] = saved[id]!;
           updated[id] = rowUpdated;
         }
       }
-      await _insertMerged(
+      final written = await _writeMerged(
         tx,
         scope,
         merged,
+        saved,
         (id) => updated[id] ?? pull.requestedAt,
       );
-      await _updateWatchedCount(
+      final recounted = await _updateWatchedCount(
         tx,
         collectionScope,
         subjectId,
@@ -411,6 +435,7 @@ class AppStore {
             )
             .length,
       );
+      return written || recounted;
     });
   }
 
@@ -454,15 +479,22 @@ class AppStore {
     '_episodeCountUpdated': body['_episodeCountUpdated'],
   };
 
-  static Future<void> _insertMerged(
+  /// Writes the rows of [merged] that differ from [saved]; returns whether
+  /// any did.
+  static Future<bool> _writeMerged(
     Transaction tx,
     String scope,
     Map<String, Json> merged,
+    Map<String, Json> saved,
     int Function(String id) updated,
   ) async {
-    if (merged.isEmpty) return;
+    final changed = merged.entries.where((entry) {
+      final body = saved[entry.key];
+      return body == null || !_sameValues(body, entry.value);
+    }).toList();
+    if (changed.isEmpty) return false;
     final batch = tx.batch();
-    for (final entry in merged.entries) {
+    for (final entry in changed) {
       batch.insert('documents', {
         'scope': scope,
         'id': entry.key,
@@ -471,11 +503,22 @@ class AppStore {
       }, conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await batch.commit(noResult: true);
+    return true;
   }
 
+  /// Whether two bodies hold the same values, whatever the order of their
+  /// fields.
+  static bool _sameValues(Json a, Json b) =>
+      a.length == b.length &&
+      a.entries.every(
+        (e) =>
+            b.containsKey(e.key) && jsonEncode(e.value) == jsonEncode(b[e.key]),
+      );
+
   /// Sets the collection row of [subjectId] to [count] watched episodes,
-  /// given its current body, when the subject is collected.
-  static Future<void> _updateWatchedCount(
+  /// given its current body, when the subject is collected; returns whether
+  /// that changed it.
+  static Future<bool> _updateWatchedCount(
     Transaction tx,
     String collectionScope,
     Object? subjectId,
@@ -488,8 +531,9 @@ class AppStore {
       where: where,
       whereArgs: args,
     );
-    if (collection.isEmpty) return;
+    if (collection.isEmpty) return false;
     final body = object(jsonDecode(collection.single['body']! as String));
+    final before = body['watchedEpisodes'];
     body['watchedEpisodes'] = await count(body);
     final now = DateTime.now().millisecondsSinceEpoch;
     body['_episodeCountUpdated'] = now;
@@ -499,6 +543,7 @@ class AppStore {
       where: where,
       whereArgs: args,
     );
+    return body['watchedEpisodes'] != before;
   }
 
   /// The episodes of [subjectId] in [scope] marked watched.

@@ -8,6 +8,7 @@ import '../core/dialogs.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/rolling_text.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
@@ -250,7 +251,7 @@ class _BatchDialogState extends State<_BatchDialog> {
                       if (selected.contains(episode.id)) episode,
                   ],
                 )),
-          child: Text(count == 0 ? '下载' : '下载 $count 话'),
+          child: RollingText(count == 0 ? '下载' : '下载 $count 话'),
         ),
       ],
     );
@@ -296,6 +297,8 @@ class _BatchDialogState extends State<_BatchDialog> {
     onChanged: readRange,
     decoration: InputDecoration(
       prefixText: '集数  ',
+      // Without it the prefix hides while the field is empty and unfocused.
+      floatingLabelBehavior: FloatingLabelBehavior.always,
       hintText: '如 1-3, 5, 8-12',
       suffixIcon: Row(
         mainAxisSize: MainAxisSize.min,

@@ -14,6 +14,7 @@ import 'core/debug_diagnostics.dart';
 import 'core/launch_at_login.dart';
 import 'core/proxy.dart';
 import 'core/service_configuration.dart';
+import 'core/window_placement.dart';
 import 'features/playback/playback.dart';
 
 Future<void> main(List<String> arguments) async {
@@ -68,12 +69,13 @@ Future<void> main(List<String> arguments) async {
     ..isWindowControlButtonsVisible = true
     ..title = 'MelonBanG'
     ..backgroundColor = const Color(0xfff4f5f7).toNative()
-    ..minimumSize = const Size(960, 640).toNative();
+    ..minimumSize = WindowPlacement.minimumSize.toNative();
   if (!Platform.isWindows) {
     window
-      ..setSize(const Size(1360, 860).toNative(), false)
+      ..setSize(WindowPlacement.defaultSize.toNative(), false)
       ..center();
   }
+  final placement = WindowPlacement(settings, window)..restore();
   // Started at sign-in, the window waits until the app knows whether it has
   // subscriptions to keep in the background. On Windows, the runner reveals
   // the window on the first rendered frame (SetNextFrameCallback), avoiding a
@@ -87,6 +89,7 @@ Future<void> main(List<String> arguments) async {
   runApp(
     MelonApp(
       window: window,
+      placement: placement,
       startHidden: atLogin,
       service: AppServices(
         configuration: configuration,

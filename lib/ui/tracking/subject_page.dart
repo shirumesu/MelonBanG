@@ -20,6 +20,7 @@ import '../core/collection_labels.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/rolling_text.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
@@ -28,14 +29,11 @@ import '../discovery/release_labels.dart';
 import 'collection_controls.dart';
 import 'collection_editor.dart';
 import 'episode_grid.dart';
+import 'sign_in_button.dart';
 import 'subject_community.dart';
 import 'subject_people.dart';
 import 'subject_relations.dart';
 import 'subject_stats_card.dart';
-
-/// Content width at which the collection and statistics cards sit in a
-/// right column beside the main panel.
-const _wideLayout = 860.0;
 
 class SubjectPage extends StatelessWidget {
   const SubjectPage({
@@ -91,6 +89,11 @@ class SubjectPage extends StatelessWidget {
         subject: subject,
         loading: subjects.loading,
         signedIn: personal.signedIn,
+        signInButton: SignInButton(
+          busy: personal.accountBusy,
+          onPressed: () =>
+              unawaited(personal.toggleAccount().catchError(onError)),
+        ),
         coverTint: coverTint,
         community: community,
         catalog: catalog,
@@ -136,6 +139,7 @@ class _SubjectDetail extends StatefulWidget {
     required this.cachedEpisodeIds,
     required this.loading,
     required this.signedIn,
+    required this.signInButton,
     required this.coverTint,
     this.subscribeButton,
   });
@@ -144,6 +148,7 @@ class _SubjectDetail extends StatefulWidget {
   final List<DateTime> airings;
   final bool loading;
   final bool signedIn;
+  final Widget signInButton;
   final bool coverTint;
   final SubjectCommunitySource community;
   final Catalog catalog;
@@ -567,11 +572,14 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     // Opened from a card, the page always has one; the title bar shows the
     // rare load without.
     if (item == null) return const SizedBox.shrink();
-    return PageScroll(
-      children: [
-        const SizedBox(height: Gap.md),
-        PageSliver(child: _columns(item)),
-      ],
+    return MotionReflow(
+      widths: const [twoColumnPageWidth],
+      child: PageScroll(
+        children: [
+          const SizedBox(height: Gap.md),
+          PageSliver(child: _columns(item)),
+        ],
+      ),
     );
   }
 
@@ -609,7 +617,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     return SliverLayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.crossAxisExtent;
-        return width < _wideLayout
+        return width < twoColumnWidth
             ? _narrowColumn(item, panels, width: width)
             : _wideColumns(item, panels);
       },
@@ -931,6 +939,9 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     required double? room,
   }) => LayoutBuilder(
     builder: (context, constraints) {
+      if (item.summary == null && _failedPart('base')) {
+        return InlineIssue('简介加载失败', onRetry: widget.onRetry);
+      }
       final loading = item.summary == null && _loadingPart('base');
       final summary = item.summary ?? '暂无简介';
       final flat = summary.replaceAll(RegExp(r'\s+'), ' ');
@@ -1159,7 +1170,15 @@ class _SubjectDetailState extends State<_SubjectDetail> {
           ] else
             Padding(
               padding: const EdgeInsets.only(top: Gap.md),
-              child: Text('登录 Bangumi 后可以评分、加标签和写吐槽', style: text.bodySmall),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text('登录后可以评分、加标签和写吐槽', style: text.bodySmall),
+                  ),
+                  const SizedBox(width: Gap.xs),
+                  widget.signInButton,
+                ],
+              ),
             ),
           const SizedBox(height: Gap.sm),
           _collectionFeedback(),
@@ -1483,7 +1502,7 @@ class _HeroPanel extends StatelessWidget {
   }
 }
 
-/// The cover beside [child], or above it when narrow.
+/// The cover beside [child], smaller where that has less room.
 class _CoverBeside extends StatelessWidget {
   const _CoverBeside({required this.item, required this.child});
   final Subject item;
@@ -1492,39 +1511,28 @@ class _CoverBeside extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final narrow = constraints.maxWidth < 580;
-      final cover = SizedBox(
-        width: narrow ? 112 : 158,
-        child: AspectRatio(
-          aspectRatio: .75,
-          child: CoverFrame(
-            shadow: true,
-            child: SubjectCover(
-              url: item.coverUrl,
-              title: item.title,
-              id: item.id,
-              viewable: true,
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: (constraints.maxWidth * .22).clamp(112.0, 158.0),
+            child: AspectRatio(
+              aspectRatio: .75,
+              child: CoverFrame(
+                shadow: true,
+                child: SubjectCover(
+                  url: item.coverUrl,
+                  title: item.title,
+                  id: item.id,
+                  viewable: true,
+                ),
+              ),
             ),
           ),
-        ),
+          const SizedBox(width: Gap.xl),
+          Expanded(child: child),
+        ],
       );
-      return narrow
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                cover,
-                const SizedBox(height: Gap.lg),
-                child,
-              ],
-            )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                cover,
-                const SizedBox(width: Gap.xl),
-                Expanded(child: child),
-              ],
-            );
     },
   );
 }
@@ -1622,11 +1630,7 @@ class _HeroRating extends StatelessWidget {
         if (loading)
           SkeletonLine(style: small, width: 96, shown: skeleton)
         else
-          MotionCount(
-            value: watched,
-            builder: (context, watched) =>
-                Text('已看 $watched / 全 $total 话', style: small),
-          ),
+          RollingText('已看 $watched / 全 $total 话', style: small),
         const SizedBox(height: Gap.sm),
         ClipRRect(
           borderRadius: pillBorderRadius,

@@ -233,7 +233,7 @@ class _DraftField extends StatelessWidget {
       hintMaxLines: 1,
       hintStyle: const TextStyle(
         fontSize: FontSize.body,
-        color: Colors.white38,
+        color: Colors.white54,
         overflow: TextOverflow.ellipsis,
       ),
     ),

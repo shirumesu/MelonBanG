@@ -14,6 +14,7 @@ import '../core/launch_at_login.dart';
 import '../core/network.dart';
 import '../core/notices.dart';
 import '../core/settings.dart';
+import '../core/window_placement.dart';
 import '../domain/catalog.dart';
 import '../domain/episode_release.dart';
 import '../domain/play_candidate.dart';
@@ -79,11 +80,13 @@ class MelonApp extends StatefulWidget {
   const MelonApp({
     super.key,
     required this.window,
+    required this.placement,
     required this.service,
     required this.settings,
     this.startHidden = false,
   });
   final Window window;
+  final WindowPlacement placement;
   final AppServices service;
   final Settings settings;
 
@@ -128,6 +131,12 @@ class _MelonAppState extends State<MelonApp>
   bool fullScreen = false;
   bool closing = false;
   bool sidebarVisible = true;
+
+  /// Whether the window is narrower than [sidebarWindowWidth]. The sidebar is
+  /// put away then, so pages keep both their columns; opened there, it stays
+  /// until the window grows past that width again.
+  bool narrowWindow = false;
+  bool narrowSidebarVisible = false;
   bool windowFullScreen = false;
 
   /// The player alone in a small window above the others, and where the
@@ -211,8 +220,11 @@ class _MelonAppState extends State<MelonApp>
   DownloadsController get downloads => service.downloadList;
   ResumeController get resume => service.resume;
 
-  bool get showSidebar =>
-      route == 'player' ? playerSidebarVisible : sidebarVisible;
+  bool get showSidebar => route == 'player'
+      ? playerSidebarVisible
+      : narrowWindow
+      ? narrowSidebarVisible
+      : sidebarVisible;
 
   bool get loading =>
       ready &&
@@ -748,6 +760,10 @@ class _MelonAppState extends State<MelonApp>
                     search: search,
                     onPlay: (candidate, _) async =>
                         Navigator.pop(context, candidate),
+                    onOpenSources: () {
+                      Navigator.pop(context);
+                      navigate('sources');
+                    },
                     actions: [
                       TextButton(
                         onPressed: () {
@@ -900,18 +916,15 @@ class _MelonAppState extends State<MelonApp>
     return discovery.searchSubjects(query, keepShown: true);
   }
 
-  /// The settings section [openSettings] shows first.
-  String? settingsSection;
+  /// Where [openSettings] last led on the settings page.
+  SettingsTarget? settingsTarget;
 
   void openSettings(String section) {
-    settingsSection = section;
-    // A kept settings page is built anew, so it scrolls to the section.
-    if (route != 'settings') kept.remove('settings');
+    setState(() => settingsTarget = SettingsTarget(section));
     navigate('settings');
   }
 
   void navigate(String target) {
-    if (target != 'settings') settingsSection = null;
     if (target == route) return;
     leavePlayer();
     rememberLocation();
@@ -927,19 +940,21 @@ class _MelonAppState extends State<MelonApp>
     if (!ready) return;
     switch (target) {
       case 'home':
-        unawaited(discovery.loadHome());
-        unawaited(perform(refreshPlaybackAvailability));
-        unawaited(perform(pullProgress));
-        // Continue watching times the next episodes by the schedule.
-        if (discovery.calendar.isEmpty) {
-          unawaited(discovery.loadCalendar());
-        }
+        loadHomePage();
       case 'tracking':
         unawaited(personal.pull());
         unawaited(discovery.loadCalendar());
       case 'calendar':
         unawaited(discovery.loadWeek());
     }
+  }
+
+  void loadHomePage() {
+    unawaited(discovery.loadHome());
+    unawaited(perform(refreshPlaybackAvailability));
+    unawaited(perform(pullProgress));
+    // Continue watching times the next episodes by the schedule.
+    if (discovery.calendar.isEmpty) unawaited(discovery.loadCalendar());
   }
 
   /// Brings the window back from the background or the Dock.
@@ -997,6 +1012,10 @@ class _MelonAppState extends State<MelonApp>
       unawaited(appearance.refreshSystemAccent());
       unawaited(appearance.refreshSystemMotion());
       unawaited(service.proxy.refresh(probeLocal: false));
+      // Left open overnight, the home page still lists the day before.
+      if (ready && route == 'home' && discovery.dayPassed) loadHomePage();
+    } else if (event is WindowMovedEvent || event is WindowResizedEvent) {
+      if (!miniPlayer) widget.placement.follow();
     } else if (event is WindowEnteredFullScreenEvent) {
       fullScreenChanged(true);
     } else if (event is WindowExitedFullScreenEvent) {
@@ -1180,6 +1199,29 @@ class _MelonAppState extends State<MelonApp>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    narrowWindow = _measureNarrow();
+  }
+
+  bool _measureNarrow() {
+    final view = View.of(context);
+    final width = view.physicalSize.width / view.devicePixelRatio;
+    // A minimized window has no size on Windows.
+    return width == 0 ? narrowWindow : width < sidebarWindowWidth;
+  }
+
+  @override
+  void didChangeMetrics() {
+    final narrow = _measureNarrow();
+    if (narrow == narrowWindow) return;
+    setState(() {
+      narrowWindow = narrow;
+      narrowSidebarVisible = false;
+    });
+  }
+
+  @override
   void didChangePlatformBrightness() {
     if (appearance.mode == ThemeChoice.system) {
       setState(() {
@@ -1325,7 +1367,7 @@ class _MelonAppState extends State<MelonApp>
         ..aspectRatio = 0;
       if (_miniRestore case final bounds?) window.bounds = bounds.toNative();
       window
-        ..minimumSize = const Size(960, 640).toNative()
+        ..minimumSize = WindowPlacement.minimumSize.toNative()
         ..isWindowControlButtonsVisible = true;
       if (_miniMaximized) window.maximize();
       _miniRestore = null;
@@ -1359,6 +1401,7 @@ class _MelonAppState extends State<MelonApp>
     scheduleFilter.dispose();
     trackingZoom.dispose();
     launchAtLogin.dispose();
+    widget.placement.dispose();
     tray?.hide();
     search.dispose();
     searchFocus.dispose();
@@ -1517,6 +1560,8 @@ class _MelonAppState extends State<MelonApp>
     onToggleSidebar: () => setState(() {
       if (route == 'player') {
         playerSidebarVisible = !playerSidebarVisible;
+      } else if (narrowWindow) {
+        narrowSidebarVisible = !narrowSidebarVisible;
       } else {
         sidebarVisible = !sidebarVisible;
       }
@@ -1569,6 +1614,7 @@ class _MelonAppState extends State<MelonApp>
         attentionFailed: ready && service.subscriptions.failing,
         downloadCount: ready ? downloads.active.value : 0,
         onNavigate: navigate,
+        onOpenAccount: () => openSettings('account'),
       );
     }
 
@@ -1625,6 +1671,7 @@ class _MelonAppState extends State<MelonApp>
       onPlayCandidate: (candidate, episode) =>
           coordinator.playCandidate(candidate, coordinator.subject!, episode),
       onOpenResources: openResourcePage,
+      onOpenSources: () => navigate('sources'),
     ),
   );
 
@@ -1654,6 +1701,7 @@ class _MelonAppState extends State<MelonApp>
     generalSection(
       launchAtLogin: launchAtLogin,
       onLaunchAtLogin: (value) => perform(() async => launchAtLogin.set(value)),
+      placement: widget.placement,
       subscriptions: service.subscriptions.preferences,
     ),
     accountSection(
@@ -1698,8 +1746,8 @@ class _MelonAppState extends State<MelonApp>
       },
       onExit: quit,
       storage: service.storage,
-      dataDirectory: service.dataDirectory!,
-      mediaDirectory: service.bt.directory,
+      folders: (data: service.dataDirectory!, media: service.bt.directory),
+      readTasks: () => downloads.snapshot.value.tasks,
     ),
     shortcutsSection(),
     aboutSection(
@@ -1792,7 +1840,7 @@ class _MelonAppState extends State<MelonApp>
       'sources' => sourcesPage(),
       'settings' => SettingsPage(
         sections: settingsSections(),
-        initial: settingsSection,
+        target: settingsTarget,
       ),
       _ => const EmptyState(text: '打开一部喜欢的作品'),
     };
@@ -1805,6 +1853,7 @@ class _MelonAppState extends State<MelonApp>
       personal: personal,
       resume: resume,
       onOpenTracking: () => navigate('tracking'),
+      onAccountAction: () => perform(personal.toggleAccount),
       onExplore: focusSearch,
       feedback: homeFeedback,
       onCalendar: () => navigate('calendar'),
@@ -1936,6 +1985,7 @@ class _MelonAppState extends State<MelonApp>
         ),
         search: resources,
         onOpenDownloads: () => navigate('downloads'),
+        onOpenSources: () => navigate('sources'),
         onPlay: (candidate, episode) => coordinator.prepare(
           subject!,
           episode,

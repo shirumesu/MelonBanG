@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/byte_units.dart';
 import '../core/floating_surface.dart';
 import '../core/motion.dart';
+import '../core/rolling_text.dart';
 import '../core/theme.dart';
 
 /// Floats at the foot of the cache page while several rows are picked:
@@ -107,17 +108,15 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
+            RollingText(
               '已选 $_count 项',
               style: const TextStyle(fontSize: FontSize.body),
             ),
             if (_bytes > 0) ...[
               const SizedBox(width: Gap.sm),
-              Text(
+              RollingText(
                 ByteUnitsScope.of(context).format(_bytes),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
             const SizedBox(width: Gap.lg),

@@ -45,6 +45,7 @@ class ResourceSearchView extends StatefulWidget {
     super.key,
     required this.search,
     required this.onPlay,
+    required this.onOpenSources,
     this.active = true,
     this.actions = const [],
     this.onOpenDownloads,
@@ -53,6 +54,9 @@ class ResourceSearchView extends StatefulWidget {
 
   /// Plays a candidate as the episode given.
   final Future<void> Function(PlayCandidate candidate, Episode episode) onPlay;
+
+  /// Opens the Sources page, where a search with none enabled leads.
+  final VoidCallback onOpenSources;
 
   /// While active, a context that was never searched is searched with the
   /// form.
@@ -553,8 +557,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      ShownListenableBuilder(listenable: _changes, builder: _page);
+  Widget build(BuildContext context) => MotionReflow(
+    widths: const [resourceTableWidth + 2 * pageGutter],
+    child: ShownListenableBuilder(listenable: _changes, builder: _page),
+  );
 
   ResourceResults _results() {
     if (_resultsCache != null &&
@@ -912,6 +918,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     decoration: const InputDecoration(
       hintText: '如 01 / S01E01',
       prefixText: '集数  ',
+      // Without it the prefix hides while the field is empty and unfocused.
+      floatingLabelBehavior: FloatingLabelBehavior.always,
     ),
   );
 
@@ -1213,7 +1221,12 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           (provider) => excludedProviders.contains(provider.sourceId),
         );
     if (_noSources) {
-      return const EmptyState(text: '没有可用的资源站', detail: '在「数据源」中启用在线源或资源站后再搜索');
+      return EmptyState(
+        text: '没有可用的资源站',
+        detail: '启用在线源或资源站后再搜索',
+        action: widget.onOpenSources,
+        actionLabel: '打开数据源',
+      );
     }
     if (results.visible.isEmpty &&
         (allProvidersExcluded || !searchBusy || candidates.isNotEmpty)) {
@@ -1281,15 +1294,18 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     final providersFailed =
         sources.isNotEmpty &&
         sources.every((e) => e.status == SearchStatus.error);
+    final byEpisode = !providersFailed && episodeQuery.text.isNotEmpty;
     return EmptyState(
-      text: providersFailed ? '资源站暂时无法连接' : '没有找到资源，试试其他名称或清空集数关键词',
+      text: providersFailed
+          ? '资源站暂时无法连接'
+          : byEpisode
+          ? '没有找到资源，试试其他名称或清空集数关键词'
+          : '没有找到资源，试试其他名称',
       action: () {
-        if (!providersFailed) episodeQuery.clear();
+        if (byEpisode) episodeQuery.clear();
         unawaited(search());
       },
-      actionLabel: !providersFailed && episodeQuery.text.isNotEmpty
-          ? '清空集数并搜索'
-          : '重新搜索',
+      actionLabel: byEpisode ? '清空集数并搜索' : '重新搜索',
     );
   }
 

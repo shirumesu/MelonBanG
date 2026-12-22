@@ -702,23 +702,18 @@ SettingsSection shortcutsSection() => SettingsSection(
   groups: [
     SettingsGroup([
       for (final (action, keys) in [
-        ('播放 / 暂停', 'Space / K / 单击画面'),
+        ('播放 / 暂停', 'Space'),
         ('后退 / 前进 5 秒', '← / →'),
         ('3 倍速快进', '按住 →'),
-        ('回到开头', 'Home'),
-        ('上一帧 / 下一帧', ', / .'),
         ('音量', '↑ / ↓'),
         ('静音', 'M'),
         ('弹幕开关', 'D'),
         ('发弹幕', 'Enter'),
-        ('全屏', 'F / F11 / 双击画面'),
+        ('全屏', 'F / F11'),
         ('退出全屏 / 小窗', 'Esc'),
-        ('小窗回到窗口', '双击小窗'),
-        ('截图 / 详细参数', '右键画面'),
         ('搜索番剧', 'Ctrl / ⌘ + F'),
         ('返回', 'Alt + ← / ⌘ + ['),
         if (Platform.isMacOS) ('打开设置', '⌘ + ,'),
-        ('保存收藏编辑', 'Ctrl / ⌘ + Enter'),
       ])
         SettingsItem(
           '快捷键 按键 $action $keys',

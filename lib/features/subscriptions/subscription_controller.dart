@@ -282,7 +282,7 @@ class SubscriptionController extends ChangeNotifier {
     unawaited(_pump());
   }
 
-  /// Checks the subscriptions that are due one after another, half a minute
+  /// Checks the subscriptions that are due one after another, a few seconds
   /// apart so the sites are not asked for every show at once.
   Future<void> _pump() async {
     if (_pumping || _closed || !_started) return;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import '../core/action_feedback.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';
+import '../tracking/sign_in_button.dart';
 import 'home_continue.dart';
 import 'home_showcase.dart';
 import 'today_timeline.dart';
@@ -33,6 +35,7 @@ class HomePage extends StatefulWidget {
     required this.onOpenSubject,
     required this.onPlayEpisode,
     required this.onOpenTracking,
+    required this.onAccountAction,
     required this.scheduleFilter,
     this.range = ContinueRange.all,
     this.subscriptions = const {},
@@ -47,6 +50,9 @@ class HomePage extends StatefulWidget {
   final VoidCallback onCalendar;
   final VoidCallback onRefresh;
   final VoidCallback onOpenTracking;
+
+  /// Signs in, or out once signed in.
+  final VoidCallback onAccountAction;
   final ActionFeedback feedback;
   final ValueChanged<Subject> onOpenSubject;
   final void Function(Subject subject, Episode episode) onPlayEpisode;
@@ -91,12 +97,15 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) => ShownListenableBuilder(
     listenable: _merged,
-    builder: (context) => LayoutBuilder(builder: _layout),
+    builder: (context) => MotionReflow(
+      widths: const [twoColumnPageWidth],
+      child: LayoutBuilder(builder: _layout),
+    ),
   );
 
   Widget _layout(BuildContext context, BoxConstraints constraints) {
     final today = widget.discovery.today;
-    final wide = constraints.maxWidth - 2 * pageGutter >= 860;
+    final wide = constraints.maxWidth >= twoColumnPageWidth;
     // The lower row fills the window's rest, so the timeline scrolls inside.
     final lowerHeight = math.max(
       380.0,
@@ -232,6 +241,8 @@ class _HomePageState extends State<HomePage> {
       range: widget.range,
       subscriptions: widget.subscriptions,
       details: widget.resume.watching,
+      unread: widget.resume.unread,
+      onReload: () => unawaited(widget.resume.reload()),
       playable: widget.resume.watchingPlayable,
       resumable: widget.resume.resumable,
       played: widget.resume.played,
@@ -241,6 +252,12 @@ class _HomePageState extends State<HomePage> {
       onPlayEpisode: widget.onPlayEpisode,
       onExplore: widget.onExplore,
       onOpenTracking: widget.onOpenTracking,
+      signInButton: widget.personal.signedIn
+          ? null
+          : SignInButton(
+              busy: widget.personal.accountBusy,
+              onPressed: widget.onAccountAction,
+            ),
     );
   }
 
@@ -288,7 +305,7 @@ class HomeSkeleton extends StatelessWidget {
   );
 
   Widget _layout(BuildContext context, BoxConstraints constraints) {
-    final wide = constraints.maxWidth - 2 * pageGutter >= 860;
+    final wide = constraints.maxWidth >= twoColumnPageWidth;
     final lowerHeight = math.max(
       380.0,
       constraints.maxHeight - Gap.lg - showcaseHeight - Gap.xxl - Gap.xl,

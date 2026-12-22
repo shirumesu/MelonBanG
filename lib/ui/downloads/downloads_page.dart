@@ -18,6 +18,7 @@ import '../core/dialogs.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
 import '../core/page_widgets.dart';
+import '../core/rolling_text.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
@@ -550,11 +551,13 @@ class _DownloadsPageState extends State<DownloadsPage> {
             padding: const EdgeInsets.only(top: Gap.md),
             child: InlineIssue('$issue，这类缓存暂时不能下载或播放，重新启动应用后再试'),
           ),
-        if (filter != '全部' && groups.isNotEmpty) const SizedBox(height: Gap.lg),
+        // The groups' titles bring their own.
+        if (filter != '全部' || groups.isEmpty) const SizedBox(height: Gap.lg),
         for (final (name, entries, subscriptions, counted) in groups) ...[
           if (filter == '全部')
             SectionTitle(
-              title: '$name ${counted.length + subscriptions.length}',
+              title: name,
+              count: counted.length + subscriptions.length,
             ),
           for (final subscription in subscriptions)
             Padding(
@@ -639,9 +642,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
     return arriving;
   }
 
-  /// The group and state filters, with the total download speed.
+  /// The group and state filters, with the total speeds.
   Widget _filters(BuildContext context, List<DownloadTask> tasks) {
-    final speed = tasks.fold<int>(0, (sum, t) => sum + t.downloadSpeed);
+    final rates = transferRates(tasks, ByteUnitsScope.of(context));
     return Wrap(
       spacing: Gap.md,
       runSpacing: Gap.md,
@@ -664,15 +667,15 @@ class _DownloadsPageState extends State<DownloadsPage> {
           options: const {
             '全部状态': '全部状态',
             '已暂停': '已暂停',
-            '失败': '失败',
+            '失败': '需要重试',
             '做种中': '做种中',
           },
           value: statusFilter,
           onSelected: (value) => setState(() => statusFilter = value),
         ),
-        if (speed > 0)
+        for (final rate in rates)
           Text(
-            '↓ ${ByteUnitsScope.of(context).rate(speed)}',
+            rate,
             style: TextStyle(
               color: Theme.of(context).colorScheme.primary,
               fontSize: FontSize.small,
@@ -1154,14 +1157,13 @@ class _EntryCounts extends StatelessWidget {
     final ongoing = tasks.length - done - failed;
     final episodes = _episodeCount(subject, complete);
     final size = complete.fold<int>(0, (sum, t) => sum + t.totalBytes);
-    final speed = tasks.fold<int>(0, (sum, t) => sum + t.downloadSpeed);
     return Wrap(
       spacing: Gap.sm,
       runSpacing: Gap.xs,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (done == tasks.length)
-          Text('$episodes 话', style: small)
+          RollingText('$episodes 话', style: small)
         else if (done > 0)
           MelonBadge('已缓存 $episodes 话', color: sky),
         if (ongoing > 0) MelonBadge('进行中 $ongoing'),
@@ -1171,7 +1173,8 @@ class _EntryCounts extends StatelessWidget {
             color: toneColor(context, NoticeTone.failed),
           ),
         if (size > 0) Text(units.format(size), style: small),
-        if (speed > 0) Text('↓ ${units.rate(speed)}', style: small),
+        for (final rate in transferRates(tasks, units))
+          Text(rate, style: small),
       ],
     );
   }

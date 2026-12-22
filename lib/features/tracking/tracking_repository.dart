@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math';
 
 import '../../core/error_message.dart';
@@ -610,7 +609,7 @@ class TrackingRepository {
     }
     if (user != account.userId || _closed) return;
     _entryRefreshedAt.removeWhere((k, _) => !k.startsWith('$user:'));
-    await store.mergeRemoteSubjects(
+    final changed = await store.mergeRemoteSubjects(
       _collection(user),
       remote,
       (account: user, requestedAt: requestedAt),
@@ -618,7 +617,7 @@ class TrackingRepository {
       preserveEpisodeCounts: pendingEpisodeSubjects,
       preserveFields: pendingFields,
     );
-    _changed();
+    if (changed) _changed();
     // Edits left queued by an earlier run go up once Bangumi answers again.
     await _uploadQueued().catchError((Object _) {
       // Failed uploads stay queued for the next pull or edit.
@@ -704,8 +703,7 @@ class TrackingRepository {
         .any((e) => (e.main || e.id == episodeId) && watched.contains(e.id));
   }
 
-  /// Pulls whether and how [subjectId] is collected; an unchanged entry
-  /// writes nothing.
+  /// Pulls whether and how [subjectId] is collected.
   Future<void> _refreshCollected(int subjectId, String user) async {
     final requestedAt = DateTime.now().millisecondsSinceEpoch;
     final username = Uri.encodeComponent('${account.profile!.username}');
@@ -718,9 +716,8 @@ class TrackingRepository {
       if (e.status != 404) rethrow;
     }
     if (user != account.userId || _closed) return;
-    final local = await store.get(_collection(user), '$subjectId');
     if (row == null || number(row['type']) == 0) {
-      if (local == null) return;
+      if (await store.get(_collection(user), '$subjectId') == null) return;
       await store.removeUnchanged(
         _collection(user),
         '$subjectId',
@@ -728,19 +725,12 @@ class TrackingRepository {
         entity: 'subject:$subjectId',
         requestedAt: requestedAt,
       );
-    } else {
-      final remote = _remoteRow(row);
-      if (local != null &&
-          remote.entries.every(
-            (e) => jsonEncode(e.value) == jsonEncode(local[e.key]),
-          )) {
-        return;
-      }
-      await store.mergeRemoteSubjects(
-        _collection(user),
-        {'$subjectId': remote},
-        (account: user, requestedAt: requestedAt),
-      );
+    } else if (!await store.mergeRemoteSubjects(
+      _collection(user),
+      {'$subjectId': _remoteRow(row)},
+      (account: user, requestedAt: requestedAt),
+    )) {
+      return;
     }
     _changed();
   }
@@ -763,7 +753,7 @@ class TrackingRepository {
     final pages = [first, ...await _laterPages(total, pageSize, fetchPage)];
     if (user != account.userId || _closed) return;
     final remote = _parseEpisodePages(subjectId, pages, total);
-    await store.mergeRemoteEpisodes(
+    final changed = await store.mergeRemoteEpisodes(
       _episodes(user),
       remote,
       (account: user, requestedAt: requestedAt),
@@ -771,7 +761,7 @@ class TrackingRepository {
       subjectId: subjectId,
       preserveEntities: preserveEntities,
     );
-    _changed();
+    if (changed) _changed();
   }
 
   Future<Set<String>> _pendingEpisodeEntities(

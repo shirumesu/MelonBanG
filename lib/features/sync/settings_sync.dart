@@ -347,21 +347,30 @@ class SettingsSync extends ChangeNotifier {
       _again = false;
       final report = _report;
       _report = false;
-      if (_closed || !enabled || userId() == null) {
+      final user = userId();
+      if (_closed || !enabled || user == null) {
         _refreshStatus();
         return;
       }
       status = SettingsSyncStatus.syncing;
       notifyListeners();
       try {
-        await _sync();
+        await _sync(user);
         _settled();
       } on Object catch (failure) {
-        _failed(failure, report: report || _report);
-        return;
+        if (_wanted(user)) {
+          _failed(failure, report: report || _report);
+          return;
+        }
+        // Whatever it ended with is about how things were; go by now.
+        _again = true;
       }
     } while (_again && !_closed);
   }
+
+  /// Whether a sync begun for [user] is still asked for: not once sync is
+  /// turned off, or the account signed out or switched.
+  bool _wanted(String user) => enabled && userId() == user;
 
   void _settled() {
     if (_closed) return;
@@ -394,8 +403,8 @@ class SettingsSync extends ChangeNotifier {
       if (_owned(key)) key: value,
   };
 
-  Future<void> _sync() async {
-    final user = userId()!;
+  /// Throws [_SyncOutdated] once it is no longer [_wanted].
+  Future<void> _sync(String user) async {
     for (var attempt = 0; attempt < 3; attempt++) {
       final base = _base?['user'] == user ? _base : null;
       final baseData = _map(base?['data']);
@@ -403,7 +412,7 @@ class SettingsSync extends ChangeNotifier {
         knownRev: base?['rev'],
         baseData: baseData,
       );
-      _checkUser(user);
+      _checkWanted(user);
       final local = await _local();
       final agreed = _ownedOf(_withHeld(baseData, base?['held']));
       final found = mergeSettings(
@@ -439,6 +448,7 @@ class SettingsSync extends ChangeNotifier {
         }
       }
       if (await _finish(user, local, merge, remote, agreed)) {
+        _checkWanted(user);
         _picked.clear();
         _wait(merge.conflicts);
         return;
@@ -494,9 +504,10 @@ class SettingsSync extends ChangeNotifier {
   }
 
   /// The merge was made for [user]'s cloud copy: one signed out, or
-  /// switched to another account meanwhile, must not get it.
-  void _checkUser(String user) {
-    if (userId() != user) throw StateError('账号已经切换');
+  /// switched to another account meanwhile, must not get it, nor one that
+  /// turned sync off.
+  void _checkWanted(String user) {
+    if (!_wanted(user)) throw const _SyncOutdated();
   }
 
   /// Applies [merge] here and uploads it to [user]'s copy against
@@ -514,7 +525,7 @@ class SettingsSync extends ChangeNotifier {
     _Remote remote,
     Map<String, Object?> agreed,
   ) async {
-    _checkUser(user);
+    _checkWanted(user);
     final merged = merge.merged;
     final changes = {
       for (final key in {...local.keys, ...merged.keys})
@@ -561,7 +572,7 @@ class SettingsSync extends ChangeNotifier {
       return true;
     }
     final bearer = await token();
-    _checkUser(user);
+    _checkWanted(user);
     final response = await api.send(
       Uri.parse('$origin/v1/sync/settings'),
       method: 'PUT',
@@ -629,6 +640,11 @@ class SettingsSync extends ChangeNotifier {
     }
     super.dispose();
   }
+}
+
+/// Ends a sync that is no longer asked for; see [SettingsSync._wanted].
+class _SyncOutdated implements Exception {
+  const _SyncOutdated();
 }
 
 class _Remote {

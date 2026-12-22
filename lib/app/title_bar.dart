@@ -326,10 +326,12 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
   }
 
   /// Asks the catalogue for titles once typing rests, from two characters
-  /// on; a tag is not looked up.
+  /// on; a tag is not looked up, nor what an input method is still
+  /// composing, such as pinyin.
   void _askMatches() {
     _matchTimer?.cancel();
     final ticket = ++_matchTicket;
+    if (widget.controller.value.composing.isValid) return;
     final text = typed;
     final suggest = widget.suggest;
     if (suggest == null || text.characters.length < 2 || text.startsWith('#')) {
@@ -416,7 +418,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
       nextHighlight = -1;
       nextDismissed = false;
     }
-    if (textChanged) _askMatches();
+    if (textChanged || composingChanged) _askMatches();
     final visible =
         focused && !nextDismissed && (picks.isNotEmpty || _matchIssue != null);
     if (!visible || nextHighlight >= picks.length) nextHighlight = -1;

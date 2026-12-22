@@ -9,8 +9,10 @@ import '../../domain/episode_release.dart';
 import '../../features/discovery/continue_range.dart';
 import '../../features/playback/next_episode.dart';
 import '../../features/playback/playback_library.dart';
+import '../core/action_feedback.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/rolling_text.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
@@ -26,6 +28,7 @@ class _Watch {
   _Watch({
     required this.item,
     required this.detail,
+    required this.unread,
     required this.resume,
     required this.seen,
     required this.airings,
@@ -51,6 +54,9 @@ class _Watch {
 
   /// The detail with its episodes; null until it loads.
   final Subject? detail;
+
+  /// Whether loading [detail] failed.
+  final bool unread;
   final PlaybackResume? resume;
 
   /// When an episode of it last played.
@@ -105,13 +111,13 @@ class _Progress extends StatelessWidget {
   final TextStyle style;
 
   @override
-  Widget build(BuildContext context) => MotionCount(
-    value: watch.item.watchedEpisodes ?? 0,
-    builder: (context, watched) => Text(switch (watch.item.episodeTotal) {
+  Widget build(BuildContext context) {
+    final watched = watch.item.watchedEpisodes ?? 0;
+    return RollingText(switch (watch.item.episodeTotal) {
       null => '已看 $watched 话',
       final total => '已看 $watched/$total',
-    }, style: style),
-  );
+    }, style: style);
+  }
 }
 
 /// How long ago [at] was: minutes and hours today, then 昨天, days within a
@@ -156,6 +162,8 @@ class ContinueSection extends StatefulWidget {
     required this.loaded,
     required this.watching,
     required this.details,
+    required this.unread,
+    required this.onReload,
     required this.playable,
     required this.resumable,
     required this.played,
@@ -165,6 +173,7 @@ class ContinueSection extends StatefulWidget {
     required this.onPlayEpisode,
     required this.onExplore,
     required this.onOpenTracking,
+    required this.signInButton,
     required this.subscriptions,
     required this.outOfRange,
     required this.range,
@@ -180,6 +189,10 @@ class ContinueSection extends StatefulWidget {
   final ContinueRange range;
   final Map<int, SubscriptionMark> subscriptions;
   final Map<int, Subject> details;
+
+  /// Shows whose details failed to load, which [onReload] tries again.
+  final Set<int> unread;
+  final VoidCallback onReload;
   final Map<int, Set<int>> playable;
   final List<PlaybackResume> resumable;
   final Map<int, DateTime> played;
@@ -189,6 +202,9 @@ class ContinueSection extends StatefulWidget {
   final void Function(Subject subject, Episode episode) onPlayEpisode;
   final VoidCallback onExplore;
   final VoidCallback onOpenTracking;
+
+  /// Null once signed in.
+  final Widget? signInButton;
 
   @override
   State<ContinueSection> createState() => _ContinueSectionState();
@@ -212,6 +228,7 @@ class _ContinueSectionState extends State<ContinueSection> {
         _Watch(
           item: item,
           detail: widget.details[item.id],
+          unread: widget.unread.contains(item.id),
           resume: resumes[item.id],
           seen: widget.played[item.id],
           airings: widget.airings[item.id] ?? const [],
@@ -251,6 +268,7 @@ class _ContinueSectionState extends State<ContinueSection> {
               range: widget.range,
               onOpenTracking: widget.onOpenTracking,
               onExplore: widget.onExplore,
+              signInButton: widget.signInButton,
             )
           : _HeroAndQueue(
               hero: hero,
@@ -258,6 +276,7 @@ class _ContinueSectionState extends State<ContinueSection> {
               readyRest: readyRest,
               waitingRest: waitingRest,
               row: row,
+              onReload: widget.onReload,
               onOpen: widget.onOpenSubject,
               onPlay: widget.onPlayEpisode,
             ),
@@ -295,11 +314,13 @@ class _NothingWatched extends StatelessWidget {
     required this.range,
     required this.onOpenTracking,
     required this.onExplore,
+    required this.signInButton,
   });
   final int outOfRange;
   final ContinueRange range;
   final VoidCallback onOpenTracking;
   final VoidCallback onExplore;
+  final Widget? signInButton;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -326,6 +347,7 @@ class _NothingWatched extends StatelessWidget {
                 ),
               ),
             ),
+          if (outOfRange == 0) ?signInButton,
           TextButton(
             onPressed: outOfRange > 0 ? onOpenTracking : onExplore,
             child: Text(outOfRange > 0 ? '全部追番' : '搜索番剧'),
@@ -343,6 +365,7 @@ class _HeroAndQueue extends StatelessWidget {
     required this.readyRest,
     required this.waitingRest,
     required this.row,
+    required this.onReload,
     required this.onOpen,
     required this.onPlay,
   });
@@ -351,6 +374,7 @@ class _HeroAndQueue extends StatelessWidget {
   final List<_Watch> readyRest;
   final List<_Watch> waitingRest;
   final Widget Function(_Watch watch, int index) row;
+  final VoidCallback onReload;
   final ValueChanged<Subject> onOpen;
   final void Function(Subject subject, Episode episode) onPlay;
 
@@ -368,6 +392,7 @@ class _HeroAndQueue extends StatelessWidget {
             child: _Hero(
               watch: hero,
               playable: playable,
+              onReload: onReload,
               onOpen: onOpen,
               onPlay: onPlay,
             ),
@@ -438,6 +463,7 @@ class _Hero extends StatelessWidget {
   const _Hero({
     required this.watch,
     required this.playable,
+    required this.onReload,
     required this.onOpen,
     required this.onPlay,
   });
@@ -445,6 +471,7 @@ class _Hero extends StatelessWidget {
 
   /// Episodes that play from local files.
   final Set<int> playable;
+  final VoidCallback onReload;
   final ValueChanged<Subject> onOpen;
   final void Function(Subject subject, Episode episode) onPlay;
 
@@ -480,20 +507,27 @@ class _Hero extends StatelessWidget {
       children: [
         _HeroHeader(watch: watch, onOpen: () => onOpen(item)),
         const SizedBox(height: Gap.sm),
-        Expanded(
-          child: _HeroEpisodes(
-            // Opens at the next episode again when that changes.
-            key: ValueKey((item.id, watch.nextIndex)),
-            watch: watch,
-            playable: playable,
-            onPlay: onPlay,
+        if (detail == null && watch.unread)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+            child: InlineIssue('剧集加载失败', onRetry: onReload),
+          )
+        else ...[
+          Expanded(
+            child: _HeroEpisodes(
+              // Opens at the next episode again when that changes.
+              key: ValueKey((item.id, watch.nextIndex)),
+              watch: watch,
+              playable: playable,
+              onPlay: onPlay,
+            ),
           ),
-        ),
-        const SizedBox(height: Gap.sm),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
-          child: Row(children: [Expanded(child: play)]),
-        ),
+          const SizedBox(height: Gap.sm),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+            child: Row(children: [Expanded(child: play)]),
+          ),
+        ],
       ],
     );
   }
@@ -811,15 +845,18 @@ class _HeroEpisodeLine extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
     child: Row(
       children: [
-        SizedBox(
-          width: 52,
-          child: Text(
-            episode.label,
-            style: TextStyle(
-              fontSize: FontSize.body,
-              fontWeight: FontWeight.w400,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: muted,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 52),
+          child: Padding(
+            padding: const EdgeInsets.only(right: Gap.xs),
+            child: Text(
+              episode.label,
+              style: TextStyle(
+                fontSize: FontSize.body,
+                fontWeight: FontWeight.w400,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: muted,
+              ),
             ),
           ),
         ),
@@ -984,7 +1021,7 @@ class _QueueRowState extends State<_QueueRow> {
         ].join(' '),
         style: small.copyWith(color: toneColor(context, NoticeTone.warning)),
       ),
-      _ when watch.ready && watch.resumed != null => Text(
+      _ when watch.ready && watch.resumed != null => RollingText(
         watch.remaining,
         style: small.copyWith(color: scheme.primary),
       ),
@@ -992,7 +1029,7 @@ class _QueueRowState extends State<_QueueRow> {
         '今日更新',
         color: coral,
       ),
-      _ when watch.ready => Text(
+      _ when watch.ready => RollingText(
         '${watch.unwatched} 话未看',
         style: small.copyWith(color: scheme.primary),
       ),
@@ -1022,46 +1059,87 @@ class _QueueRowText extends StatelessWidget {
   final Widget? status;
 
   @override
-  Widget build(BuildContext context) {
-    final small = Theme.of(context).textTheme.bodySmall!;
-    final status = this.status;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                watch.item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: FontSize.body),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final narrow = constraints.maxWidth < 200;
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  watch.item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: FontSize.body),
+                ),
               ),
-            ),
-            if (status != null) ...[const SizedBox(width: Gap.sm), status],
-          ],
-        ),
-        const SizedBox(height: Gap.sm),
-        Row(
-          children: [
-            if (watch.detail != null) ...[
-              SizedBox(width: 112, child: _EpisodeStrip(watch)),
-              const SizedBox(width: Gap.sm),
+              if (status case final status? when !narrow) ...[
+                const SizedBox(width: Gap.sm),
+                status,
+              ],
             ],
-            _Progress(
-              watch,
-              style: small.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+          SizedBox(height: narrow ? Gap.xs : Gap.sm),
+          if (narrow) _narrowDetails(context) else _details(context),
+        ],
+      );
+    },
+  );
+
+  Widget _progress(BuildContext context) => _Progress(
+    watch,
+    style: Theme.of(context).textTheme.bodySmall!
+        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+  );
+
+  /// The status, which leaves the title the first line, and the progress
+  /// where it fits beside: what does not wraps out of sight.
+  Widget _narrowDetails(BuildContext context) => SizedBox(
+    height: _narrowLine,
+    child: Wrap(
+      clipBehavior: Clip.hardEdge,
+      spacing: Gap.sm,
+      runSpacing: _narrowLine,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [?status, _progress(context)],
+    ),
+  );
+  static const _narrowLine = 22.0;
+
+  Widget _details(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Row(
+          children: [
+            if (watch.detail != null)
+              // Gives way to the texts in a narrow window, and goes before it
+              // is too short to read.
+              Flexible(
+                child: LayoutBuilder(
+                  builder: (context, space) => space.maxWidth < 40
+                      ? const SizedBox.shrink()
+                      : Container(
+                          constraints: const BoxConstraints(
+                            maxWidth: 112 + Gap.sm,
+                          ),
+                          padding: const EdgeInsets.only(right: Gap.sm),
+                          child: _EpisodeStrip(watch),
+                        ),
+                ),
               ),
-            ),
-            const Spacer(),
-            if (watch.seen case final seen?) Text(_ago(seen), style: small),
+            _progress(context),
           ],
         ),
+      ),
+      if (watch.seen case final seen?) ...[
+        const SizedBox(width: Gap.sm),
+        Text(_ago(seen), style: Theme.of(context).textTheme.bodySmall),
       ],
-    );
-  }
+    ],
+  );
 }
 
 /// A continuous bar over the main episodes: watched ones filled, aired ones

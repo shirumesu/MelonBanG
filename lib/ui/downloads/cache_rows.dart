@@ -237,9 +237,12 @@ class CacheVideoRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(Gap.sm + Gap.lg, 0, 0, 0),
         child: Row(
           children: [
-            SizedBox(
-              width: 64 - Gap.lg,
-              child: Text(label, style: small),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 64 - Gap.lg),
+              child: Padding(
+                padding: const EdgeInsets.only(right: Gap.xs),
+                child: Text(label, style: small),
+              ),
             ),
             Expanded(
               child: Text(

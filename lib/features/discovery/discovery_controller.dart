@@ -67,6 +67,9 @@ class DiscoveryController extends ChangeNotifier {
   int _homeTicket = 0;
   int _calendarTicket = 0;
 
+  /// Whether [today] is a day that has ended.
+  bool get dayPassed => todayDate != null && todayDate != catalog.scheduleDate;
+
   /// Loads trending and today's schedule, showing cached values first, and
   /// returns a message when either failed. A newer load drops the results
   /// and failures of one still running.
@@ -75,7 +78,7 @@ class DiscoveryController extends ChangeNotifier {
     bool current() => ticket == _homeTicket;
     trendingLoading = todayLoading = true;
     trendingError = todayError = null;
-    if (todayDate != null && todayDate != catalog.scheduleDate) today = [];
+    if (dayPassed) today = [];
     notifyListeners();
     void showTrending(List<Subject> value, {bool done = false}) {
       if (!current()) return;

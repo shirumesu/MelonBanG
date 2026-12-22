@@ -446,9 +446,15 @@ class _Job {
   }().whenComplete(() => _refreshing = null);
 
   /// Runs [action], reading the stream again when its links expire and
-  /// retrying network failures a few times.
-  Future<T> _retry<T>(Future<T> Function() action) async {
+  /// retrying network failures a few times. One that resumes where it
+  /// stopped tells how far it [reached]: a failure past the furthest point
+  /// yet is the first again, so a long file outlasts any number of drops.
+  Future<T> _retry<T>(
+    Future<T> Function() action, {
+    int Function()? reached,
+  }) async {
     var failures = 0;
+    var furthest = reached?.call() ?? 0;
     while (true) {
       final used = stream;
       try {
@@ -463,6 +469,10 @@ class _Job {
           await _refreshing;
         }
       } on Exception {
+        if (reached?.call() case final now? when now > furthest) {
+          furthest = now;
+          failures = _refreshes = 0;
+        }
         if (!active || ++failures > 4) rethrow;
         await Future<void>.delayed(Duration(seconds: failures));
       }
@@ -759,6 +769,7 @@ class _Job {
       _ => '.mp4',
     };
     final ids = ['0', if (stream.audioUrl != null) '1'];
+    await Directory(savePath).create(recursive: true);
     final kept = transfer._files(task);
     task['files'] = <Json>[
       for (final id in ids)
@@ -774,6 +785,7 @@ class _Job {
       await _retry(
         () =>
             _fetchFile(file, file['id'] == '0' ? stream.url : stream.audioUrl!),
+        reached: () => number(file['downloadedBytes']).toInt(),
       );
     }
   }

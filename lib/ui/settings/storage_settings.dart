@@ -9,6 +9,7 @@ import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../core/storage_locations.dart';
 import '../../core/storage_usage.dart';
+import '../../domain/transfer.dart';
 import '../../features/update/uninstall.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
@@ -17,10 +18,13 @@ import '../core/page_widgets.dart';
 import '../core/theme.dart';
 import 'setting_rows.dart';
 
+/// Where the data and the media are now.
+typedef StorageFolders = ({String data, String media});
+
 SettingsSection storageSection({
   required StorageLocations? storage,
-  required String dataDirectory,
-  required String mediaDirectory,
+  required StorageFolders folders,
+  required List<DownloadTask> Function() readTasks,
   required Future<void> Function() onClearCache,
   required Future<int> Function() readCacheSize,
   required VoidCallback onExit,
@@ -37,8 +41,8 @@ SettingsSection storageSection({
           onClearCache: onClearCache,
           onExit: onExit,
           storage: storage,
-          dataDirectory: dataDirectory,
-          mediaDirectory: mediaDirectory,
+          folders: folders,
+          readTasks: readTasks,
         ),
       ),
     ]),
@@ -74,22 +78,30 @@ Future<String> storageTarget(String chosen, {required bool media}) async {
       : downloads;
 }
 
+/// A season's usual length, for how many shows still fit.
+const _seasonEpisodes = 12;
+
+/// What an episode usually takes, while none is cached to go by.
+const int _usualEpisodeBytes = 600 * 1000 * 1000;
+
 const _syncedNote = '此位置在网盘同步文件夹中，下载时会占用网络并可能损坏文件，建议更换';
 const _nonEmptyMediaNote = '此文件夹已有其他文件，将直接使用并保留原有文件，不会删除它们。';
 
 class _StorageSettings extends StatefulWidget {
   const _StorageSettings({
     required this.storage,
-    required this.dataDirectory,
-    required this.mediaDirectory,
+    required this.folders,
+    required this.readTasks,
     required this.onClearCache,
     required this.readCacheSize,
     required this.onExit,
   });
   final StorageLocations? storage;
   final VoidCallback onExit;
-  final String dataDirectory;
-  final String mediaDirectory;
+  final StorageFolders folders;
+
+  /// The caches there are, for what an episode takes.
+  final List<DownloadTask> Function() readTasks;
   final Future<void> Function() onClearCache;
   final Future<int> Function() readCacheSize;
   @override
@@ -100,8 +112,10 @@ class _StorageSettingsState extends State<_StorageSettings> {
   bool busy = false;
   String? error;
   StorageUsage? usage;
+  DiskSpace? space;
   int? cacheBytes;
   String? usageIssue;
+  String? spaceIssue;
   String? cacheIssue;
   bool measuring = false;
   int measurement = 0;
@@ -128,8 +142,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
   @override
   void didUpdateWidget(covariant _StorageSettings oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.dataDirectory != widget.dataDirectory ||
-        oldWidget.mediaDirectory != widget.mediaDirectory) {
+    if (oldWidget.folders != widget.folders) {
       unawaited(refreshUsage());
     }
   }
@@ -148,11 +161,13 @@ class _StorageSettingsState extends State<_StorageSettings> {
     final (
       (measuredUsage, measuredUsageIssue),
       (measuredCache, measuredCacheIssue),
+      (measuredSpace, measuredSpaceIssue),
     ) = await (
       _measure(
-        () => StorageUsage.measure(widget.dataDirectory, widget.mediaDirectory),
+        () => StorageUsage.measure(widget.folders.data, widget.folders.media),
       ),
       _measure(widget.readCacheSize),
+      _measure(() => DiskSpace.of(widget.folders.media)),
     ).wait;
     if (!mounted || request != measurement) return;
     setState(() {
@@ -160,6 +175,8 @@ class _StorageSettingsState extends State<_StorageSettings> {
       cacheBytes = measuredCache;
       usageIssue = measuredUsageIssue;
       cacheIssue = measuredCacheIssue;
+      space = measuredSpace;
+      spaceIssue = measuredSpaceIssue;
       measuring = false;
     });
   }
@@ -168,6 +185,46 @@ class _StorageSettingsState extends State<_StorageSettings> {
     if (measuring) return '正在统计…';
     if (issue != null) return '无法统计：$issue';
     return '已用 ${ByteUnitsScope.of(context).format(bytes!)}';
+  }
+
+  /// The space left where media goes and about how much it still takes; null
+  /// while it is read.
+  String? get spaceLabel {
+    if (measuring) return null;
+    if (spaceIssue case final issue?) return '无法读取剩余空间：$issue';
+    final free = space!.free;
+    final fit = free ~/ episodeBytes.bytes;
+    final room = switch (fit) {
+      0 => '不够再缓存一话',
+      < _seasonEpisodes => '约能再缓存 $fit 话',
+      _ => '约能再缓存 ${fit ~/ _seasonEpisodes} 部',
+    };
+    return '所在磁盘可用 ${ByteUnitsScope.of(context).format(free)}，$room';
+  }
+
+  /// What an episode takes: the mean of the videos cached, else a usual one.
+  ({int bytes, bool cached}) get episodeBytes {
+    var videos = 0;
+    var bytes = 0;
+    for (final task in widget.readTasks()) {
+      if (!task.complete) continue;
+      for (final video in task.videos) {
+        videos++;
+        bytes += video.size;
+      }
+    }
+    return bytes == 0
+        ? (bytes: _usualEpisodeBytes, cached: false)
+        : (bytes: bytes ~/ videos, cached: true);
+  }
+
+  String get roomBasis {
+    final (:bytes, :cached) = episodeBytes;
+    final size = ByteUnitsScope.of(context).format(bytes);
+    return [
+      '还能缓存多少按每部 $_seasonEpisodes 话、每话 $size 估算',
+      if (cached) '每话大小取自已缓存的视频',
+    ].join('，');
   }
 
   Future<void> choose(bool media) async {
@@ -201,7 +258,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
 
   /// Where [picked] moves the data or media to, checked that it can.
   Future<_MovePlan> _planMove(String picked, {required bool media}) async {
-    final current = media ? widget.mediaDirectory : widget.dataDirectory;
+    final current = media ? widget.folders.media : widget.folders.data;
     final selected = await storageTarget(picked, media: media);
     if (p.equals(picked, current) || p.equals(selected, current)) {
       throw StateError(media ? '媒体缓存已经在这个位置' : '应用数据已经在这个位置');
@@ -268,9 +325,9 @@ class _StorageSettingsState extends State<_StorageSettings> {
             ),
           ),
           const SizedBox(height: Gap.sm),
-          if (plan['data'] != widget.dataDirectory)
+          if (plan['data'] != widget.folders.data)
             SelectableText('应用数据 → ${plan['data']}', style: small),
-          if (plan['media'] != widget.mediaDirectory)
+          if (plan['media'] != widget.folders.media)
             SelectableText('媒体缓存 → ${plan['media']}', style: small),
           const SizedBox(height: Gap.sm),
           if (copy?.error case final message?)
@@ -331,8 +388,10 @@ class _StorageSettingsState extends State<_StorageSettings> {
     title: media ? '媒体缓存' : '应用数据',
     subtitle: [
       usageLabel(media ? usage?.mediaBytes : usage?.dataBytes, usageIssue),
+      if (media) ?spaceLabel,
       if (widget.storage == null) '位置由启动参数指定，移除该参数后才能更改',
     ].join('；'),
+    help: media ? roomBasis : null,
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -394,10 +453,10 @@ class _StorageSettingsState extends State<_StorageSettings> {
         ),
         divider,
         _location(false),
-        _path(widget.dataDirectory),
+        _path(widget.folders.data),
         divider,
         _location(true),
-        _path(widget.mediaDirectory),
+        _path(widget.folders.media),
         if (widget.storage case final storage?
             when storage.pending != null) ...[
           divider,

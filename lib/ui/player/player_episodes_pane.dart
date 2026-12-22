@@ -334,6 +334,19 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
     final border = cached && !playing
         ? scheme.primary.withValues(alpha: .45)
         : outline;
+    final onTap = playing
+        ? null
+        // An episode not yet aired plays only from a cache, perhaps of an
+        // early broadcast; otherwise its resources may have one.
+        : released || caches.isNotEmpty
+        ? () => widget.onEpisode(episode)
+        : () => widget.onFindResources(episode);
+    final label = episodeCellLabel(
+      episode,
+      watched: episode.watched,
+      aired: released,
+      cached: cached,
+    );
     return MouseRegion(
       onEnter: (_) => _hovered.value = episode,
       onExit: (_) {
@@ -351,19 +364,22 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
                 : BorderSide(color: border, width: 1.5),
           ),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            // An episode not yet aired plays only from a cache, perhaps of
-            // an early broadcast; otherwise its resources may have one.
-            onTap: playing
-                ? null
-                : released || caches.isNotEmpty
-                ? () => widget.onEpisode(episode)
-                : () => widget.onFindResources(episode),
-            child: _CellFace(
-              episode: episode,
-              playing: playing,
-              foreground: foreground,
-              progress: playing ? null : downloading?.progress,
+          child: MergeSemantics(
+            child: Semantics(
+              button: true,
+              selected: playing,
+              label: playing ? '$label 正在播放' : label,
+              child: InkWell(
+                onTap: onTap,
+                child: ExcludeSemantics(
+                  child: _CellFace(
+                    episode: episode,
+                    playing: playing,
+                    foreground: foreground,
+                    progress: playing ? null : downloading?.progress,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -402,12 +418,13 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
         Text(label, style: small),
       ],
     );
-    Widget box(Color color) => Container(
+    Widget box({Color? fill, Color? outline}) => Container(
       width: 10,
       height: 10,
       decoration: BoxDecoration(
-        color: color,
+        color: fill,
         borderRadius: BorderRadius.circular(3),
+        border: outline == null ? null : Border.all(color: outline, width: 1.5),
       ),
     );
     return Row(
@@ -417,26 +434,14 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
             spacing: Gap.md,
             runSpacing: Gap.xs,
             children: [
-              item(box(scheme.primaryContainer), '已看'),
-              item(
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(3),
-                    border: Border.all(
-                      color: scheme.primary.withValues(alpha: .45),
-                      width: 1.5,
-                    ),
-                  ),
-                ),
-                '已缓存',
-              ),
+              item(box(fill: scheme.primaryContainer), '已看'),
+              item(box(outline: scheme.outlineVariant), '未看'),
+              item(box(outline: scheme.primary.withValues(alpha: .45)), '已缓存'),
               item(
                 Container(width: 10, height: 2, color: scheme.primary),
                 '下载中',
               ),
-              item(box(scheme.surfaceContainerHigh), '未更新'),
+              item(box(fill: scheme.surfaceContainerHigh), '未更新'),
             ],
           ),
         ),

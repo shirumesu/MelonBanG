@@ -8,6 +8,7 @@ import '../core/dialogs.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/rolling_text.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
@@ -492,7 +493,7 @@ class _ChartDialogMove extends StatelessWidget {
   }
 }
 
-/// A show's heat, gliding to its new value as it updates.
+/// A show's heat, rolling to its new value as it updates.
 class _ChartHeat extends StatelessWidget {
   const _ChartHeat(this.heat);
   final double heat;
@@ -500,12 +501,9 @@ class _ChartHeat extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _ChartCell(
     _ChartDialog._heat,
-    MotionValue(
-      value: heat,
-      builder: (context, value) => Text(
-        '${value.round()}',
-        style: _chartNumber(context, quiet: false, weight: FontWeight.w700),
-      ),
+    RollingText(
+      '${heat.round()}',
+      style: _chartNumber(context, quiet: false, weight: FontWeight.w700),
     ),
   );
 }
@@ -561,7 +559,7 @@ class _ChartCell extends StatelessWidget {
   );
 }
 
-/// A count in the full chart; it ticks to its new value as the heat
+/// A count in the full chart; it rolls to its new value as the heat
 /// updates.
 class _ChartCount extends StatelessWidget {
   const _ChartCount(this.value, {this.quiet = true});
@@ -569,17 +567,14 @@ class _ChartCount extends StatelessWidget {
   final bool quiet;
 
   @override
-  Widget build(BuildContext context) => _ChartCell(
-    _ChartDialog._number,
-    switch (value) {
-      null => Text('—', style: _chartNumber(context, quiet: quiet)),
-      final value => MotionCount(
-        value: value,
-        builder: (context, value) =>
-            Text(thousands(value), style: _chartNumber(context, quiet: quiet)),
-      ),
-    },
-  );
+  Widget build(BuildContext context) =>
+      _ChartCell(_ChartDialog._number, switch (value) {
+        null => Text('—', style: _chartNumber(context, quiet: quiet)),
+        final value => RollingText(
+          thousands(value),
+          style: _chartNumber(context, quiet: quiet),
+        ),
+      });
 }
 
 class _ChartRow extends StatelessWidget {

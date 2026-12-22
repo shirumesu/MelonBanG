@@ -3,15 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/launch_at_login.dart';
+import '../../core/window_placement.dart';
 import '../../features/subscriptions/subscription_preferences.dart';
 import '../core/selection_controls.dart';
 import 'setting_rows.dart';
 
-/// 通用: what happens at sign-in and when the window closes, first on the
-/// page so starting with the system is found without searching.
+/// 通用: what happens at sign-in, how the window opens and what closing it
+/// does, first on the page so starting with the system is found without
+/// searching.
 SettingsSection generalSection({
   required LaunchAtLogin launchAtLogin,
   required Future<void> Function(bool value) onLaunchAtLogin,
+  required WindowPlacement placement,
   required SubscriptionPreferences subscriptions,
 }) => SettingsSection(
   id: 'general',
@@ -36,6 +39,17 @@ SettingsSection generalSection({
             ),
           ),
         ),
+      SettingsItem(
+        '记住窗口大小和位置 窗口 尺寸 最大化 启动 打开',
+        watch(
+          placement,
+          (context) => SettingSwitch(
+            title: '记住窗口大小和位置',
+            value: placement.remember,
+            onChanged: (value) => unawaited(placement.setRemember(value)),
+          ),
+        ),
+      ),
       _closeActionItem(subscriptions),
     ], title: '启动与关闭'),
   ],

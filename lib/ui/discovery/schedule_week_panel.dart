@@ -461,7 +461,7 @@ class _DayHead extends StatelessWidget {
       ),
       const SizedBox(width: 6),
       if (width >= 120)
-        Flexible(
+        Expanded(
           child: Text(
             '${day.date.month}/${day.date.day}',
             maxLines: 1,
@@ -471,8 +471,9 @@ class _DayHead extends StatelessWidget {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-        ),
-      const Spacer(),
+        )
+      else
+        const Spacer(),
       if (day.today)
         Text(
           '今天',

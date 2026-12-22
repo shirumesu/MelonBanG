@@ -11,15 +11,22 @@ import '../core/sidebar_tile.dart';
 import '../core/theme.dart';
 import 'setting_rows.dart';
 
+/// Asks [SettingsPage] to show a section; each new one scrolls there, the
+/// same section again too.
+class SettingsTarget {
+  SettingsTarget(this.section);
+
+  /// The section's id.
+  final String section;
+}
+
 /// Every setting on one scrolling page: the contents column jumps to a
 /// section and follows the scroll position, and the search box filters the
 /// rows. New settings join a section rather than adding pages.
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.sections, this.initial});
+  const SettingsPage({super.key, required this.sections, this.target});
   final List<SettingsSection> sections;
-
-  /// The section shown first, by id.
-  final String? initial;
+  final SettingsTarget? target;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -49,11 +56,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.initial case final id?) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(jump(id));
-      });
-    }
+    if (widget.target case final target?) unawaited(_show(target));
   }
 
   @override
@@ -62,6 +65,23 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!identical(widget.sections, oldWidget.sections)) {
       _sectionChanges = _mergeSections();
     }
+    if (widget.target case final target?
+        when !identical(target, oldWidget.target)) {
+      unawaited(_show(target));
+    }
+  }
+
+  /// Scrolls to [target] once the page is laid out, dropping a search that
+  /// may hide it.
+  Future<void> _show(SettingsTarget target) async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    if (query.text.isNotEmpty) {
+      setState(query.clear);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    await jump(target.section, flash: true);
   }
 
   @override
@@ -156,7 +176,8 @@ class _SettingsPageState extends State<SettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: constraints.maxWidth < 820 ? 172 : 212,
+            // Gives way first when the page gets narrow.
+            width: (constraints.maxWidth - 608).clamp(172.0, 212.0),
             child: ValueListenableBuilder<String?>(
               valueListenable: _current,
               builder: (context, current, _) => _Contents(
@@ -256,7 +277,7 @@ class _SettingsPageState extends State<SettingsPage> {
       );
 }
 
-class _Contents extends StatelessWidget {
+class _Contents extends StatefulWidget {
   const _Contents({
     required this.sections,
     required this.selected,
@@ -269,6 +290,33 @@ class _Contents extends StatelessWidget {
   final TextEditingController query;
   final VoidCallback onQuery;
   final ValueChanged<String> onSelect;
+
+  @override
+  State<_Contents> createState() => _ContentsState();
+}
+
+class _ContentsState extends State<_Contents> {
+  final _tiles = <String, GlobalKey>{};
+
+  @override
+  void didUpdateWidget(_Contents oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected == oldWidget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _keepSelectedInView());
+  }
+
+  /// In a low window the column scrolls on its own, away from the section
+  /// the page has reached.
+  void _keepSelectedInView() {
+    final tile = _tiles[widget.selected]?.currentContext;
+    if (tile == null) return;
+    for (final policy in const [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      Scrollable.ensureVisible(tile, alignmentPolicy: policy);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -284,31 +332,31 @@ class _Contents extends StatelessWidget {
           // Esc clears the search before it leaves the field.
           bindings: {
             const SingleActivator(LogicalKeyboardKey.escape): () {
-              if (query.text.isEmpty) {
+              if (widget.query.text.isEmpty) {
                 FocusScope.of(context).unfocus();
               } else {
-                query.clear();
-                onQuery();
+                widget.query.clear();
+                widget.onQuery();
               }
             },
           },
           child: TextField(
-            controller: query,
-            onChanged: (_) => onQuery(),
+            controller: widget.query,
+            onChanged: (_) => widget.onQuery(),
             decoration: InputDecoration(
               hintText: '搜索设置',
               prefixIcon: const Icon(Icons.search, size: 18),
               prefixIconConstraints: const BoxConstraints(minWidth: 36),
               suffixIcon: ListenableBuilder(
-                listenable: query,
-                builder: (context, _) => query.text.isEmpty
+                listenable: widget.query,
+                builder: (context, _) => widget.query.text.isEmpty
                     ? const SizedBox.shrink()
                     : IconButton(
                         tooltip: '清除',
                         iconSize: 16,
                         onPressed: () {
-                          query.clear();
-                          onQuery();
+                          widget.query.clear();
+                          widget.onQuery();
                         },
                         icon: const Icon(Icons.close),
                       ),
@@ -321,20 +369,21 @@ class _Contents extends StatelessWidget {
           child: ListView(
             children: [
               MotionSelection<String>(
-                selected: selected,
+                selected: widget.selected,
                 highlight: sidebarHighlight(context),
                 builder: (context, keyOf) => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final section in sections)
+                    for (final section in widget.sections)
                       Padding(
+                        key: _tiles.putIfAbsent(section.id, GlobalKey.new),
                         padding: const EdgeInsets.only(bottom: Gap.xs),
                         child: SidebarTile(
                           key: keyOf(section.id),
                           label: section.title,
                           icon: section.icon,
-                          selected: section.id == selected,
-                          onTap: () => onSelect(section.id),
+                          selected: section.id == widget.selected,
+                          onTap: () => widget.onSelect(section.id),
                         ),
                       ),
                   ],

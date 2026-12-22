@@ -789,7 +789,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
             ? null
             : '${survey.groups.entries.where((entry) => groupsMatch([entry.key], preferred)).fold(0, (sum, entry) => sum + entry.value)}',
         subtitle: preferred.isEmpty
-            ? '在 设置 › 字幕组 中设置'
+            ? '在 设置 › 资源选择 中设置'
             : ours.isNotEmpty
             ? _lagOf(ours)
             : judged

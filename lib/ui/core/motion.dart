@@ -713,20 +713,6 @@ class MotionDirectionalSwitch extends StatelessWidget {
   }
 }
 
-/// Counts to each new [value] instead of jumping, alongside the bars that
-/// [MotionValue] glides; the first value shows at once.
-class MotionCount extends StatelessWidget {
-  const MotionCount({super.key, required this.value, required this.builder});
-  final int value;
-  final Widget Function(BuildContext context, int value) builder;
-
-  @override
-  Widget build(BuildContext context) => MotionValue(
-    value: value.toDouble(),
-    builder: (context, value) => builder(context, value.round()),
-  );
-}
-
 /// A list row, or an item of a wrap, that glides to its new place when the
 /// ones around it are added or reordered, as when results arrive from
 /// several sites. Only a change of [index] starts a glide, so rows pushed by
@@ -1031,6 +1017,60 @@ class _MotionSelectionState<T> extends State<MotionSelection<T>> {
       );
     },
   );
+}
+
+/// Fades [child] back in whenever the width it gets crosses one of [widths],
+/// where its layout changes all at once. What is inside keeps its state.
+class MotionReflow extends StatelessWidget {
+  const MotionReflow({super.key, required this.widths, required this.child});
+  final List<double> widths;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _ReflowFade(
+      layout: widths.where((w) => constraints.maxWidth >= w).length,
+      child: child,
+    ),
+  );
+}
+
+class _ReflowFade extends StatefulWidget {
+  const _ReflowFade({required this.layout, required this.child});
+
+  /// How many of the widths fit.
+  final int layout;
+  final Widget child;
+
+  @override
+  State<_ReflowFade> createState() => _ReflowFadeState();
+}
+
+class _ReflowFadeState extends State<_ReflowFade>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, value: 1);
+  late final Animation<double> _opacity = _controller
+      .drive(CurveTween(curve: MotionCurves.fade))
+      .drive(Tween<double>(begin: .4, end: 1));
+
+  @override
+  void didUpdateWidget(_ReflowFade oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.layout == oldWidget.layout) return;
+    _controller
+      ..duration = motionOpacityDuration(context, 220)
+      ..forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FadeTransition(opacity: _opacity, child: widget.child);
 }
 
 /// Shakes [child] side to side once whenever [trigger] changes to a new

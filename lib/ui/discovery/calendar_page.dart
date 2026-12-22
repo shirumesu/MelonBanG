@@ -65,9 +65,6 @@ class CalendarPage extends StatefulWidget {
   /// Weeks browsable before and after this one: the Melon API keeps a
   /// show's episodes for about six weeks back and three ahead.
   static const weeksBack = 4;
-
-  /// Weeks browsable before and after this one: the Melon API keeps a
-  /// show's episodes for about six weeks back and three ahead.
   static const weeksAhead = 1;
 
   @override
@@ -375,25 +372,28 @@ class _CalendarPageState extends State<CalendarPage> {
           .length,
   };
 
-  Widget _bodyLayout(Widget main, Widget side) => LayoutBuilder(
+  Widget _bodyLayout(Widget main, Widget side) => MotionReflow(
     key: _bodyKey,
-    builder: (context, constraints) => constraints.maxWidth >= 1000
-        ? Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: main),
-              const SizedBox(width: Gap.xl),
-              SizedBox(width: 340, child: side),
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              main,
-              const SizedBox(height: Gap.xl),
-              side,
-            ],
-          ),
+    widths: const [twoColumnWidth],
+    child: LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth >= twoColumnWidth
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: main),
+                const SizedBox(width: Gap.xl),
+                SizedBox(width: 340, child: side),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                main,
+                const SizedBox(height: Gap.xl),
+                side,
+              ],
+            ),
+    ),
   );
 
   Widget _compactBar(

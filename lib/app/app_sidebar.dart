@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/notices.dart';
 import '../ui/core/account_avatar.dart';
 import '../ui/core/motion.dart';
+import '../ui/core/rolling_text.dart';
 import '../ui/core/sidebar_tile.dart';
 import '../ui/core/theme.dart';
 import '../ui/core/tone.dart';
@@ -13,6 +14,7 @@ class AppSidebar extends StatelessWidget {
     required this.route,
     required this.nickname,
     required this.onNavigate,
+    required this.onOpenAccount,
     this.watchingCount = 0,
     this.downloadCount = 0,
     this.attentionCount = 0,
@@ -40,6 +42,7 @@ class AppSidebar extends StatelessWidget {
   final bool attentionFailed;
   final bool sourcesWarning;
   final ValueChanged<String> onNavigate;
+  final VoidCallback onOpenAccount;
 
   /// The entry standing for the current page; detail pages reached from
   /// 首页 keep it selected.
@@ -116,7 +119,7 @@ class AppSidebar extends StatelessWidget {
                   username: username,
                   avatarUrl: avatarUrl,
                   accountIssue: accountIssue,
-                  onTap: () => onNavigate('settings'),
+                  onTap: onOpenAccount,
                 ),
               ],
             ),
@@ -223,39 +226,40 @@ class _SidebarEntry extends StatelessWidget {
         icon: icon,
         selected: selected,
         onTap: onTap,
-        trailing: count == null && alert == null
-            ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (count != null)
-                    _CountBump(
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Fades as the count comes and goes, such as when the last
+            // download finishes.
+            MotionSwap(
+              value: count != null,
+              scale: .6,
+              child: count == null
+                  ? const SizedBox.shrink()
+                  : _CountBump(
                       count: count,
-                      child: MotionSwap(
-                        value: count,
-                        scale: .6,
-                        child: AnimatedDefaultTextStyle(
-                          duration: motionDuration(context, 200),
-                          style: appFont.copyWith(
-                            fontSize: FontSize.caption,
-                            color: selected
-                                ? accent.onNavigation
-                                : Theme.of(context).colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          child: Text(count),
+                      child: AnimatedDefaultTextStyle(
+                        duration: motionDuration(context, 200),
+                        style: appFont.copyWith(
+                          fontSize: FontSize.caption,
+                          color: selected
+                              ? accent.onNavigation
+                              : Theme.of(context).colorScheme.primary,
+                          fontWeight: FontWeight.w700,
                         ),
+                        child: RollingText(count),
                       ),
                     ),
-                  if (alert != null) ...[
-                    if (count != null) const SizedBox(width: Gap.sm),
-                    Tooltip(
-                      message: alert,
-                      child: Semantics(label: alert, child: dot),
-                    ),
-                  ],
-                ],
+            ),
+            if (alert != null) ...[
+              if (count != null) const SizedBox(width: Gap.sm),
+              Tooltip(
+                message: alert,
+                child: Semantics(label: alert, child: dot),
               ),
+            ],
+          ],
+        ),
       ),
     );
   }

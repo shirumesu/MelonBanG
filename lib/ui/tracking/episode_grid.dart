@@ -71,9 +71,6 @@ class _EpisodeGridState extends State<EpisodeGrid>
   /// Main episodes past which the grid pages, and how many a page holds:
   /// a year-round show's thousand episodes would fill screens.
   static const _pagedFrom = 100;
-
-  /// Main episodes past which the grid pages, and how many a page holds:
-  /// a year-round show's thousand episodes would fill screens.
   static const _pageSize = 50;
   bool expanded = false;
 
@@ -749,15 +746,18 @@ class _EpisodeCellState extends State<_EpisodeCell> {
         ? (Colors.transparent, scheme.onSurfaceVariant, scheme.outlineVariant)
         : (
             scheme.surfaceContainerHigh,
-            scheme.onSurfaceVariant.withValues(alpha: .45),
+            scheme.onSurfaceVariant.withValues(alpha: .6),
             scheme.surfaceContainerHigh,
           );
     final border = cached ? scheme.primary.withValues(alpha: .45) : outline;
     return Semantics(
       button: true,
-      label:
-          '${episode.placedLabel} ${watched ? '已看' : (aired ? '未看' : '未更新')}'
-          '${cached ? ' 已缓存' : ''}',
+      label: episodeCellLabel(
+        episode,
+        watched: watched,
+        aired: aired,
+        cached: cached,
+      ),
       onTap: widget.onSelect,
       child: AnimatedContainer(
         duration: motionDuration(context, 120),
@@ -891,6 +891,17 @@ class _LegendEntry extends StatelessWidget {
     ],
   );
 }
+
+/// What a screen reader says of an episode's cell, whose state sighted users
+/// read from its colours.
+String episodeCellLabel(
+  Episode episode, {
+  required bool watched,
+  required bool aired,
+  required bool cached,
+}) =>
+    '${episode.placedLabel} ${watched ? '已看' : (aired ? '未看' : '未更新')}'
+    '${cached ? ' 已缓存' : ''}';
 
 /// Explains the specials under the main episodes.
 const specialsHelp = '番外与特别篇\n小字为放送位置，17.5 表示在第 17、18 话之间播出';

@@ -22,6 +22,9 @@ import '../core/theme.dart';
 import '../core/tone.dart';
 import '../settings/network_settings.dart' show ProbeStatus;
 
+/// The page width that holds a source's details beside the list.
+const _splitWidth = 820.0;
+
 /// Every source of data the app reads, by kind: online video sites, BT
 /// indexes, the PikPak drive and danmaku providers. Built for many of each:
 /// the list searches, filters by kind or by problems and folds its groups,
@@ -324,7 +327,14 @@ class _SourcesPageState extends State<SourcesPage> {
               child: _heading(context),
             ),
             Expanded(
-              child: _body(all, selected, narrow: constraints.maxWidth < 820),
+              child: MotionReflow(
+                widths: const [_splitWidth],
+                child: _body(
+                  all,
+                  selected,
+                  narrow: constraints.maxWidth < _splitWidth,
+                ),
+              ),
             ),
           ],
         ),
@@ -387,12 +397,12 @@ class _SourcesPageState extends State<SourcesPage> {
     if (narrow) {
       return _narrowDetail && selected != null
           ? _details(selected, narrow: true)
-          : _list(all, selected);
+          : _list(all, selected, right: pageGutter);
     }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 296, child: _list(all, selected)),
+        SizedBox(width: 296, child: _list(all, selected, right: Gap.md)),
         Expanded(
           child: MotionSwap(
             value: selected?.id,
@@ -408,13 +418,19 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  /// Search, kind and problem filters over the folding groups.
-  Widget _list(List<_Entry> all, _Entry? selected) => ListenableBuilder(
-    listenable: _filter,
-    builder: (context, _) => _filteredList(all, selected),
-  );
+  /// Search, kind and problem filters over the folding groups, [right] away
+  /// from what is beside them.
+  Widget _list(List<_Entry> all, _Entry? selected, {required double right}) =>
+      ListenableBuilder(
+        listenable: _filter,
+        builder: (context, _) => _filteredList(all, selected, right: right),
+      );
 
-  Widget _filteredList(List<_Entry> all, _Entry? selected) {
+  Widget _filteredList(
+    List<_Entry> all,
+    _Entry? selected, {
+    required double right,
+  }) {
     final query = _filter.text.trim().toLowerCase();
     final problems = all.where((entry) => entry.problem).length;
     if (problems == 0) _problemsOnly = false;
@@ -439,7 +455,7 @@ class _SourcesPageState extends State<SourcesPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(pageGutter, 0, Gap.md, Gap.sm),
+          padding: EdgeInsets.fromLTRB(pageGutter, 0, right, Gap.sm),
           child: _filters(all, query: query, problems: problems),
         ),
         Expanded(
@@ -452,10 +468,10 @@ class _SourcesPageState extends State<SourcesPage> {
                   // Each scrolling area keeps its own offset; without keys
                   // the list and the details would share one.
                   key: const PageStorageKey('data-source-list'),
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     pageGutter - Gap.xs,
                     0,
-                    Gap.md,
+                    right,
                     Gap.lg,
                   ),
                   children: rows,

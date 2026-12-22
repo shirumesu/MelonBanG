@@ -53,6 +53,7 @@ class PlayerPage extends StatefulWidget {
     required this.onPlayFile,
     required this.onPlayCandidate,
     required this.onOpenResources,
+    required this.onOpenSources,
     required this.panelOpen,
     required this.community,
     required this.onForgetSource,
@@ -91,6 +92,9 @@ class PlayerPage extends StatefulWidget {
 
   /// Continues a resource-sheet search on the resources page.
   final void Function(ResourceSearchController search) onOpenResources;
+
+  /// Leaves for the Sources page.
+  final VoidCallback onOpenSources;
 
   /// Whether the side panel shows; null until the first layout picks a
   /// default from the width. The title bar toggles it too.
@@ -600,10 +604,7 @@ class PlayerPageState extends State<PlayerPage>
   }
 
   VoidCallback? shortcutFor(LogicalKeyboardKey key) => switch (key) {
-    LogicalKeyboardKey.period => () => unawaited(stepFrame(true)),
-    LogicalKeyboardKey.comma => () => unawaited(stepFrame(false)),
-    LogicalKeyboardKey.space || LogicalKeyboardKey.keyK => togglePlay,
-    LogicalKeyboardKey.home => () => unawaited(seekTo(0)),
+    LogicalKeyboardKey.space => togglePlay,
     LogicalKeyboardKey.arrowLeft => () => unawaited(seekRelative(-5)),
     LogicalKeyboardKey.keyF ||
     LogicalKeyboardKey.f11 => () => unawaited(fullscreen()),
@@ -941,6 +942,7 @@ class PlayerPageState extends State<PlayerPage>
     playback: playback,
     onPlay: widget.onPlayCandidate,
     onOpenPage: widget.onOpenResources,
+    onOpenSources: widget.onOpenSources,
     subject: subject,
     episodeId: resourceEpisode,
     visible: resourcesOpen,

@@ -166,8 +166,13 @@ class PlayerControls extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          LayoutBuilder(
-            builder: (context, constraints) => _buttons(constraints.maxWidth),
+          MotionReflow(
+            widths: mini
+                ? const [_miniVolumeWidth]
+                : const [_bareWidth, _trimmedWidth],
+            child: LayoutBuilder(
+              builder: (context, constraints) => _buttons(constraints.maxWidth),
+            ),
           ),
         ],
       ),
@@ -177,9 +182,8 @@ class PlayerControls extends StatelessWidget {
   /// The button row for a video [width] wide. Below [_fullWidth] the buttons
   /// shrink; below [_trimmedWidth] volume (still on ↑↓), subtitles, the
   /// small window and window fullscreen leave; below [_bareWidth] the frame
-  /// steps (still on , and .) leave too. The small window keeps small
-  /// buttons and none of the menus or frame steps, and volume while it is
-  /// [_miniVolumeWidth] wide.
+  /// steps leave too. The small window keeps small buttons and none of the
+  /// menus or frame steps, and volume while it is [_miniVolumeWidth] wide.
   Widget _buttons(double width) {
     final compact = mini || width < _fullWidth;
     final trimmed = mini || width < _trimmedWidth;
@@ -307,7 +311,7 @@ class PlayerControls extends StatelessWidget {
       if (frames) ...[
         IconHover(
           child: IconButton(
-            tooltip: '上一帧 (,)',
+            tooltip: '上一帧',
             onPressed: () => onStepFrame(false),
             icon: const GestureIcon(
               IconGesture.back,
@@ -317,7 +321,7 @@ class PlayerControls extends StatelessWidget {
         ),
         IconHover(
           child: IconButton(
-            tooltip: '下一帧 (.)',
+            tooltip: '下一帧',
             onPressed: () => onStepFrame(true),
             icon: const GestureIcon(
               IconGesture.forward,

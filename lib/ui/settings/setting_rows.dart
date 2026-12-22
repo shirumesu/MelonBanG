@@ -275,6 +275,7 @@ class SettingSlider extends StatelessWidget {
     required this.onChanged,
     this.divisions,
     this.onChangeEnd,
+    this.semanticFormatterCallback,
   });
   final String title;
   final String label;
@@ -284,6 +285,7 @@ class SettingSlider extends StatelessWidget {
   final int? divisions;
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
+  final SemanticFormatterCallback? semanticFormatterCallback;
 
   @override
   Widget build(BuildContext context) => SettingRow(
@@ -301,6 +303,7 @@ class SettingSlider extends StatelessWidget {
               divisions: divisions,
               onChanged: onChanged,
               onChangeEnd: onChangeEnd,
+              semanticFormatterCallback: semanticFormatterCallback,
             ),
           ),
           SizedBox(

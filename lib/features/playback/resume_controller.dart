@@ -23,6 +23,10 @@ class ResumeController extends ChangeNotifier {
   /// episodes and recorded progress.
   Map<int, Subject> watching = {};
 
+  /// The subjects being watched that are not in [watching] because loading
+  /// their detail failed.
+  Set<int> unread = {};
+
   /// Locally playable episodes of each subject in [watching].
   Map<int, Set<int>> watchingPlayable = {};
   int? _subjectId;
@@ -92,6 +96,13 @@ class ResumeController extends ChangeNotifier {
     unawaited(_loadAiring(ticket));
   }
 
+  /// Loads those of [unread] again.
+  Future<void> reload() {
+    unread = {};
+    notifyListeners();
+    return _loadAiring(_ticket);
+  }
+
   Future<List<int>> _watchingIds() async => [
     for (final item in await tracking.collection())
       if (item.status == CollectionStatus.watching) item.id,
@@ -111,12 +122,15 @@ class ResumeController extends ChangeNotifier {
     const batch = 3;
     for (var start = 0; start < pending.length; start += batch) {
       if (ticket != _ticket) return;
-      final fetched = await Future.wait([
-        for (final id in pending.skip(start).take(batch)) _fetchWatching(id),
-      ]);
+      final ids = pending.skip(start).take(batch).toList();
+      final fetched = await Future.wait(ids.map(_fetchWatching));
       if (ticket != _ticket) return;
       final found = fetched.nonNulls;
-      if (found.isEmpty) continue;
+      unread = {
+        ...unread.difference(ids.toSet()),
+        for (final (i, id) in ids.indexed)
+          if (fetched[i] == null && watching[id] == null) id,
+      };
       watching = {...watching, for (final (id, detail, _) in found) id: detail};
       watchingPlayable = {
         ...watchingPlayable,

@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/proxy.dart';
 import '../core/settings.dart';
+import '../core/window_placement.dart';
 import '../features/acquisition/source_registry.dart';
 import '../features/appearance/appearance.dart';
 import '../features/danmaku/danmaku_preferences.dart';
@@ -41,7 +42,9 @@ const List<Setting<Object?>> settingsCatalog = [
   // 数据源
   SourceRegistry.rulesSetting,
   SourceRegistry.rulesEtagSetting,
-  // 网络、更新与本机状态
+  // 窗口、网络、更新与本机状态
+  WindowPlacement.rememberSetting,
+  WindowPlacement.placeSetting,
   NetworkProxy.modeSetting,
   NetworkProxy.addressSetting,
   NetworkRoutes.setting,

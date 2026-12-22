@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -54,10 +56,13 @@ class PressMotion {
       _controller.reverse();
       return;
     }
-    // Still sinking: finish, then come back unless pressed again.
-    _controller.forward().whenCompleteOrCancel(() {
-      if (!_held) _controller.reverse();
-    });
+    // Still sinking: finish, then come back unless pressed again. A quick
+    // click may close what was pressed first; [then] is not told of that.
+    unawaited(
+      _controller.forward().then((_) {
+        if (!_held) _controller.reverse();
+      }),
+    );
   }
 
   void dispose() {

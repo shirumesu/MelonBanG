@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'focus_ring.dart';
@@ -25,6 +27,8 @@ class MelonSwitch extends StatefulWidget {
 
   /// Room round the track for the focus ring.
   static const _ringGap = 2.0;
+
+  static const _glide = Duration(milliseconds: 300);
 
   @override
   State<MelonSwitch> createState() => _MelonSwitchState();
@@ -64,7 +68,7 @@ class _MelonSwitchState extends State<MelonSwitch>
     }
     _position.animateTo(
       target,
-      duration: const Duration(milliseconds: 300),
+      duration: MelonSwitch._glide,
       curve: MotionCurves.selection,
     );
   }
@@ -91,13 +95,18 @@ class _MelonSwitchState extends State<MelonSwitch>
     _position.value = (_position.value + (rtl ? -step : step)).clamp(0, 1);
   }
 
-  void _dragEnd() {
+  Future<void> _dragEnd() async {
     if (!_dragging) return;
     _dragging = false;
     _press.release();
-    final on = _position.value >= .5;
+    final on = _enabled ? _position.value >= .5 : widget.value;
     _settle(on);
-    if (on != widget.value) widget.onChanged!(on);
+    if (on == widget.value) return;
+    widget.onChanged!(on);
+    // The knob crossed before the change was made; one that failed brings
+    // it back.
+    await Future<void>.delayed(MelonSwitch._glide);
+    if (mounted && !_dragging && widget.value != on) _settle(widget.value);
   }
 
   Color _resolve(WidgetStateProperty<Color?>? property, bool on) =>
@@ -149,8 +158,8 @@ class _MelonSwitchState extends State<MelonSwitch>
           onTap: _toggle,
           onHorizontalDragStart: _dragStart,
           onHorizontalDragUpdate: _dragUpdate,
-          onHorizontalDragEnd: (_) => _dragEnd(),
-          onHorizontalDragCancel: _dragEnd,
+          onHorizontalDragEnd: (_) => unawaited(_dragEnd()),
+          onHorizontalDragCancel: () => unawaited(_dragEnd()),
           child: Opacity(
             opacity: _enabled ? 1 : .5,
             child: FocusRing(

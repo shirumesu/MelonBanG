@@ -1032,13 +1032,7 @@ class _Fetch {
   /// Requests inside a reader's window stay small, so contiguous data ahead
   /// of the player grows at the speed of every connection together.
   static const int near = 1 << 20;
-
-  /// Requests inside a reader's window stay small, so contiguous data ahead
-  /// of the player grows at the speed of every connection together.
   static const int far = 4 << 20;
-
-  /// Requests inside a reader's window stay small, so contiguous data ahead
-  /// of the player grows at the speed of every connection together.
   static const int window = 32 << 20;
   static const idle = Duration(seconds: 20);
 

@@ -21,6 +21,10 @@ class ContentCache {
   final ApiClient api;
   final AppStore store;
   static const retention = Duration(days: 120);
+
+  /// Catalogue entries named by the day they are for, which no later day
+  /// reads.
+  static const _daily = ['today:', 'week-forward:'];
   static const int maxImageBytes = 100 * 1024 * 1024;
   static const int _trimSlackBytes = 4 * 1024 * 1024;
   static const _missingFor = Duration(minutes: 30);
@@ -350,7 +354,16 @@ class ContentCache {
         where: 'scope=? AND updated<=?',
         whereArgs: ['catalog', cutoff],
       );
-      return images + catalog + await _trimImages(tx);
+      final yesterday = now.subtract(const Duration(days: 1));
+      var daily = 0;
+      for (final prefix in _daily) {
+        daily += await tx.delete(
+          'documents',
+          where: 'scope=? AND id LIKE ? AND updated<=?',
+          whereArgs: ['catalog', '$prefix%', yesterday.millisecondsSinceEpoch],
+        );
+      }
+      return images + catalog + daily + await _trimImages(tx);
     });
     // Full VACUUM rewrites the entire DB file; run only on explicit clear().
     if (!expiredOnly && removed > 0) await store.database.execute('VACUUM');

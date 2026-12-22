@@ -71,10 +71,7 @@ class _BitTorrentRows {
     ),
     item(
       '同时下载 任务',
-      (context, form) => SettingRow(
-        title: '同时下载',
-        trailing: form.taskSlider(context, 'activeDownloads', 5),
-      ),
+      (context, form) => form.taskSlider('activeDownloads', '同时下载', 5),
     ),
     item(
       '启动时继续任务 下载',
@@ -90,10 +87,7 @@ class _BitTorrentRows {
     ),
     item(
       '同时分享 做种 任务',
-      (context, form) => SettingRow(
-        title: '同时分享',
-        trailing: form.taskSlider(context, 'activeSeeds', 3),
-      ),
+      (context, form) => form.taskSlider('activeSeeds', '同时分享', 3),
     ),
   ], title: '分享');
 
@@ -430,44 +424,23 @@ class _BitTorrentForm extends ChangeNotifier {
     ),
   );
 
-  Widget taskSlider(BuildContext context, String key, int maximum) {
+  /// How many tasks run at once, up to [maximum], then without a limit.
+  Widget taskSlider(String key, String title, int maximum) {
     final count = draft[key] as int;
-    final value = count == 0 ? maximum + 1 : count;
-    return SizedBox(
-      width: 260,
-      child: SliderTheme(
-        data: SliderTheme.of(context)
-            .copyWith(showValueIndicator: ShowValueIndicator.onlyForDiscrete),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Slider(
-              min: 1,
-              max: maximum + 1.0,
-              divisions: maximum,
-              value: value.toDouble(),
-              label: count == 0 ? '无上限' : '$count',
-              semanticFormatterCallback: (value) =>
-                  value > maximum ? '无上限' : '${value.round()} 个任务',
-              onChanged: (value) {
-                draft[key] = value > maximum ? 0 : value.round();
-                _changed();
-              },
-              onChangeEnd: (_) => commit(),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('1', style: Theme.of(context).textTheme.bodySmall),
-                  Text('无上限', style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    return SettingSlider(
+      title: title,
+      value: count == 0 ? maximum + 1 : count.toDouble(),
+      min: 1,
+      max: maximum + 1,
+      divisions: maximum,
+      label: count == 0 ? '无上限' : '$count',
+      semanticFormatterCallback: (value) =>
+          value > maximum ? '无上限' : '${value.round()} 个任务',
+      onChanged: (value) {
+        draft[key] = value > maximum ? 0 : value.round();
+        _changed();
+      },
+      onChangeEnd: (_) => commit(),
     );
   }
 

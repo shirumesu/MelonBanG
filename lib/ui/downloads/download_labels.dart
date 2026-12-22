@@ -23,6 +23,26 @@ String downloadStatus(DownloadTask task) => switch (task.status) {
   DownloadStatus.failed => '需要重试',
 };
 
+/// The speeds [tasks] run at together: down while any downloads, up while
+/// any shares. A finished task still receives a little of the protocol's own
+/// traffic, which is no download.
+List<String> transferRates(Iterable<DownloadTask> tasks, ByteUnits units) {
+  var down = 0;
+  var up = 0;
+  var downloading = false;
+  var sharing = false;
+  for (final task in tasks) {
+    if (!task.complete) down += task.downloadSpeed;
+    up += task.uploadSpeed;
+    downloading |= task.status == DownloadStatus.downloading;
+    sharing |= task.status == DownloadStatus.seeding;
+  }
+  return [
+    if (downloading) '↓ ${units.rate(down)}',
+    if (sharing || up > 0) '↑ ${units.rate(up)}',
+  ];
+}
+
 /// What a running task is doing: [status], by default its status text, then
 /// its speed and, for BT, its connected peers while it downloads.
 String transferLine(DownloadTask task, ByteUnits units, {String? status}) => [

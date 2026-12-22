@@ -6,6 +6,7 @@ import '../core/byte_units.dart';
 import '../core/dialogs.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/rolling_text.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 import 'download_labels.dart';
@@ -50,7 +51,7 @@ class DownloadTaskStatus extends StatelessWidget {
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             if (measured) ...[
-              Text('${(progress * 100).floor()}%', style: small),
+              RollingText('${(progress * 100).floor()}%', style: small),
               Text(
                 '↓ ${ByteUnitsScope.of(context).rate(task.downloadSpeed)}',
                 style: small,

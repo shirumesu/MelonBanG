@@ -34,6 +34,8 @@ dependencies:
       ref: 2cf310858c6c8fb782a84f41e0c4034b13c2ff99
   file_selector: ^1.1.0
   window_manager: ^0.7.1
+  # The screens' work areas, which window_manager does not export.
+  nativeapi: ^0.6.3
   tray_manager: ^0.9.1
   path_provider: ^2.1.6
   path: ^1.9.1

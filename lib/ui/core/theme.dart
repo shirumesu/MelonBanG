@@ -15,6 +15,17 @@ const titleBarHeight = 44.0;
 const sidebarWidth = 208.0;
 const homeSideColumnWidth = 336.0;
 
+/// What a page's content needs for its side column to stand beside the rest.
+const twoColumnWidth = 860.0;
+
+/// The width of a page whose content is [twoColumnWidth] wide.
+const double twoColumnPageWidth = twoColumnWidth + 2 * pageGutter;
+
+/// The narrowest window that shows the sidebar unasked: it leaves a page both
+/// its columns, and 44 more so that a window being dragged narrower does not
+/// fold them before the sidebar is out of the way.
+const double sidebarWindowWidth = sidebarWidth + twoColumnPageWidth + 44;
+
 abstract final class Gap {
   static const xs = 4.0;
   static const sm = 8.0;
@@ -136,7 +147,7 @@ Color badgeInk(Color tint, bool dark) {
   final key = (argb, dark);
   if (_badgeInkCache[key] case final cached?) return cached;
   if (_badgeInkCache.length >= 256) _badgeInkCache.clear();
-  final computed = Color((Hct.fromInt(argb)..tone = dark ? 76 : 46).toInt());
+  final computed = Color((Hct.fromInt(argb)..tone = dark ? 76 : 43).toInt());
   _badgeInkCache[key] = computed;
   return computed;
 }
@@ -594,12 +605,16 @@ ThemeData _appTheme(bool dark, Color accent) {
     menuButtonTheme: _menuButtonTheme,
     listTileTheme: ListTileThemeData(
       shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-      selectedColor: scheme.primary,
+      selectedColor: scheme.onPrimaryContainer,
       selectedTileColor: scheme.primaryContainer,
       iconColor: scheme.onSurfaceVariant,
     ),
     switchTheme: _switchTheme(scheme, accent),
     sliderTheme: _sliderTheme(scheme, accent),
+    // Material's track is secondaryContainer, here coral's.
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      linearTrackColor: scheme.surfaceContainerHighest,
+    ),
     inputDecorationTheme: _inputDecorationTheme(scheme),
     filledButtonTheme: _filledButtonTheme(scheme),
     outlinedButtonTheme: _outlinedButtonTheme(scheme),
@@ -679,7 +694,7 @@ ColorScheme _colorScheme(bool dark, Color accent) {
         ? const Color(0xff354052)
         : const Color(0xffdce3df),
     onSurface: dark ? const Color(0xffe7eef1) : const Color(0xff263833),
-    onSurfaceVariant: dark ? const Color(0xffa0afb9) : const Color(0xff66736e),
+    onSurfaceVariant: dark ? const Color(0xffa0afb9) : const Color(0xff5c6864),
     outlineVariant: dark ? const Color(0xff354052) : const Color(0xffe1e8e3),
   );
 }
