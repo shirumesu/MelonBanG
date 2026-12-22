@@ -415,8 +415,8 @@ packages:
     dependency: "direct main"
     description:
       path: "libs/macos/media_kit_libs_macos_video"
-      ref: "2cf310858c6c8fb782a84f41e0c4034b13c2ff99"
-      resolved-ref: "2cf310858c6c8fb782a84f41e0c4034b13c2ff99"
+      ref: b39127d653d534c32825db065751758a9e30c9e8
+      resolved-ref: b39127d653d534c32825db065751758a9e30c9e8
       url: "https://github.com/shirumesu/media-kit.git"
     source: git
     version: "1.1.5"
@@ -424,8 +424,8 @@ packages:
     dependency: "direct main"
     description:
       path: "libs/windows/media_kit_libs_windows_video"
-      ref: "2cf310858c6c8fb782a84f41e0c4034b13c2ff99"
-      resolved-ref: "2cf310858c6c8fb782a84f41e0c4034b13c2ff99"
+      ref: b39127d653d534c32825db065751758a9e30c9e8
+      resolved-ref: b39127d653d534c32825db065751758a9e30c9e8
       url: "https://github.com/shirumesu/media-kit.git"
     source: git
     version: "1.0.12"
@@ -433,8 +433,8 @@ packages:
     dependency: "direct main"
     description:
       path: media_kit_video
-      ref: "2cf310858c6c8fb782a84f41e0c4034b13c2ff99"
-      resolved-ref: "2cf310858c6c8fb782a84f41e0c4034b13c2ff99"
+      ref: b39127d653d534c32825db065751758a9e30c9e8
+      resolved-ref: b39127d653d534c32825db065751758a9e30c9e8
       url: "https://github.com/shirumesu/media-kit.git"
     source: git
     version: "2.0.1"

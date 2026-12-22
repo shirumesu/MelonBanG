@@ -18,7 +18,7 @@ dependencies:
     git:
       url: https://github.com/shirumesu/media-kit.git
       path: media_kit_video
-      ref: 2cf310858c6c8fb782a84f41e0c4034b13c2ff99
+      ref: b39127d653d534c32825db065751758a9e30c9e8
   # Platform libraries directly, not media_kit_libs_video: the umbrella pulls
   # the hosted macOS and Windows packages, which would need overrides.
   media_kit_libs_linux: ^1.2.1
@@ -26,12 +26,12 @@ dependencies:
     git:
       url: https://github.com/shirumesu/media-kit.git
       path: libs/macos/media_kit_libs_macos_video
-      ref: 2cf310858c6c8fb782a84f41e0c4034b13c2ff99
+      ref: b39127d653d534c32825db065751758a9e30c9e8
   media_kit_libs_windows_video:
     git:
       url: https://github.com/shirumesu/media-kit.git
       path: libs/windows/media_kit_libs_windows_video
-      ref: 2cf310858c6c8fb782a84f41e0c4034b13c2ff99
+      ref: b39127d653d534c32825db065751758a9e30c9e8
   file_selector: ^1.1.0
   window_manager: ^0.7.1
   # The screens' work areas, which window_manager does not export.
