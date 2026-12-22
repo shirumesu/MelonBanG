@@ -158,13 +158,14 @@ class Playback extends ChangeNotifier {
     _subscriptions.add(
       player.stream.volume.listen((volume) {
         if (volume > 0) _lastAudibleVolume = volume;
+        _muted = volume == 0;
         if (Platform.environment['MELONBANG_MUTE_AUDIO'] == '1') return;
         // Sliders emit continuously; persist once the value settles.
         _volumeWrite?.cancel();
-        _volumeWrite = Timer(const Duration(milliseconds: 400), () {
-          unawaited(preferences.set(volumeSetting, _lastAudibleVolume));
-          unawaited(preferences.set(mutedSetting, volume == 0));
-        });
+        _volumeWrite = Timer(
+          const Duration(milliseconds: 400),
+          () => unawaited(_saveVolume()),
+        );
       }),
     );
     _subscriptions.add(
@@ -184,6 +185,12 @@ class Playback extends ChangeNotifier {
         if (!opening) unawaited(_preferTracks(tracks));
       }),
     );
+  }
+
+  Future<void> _saveVolume() async {
+    _volumeWrite?.cancel();
+    await preferences.set(volumeSetting, _lastAudibleVolume);
+    await preferences.set(mutedSetting, _muted);
   }
 
   void _hookLoads(Player player) {
@@ -489,6 +496,7 @@ class Playback extends ChangeNotifier {
   Future<void> _progressWrites = Future.value();
   Future<void>? _closing;
   double _lastAudibleVolume = 80;
+  bool _muted = false;
 
   Future<void> resume() async {
     cancelAutoplay();
@@ -1432,12 +1440,12 @@ class Playback extends ChangeNotifier {
   Future<void> _close() async {
     _closed = true;
     _timer?.cancel();
-    _volumeWrite?.cancel();
     _rateWrite?.cancel();
     _cacheWaitDecay?.cancel();
     _outputTimer?.cancel();
     _errorCheck?.cancel();
     cancelAutoplay();
+    if (_volumeWrite?.isActive ?? false) await _saveVolume();
     await preferences.set(rateSetting, _savedRate);
     danmaku.removeListener(_danmakuChanged);
     danmaku.clear();

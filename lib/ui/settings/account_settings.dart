@@ -295,6 +295,7 @@ class _SyncRow extends StatelessWidget {
         onTap: () => unawaited(sync.setEnabled(!sync.enabled)),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
+          spacing: Gap.sm,
           children: [
             // Syncing carries on while a choice waits; the button stays.
             if (sync.conflicts.isNotEmpty)
@@ -311,7 +312,6 @@ class _SyncRow extends StatelessWidget {
                     ? const BusyIndicator()
                     : const Icon(Icons.sync_rounded, size: 20),
               ),
-            const SizedBox(width: Gap.sm),
             MelonSwitch(
               value: sync.enabled,
               onChanged: (value) => unawaited(sync.setEnabled(value)),
