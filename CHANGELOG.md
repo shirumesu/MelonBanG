@@ -1,6 +1,6 @@
-# MelonBanG 0.4.1
+# MelonBanG 0.4.2
 
-## Unreleased
+## 0.4.2
 
 ### 优化
 
