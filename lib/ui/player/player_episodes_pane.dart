@@ -633,7 +633,8 @@ class _SourceCard extends StatelessWidget {
                   ? null
                   : () => onFindResources(episode),
             ),
-            if (_torrent)
+            if (_torrent) ...[
+              const SizedBox(height: Gap.xs),
               Padding(
                 padding: const EdgeInsets.only(right: Gap.sm),
                 child: CutText(
@@ -641,6 +642,7 @@ class _SourceCard extends StatelessWidget {
                   style: small,
                 ),
               ),
+            ],
             if (live != null) ...[
               const SizedBox(height: Gap.xs),
               Text(live, style: small?.copyWith(fontFeatures: tabularFigures)),
@@ -702,7 +704,11 @@ class _SourceHeading extends StatelessWidget {
         const SizedBox(width: Gap.sm),
         Expanded(child: CutText(name ?? '', style: TextRole.body)),
         if (onFindResources != null)
-          TextButton(onPressed: onFindResources, child: const Text('换资源')),
+          TextButton(
+            style: compactTextButtonStyle,
+            onPressed: onFindResources,
+            child: const Text('换资源'),
+          ),
       ],
     );
   }
@@ -735,7 +741,11 @@ class _RememberedLine extends StatelessWidget {
             ),
           ),
         ),
-        TextButton(onPressed: onForget, child: const Text('忘记')),
+        TextButton(
+          style: compactTextButtonStyle,
+          onPressed: onForget,
+          child: const Text('忘记'),
+        ),
       ],
     );
   }

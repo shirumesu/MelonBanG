@@ -450,7 +450,7 @@ WidgetStateBorderSide focusRing(ColorScheme scheme, [BorderSide? rest]) =>
     );
 
 /// A text button that fits inside a line of text or a card's last line,
-/// such as 重试 beside a failure: 28 high, tight sides.
+/// such as 重试 beside a failure: as high as its words, tight sides.
 final ButtonStyle compactTextButtonStyle = TextButton.styleFrom(
   minimumSize: const Size(0, ControlHeight.compact),
   padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
@@ -459,8 +459,10 @@ final ButtonStyle compactTextButtonStyle = TextButton.styleFrom(
 );
 
 /// A text button [Gap.xs] inside a filled box of [controlBorderRadius], such
-/// as 重试 in an issue banner; its highlight follows the box's corner.
+/// as 重试 in an issue banner; its highlight follows the box's corner and its
+/// words end [Gap.md] from the box's edge.
 final ButtonStyle insetTextButtonStyle = TextButton.styleFrom(
+  padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
   shape: RoundedRectangleBorder(
     borderRadius: insetRadius(controlBorderRadius, Gap.xs),
   ),
@@ -763,6 +765,9 @@ OutlinedButtonThemeData _outlinedButtonTheme(ColorScheme scheme) =>
 TextButtonThemeData _textButtonTheme(ColorScheme scheme) => TextButtonThemeData(
   style:
       TextButton.styleFrom(
+        // As wide as its words: a least width would leave a short label such
+        // as 清除 away from the edge that longer ones end on.
+        minimumSize: const Size(0, ControlHeight.regular),
         shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
         // Bold CJK at 12 px fills in dense strokes; links stay Regular.
         textStyle: appFont.merge(TextRole.body),
