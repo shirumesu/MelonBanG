@@ -10,6 +10,7 @@ import '../../features/playback/playback.dart';
 import '../core/action_feedback.dart';
 import '../core/melon_switch.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 import 'danmaku_filter_editor.dart';
@@ -209,7 +210,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
         if (loading)
           const Padding(
             padding: EdgeInsets.only(top: Gap.xs),
-            child: LinearProgressIndicator(minHeight: 2),
+            child: ProgressLine(height: 2),
           ),
         if (loadError != null)
           Padding(
@@ -330,7 +331,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
           if (searching)
             const Padding(
               padding: EdgeInsets.only(top: Gap.sm),
-              child: LinearProgressIndicator(minHeight: 2),
+              child: ProgressLine(height: 2),
             ),
           if (searchError != null)
             Padding(

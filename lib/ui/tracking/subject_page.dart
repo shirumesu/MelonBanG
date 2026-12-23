@@ -20,6 +20,7 @@ import '../core/collection_labels.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/rolling_text.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
@@ -1639,13 +1640,11 @@ class _HeroRating extends StatelessWidget {
             value: total == 0 ? 0 : watched / total,
             from: 0,
             milliseconds: 600,
-            builder: (context, value) => LinearProgressIndicator(
+            builder: (context, value) => ProgressLine(
               value: value,
-              minHeight: 6,
+              height: 6,
               color: accentOf(context).accent,
-              backgroundColor: Theme.of(context)
-                  .colorScheme
-                  .surfaceContainerHigh,
+              track: Theme.of(context).colorScheme.surfaceContainerHigh,
             ),
           ),
         ),

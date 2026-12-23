@@ -6,6 +6,7 @@ import 'cached_image.dart';
 import 'dialogs.dart';
 import 'external_link.dart';
 import 'motion.dart';
+import 'progress_line.dart';
 import 'theme.dart';
 
 /// Shows the picture at [address] large and zoomable, fitted to the window
@@ -242,7 +243,7 @@ class _OriginalImage extends StatelessWidget {
           if (frame == null)
             const Align(
               alignment: Alignment.bottomCenter,
-              child: LinearProgressIndicator(minHeight: 2),
+              child: ProgressLine(height: 2),
             ),
         ],
       );

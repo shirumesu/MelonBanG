@@ -23,6 +23,7 @@ import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
@@ -1608,10 +1609,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         _onlineNotice(
           const Align(
             alignment: Alignment.centerLeft,
-            child: SizedBox(
-              width: 160,
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
+            child: SizedBox(width: 160, child: ProgressLine(height: 2)),
           ),
         ),
       ];

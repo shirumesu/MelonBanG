@@ -14,6 +14,7 @@ import '../core/byte_units.dart';
 import '../core/context_menu.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
+import '../core/progress_line.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
 import '../downloads/download_labels.dart';
@@ -660,11 +661,8 @@ class _SourceCard extends StatelessWidget {
               padding: const EdgeInsets.only(right: Gap.sm),
               child: MotionValue(
                 value: task.progress,
-                builder: (context, value) => LinearProgressIndicator(
-                  value: value,
-                  minHeight: 2,
-                  borderRadius: pillBorderRadius,
-                ),
+                builder: (context, value) =>
+                    ProgressLine(value: value, height: 2, rounded: true),
               ),
             ),
           ],
@@ -793,11 +791,8 @@ class _CellFace extends StatelessWidget {
             bottom: Gap.xs,
             child: MotionValue(
               value: progress,
-              builder: (context, value) => LinearProgressIndicator(
-                value: value,
-                minHeight: 2,
-                borderRadius: pillBorderRadius,
-              ),
+              builder: (context, value) =>
+                  ProgressLine(value: value, height: 2, rounded: true),
             ),
           ),
       ],

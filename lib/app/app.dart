@@ -45,6 +45,7 @@ import '../ui/core/notice_cards.dart';
 import '../ui/core/page_widgets.dart';
 import '../ui/core/pointer_lamp.dart';
 import '../ui/core/poster_zoom.dart';
+import '../ui/core/progress_line.dart';
 import '../ui/core/subject_cover.dart';
 import '../ui/core/subject_posters.dart';
 import '../ui/core/theme.dart';
@@ -1560,7 +1561,7 @@ class _MelonAppState extends State<MelonApp>
       listenable: _busyWatch,
       builder: (_, _) => MotionReveal(
         visible: busy && !fullScreen,
-        child: const LinearProgressIndicator(minHeight: 2),
+        child: const ProgressLine(height: 2),
       ),
     );
   }

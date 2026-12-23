@@ -18,6 +18,7 @@ import '../core/external_link.dart';
 import '../core/markdown_text.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
@@ -147,7 +148,7 @@ class _AboutCard extends StatelessWidget {
           if (update.phase == UpdatePhase.downloading)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.lg),
-              child: LinearProgressIndicator(value: update.progress),
+              child: ProgressLine(value: update.progress),
             ),
           if (update.release case final release?
               when release.notes.isNotEmpty &&

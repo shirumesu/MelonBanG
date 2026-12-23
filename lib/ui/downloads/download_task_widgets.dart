@@ -6,6 +6,7 @@ import '../core/byte_units.dart';
 import '../core/dialogs.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/rolling_text.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
@@ -74,13 +75,11 @@ class DownloadTaskStatus extends StatelessWidget {
             padding: const EdgeInsets.only(top: Gap.sm),
             child: MotionValue(
               value: task.cloudProgress ?? progress,
-              builder: (context, value) => LinearProgressIndicator(
+              builder: (context, value) => ProgressLine(
                 value: value,
-                minHeight: 4,
-                borderRadius: pillBorderRadius,
-                backgroundColor: Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerLow,
+                height: 4,
+                rounded: true,
+                track: Theme.of(context).colorScheme.surfaceContainerLow,
               ),
             ),
           ),

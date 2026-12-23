@@ -10,6 +10,7 @@ import '../core/byte_units.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/press.dart';
+import '../core/progress_line.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 import '../downloads/download_labels.dart';
@@ -310,7 +311,7 @@ class ResourceSearchStatus extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (waiting)
-          const LinearProgressIndicator(minHeight: 2)
+          const ProgressLine(height: 2)
         else
           const SizedBox(height: 2),
         const SizedBox(height: Gap.sm),

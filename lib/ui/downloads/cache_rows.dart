@@ -6,6 +6,7 @@ import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/theme.dart';
 import 'download_labels.dart';
 import 'download_task_widgets.dart';
@@ -179,11 +180,11 @@ class CacheTaskRow extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(64, 0, Gap.sm, Gap.xs),
                 child: MotionValue(
                   value: task.cloudProgress ?? progress,
-                  builder: (context, value) => LinearProgressIndicator(
+                  builder: (context, value) => ProgressLine(
                     value: value,
-                    minHeight: 2,
-                    borderRadius: pillBorderRadius,
-                    backgroundColor: scheme.surfaceContainerLow,
+                    height: 2,
+                    rounded: true,
+                    track: scheme.surfaceContainerLow,
                   ),
                 ),
               ),

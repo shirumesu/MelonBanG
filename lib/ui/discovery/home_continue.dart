@@ -12,6 +12,7 @@ import '../../features/playback/playback_library.dart';
 import '../core/action_feedback.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/rolling_text.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
@@ -787,12 +788,11 @@ class _HeroEpisode extends StatelessWidget {
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  child: LinearProgressIndicator(
+                  child: ProgressLine(
                     value: resumed,
-                    minHeight: 3,
+                    height: 3,
                     color: accentOf(context).accent,
-                    backgroundColor: accentOf(context).accent
-                        .withValues(alpha: .18),
+                    track: accentOf(context).accent.withValues(alpha: .18),
                     semanticsLabel: '观看进度',
                   ),
                 ),

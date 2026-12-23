@@ -6,6 +6,7 @@ import '../../features/discovery/schedule_filter.dart';
 import '../../features/discovery/schedule_week.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
@@ -625,11 +626,11 @@ class _Progress extends StatelessWidget {
             width: 96,
             child: ClipRRect(
               borderRadius: pillBorderRadius,
-              child: LinearProgressIndicator(
+              child: ProgressLine(
                 value: (episode / total).clamp(0, 1).toDouble(),
-                minHeight: 4,
+                height: 4,
                 color: accentOf(context).accent,
-                backgroundColor: scheme.outlineVariant,
+                track: scheme.outlineVariant,
               ),
             ),
           ),

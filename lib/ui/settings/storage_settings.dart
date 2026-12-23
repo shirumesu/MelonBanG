@@ -15,6 +15,7 @@ import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/dialogs.dart';
 import '../core/page_widgets.dart';
+import '../core/progress_line.dart';
 import '../core/theme.dart';
 import 'setting_rows.dart';
 
@@ -339,9 +340,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
               style: small,
             )
           else ...[
-            LinearProgressIndicator(
-              value: total == 0 ? null : copy!.done / total,
-            ),
+            ProgressLine(value: total == 0 ? null : copy!.done / total),
             const SizedBox(height: Gap.sm),
             Text(
               total == 0
