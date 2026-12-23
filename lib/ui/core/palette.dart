@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The base colours of one brightness, by role; the theme derives every
 /// other colour from them. A skin brings its own pair.

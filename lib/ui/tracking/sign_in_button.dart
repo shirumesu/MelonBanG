@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Signs in to Bangumi beside a line saying what that brings; [busy] while
 /// the browser waits for the user.

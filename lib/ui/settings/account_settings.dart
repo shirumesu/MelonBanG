@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/error_message.dart';
 import '../../core/notices.dart';
@@ -21,6 +20,7 @@ import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
+import 'qr_picture.dart';
 import 'setting_rows.dart';
 import 'sync_conflicts.dart';
 
@@ -737,12 +737,7 @@ class _BilibiliRowState extends State<_BilibiliRow> {
           opacity: expired ? .25 : 1,
           child: ClipRRect(
             borderRadius: controlBorderRadius,
-            child: QrImageView(
-              data: code.url,
-              size: 148,
-              backgroundColor: Colors.white,
-              semanticsLabel: 'B 站登录二维码',
-            ),
+            child: QrPicture(code.url, size: 148, label: 'B 站登录二维码'),
           ),
         ),
         const SizedBox(width: Gap.lg),

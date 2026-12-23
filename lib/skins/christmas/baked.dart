@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// What [painter] draws, kept as a picture. The window is put together
 /// again for every frame of the snow, and copying a picture costs next to

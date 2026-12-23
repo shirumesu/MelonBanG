@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The skin's pictures by name, each with 2.0x and 3.0x beside it.
 String _path(String name) => 'assets/skins/christmas/$name.png';

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../features/danmaku/danmaku_preferences.dart';
 import '../../features/playback/playback.dart';

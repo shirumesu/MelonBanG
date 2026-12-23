@@ -10,6 +10,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.14.0
+  cupertino_ui: ^1.1.8
 
   media_kit: ^1.2.6
   # media_kit's video packages come from the melonbang branch of our fork:
@@ -54,7 +56,7 @@ dependencies:
   pinyin: ^3.3.0
   pointycastle: ^4.0.0
   material_color_utilities: ^0.13.0
-  qr_flutter: ^4.1.0
+  qr: ^4.0.1
   leak_tracker: 11.0.2
   markdown: ^7.3.1
 
