@@ -5,6 +5,7 @@ import '../ui/core/account_avatar.dart';
 import '../ui/core/motion.dart';
 import '../ui/core/rolling_text.dart';
 import '../ui/core/sidebar_tile.dart';
+import '../ui/core/skin.dart';
 import '../ui/core/theme.dart';
 import '../ui/core/tone.dart';
 
@@ -89,7 +90,10 @@ class AppSidebar extends StatelessWidget {
             builder: (context, keyOf) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _BrandHome(onTap: () => onNavigate('home')),
+                SkinSlot(
+                  SkinSpot.brand,
+                  child: _BrandHome(onTap: () => onNavigate('home')),
+                ),
                 _entry(keyOf, 'home'),
                 _entry(
                   keyOf,
@@ -105,7 +109,7 @@ class AppSidebar extends StatelessWidget {
                       ? NoticeTone.failed
                       : NoticeTone.warning,
                 ),
-                const Spacer(),
+                const Expanded(child: SkinSlot(SkinSpot.sidebarRest)),
                 _entry(
                   keyOf,
                   'sources',
@@ -282,7 +286,8 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface,
+    // The sidebar's own ground, which fades into the page beside it.
+    color: Colors.transparent,
     borderRadius: controlBorderRadius,
     clipBehavior: Clip.antiAlias,
     child: InkWell(
@@ -291,10 +296,13 @@ class _AccountCard extends StatelessWidget {
         padding: const EdgeInsets.all(Gap.sm),
         child: Row(
           children: [
-            AccountAvatar(
-              url: avatarUrl,
-              name: username == null ? '' : nickname,
-              size: 32,
+            SkinSlot(
+              SkinSpot.avatar,
+              child: AccountAvatar(
+                url: avatarUrl,
+                name: username == null ? '' : nickname,
+                size: 32,
+              ),
             ),
             const SizedBox(width: Gap.sm),
             Expanded(

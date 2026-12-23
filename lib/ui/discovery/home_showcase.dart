@@ -1,10 +1,9 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../../domain/catalog.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/skin.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
@@ -190,74 +189,78 @@ class _Spotlight extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final id = item.id;
-    return ClipRRect(
-      borderRadius: panelBorderRadius,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const ColoredBox(color: spotlightGround),
-          _SpotlightBackdrop(item),
-          const DecoratedBox(
-            decoration: BoxDecoration(gradient: spotlightShade),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: () => onOpen(item),
-              child: Padding(
-                padding: const EdgeInsets.all(Gap.xl),
-                child: AnimatedSwitcher(
-                  duration: motionOpacityDuration(context, 280),
-                  reverseDuration: motionOpacityDuration(context, 140),
-                  // The new title slides in from the side it came from while
-                  // the old one leaves the other way.
-                  transitionBuilder: (child, animation) {
-                    final incoming = child.key == ValueKey(id);
-                    final reduced = motionReduced(context);
-                    return AnimatedBuilder(
-                      animation: animation,
-                      child: child,
-                      builder: (context, child) {
-                        final t = animation.value;
-                        if (reduced) {
+    return SkinSurface(
+      role: SkinRole.panel,
+      radius: panelBorderRadius,
+      child: ClipRRect(
+        borderRadius: panelBorderRadius,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: spotlightGround),
+            _SpotlightBackdrop(item),
+            const DecoratedBox(
+              decoration: BoxDecoration(gradient: spotlightShade),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => onOpen(item),
+                child: Padding(
+                  padding: const EdgeInsets.all(Gap.xl),
+                  child: AnimatedSwitcher(
+                    duration: motionOpacityDuration(context, 280),
+                    reverseDuration: motionOpacityDuration(context, 140),
+                    // The new title slides in from the side it came from while
+                    // the old one leaves the other way.
+                    transitionBuilder: (child, animation) {
+                      final incoming = child.key == ValueKey(id);
+                      final reduced = motionReduced(context);
+                      return AnimatedBuilder(
+                        animation: animation,
+                        child: child,
+                        builder: (context, child) {
+                          final t = animation.value;
+                          if (reduced) {
+                            return Opacity(
+                              opacity: MotionCurves.fade.transform(t),
+                              child: child,
+                            );
+                          }
+                          final opacity = incoming
+                              ? MotionCurves.fade.transform(
+                                  (t / 0.6).clamp(0.0, 1.0),
+                                )
+                              : MotionCurves.exit.transform(t);
+                          final p = incoming
+                              ? MotionCurves.standard.transform(t)
+                              : MotionCurves.exit.transform(t);
+                          final dx =
+                              (incoming ? 12.0 : -10.0) * direction * (1 - p);
                           return Opacity(
-                            opacity: MotionCurves.fade.transform(t),
-                            child: child,
+                            opacity: opacity,
+                            child: Transform.translate(
+                              offset: Offset(dx, 0),
+                              child: child,
+                            ),
                           );
-                        }
-                        final opacity = incoming
-                            ? MotionCurves.fade.transform(
-                                (t / 0.6).clamp(0.0, 1.0),
-                              )
-                            : MotionCurves.exit.transform(t);
-                        final p = incoming
-                            ? MotionCurves.standard.transform(t)
-                            : MotionCurves.exit.transform(t);
-                        final dx =
-                            (incoming ? 12.0 : -10.0) * direction * (1 - p);
-                        return Opacity(
-                          opacity: opacity,
-                          child: Transform.translate(
-                            offset: Offset(dx, 0),
-                            child: child,
-                          ),
-                        );
-                      },
-                    );
-                  },
-                  child: _SpotlightBody(
-                    key: ValueKey(id),
-                    item: item,
-                    rank: rank,
-                    onOpen: onOpen,
-                    onPrevious: onPrevious,
-                    onNext: onNext,
+                        },
+                      );
+                    },
+                    child: _SpotlightBody(
+                      key: ValueKey(id),
+                      item: item,
+                      rank: rank,
+                      onOpen: onOpen,
+                      onPrevious: onPrevious,
+                      onNext: onNext,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

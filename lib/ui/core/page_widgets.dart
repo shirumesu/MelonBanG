@@ -10,6 +10,7 @@ import 'motion.dart';
 import 'pointer_lamp.dart';
 import 'press.dart';
 import 'rolling_text.dart';
+import 'skin.dart';
 import 'theme.dart';
 
 /// A [ListenableBuilder] for a page kept while another is shown: hidden,
@@ -214,10 +215,12 @@ class MelonPanel extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(20),
     this.onTap,
+    this.role = SkinRole.panel,
   });
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
+  final SkinRole role;
   @override
   Widget build(BuildContext context) {
     final onTap = this.onTap;
@@ -246,13 +249,17 @@ class MelonPanel extends StatelessWidget {
         child: content,
       );
     }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: panelBorderRadius,
-        boxShadow: panelShadows(context),
-      ),
-      child: Card(
-        child: PointerLamp(radius: panelBorderRadius, child: content),
+    return SkinSurface(
+      role: role,
+      radius: panelBorderRadius,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: panelBorderRadius,
+          boxShadow: panelShadows(context),
+        ),
+        child: Card(
+          child: PointerLamp(radius: panelBorderRadius, child: content),
+        ),
       ),
     );
   }
@@ -308,6 +315,7 @@ class HeadedPanel extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     return MelonPanel(
+      role: SkinRole.headedPanel,
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -583,7 +591,7 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const _MarkHop(),
+            const SkinSlot(SkinSpot.emptyMark, child: _MarkHop()),
             const SizedBox(height: Gap.md),
             Text(
               text,
@@ -698,7 +706,11 @@ class _ProminentButtonState extends State<ProminentButton> {
                   : 1,
             ),
             // The whole button gives instead of its label.
-            backgroundBuilder: (context, states, child) => child!,
+            backgroundBuilder: (context, states, child) => SkinSurface(
+              role: SkinRole.button,
+              radius: controlBorderRadius,
+              child: child!,
+            ),
           ),
       icon: widget.icon,
       label: widget.label,

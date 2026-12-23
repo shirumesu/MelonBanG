@@ -15,6 +15,7 @@ import '../features/sync/library_sync.dart';
 import '../features/sync/settings_sync.dart';
 import '../features/update/app_update.dart';
 import '../integrations/transfer/libtorrent.dart';
+import '../skins/skins.dart';
 
 /// Every setting the app saves. A setting is declared next to the feature
 /// that owns it, with whether it syncs, and listed here; [Settings] refuses
@@ -23,11 +24,13 @@ import '../integrations/transfer/libtorrent.dart';
 /// Not here: credentials (the keychain), where files live (`storage.json`),
 /// and per-show data in the database (subscriptions, progress, the source
 /// each show last played).
-const List<Setting<Object?>> settingsCatalog = [
+final List<Setting<Object?>> settingsCatalog = [
   // 外观与首页
   ...Appearance.all,
   ContinuePreference.setting,
   SchedulePreference.setting,
+  for (final skin in skins)
+    for (final option in skin.options) option.setting,
   // 播放与资源选择
   ...PlaybackPreferences.all,
   Playback.rateSetting,

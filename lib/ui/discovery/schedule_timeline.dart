@@ -7,6 +7,7 @@ import '../../features/discovery/schedule_week.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/progress_line.dart';
+import '../core/skin.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
@@ -374,7 +375,11 @@ class _HoverLiftState extends State<_HoverLift> {
             borderRadius: panelBorderRadius,
             boxShadow: lift ? liftShadows(context) : const [],
           ),
-          child: widget.child,
+          child: SkinSurface(
+            role: SkinRole.panel,
+            radius: panelBorderRadius,
+            child: widget.child,
+          ),
         ),
       ),
     );

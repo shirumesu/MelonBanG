@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
+import 'skin.dart';
+import 'theme.dart';
 
 /// How far something gives under a press, by what it is: the smaller it
 /// is, the further it gives, so each press reads about the same.
@@ -151,10 +153,20 @@ class _PressScaleState extends State<PressScale>
 }
 
 /// A [ButtonStyle.backgroundBuilder] whose label gives by [depth] under a
-/// press; the theme sets it on every kind of button.
-ButtonLayerBuilder pressedLabel(double depth) =>
-    (context, states, child) => PressScale(
-      scale: depth,
-      enabled: !states.contains(WidgetState.disabled),
-      child: child!,
-    );
+/// press; the theme sets it on every kind of button. [solid] for one with a
+/// fill or an outline, which stands on the page like a panel does.
+ButtonLayerBuilder pressedLabel(double depth, {bool solid = false}) =>
+    (context, states, child) {
+      final label = PressScale(
+        scale: depth,
+        enabled: !states.contains(WidgetState.disabled),
+        child: child!,
+      );
+      return solid
+          ? SkinSurface(
+              role: SkinRole.button,
+              radius: controlBorderRadius,
+              child: label,
+            )
+          : label;
+    };

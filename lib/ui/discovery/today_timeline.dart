@@ -6,6 +6,7 @@ import '../../domain/catalog.dart';
 import '../../domain/episode_release.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/skin.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
 
@@ -290,15 +291,20 @@ class _TimelineEntry extends StatelessWidget {
               _TimelineRail(
                 above: first ? null : line,
                 below: last ? null : line,
-                dot: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: aired ? scheme.primary : scheme.surface,
-                    border: Border.all(
-                      color: aired ? scheme.primary : scheme.outline,
-                      width: 2,
+                dot: SkinSlot(
+                  SkinSpot.timelineDot,
+                  active: aired,
+                  seed: item.id,
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: aired ? scheme.primary : scheme.surface,
+                      border: Border.all(
+                        color: aired ? scheme.primary : scheme.outline,
+                        width: 2,
+                      ),
                     ),
                   ),
                 ),

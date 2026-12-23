@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'focus_ring.dart';
 import 'motion.dart';
 import 'press.dart';
+import 'skin.dart';
 import 'theme.dart';
 
 /// An on/off switch sized for the desktop: a 40×22 track sunk into its
@@ -130,6 +131,7 @@ class _MelonSwitchState extends State<MelonSwitch>
         knobOn: _resolve(switches.thumbColor, true),
         hover: _hovered && _enabled ? theme.hoverColor : Colors.transparent,
         rtl: Directionality.of(context) == TextDirection.rtl,
+        face: SkinScope.lookOf(context)?.knob,
       ),
     );
     return Semantics(
@@ -187,6 +189,7 @@ class _SwitchPainter extends CustomPainter {
     required this.knobOn,
     required this.hover,
     required this.rtl,
+    required this.face,
   }) : super(repaint: Listenable.merge([position, stretch]));
   final Animation<double> position;
   final Animation<double> stretch;
@@ -196,6 +199,9 @@ class _SwitchPainter extends CustomPainter {
   final Color knobOn;
   final Color hover;
   final bool rtl;
+
+  /// What a skin draws on the knob.
+  final KnobFace? face;
 
   static final _fill = Paint();
   static final _contact = Paint()
@@ -230,6 +236,7 @@ class _SwitchPainter extends CustomPainter {
       inset + knob,
       const Radius.circular(knob / 2),
     );
+    final color = Color.lerp(knobOff, knobOn, on)!;
     canvas
       ..drawRRect(
         shape.shift(const Offset(0, .5)),
@@ -239,7 +246,9 @@ class _SwitchPainter extends CustomPainter {
         shape.shift(const Offset(0, 1.5)),
         _ambient..color = Colors.black.withValues(alpha: .12),
       )
-      ..drawRRect(shape, _fill..color = Color.lerp(knobOff, knobOn, on)!);
+      ..drawRRect(shape, _fill..color = color);
+    // A ball rolling that far turns about a third of the way round.
+    face?.call(canvas, shape, color, along / 3);
   }
 
   @override
@@ -251,5 +260,6 @@ class _SwitchPainter extends CustomPainter {
       old.knobOff != knobOff ||
       old.knobOn != knobOn ||
       old.hover != hover ||
-      old.rtl != rtl;
+      old.rtl != rtl ||
+      old.face != face;
 }

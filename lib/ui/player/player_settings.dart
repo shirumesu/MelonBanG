@@ -107,7 +107,7 @@ class DanmakuQuickSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Theme(
-    data: overlayTheme,
+    data: overlayThemeOf(context),
     child: OverlayGlass(
       borderRadius: panelBorderRadius,
       visibility: visibility,

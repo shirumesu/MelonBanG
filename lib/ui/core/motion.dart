@@ -6,6 +6,8 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'skin.dart';
+
 bool motionReduced(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context);
 
@@ -342,10 +344,11 @@ class BusyIndicator extends StatelessWidget {
       dimension: size,
       child: MediaQuery.disableAnimationsOf(context)
           ? Icon(Icons.hourglass_empty_rounded, size: size, color: color)
-          : CircularProgressIndicator(
-              strokeWidth: size <= 12 ? 1.5 : 2,
-              color: color,
-            ),
+          : SkinScope.of(context)?.spinner(size, color) ??
+                CircularProgressIndicator(
+                  strokeWidth: size <= 12 ? 1.5 : 2,
+                  color: color,
+                ),
     );
   }
 }

@@ -5,6 +5,7 @@ import '../../features/discovery/schedule_week.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
+import '../core/skin.dart';
 import '../core/theme.dart';
 import 'schedule_timeline.dart';
 
@@ -148,60 +149,64 @@ class ScheduleCompactBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: scheme.surface.withValues(alpha: .94),
-        borderRadius: panelBorderRadius,
-        boxShadow: panelShadows(context),
-      ),
-      child: SizedBox(
-        height: height,
-        // Narrow pages give up the scope, then the title.
-        child: LayoutBuilder(
-          builder: (context, constraints) => Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.lg, 0, 10, 0),
-            child: Row(
-              children: [
-                if (constraints.maxWidth >= 680) ...[
-                  const Text(
-                    '时间表',
-                    style: TextStyle(
-                      fontSize: FontSize.emphasis,
-                      fontWeight: FontWeight.w700,
+    return SkinSurface(
+      role: SkinRole.panel,
+      radius: panelBorderRadius,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.surface.withValues(alpha: .94),
+          borderRadius: panelBorderRadius,
+          boxShadow: panelShadows(context),
+        ),
+        child: SizedBox(
+          height: height,
+          // Narrow pages give up the scope, then the title.
+          child: LayoutBuilder(
+            builder: (context, constraints) => Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.lg, 0, 10, 0),
+              child: Row(
+                children: [
+                  if (constraints.maxWidth >= 680) ...[
+                    const Text(
+                      '时间表',
+                      style: TextStyle(
+                        fontSize: FontSize.emphasis,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: Gap.md),
-                ],
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final (i, day) in days.indexed) ...[
-                          if (i > 0) const SizedBox(width: 2),
-                          MelonChip(
-                            label: day.today ? '今天' : day.label,
-                            count: '${day.listed.length}',
-                            selected: i == selected,
-                            onPressed: () => onSelect(i),
-                          ),
-                        ],
-                        if (constraints.maxWidth >= 900) ...[
-                          const _Separator(),
-                          for (final value in ScheduleScope.values)
+                    const SizedBox(width: Gap.md),
+                  ],
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final (i, day) in days.indexed) ...[
+                            if (i > 0) const SizedBox(width: 2),
                             MelonChip(
-                              label: value.label,
-                              selected: value == scope,
-                              onPressed: () => onScope(value),
+                              label: day.today ? '今天' : day.label,
+                              count: '${day.listed.length}',
+                              selected: i == selected,
+                              onPressed: () => onSelect(i),
                             ),
+                          ],
+                          if (constraints.maxWidth >= 900) ...[
+                            const _Separator(),
+                            for (final value in ScheduleScope.values)
+                              MelonChip(
+                                label: value.label,
+                                selected: value == scope,
+                                onPressed: () => onScope(value),
+                              ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: Gap.sm),
-                filter,
-              ],
+                  const SizedBox(width: Gap.sm),
+                  filter,
+                ],
+              ),
             ),
           ),
         ),

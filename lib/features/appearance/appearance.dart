@@ -107,7 +107,7 @@ class Appearance extends ChangeNotifier {
 
   ThemeChoice get mode => settings.get(modeSetting);
 
-  /// A preset id, or `system` for the system accent colour.
+  /// The id of a preset or a skin, or `system` for the system accent colour.
   String get accent => settings.get(accentSetting);
 
   /// Subject details and the player take their cover's colour.

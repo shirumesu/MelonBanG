@@ -13,6 +13,7 @@ import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/selection_controls.dart';
+import '../core/skin.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 
@@ -759,24 +760,28 @@ class _EpisodeCellState extends State<_EpisodeCell> {
         cached: cached,
       ),
       onTap: widget.onSelect,
-      child: AnimatedContainer(
-        duration: motionDuration(context, 120),
-        width: width,
-        height: _EpisodeGridState._height,
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: badgeBorderRadius,
-          border: Border.all(color: border, width: cached ? 1.5 : 1),
-        ),
-        child: Center(
-          child: AnimatedDefaultTextStyle(
-            duration: motionDuration(context, 120),
-            style: appFont.copyWith(
-              fontSize: FontSize.small,
-              color: foreground,
-              fontFeatures: const [FontFeature.tabularFigures()],
+      child: SkinSurface(
+        role: SkinRole.cell,
+        radius: badgeBorderRadius,
+        child: AnimatedContainer(
+          duration: motionDuration(context, 120),
+          width: width,
+          height: _EpisodeGridState._height,
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: badgeBorderRadius,
+            border: Border.all(color: border, width: cached ? 1.5 : 1),
+          ),
+          child: Center(
+            child: AnimatedDefaultTextStyle(
+              duration: motionDuration(context, 120),
+              style: appFont.copyWith(
+                fontSize: FontSize.small,
+                color: foreground,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+              child: EpisodeNumber(episode),
             ),
-            child: EpisodeNumber(episode),
           ),
         ),
       ),

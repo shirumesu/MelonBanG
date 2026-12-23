@@ -35,6 +35,7 @@ import '../features/sync/settings_sync.dart';
 import '../features/tracking/subject_controller.dart';
 import '../features/tracking/tracking_controller.dart';
 import '../features/update/app_update.dart';
+import '../skins/skins.dart';
 import '../ui/acquisition/resource_search_view.dart';
 import '../ui/core/action_feedback.dart';
 import '../ui/core/byte_units.dart';
@@ -46,6 +47,7 @@ import '../ui/core/page_widgets.dart';
 import '../ui/core/pointer_lamp.dart';
 import '../ui/core/poster_zoom.dart';
 import '../ui/core/progress_line.dart';
+import '../ui/core/skin.dart';
 import '../ui/core/subject_cover.dart';
 import '../ui/core/subject_posters.dart';
 import '../ui/core/theme.dart';
@@ -1229,8 +1231,12 @@ class _MelonAppState extends State<MelonApp>
     };
   }
 
-  /// The theme colour: the page's cover colour once read, else the chosen
-  /// one.
+  /// The skin worn, which is chosen in place of a theme colour.
+  SkinLook? get skin =>
+      skins.where((skin) => skin.id == appearance.accent).firstOrNull;
+
+  /// The theme colour: the page's cover colour once read, else the skin's
+  /// or the chosen one.
   Color get themeAccent {
     final cover = themeCover;
     if (cover != coverSeedUrl) {
@@ -1248,7 +1254,8 @@ class _MelonAppState extends State<MelonApp>
         );
       }
     }
-    return cover != null && coverSeed != null ? coverSeed! : appearance.seed;
+    if (cover != null && coverSeed != null) return coverSeed!;
+    return skin?.light.accent ?? appearance.seed;
   }
 
   Future<void> uninstallApp(bool wipe) async {
@@ -1415,7 +1422,7 @@ class _MelonAppState extends State<MelonApp>
     if (closing) {
       return const MaterialApp(home: Scaffold(body: SizedBox.shrink()));
     }
-    final theme = appTheme(dark, accent: themeAccent);
+    final theme = appTheme(dark, accent: themeAccent, skin: skin);
     final reducedMotion = appearance.reducesMotion(
       MediaQuery.disableAnimationsOf(context),
     );
@@ -1436,7 +1443,11 @@ class _MelonAppState extends State<MelonApp>
       // leaves unset on Windows and macOS.
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(disableAnimations: reducedMotion),
-        child: _app(child!),
+        child: SkinWearer(
+          look: skin,
+          settings: widget.settings,
+          child: _app(child!),
+        ),
       ),
       navigatorKey: navigation,
       theme: theme,
@@ -1514,16 +1525,19 @@ class _MelonAppState extends State<MelonApp>
                       child: SizedBox(width: sidebarWidth, child: sidebar()),
                     ),
                   Expanded(
-                    child: Column(
-                      children: [
-                        _busyIndicator(),
-                        Expanded(
-                          child: PageStorage(
-                            bucket: pageStorage,
-                            child: pages(),
+                    child: SkinStage(
+                      bare: route == 'player',
+                      child: Column(
+                        children: [
+                          _busyIndicator(),
+                          Expanded(
+                            child: PageStorage(
+                              bucket: pageStorage,
+                              child: pages(),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -1561,7 +1575,10 @@ class _MelonAppState extends State<MelonApp>
       listenable: _busyWatch,
       builder: (_, _) => MotionReveal(
         visible: busy && !fullScreen,
-        child: const ProgressLine(height: 2),
+        child: const SkinSlot(
+          SkinSpot.windowBusy,
+          child: ProgressLine(height: 2),
+        ),
       ),
     );
   }
@@ -1695,7 +1712,7 @@ class _MelonAppState extends State<MelonApp>
       pikpak: service.pikpakTransfer,
       bilibili: service.bilibili,
     ),
-    appearanceSection(appearance, continueRange),
+    appearanceSection(appearance, continueRange, skins),
     playbackSection(playback.settings),
     danmakuSection(playback.danmaku.preferences),
     sourcesSection(

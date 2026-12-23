@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import 'skin.dart';
 import 'slider_knob.dart';
 import 'theme.dart';
 
@@ -146,10 +147,19 @@ class GlassEdge extends CustomPainter {
   bool shouldRepaint(GlassEdge old) => old.radius != radius;
 }
 
-/// The theme of menus and panels over the video.
-final ThemeData overlayTheme = _overlayTheme();
+/// The theme of menus and panels over the video, in no skin.
+final ThemeData overlayTheme = _overlayTheme(null);
 
-ThemeData _overlayTheme() {
+final _skinned = <SkinLook, ThemeData>{};
+
+/// [overlayTheme] with the small parts of the skin worn.
+ThemeData overlayThemeOf(BuildContext context) =>
+    switch (SkinScope.lookOf(context)) {
+      null => overlayTheme,
+      final look => _skinned[look] ??= _overlayTheme(look.knob),
+    };
+
+ThemeData _overlayTheme(KnobFace? knob) {
   final base = appTheme(true);
   final scheme = base.colorScheme.copyWith(
     primary: Colors.white,
@@ -180,7 +190,7 @@ ThemeData _overlayTheme() {
       inactiveTrackColor: Colors.white24,
       thumbColor: Colors.white,
       overlayColor: Colors.white12,
-      thumbShape: const SliderKnob(radius: 6),
+      thumbShape: SliderKnob(radius: 6, face: knob),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
       showValueIndicator: ShowValueIndicator.never,
     ),

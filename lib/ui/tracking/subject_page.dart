@@ -23,6 +23,7 @@ import '../core/page_widgets.dart';
 import '../core/progress_line.dart';
 import '../core/rolling_text.dart';
 import '../core/selection_controls.dart';
+import '../core/skin.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
@@ -176,6 +177,9 @@ class _SubjectDetail extends StatefulWidget {
 class _SubjectDetailState extends State<_SubjectDetail> {
   CollectionStatus? _selectedStatus;
   String? _feedback;
+
+  /// Whether [_feedback] says that the show has joined the collection.
+  bool _joined = false;
   String? _collectionError;
   String? _nudge;
 
@@ -295,12 +299,14 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     if (_savingCollection) return false;
     final subjectId = widget.subject?.id;
     final previousStatus = _selectedStatus;
+    final joins = _status == null && fields.status != null;
     _feedbackTimer?.cancel();
     setState(() {
       if (fields.status case final status?) _selectedStatus = status;
       _savingCollection = true;
       _collectionError = _nudge = null;
       _feedback = '正在保存…';
+      _joined = false;
       _undo = null;
     });
     try {
@@ -308,6 +314,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       if (!mounted || widget.subject?.id != subjectId) return true;
       setState(() {
         _savingCollection = false;
+        _joined = joins;
         _feedback = marked.isEmpty ? label : '$label，${marked.length} 话正片标为已看';
         _undo = marked.isEmpty ? undo : undo?.restoring(marked);
       });
@@ -433,6 +440,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         _undo = null;
         _nudge = null;
         _feedback = CollectionDrafts.has(key) ? '草稿已保存' : null;
+        _joined = false;
       });
       return;
     }
@@ -1327,7 +1335,14 @@ class _SubjectDetailState extends State<_SubjectDetail> {
                 padding: const EdgeInsets.only(top: Gap.sm),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 30),
-                  child: Align(alignment: Alignment.centerLeft, child: content),
+                  child: SkinSlot(
+                    SkinSpot.joined,
+                    active: _joined && _feedback != null,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: content,
+                    ),
+                  ),
                 ),
               ),
       ),

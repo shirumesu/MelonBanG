@@ -12,6 +12,7 @@ import '../../features/playback/playback.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/overlay_glass.dart';
+import '../core/skin.dart';
 import '../core/theme.dart';
 import 'player_corner_cards.dart';
 import 'player_episodes_pane.dart';
@@ -117,44 +118,52 @@ class PausedPlayButton extends StatelessWidget {
               !failed &&
               !playback.frameStepping &&
               !menuOpen;
-          final reduced = motionReduced(context);
-          return Center(
-            child: IgnorePointer(
-              ignoring: !paused,
-              child: AnimatedOpacity(
-                opacity: paused ? 1 : 0,
-                duration: motionOpacityDuration(context, paused ? 100 : 120),
-                curve: paused ? MotionCurves.fade : MotionCurves.exitForward,
-                child: AnimatedScale(
-                  scale: paused || reduced ? 1 : .88,
-                  duration: motionDuration(context, paused ? 200 : 140),
-                  curve: paused
-                      ? MotionCurves.standard
-                      : MotionCurves.exitForward,
-                  child: Material(
-                    color: Colors.black45,
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: IconButton(
-                      tooltip: '播放 (Space)',
-                      iconSize: 40,
-                      padding: const EdgeInsets.all(Gap.md),
-                      color: Colors.white,
-                      onPressed: () {
-                        playback.cancelAutoplay();
-                        unawaited(playback.resume());
-                      },
-                      icon: const Icon(Icons.play_arrow_rounded),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              SkinSlot(SkinSpot.pausedPicture, active: paused),
+              _button(context, paused: paused),
+            ],
           );
         },
       ),
     );
   }
+
+  Widget _button(BuildContext context, {required bool paused}) => Center(
+    child: IgnorePointer(
+      ignoring: !paused,
+      child: AnimatedOpacity(
+        opacity: paused ? 1 : 0,
+        duration: motionOpacityDuration(context, paused ? 100 : 120),
+        curve: paused ? MotionCurves.fade : MotionCurves.exitForward,
+        child: AnimatedScale(
+          scale: paused || motionReduced(context) ? 1 : .88,
+          duration: motionDuration(context, paused ? 200 : 140),
+          curve: paused ? MotionCurves.standard : MotionCurves.exitForward,
+          child: SkinSlot(
+            SkinSpot.pausedButton,
+            child: Material(
+              color: Colors.black45,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: IconButton(
+                tooltip: '播放 (Space)',
+                iconSize: 40,
+                padding: const EdgeInsets.all(Gap.md),
+                color: Colors.white,
+                onPressed: () {
+                  playback.cancelAutoplay();
+                  unawaited(playback.resume());
+                },
+                icon: const Icon(Icons.play_arrow_rounded),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Brief confirmation of an action, or the 3× hold, kept while it fades.
@@ -425,19 +434,22 @@ class AutoplayPrompt extends StatelessWidget {
       offset: 8,
       milliseconds: 260,
       child: switch (playback.autoplayTarget) {
-        final target? => ValueListenableBuilder<int>(
-          valueListenable: playback.autoplayCountdown,
-          builder: (_, seconds, _) => CountdownCard(
-            title: '即将播放${target.episode.label}',
-            detail: target.sourceLabel,
-            seconds: seconds,
-            // Five seconds tick one at a time; the ring
-            // runs through each toward the next.
-            remaining: (seconds - 1) / 5,
-            ease: 1000,
-            confirm: '立即播放',
-            onConfirm: () => unawaited(playback.playAutoplay()),
-            onCancel: playback.cancelAutoplay,
+        final target? => SkinSlot(
+          SkinSpot.nextEpisode,
+          child: ValueListenableBuilder<int>(
+            valueListenable: playback.autoplayCountdown,
+            builder: (_, seconds, _) => CountdownCard(
+              title: '即将播放${target.episode.label}',
+              detail: target.sourceLabel,
+              seconds: seconds,
+              // Five seconds tick one at a time; the ring
+              // runs through each toward the next.
+              remaining: (seconds - 1) / 5,
+              ease: 1000,
+              confirm: '立即播放',
+              onConfirm: () => unawaited(playback.playAutoplay()),
+              onCancel: playback.cancelAutoplay,
+            ),
           ),
         ),
         // As wide as the notices above it, and no

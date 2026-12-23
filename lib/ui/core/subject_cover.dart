@@ -8,6 +8,7 @@ import 'cached_image.dart';
 import 'focus_ring.dart';
 import 'image_viewer.dart';
 import 'motion.dart';
+import 'skin.dart';
 import 'theme.dart';
 
 /// A subject cover that is missing, still loading or failed to load: one
@@ -64,13 +65,18 @@ class CoverFrame extends StatelessWidget {
         child: child,
       ),
     );
-    if (!shadow) return framed;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: posterShadows(context),
-      ),
-      child: framed,
+    return SkinSurface(
+      role: SkinRole.poster,
+      radius: radius,
+      child: shadow
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                boxShadow: posterShadows(context),
+              ),
+              child: framed,
+            )
+          : framed,
     );
   }
 }

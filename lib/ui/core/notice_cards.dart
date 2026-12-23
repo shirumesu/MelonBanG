@@ -7,6 +7,7 @@ import '../../core/notices.dart';
 import 'floating_surface.dart';
 import 'motion.dart';
 import 'overlay_glass.dart';
+import 'skin.dart';
 import 'theme.dart';
 import 'tone.dart';
 
@@ -447,6 +448,13 @@ class _NoticeContent extends StatelessWidget {
   final void Function(VoidCallback action) onAction;
   final VoidCallback? onClose;
 
+  Widget _mark() {
+    final icon = Icon(toneIcon(tone), size: 18, color: tint);
+    return tone == NoticeTone.done
+        ? SkinSlot(SkinSpot.doneMark, child: icon)
+        : icon;
+  }
+
   @override
   Widget build(BuildContext context) {
     final detail = this.detail;
@@ -455,10 +463,7 @@ class _NoticeContent extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Icon(toneIcon(tone), size: 18, color: tint),
-          ),
+          Padding(padding: const EdgeInsets.only(top: 1), child: _mark()),
           const SizedBox(width: Gap.sm),
           Expanded(
             child: Column(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'skin.dart';
 import 'theme.dart';
 
 /// How far something is, as a line [height] high: running back and forth
@@ -24,12 +25,42 @@ class ProgressLine extends StatelessWidget {
   final String? semanticsLabel;
 
   @override
-  Widget build(BuildContext context) => LinearProgressIndicator(
-    value: value,
-    minHeight: height,
-    color: color,
-    backgroundColor: track,
-    borderRadius: rounded ? pillBorderRadius : null,
-    semanticsLabel: semanticsLabel,
+  Widget build(BuildContext context) {
+    final filled = value;
+    final line = LinearProgressIndicator(
+      value: filled,
+      minHeight: height,
+      color: color,
+      backgroundColor: track,
+      borderRadius: rounded ? pillBorderRadius : null,
+      semanticsLabel: semanticsLabel,
+    );
+    final fill = SkinScope.lookOf(context)?.progress?.call(height);
+    if (fill == null || filled == null) return line;
+    return CustomPaint(
+      foregroundPainter: _Filled(filled.clamp(0, 1), fill, rounded: rounded),
+      child: line,
+    );
+  }
+}
+
+/// What a skin fills the line with, over its plain colour.
+class _Filled extends CustomPainter {
+  const _Filled(this.value, this.fill, {required this.rounded});
+  final double value;
+  final ProgressFill fill;
+  final bool rounded;
+
+  @override
+  void paint(Canvas canvas, Size size) => fill(
+    canvas,
+    RRect.fromRectAndRadius(
+      Offset.zero & Size(size.width * value, size.height),
+      rounded ? Radius.circular(size.height / 2) : Radius.zero,
+    ),
   );
+
+  @override
+  bool shouldRepaint(_Filled old) =>
+      old.value != value || old.fill != fill || old.rounded != rounded;
 }

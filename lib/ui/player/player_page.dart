@@ -750,7 +750,7 @@ class PlayerPageState extends State<PlayerPage>
     final choice = await showContextMenu<String>(
       context,
       position: position,
-      theme: overlayTheme,
+      theme: overlayThemeOf(context),
       borderRadius: controlBorderRadius,
       items: [
         item('screenshot', '截图', enabled: playable),

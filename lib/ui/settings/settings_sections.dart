@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../core/settings.dart';
 import '../../domain/transfer.dart';
 import '../../features/appearance/appearance.dart';
 import '../../features/danmaku/danmaku_preferences.dart';
@@ -11,6 +12,7 @@ import '../../features/playback/playback_preferences.dart';
 import '../../features/subscriptions/subscription_preferences.dart';
 import '../core/motion.dart';
 import '../core/selection_controls.dart';
+import '../core/skin.dart';
 import '../core/theme.dart';
 import '../player/danmaku_filter_editor.dart';
 import 'preferred_groups.dart';
@@ -36,56 +38,84 @@ Widget _segmented<T>(
 SettingsSection appearanceSection(
   Appearance appearance,
   ContinuePreference range,
-) => SettingsSection(
+  List<SkinLook> skins,
+) => SettingsSection.watching(
   id: 'appearance',
   title: '外观',
   icon: Icons.palette_outlined,
-  groups: [_themeGroup(appearance), _displayGroup(appearance, range)],
+  // The options of a skin show while it is worn.
+  listenable: appearance,
+  groups: () => [
+    _themeGroup(appearance, skins),
+    for (final skin in skins)
+      if (skin.id == appearance.accent) _skinGroup(skin, appearance.settings),
+    _displayGroup(appearance, range),
+  ],
 );
 
-SettingsGroup _themeGroup(Appearance appearance) => SettingsGroup([
-  SettingsItem(
-    '主题模式 深色 浅色 跟随系统 暗色 夜间',
-    watch(
-      appearance,
-      (context) => SettingRow(
-        title: '主题模式',
-        trailing: _segmented<ThemeChoice>(
-          252,
-          {for (final choice in ThemeChoice.values) choice: choice.label},
-          appearance.mode,
-          (mode) => unawaited(appearance.setMode(mode)),
+SettingsGroup _skinGroup(SkinLook skin, Settings settings) => SettingsGroup([
+  for (final option in skin.options)
+    SettingsItem(
+      '${option.title} ${skin.name} ${option.keywords}',
+      watch(settings, (context) {
+        final ready = option.needs.every(settings.get);
+        return SettingSwitch(
+          title: option.title,
+          subtitle: option.detail,
+          help: option.help,
+          value: ready && settings.get(option.setting),
+          onChanged: ready
+              ? (value) => unawaited(settings.set(option.setting, value))
+              : null,
+        );
+      }),
+    ),
+], title: skin.name);
+
+SettingsGroup _themeGroup(Appearance appearance, List<SkinLook> skins) =>
+    SettingsGroup([
+      SettingsItem(
+        '主题模式 深色 浅色 跟随系统 暗色 夜间',
+        watch(
+          appearance,
+          (context) => SettingRow(
+            title: '主题模式',
+            trailing: _segmented<ThemeChoice>(
+              252,
+              {for (final choice in ThemeChoice.values) choice: choice.label},
+              appearance.mode,
+              (mode) => unawaited(appearance.setMode(mode)),
+            ),
+          ),
         ),
       ),
-    ),
-  ),
-  SettingsItem(
-    '主题色 颜色 强调色 系统强调色 配色',
-    watch(
-      appearance,
-      (context) => SettingRow(
-        title: '主题色',
-        subtitle:
-            appearance.accent == 'system' && appearance.systemAccent == null
-            ? '系统没有提供强调色，暂用薄荷'
-            : null,
-        trailing: _AccentPicker(appearance: appearance),
+      SettingsItem(
+        ['主题色 颜色 强调色 系统强调色 配色', for (final skin in skins) skin.name].join(' '),
+        watch(
+          appearance,
+          (context) => SettingRow(
+            title: '主题色',
+            subtitle:
+                appearance.accent == 'system' && appearance.systemAccent == null
+                ? '系统没有提供强调色，暂用薄荷'
+                : null,
+            trailing: _AccentPicker(appearance: appearance, skins: skins),
+          ),
+        ),
       ),
-    ),
-  ),
-  SettingsItem(
-    '封面取色 动态 动态配色 番剧封面',
-    watch(
-      appearance,
-      (context) => SettingSwitch(
-        title: '封面取色',
-        subtitle: '番剧详情和播放器使用这部番封面的颜色',
-        value: appearance.coverColor,
-        onChanged: (value) => unawaited(appearance.setCoverColor(value)),
+      SettingsItem(
+        '封面取色 动态 动态配色 番剧封面',
+        watch(
+          appearance,
+          (context) => SettingSwitch(
+            title: '封面取色',
+            subtitle: '番剧详情和播放器使用这部番封面的颜色',
+            value: appearance.coverColor,
+            onChanged: (value) => unawaited(appearance.setCoverColor(value)),
+          ),
+        ),
       ),
-    ),
-  ),
-], title: '主题');
+    ], title: '主题');
 
 SettingsGroup _displayGroup(Appearance appearance, ContinuePreference range) =>
     SettingsGroup([
@@ -145,12 +175,20 @@ SettingsGroup _displayGroup(Appearance appearance, ContinuePreference range) =>
     ], title: '显示');
 
 class _AccentPicker extends StatelessWidget {
-  const _AccentPicker({required this.appearance});
+  const _AccentPicker({required this.appearance, required this.skins});
   final Appearance appearance;
+  final List<SkinLook> skins;
 
   @override
   Widget build(BuildContext context) {
-    Widget swatch(String id, String name, Color? color) {
+    Widget mark(IconData icon, {required bool shown}) => AnimatedScale(
+      scale: shown ? 1 : 0,
+      duration: motionDuration(context, 220),
+      curve: shown ? MotionCurves.gentleBounce : MotionCurves.exitForward,
+      child: Icon(icon, size: 15, color: Colors.white),
+    );
+
+    Widget swatch(String id, String name, Color? color, {IconData? icon}) {
       final selected = appearance.accent == id;
       final scheme = Theme.of(context).colorScheme;
       return Tooltip(
@@ -194,13 +232,13 @@ class _AccentPicker extends StatelessWidget {
                         )
                       : null,
                 ),
-                child: AnimatedScale(
-                  scale: selected ? 1 : 0,
-                  duration: motionDuration(context, 220),
-                  curve: selected
-                      ? MotionCurves.gentleBounce
-                      : MotionCurves.exitForward,
-                  child: const Icon(Icons.check, size: 15, color: Colors.white),
+                // A skin has its mark there until it is chosen.
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (icon != null) mark(icon, shown: !selected),
+                    mark(Icons.check, shown: selected),
+                  ],
                 ),
               ),
             ),
@@ -216,6 +254,8 @@ class _AccentPicker extends StatelessWidget {
         for (final preset in accentPresets)
           swatch(preset.id, preset.name, preset.color),
         swatch('system', '跟随系统强调色', appearance.systemAccent),
+        for (final skin in skins)
+          swatch(skin.id, skin.name, skin.light.accent, icon: skin.icon),
       ],
     );
   }

@@ -5,8 +5,12 @@ import 'package:material_color_utilities/material_color_utilities.dart';
 
 import 'field_border.dart';
 import 'floating_surface.dart';
+import 'palette.dart';
 import 'press.dart';
+import 'skin.dart';
 import 'slider_knob.dart';
+
+export 'palette.dart' show mint;
 
 // Layout, spacing, radius and type tokens; the design spec's
 // foundations.md explains their use.
@@ -30,8 +34,6 @@ abstract final class Gap {
   static const xxl = 32.0;
 }
 
-const mint = Color(0xff22b388);
-const mintOnDark = Color(0xff73d7b2);
 const coral = Color(0xffff6b81);
 const gold = Color(0xffffb83d);
 const sky = Color(0xff8bbcf6);
@@ -315,6 +317,7 @@ Color lightContainerInk(Color accent) {
   return _lightContainerInks[argb] = _primaryRoles(
     false,
     accent,
+    lightPalette,
   ).onPrimaryContainer;
 }
 
@@ -533,22 +536,28 @@ ButtonStyle destructiveButtonStyle(ColorScheme scheme) =>
 
 /// The theme last built for each brightness: the window rebuilds on every
 /// service change and must not build an identical theme each time.
-final _themes = <bool, ({Color accent, ThemeData theme})>{};
+final _themes = <bool, ({Color accent, SkinLook? skin, ThemeData theme})>{};
 
-/// The application theme. [accent] seeds the primary roles; the default
-/// mint keeps its hand-tuned values, other colours take Material's tones
-/// while surfaces stay neutral.
-ThemeData appTheme(bool dark, {Color accent = mint}) {
+/// The application theme. [accent] seeds the primary roles; the one its
+/// palette is tuned for keeps the hand-tuned values, other colours take
+/// Material's tones while surfaces stay as they are. [skin] brings a palette
+/// of its own.
+ThemeData appTheme(bool dark, {Color accent = mint, SkinLook? skin}) {
   final saved = _themes[dark];
-  if (saved != null && saved.accent == accent) return saved.theme;
-  final theme = _appTheme(dark, accent);
-  _themes[dark] = (accent: accent, theme: theme);
+  if (saved != null && saved.accent == accent && saved.skin == skin) {
+    return saved.theme;
+  }
+  final theme = _appTheme(dark, accent, skin);
+  _themes[dark] = (accent: accent, skin: skin, theme: theme);
   return theme;
 }
 
-ThemeData _appTheme(bool dark, Color accent) {
-  final scheme = _colorScheme(dark, accent);
-  final surfaces = _surfaces(scheme);
+ThemeData _appTheme(bool dark, Color accent, SkinLook? skin) {
+  final palette = dark
+      ? skin?.dark ?? darkPalette
+      : skin?.light ?? lightPalette;
+  final scheme = _colorScheme(dark, accent, palette);
+  final surfaces = _surfaces(scheme, palette);
   final menu = (
     color: surfaces.floating,
     shadow: Colors.black.withValues(alpha: dark ? .3 : .16),
@@ -557,9 +566,7 @@ ThemeData _appTheme(bool dark, Color accent) {
   final theme = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: dark
-        ? scheme.surfaceContainerLowest
-        : scheme.surfaceContainer,
+    scaffoldBackgroundColor: palette.page,
     fontFamily: appFont.fontFamily,
     fontFamilyFallback: appFont.fontFamilyFallback,
     // A green cast lifts the light theme's shadows off its grey-green page;
@@ -605,7 +612,7 @@ ThemeData _appTheme(bool dark, Color accent) {
       iconColor: scheme.onSurfaceVariant,
     ),
     switchTheme: _switchTheme(scheme, accent),
-    sliderTheme: _sliderTheme(scheme, accent),
+    sliderTheme: _sliderTheme(scheme, accent, skin?.knob),
     // Material's track is secondaryContainer, here coral's.
     progressIndicatorTheme: ProgressIndicatorThemeData(
       linearTrackColor: scheme.surfaceContainerHighest,
@@ -627,10 +634,10 @@ ThemeData _appTheme(bool dark, Color accent) {
   return _withTypeScale(theme, scheme, accent, surfaces);
 }
 
-MelonSurfaces _surfaces(ColorScheme scheme) =>
+MelonSurfaces _surfaces(ColorScheme scheme, MelonPalette palette) =>
     scheme.brightness == Brightness.dark
     ? MelonSurfaces(
-        inset: const Color(0xff191e28),
+        inset: palette.inset,
         // Above the controls' surfaceContainerHigh fill.
         raised: scheme.surfaceContainerHighest,
         onRaised: scheme.primary,
@@ -639,7 +646,7 @@ MelonSurfaces _surfaces(ColorScheme scheme) =>
         edgeLight: Colors.white.withValues(alpha: .1),
       )
     : MelonSurfaces(
-        inset: const Color(0xfff3f5f4),
+        inset: palette.inset,
         raised: Colors.white,
         onRaised: scheme.primary,
         floating: scheme.surface,
@@ -649,8 +656,8 @@ MelonSurfaces _surfaces(ColorScheme scheme) =>
         edgeLight: Colors.transparent,
       );
 
-ColorScheme _colorScheme(bool dark, Color accent) {
-  final primaries = _primaryRoles(dark, accent);
+ColorScheme _colorScheme(bool dark, Color accent, MelonPalette palette) {
+  final primaries = _primaryRoles(dark, accent, palette);
   return ColorScheme.fromSeed(
     seedColor: mint,
     brightness: _brightness(dark),
@@ -660,37 +667,20 @@ ColorScheme _colorScheme(bool dark, Color accent) {
     primaryContainer: primaries.primaryContainer,
     onPrimaryContainer: primaries.onPrimaryContainer,
     secondary: coral,
-    secondaryContainer: dark
-        ? const Color(0xff483139)
-        : const Color(0xfff8e5eb),
-    onSecondaryContainer: dark
-        ? const Color(0xffff8fa5)
-        : const Color(0xffb54763),
-    tertiary: dark ? const Color(0xffe0bd70) : const Color(0xff8f6103),
-    // Gold, not the seed's blue, so attention containers read as one
-    // colour; their text is about 7:1 on them.
-    tertiaryContainer: dark ? const Color(0xff45391f) : const Color(0xfffceed5),
-    onTertiaryContainer: dark
-        ? const Color(0xffffd27a)
-        : const Color(0xff6b4900),
-    surface: dark ? const Color(0xff1e2430) : const Color(0xfffbfcfb),
-    surfaceContainerLowest: dark
-        ? const Color(0xff151922)
-        : const Color(0xfffbfcfb),
-    // Dark surfaces lighten one step per role, light ones darken.
-    surfaceContainerLow: dark
-        ? const Color(0xff222834)
-        : const Color(0xfff6f8f6),
-    surfaceContainer: dark ? const Color(0xff262d3a) : const Color(0xfff3f5f4),
-    surfaceContainerHigh: dark
-        ? const Color(0xff2b3442)
-        : const Color(0xffeaf0ec),
-    surfaceContainerHighest: dark
-        ? const Color(0xff354052)
-        : const Color(0xffdce3df),
-    onSurface: dark ? const Color(0xffe7eef1) : const Color(0xff263833),
-    onSurfaceVariant: dark ? const Color(0xffa0afb9) : const Color(0xff5c6864),
-    outlineVariant: dark ? const Color(0xff354052) : const Color(0xffe1e8e3),
+    secondaryContainer: palette.secondaryContainer,
+    onSecondaryContainer: palette.onSecondaryContainer,
+    tertiary: palette.tertiary,
+    tertiaryContainer: palette.tertiaryContainer,
+    onTertiaryContainer: palette.onTertiaryContainer,
+    surface: palette.panel,
+    surfaceContainerLowest: dark ? palette.page : palette.panel,
+    surfaceContainerLow: palette.surfaceLow,
+    surfaceContainer: palette.surface,
+    surfaceContainerHigh: palette.surfaceHigh,
+    surfaceContainerHighest: palette.surfaceHighest,
+    onSurface: palette.ink,
+    onSurfaceVariant: palette.inkMuted,
+    outlineVariant: palette.line,
   );
 }
 
@@ -703,35 +693,25 @@ typedef _PrimaryRoles = ({
   Color onPrimaryContainer,
 });
 
-_PrimaryRoles _primaryRoles(bool dark, Color accent) {
-  if (accent != mint) {
-    final seeded = ColorScheme.fromSeed(
-      seedColor: accent,
-      brightness: _brightness(dark),
-    );
+_PrimaryRoles _primaryRoles(bool dark, Color accent, MelonPalette palette) {
+  if (accent == palette.accent) {
     return (
-      primary: seeded.primary,
-      onPrimary: seeded.onPrimary,
-      primaryContainer: seeded.primaryContainer,
-      onPrimaryContainer: seeded.onPrimaryContainer,
+      primary: palette.primary,
+      onPrimary: palette.onPrimary,
+      primaryContainer: palette.primaryContainer,
+      onPrimaryContainer: palette.onPrimaryContainer,
     );
   }
-  return dark
-      ? (
-          primary: mintOnDark,
-          onPrimary: const Color(0xff123a2a),
-          primaryContainer: const Color(0xff304f42),
-          onPrimaryContainer: const Color(0xffcbefdc),
-        )
-      : (
-          // Small text such as links, counts and ratings needs 4.5:1
-          // on the page as well as on a panel; colours are adjusted in
-          // OKLCH lightness only, keeping hue and chroma.
-          primary: const Color(0xff007a5c),
-          onPrimary: Colors.white,
-          primaryContainer: const Color(0xffb8edd5),
-          onPrimaryContainer: const Color(0xff164d39),
-        );
+  final seeded = ColorScheme.fromSeed(
+    seedColor: accent,
+    brightness: _brightness(dark),
+  );
+  return (
+    primary: seeded.primary,
+    onPrimary: seeded.onPrimary,
+    primaryContainer: seeded.primaryContainer,
+    onPrimaryContainer: seeded.onPrimaryContainer,
+  );
 }
 
 typedef _MenuSurface = ({Color color, Color shadow, FloatingBorder shape});
@@ -810,7 +790,7 @@ FilledButtonThemeData _filledButtonTheme(
         shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
       ).copyWith(
         side: focusRing(scheme),
-        backgroundBuilder: pressedLabel(PressDepth.control),
+        backgroundBuilder: pressedLabel(PressDepth.control, solid: true),
       ),
 );
 
@@ -830,7 +810,7 @@ OutlinedButtonThemeData _outlinedButtonTheme(
         textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
       ).copyWith(
         side: focusRing(scheme, BorderSide(color: scheme.outlineVariant)),
-        backgroundBuilder: pressedLabel(PressDepth.control),
+        backgroundBuilder: pressedLabel(PressDepth.control, solid: true),
       ),
 );
 
@@ -871,22 +851,25 @@ SwitchThemeData _switchTheme(ColorScheme scheme, Color accent) =>
     );
 
 // A thin track filled in the accent, as progress is, under a raised knob.
-SliderThemeData _sliderTheme(ColorScheme scheme, Color accent) =>
-    SliderThemeData(
-      trackHeight: 4,
-      activeTrackColor: accent,
-      inactiveTrackColor: scheme.surfaceContainerHighest,
-      disabledActiveTrackColor: scheme.onSurface.withValues(alpha: .3),
-      disabledInactiveTrackColor: scheme.onSurface.withValues(alpha: .1),
-      thumbColor: Colors.white,
-      disabledThumbColor: scheme.surfaceContainerHighest,
-      overlayColor: accent.withValues(alpha: .14),
-      activeTickMarkColor: Colors.white.withValues(alpha: .7),
-      inactiveTickMarkColor: scheme.onSurfaceVariant.withValues(alpha: .45),
-      thumbShape: const SliderKnob(),
-      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-      tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 1.5),
-    );
+SliderThemeData _sliderTheme(
+  ColorScheme scheme,
+  Color accent,
+  KnobFace? knob,
+) => SliderThemeData(
+  trackHeight: 4,
+  activeTrackColor: accent,
+  inactiveTrackColor: scheme.surfaceContainerHighest,
+  disabledActiveTrackColor: scheme.onSurface.withValues(alpha: .3),
+  disabledInactiveTrackColor: scheme.onSurface.withValues(alpha: .1),
+  thumbColor: Colors.white,
+  disabledThumbColor: scheme.surfaceContainerHighest,
+  overlayColor: accent.withValues(alpha: .14),
+  activeTickMarkColor: Colors.white.withValues(alpha: .7),
+  inactiveTickMarkColor: scheme.onSurfaceVariant.withValues(alpha: .45),
+  thumbShape: SliderKnob(face: knob),
+  overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+  tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 1.5),
+);
 
 ScrollbarThemeData _scrollbarTheme(ColorScheme scheme) => ScrollbarThemeData(
   thickness: const WidgetStatePropertyAll(6),

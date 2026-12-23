@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 
+import 'skin.dart';
+
 /// The thumb of every slider: a knob raised off its track on a close
 /// shadow, with a hairline so a white knob keeps its edge on a pale track.
 /// Under the pointer or while dragged it swells a little along the track,
 /// and settles back when let go.
 class SliderKnob extends SliderComponentShape {
-  const SliderKnob({this.radius = 8});
+  const SliderKnob({this.radius = 8, this.face});
   final double radius;
+
+  /// What a skin draws on the knob.
+  final KnobFace? face;
 
   static final _contact = Paint()
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1);
@@ -46,6 +51,11 @@ class SliderKnob extends SliderComponentShape {
       ),
       Radius.circular(radius),
     );
+    final color = Color.lerp(
+      sliderTheme.disabledThumbColor,
+      sliderTheme.thumbColor,
+      enabled,
+    )!;
     canvas
       ..drawRRect(
         knob.shift(const Offset(0, 1)),
@@ -55,18 +65,12 @@ class SliderKnob extends SliderComponentShape {
         knob.shift(const Offset(0, 1.5)),
         _ambient..color = Colors.black.withValues(alpha: .12 * enabled),
       )
-      ..drawRRect(
-        knob,
-        _fill
-          ..color = Color.lerp(
-            sliderTheme.disabledThumbColor,
-            sliderTheme.thumbColor,
-            enabled,
-          )!,
-      )
+      ..drawRRect(knob, _fill..color = color)
       ..drawRRect(
         knob.deflate(.25),
         _hairline..color = Colors.black.withValues(alpha: .1),
       );
+    // Rolls along its track.
+    if (enabled == 1) face?.call(canvas, knob, color, value * 4);
   }
 }

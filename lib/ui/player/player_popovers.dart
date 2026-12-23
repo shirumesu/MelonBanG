@@ -199,7 +199,10 @@ class HoverPopoverState extends State<HoverPopover>
                   ),
                 );
               },
-              child: Theme(data: overlayTheme, child: widget.popover(this)),
+              child: Theme(
+                data: overlayThemeOf(context),
+                child: widget.popover(this),
+              ),
             ),
           ),
         ),

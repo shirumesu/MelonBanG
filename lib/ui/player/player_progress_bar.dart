@@ -6,6 +6,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../features/playback/seek_preview.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
+import '../core/skin.dart';
 import '../core/theme.dart';
 
 /// Thin seek bar that thickens on hover and shows the time under the pointer,
@@ -171,6 +172,7 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
             null => null,
           },
           emphasis: emphasis,
+          look: SkinScope.lookOf(context),
         ),
       ),
     );
@@ -331,6 +333,7 @@ class _ProgressPainter extends CustomPainter {
     required this.marks,
     required this.back,
     required this.emphasis,
+    required this.look,
   });
   final double played;
   final double emphasis;
@@ -338,6 +341,7 @@ class _ProgressPainter extends CustomPainter {
   final double? hover;
   final List<double> marks;
   final double? back;
+  final SkinLook? look;
 
   static final _trackPaint = Paint()..color = Colors.white24;
   static final _availablePaint = Paint()..color = Colors.white38;
@@ -370,6 +374,7 @@ class _ProgressPainter extends CustomPainter {
       canvas.drawRRect(bar(hover), _hoverPaint);
     }
     canvas.drawRRect(bar(played), _whitePaint);
+    look?.progress?.call(height)?.call(canvas, bar(played));
     final dot = 3 + emphasis;
     for (final mark in marks) {
       final center = Offset(size.width * mark, size.height / 2);
@@ -385,10 +390,17 @@ class _ProgressPainter extends CustomPainter {
         ..drawCircle(center, dot + 1, _ringPaint);
     }
     if (emphasis > 0) {
-      canvas.drawCircle(
-        Offset(size.width * played.clamp(0.0, 1.0), size.height / 2),
-        6.5 * emphasis,
-        _whitePaint,
+      final head = Rect.fromCircle(
+        center: Offset(size.width * played.clamp(0.0, 1.0), size.height / 2),
+        radius: 6.5 * emphasis,
+      );
+      canvas.drawOval(head, _whitePaint);
+      // Rolls along the bar, a turn for every length of its rim.
+      look?.knob?.call(
+        canvas,
+        RRect.fromRectAndRadius(head, Radius.circular(head.width / 2)),
+        _whitePaint.color,
+        head.center.dx / (13 * math.pi),
       );
     }
   }
@@ -399,6 +411,7 @@ class _ProgressPainter extends CustomPainter {
       !_same(old.available, available) ||
       old.hover != hover ||
       old.emphasis != emphasis ||
+      old.look != look ||
       old.back != back ||
       !_same(old.marks, marks);
 
