@@ -1,3 +1,5 @@
+import 'dart:async';
+
 class RequestCancelled implements Exception {
   const RequestCancelled();
   @override
@@ -22,6 +24,20 @@ class RequestCancellation {
     }
     _listeners.add(listener);
     return () => _listeners.remove(listener);
+  }
+
+  /// [work], or [RequestCancelled] as soon as this is cancelled: for work
+  /// that cannot be stopped itself and then ends unheard.
+  Future<T> race<T>(Future<T> work) async {
+    final cancelled = Completer<T>();
+    final stop = listen(
+      () => cancelled.completeError(const RequestCancelled()),
+    );
+    try {
+      return await Future.any([work, cancelled.future]);
+    } finally {
+      stop();
+    }
   }
 
   void cancel() {

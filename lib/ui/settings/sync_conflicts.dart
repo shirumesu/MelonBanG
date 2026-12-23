@@ -55,32 +55,16 @@ class _ConflictDialogState extends State<_ConflictDialog> {
                   children: [
                     for (final (index, conflict) in conflicts.indexed) ...[
                       if (index > 0) const Divider(height: Gap.xl),
-                      // The values get the full width: a source or a list
-                      // of switched-off sources is longer than the name.
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            sync.labelOf(conflict),
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: Gap.sm),
-                          MelonSegmentedControl<bool>(
-                            semanticLabel: sync.labelOf(conflict),
-                            options: {
-                              false:
-                                  '本机：${sync.describe(conflict, conflict.local)}',
-                              true:
-                                  '云端：${sync.describe(conflict, conflict.remote)}',
-                            },
-                            value: remote.contains(conflict.id),
-                            onChanged: (cloud) => setState(
-                              () => cloud
-                                  ? remote.add(conflict.id)
-                                  : remote.remove(conflict.id),
-                            ),
-                          ),
-                        ],
+                      _ConflictRow(
+                        name: sync.labelOf(conflict),
+                        local: sync.describe(conflict, conflict.local),
+                        remote: sync.describe(conflict, conflict.remote),
+                        useRemote: remote.contains(conflict.id),
+                        onChanged: (cloud) => setState(
+                          () => cloud
+                              ? remote.add(conflict.id)
+                              : remote.remove(conflict.id),
+                        ),
                       ),
                     ],
                   ],
@@ -104,6 +88,58 @@ class _ConflictDialogState extends State<_ConflictDialog> {
         FilledButton(
           onPressed: () => Navigator.pop(context, {...remote}),
           child: const Text('确定'),
+        ),
+      ],
+    );
+  }
+}
+
+/// One setting with what each side holds, in full, and which one to keep.
+class _ConflictRow extends StatelessWidget {
+  const _ConflictRow({
+    required this.name,
+    required this.local,
+    required this.remote,
+    required this.useRemote,
+    required this.onChanged,
+  });
+  final String name;
+  final String local;
+  final String remote;
+  final bool useRemote;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget side(String label, String value, {required bool kept}) => Text(
+      '$label：$value',
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: kept ? theme.colorScheme.onSurface : null,
+      ),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Gap.xs,
+            children: [
+              Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+              side('本机', local, kept: !useRemote),
+              side('云端', remote, kept: useRemote),
+            ],
+          ),
+        ),
+        const SizedBox(width: Gap.lg),
+        SizedBox(
+          width: 160,
+          child: MelonSegmentedControl<bool>(
+            semanticLabel: name,
+            options: const {false: '用本机', true: '用云端'},
+            value: useRemote,
+            onChanged: onChanged,
+          ),
         ),
       ],
     );

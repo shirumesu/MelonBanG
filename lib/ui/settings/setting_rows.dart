@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/help_hint.dart';
 import '../core/melon_switch.dart';
 import '../core/page_widgets.dart';
+import '../core/press.dart';
 import '../core/theme.dart';
 
 /// One searchable entry of a settings group: usually a [SettingRow].
@@ -181,6 +182,7 @@ class SettingRow extends StatelessWidget {
       final control? when switches => ExcludeSemantics(
         child: ExcludeFocus(child: control),
       ),
+      final control? when onTap != null => RowActions(child: control),
       final control => control,
     };
     final row = InkWell(

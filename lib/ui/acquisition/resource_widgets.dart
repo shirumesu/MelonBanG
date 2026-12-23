@@ -583,7 +583,10 @@ class _ResourceRowFrame extends StatelessWidget {
               const SizedBox(width: Gap.sm),
               SizedBox(
                 width: resourceActionsWidth(wide: wide),
-                child: actions(wide),
+                child: switch (actions(wide)) {
+                  final actions? => RowActions(child: actions),
+                  null => null,
+                },
               ),
             ],
           ),

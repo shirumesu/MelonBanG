@@ -452,19 +452,9 @@ class SourceRegistry extends ChangeNotifier {
     }
     final active = read;
     active.users++;
-    final cancelled = Completer<List<Object>>();
-    final stop = cancel?.listen(() {
-      if (!cancelled.isCompleted) {
-        cancelled.completeError(const RequestCancelled());
-      }
-    });
     try {
-      return await Future.any([
-        active.value,
-        if (cancel != null) cancelled.future,
-      ]);
+      return await (cancel?.race(active.value) ?? active.value);
     } finally {
-      stop?.call();
       active.users--;
       if (active.users == 0 && identical(_reads[key], active)) {
         active.cancel.cancel();

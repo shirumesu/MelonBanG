@@ -18,6 +18,7 @@ import '../core/dialogs.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
 import '../core/page_widgets.dart';
+import '../core/press.dart';
 import '../core/rolling_text.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
@@ -998,26 +999,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
               ),
             ),
             const SizedBox(width: Gap.md),
-            // Buttons of different heights centre on one line.
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (subscription case (_, final button)) button,
-                _watchButton(subject, ordered),
-                if (lone?.toggle != null) ...[
-                  const SizedBox(width: Gap.sm),
-                  DownloadToggleButton(
-                    task: lone!,
-                    onToggle: _toggle,
-                    labelled: true,
-                  ),
-                ],
-                IconButton(
-                  tooltip: open ? '收起' : '展开剧集',
-                  onPressed: onToggleOpen,
-                  icon: ExpandChevron(open: open),
-                ),
-              ],
+            _entryActions(
+              subject,
+              ordered,
+              subscribe: subscription?.$2,
+              open: open,
+              onToggleOpen: onToggleOpen,
             ),
           ],
         ),
@@ -1027,6 +1014,40 @@ class _DownloadsPageState extends State<DownloadsPage> {
             child: issue,
           ),
       ],
+    );
+  }
+
+  /// The buttons at the end of an entry's card.
+  Widget _entryActions(
+    Subject? subject,
+    List<DownloadTask> ordered, {
+    required Widget? subscribe,
+    required bool open,
+    required VoidCallback onToggleOpen,
+  }) {
+    final lone = ordered.length == 1 ? ordered.single : null;
+    return RowActions(
+      // Buttons of different heights centre on one line.
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ?subscribe,
+          _watchButton(subject, ordered),
+          if (lone?.toggle != null) ...[
+            const SizedBox(width: Gap.sm),
+            DownloadToggleButton(
+              task: lone!,
+              onToggle: _toggle,
+              labelled: true,
+            ),
+          ],
+          IconButton(
+            tooltip: open ? '收起' : '展开剧集',
+            onPressed: onToggleOpen,
+            icon: ExpandChevron(open: open),
+          ),
+        ],
+      ),
     );
   }
 

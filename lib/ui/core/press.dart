@@ -23,6 +23,25 @@ abstract final class PressDepth {
   static const icon = .9;
 }
 
+/// The controls at the end of a row that is pressed as a whole: a press
+/// between them, or on one that is disabled, does nothing rather than reach
+/// the row.
+class RowActions extends StatelessWidget {
+  const RowActions({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    excludeFromSemantics: true,
+    onTap: () {
+      // Taken here, so that the row does not get it.
+      return;
+    },
+    child: child,
+  );
+}
+
 /// A press that sinks in over 90 ms and comes back over 220 ms with a
 /// slight overshoot. One let go before it has sunk in still plays out, so a
 /// quick click shows as much as a held one. [animation] runs from 0 at rest

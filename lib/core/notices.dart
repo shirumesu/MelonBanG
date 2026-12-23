@@ -153,6 +153,13 @@ class Notices extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Closes the notice shown with [key], if any: what it was about is over.
+  void withdraw(Object key) {
+    for (final entry in shown) {
+      if (entry.notice.key == key) dismiss(entry);
+    }
+  }
+
   /// Pauses [entry]'s time while the pointer rests on it.
   void hold(ShownNotice entry, bool held) {
     if (entry._held == held) return;

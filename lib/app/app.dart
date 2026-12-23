@@ -331,8 +331,14 @@ class _MelonAppState extends State<MelonApp>
     service.sync.addListener(syncConflicted);
     // A change stays here when the upload fails; say so, and the next
     // sync takes it up.
-    service.sync.onFailed = (message) =>
-        showError('设置已保存在这台设备，但没能同步到云端：$message');
+    service.sync.onFailed = (message) => service.notices.show(
+      Notice(
+        '设置已保存在这台设备，没能同步到云端',
+        detail: message,
+        tone: NoticeTone.failed,
+        key: 'sync-failed',
+      ),
+    );
     subscriptions.add(
       service.tracking.changes.stream.listen((_) {
         if (!mounted) return;
@@ -415,17 +421,35 @@ class _MelonAppState extends State<MelonApp>
   /// later the choice waits in Settings › 账户与同步.
   List<SettingConflict>? askedConflicts;
 
-  /// Asks which side keeps each setting changed on both devices.
+  /// Tells of settings changed on both devices, to pick a side when it suits
+  /// the user: a dialog would cover whatever they are doing.
   void syncConflicted() {
+    const key = 'sync-conflict';
     final sync = service.sync;
-    if (sync.status != SettingsSyncStatus.conflict ||
-        identical(sync.conflicts, askedConflicts)) {
+    final conflicts = sync.conflicts;
+    if (conflicts.isEmpty) {
+      askedConflicts = null;
+      service.notices.withdraw(key);
       return;
     }
-    askedConflicts = sync.conflicts;
-    final target = navigation.currentState?.overlay?.context;
-    if (target == null || closing) return;
-    unawaited(showSyncConflicts(target, sync).catchError(showError));
+    if (closing || identical(conflicts, askedConflicts)) return;
+    askedConflicts = conflicts;
+    service.notices.show(
+      Notice(
+        '${conflicts.length} 项设置在两台设备上改得不一样',
+        detail: '选好保留哪边后同步，其余内容已同步',
+        tone: NoticeTone.warning,
+        key: key,
+        sticky: true,
+        actions: [
+          NoticeAction('选择', () {
+            final target = navigation.currentState?.overlay?.context;
+            if (target == null) return;
+            unawaited(showSyncConflicts(target, sync).catchError(showError));
+          }),
+        ],
+      ),
+    );
   }
 
   void availabilityChanged() {

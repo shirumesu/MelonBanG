@@ -6,6 +6,7 @@ import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/press.dart';
 import '../core/progress_line.dart';
 import '../core/theme.dart';
 import 'download_labels.dart';
@@ -132,19 +133,26 @@ class CacheTaskRow extends StatelessWidget {
         if (measure.isNotEmpty)
           Text(measure, textAlign: TextAlign.end, style: small),
         const SizedBox(width: Gap.xs),
-        // Slots of their own, so the buttons line up down the list.
-        _ButtonSlot(
-          DownloadToggleButton(task: task, onToggle: onToggle, size: 20),
-        ),
-        _ButtonSlot(
-          task.videos.length > 1
-              ? null
-              : DownloadPlayButton(task: task, onPlay: onPlay),
-        ),
-        IconButton(
-          tooltip: task.videos.length > 1 ? '删除整个合集' : '删除',
-          onPressed: onRemove,
-          icon: const Icon(Icons.delete_outline, size: 20),
+        RowActions(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Slots of their own, so the buttons line up down the list.
+              _ButtonSlot(
+                DownloadToggleButton(task: task, onToggle: onToggle, size: 20),
+              ),
+              _ButtonSlot(
+                task.videos.length > 1
+                    ? null
+                    : DownloadPlayButton(task: task, onPlay: onPlay),
+              ),
+              IconButton(
+                tooltip: task.videos.length > 1 ? '删除整个合集' : '删除',
+                onPressed: onRemove,
+                icon: const Icon(Icons.delete_outline, size: 20),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -262,20 +270,27 @@ class CacheVideoRow extends StatelessWidget {
               style: small,
             ),
             const SizedBox(width: Gap.xs),
-            IconButton(
-              tooltip: blocked ?? '观看',
-              onPressed: blocked != null
-                  ? null
-                  : () => onPlay(task.id, file.id),
-              icon: const Icon(Icons.play_arrow_rounded, size: 20),
-            ),
-            // Kept in place while hidden, so the play buttons line up.
-            Visibility.maintain(
-              visible: onRemove != null,
-              child: IconButton(
-                tooltip: '删除这个视频',
-                onPressed: onRemove,
-                icon: const Icon(Icons.delete_outline, size: 20),
+            RowActions(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: blocked ?? '观看',
+                    onPressed: blocked != null
+                        ? null
+                        : () => onPlay(task.id, file.id),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                  ),
+                  // Kept in place while hidden, so the play buttons line up.
+                  Visibility.maintain(
+                    visible: onRemove != null,
+                    child: IconButton(
+                      tooltip: '删除这个视频',
+                      onPressed: onRemove,
+                      icon: const Icon(Icons.delete_outline, size: 20),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
