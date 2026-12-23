@@ -57,6 +57,10 @@ DownloadTask downloadTask(Json task, CacheMethod method) {
     persistenceError: task['persistenceError'] as String?,
     seedingStopped: task['seedingStopped'] == true,
     seedStop: stop == null ? null : SeedStop.values.byName(stop as String),
+    trimmed:
+        task['complete'] == true &&
+        // What BT and PikPak note on a task [TorrentTransfer.removeFiles] cut.
+        (task['detached'] == true || task['trimmed'] == true),
     swarm: SwarmStats(
       peers: number(task['peerCount']).toInt(),
       knownPeers: count('knownPeerCount'),

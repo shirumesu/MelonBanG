@@ -17,6 +17,9 @@ import '../../domain/transfer.dart';
 import 'pikpak_client.dart';
 import 'records.dart';
 
+/// A file of a resource: leased by its hash, or read from the drive copy.
+typedef _ListedFile = ({String path, int size, String? gcid, String? cloudId});
+
 /// PikPak as a download accelerator: files are read from its CDN over
 /// several connections into the media cache and served to the player as
 /// they arrive. Content PikPak already stores is leased without a drive
@@ -176,23 +179,12 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
         await _persist(existing);
         _emit();
       }
+      if (existing['trimmed'] == true && existing['complete'] == true) {
+        await _refetch(existing);
+      }
       return existing;
     }
-    final files = await _indexed(input);
-    String? cloudTaskId;
-    if (files == null) {
-      try {
-        cloudTaskId = await client.offline(input);
-      } on PikPakCaptchaRequired {
-        rethrow;
-      } on PikPakException catch (error, stackTrace) {
-        // Out of drive space or offline downloads for the day.
-        Error.throwWithStackTrace(
-          TransferUnavailable(error.message),
-          stackTrace,
-        );
-      }
-    }
+    final (files, cloudTaskId) = await _locate(input);
     _requireOpen();
     final id = newId();
     final savePath = p.join(directory, id);
@@ -216,16 +208,51 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       'manualPaused': false,
       'downloadSpeedBytesPerSecond': 0,
       'cloudTaskId': ?cloudTaskId,
-      'files': _records(id, savePath, [
-        for (final file in files ?? const <PikPakIndexedFile>[])
-          (path: file.path, size: file.size, gcid: file.gcid, cloudId: null),
-      ]),
+      'files': <Json>[],
     };
+    if (files != null) _list(task, files.map(_indexedFile));
     _tasks[id] = task;
     await _persist(task);
     _schedule();
     _emit();
     return task;
+  }
+
+  /// Fetches the files deleted from finished [task] again. When PikPak's
+  /// servers have to download the resource first, [_acquire] lists them.
+  Future<void> _refetch(Json task) async {
+    final (files, cloudTaskId) = await _locate('${task['input']}');
+    _requireOpen();
+    if (!identical(_tasks['${task['id']}'], task)) {
+      if (cloudTaskId != null) _dropDriveCopy(cloudTaskId);
+      throw StateError('下载任务已删除');
+    }
+    if (files != null) {
+      _list(task, files.map(_indexedFile));
+    } else {
+      task['cloudTaskId'] = cloudTaskId;
+    }
+    task['complete'] = false;
+    task['manualPaused'] = false;
+    task['status'] = 'queued';
+    _updateProgress(task);
+    await _persist(task);
+    _schedule();
+    _emit();
+  }
+
+  /// The files of [input] PikPak can lease now, or else the cloud task its
+  /// servers download the resource with.
+  Future<(List<PikPakIndexedFile>?, String?)> _locate(String input) async {
+    if (await _indexed(input) case final files?) return (files, null);
+    try {
+      return (null, await client.offline(input));
+    } on PikPakCaptchaRequired {
+      rethrow;
+    } on PikPakException catch (error, stackTrace) {
+      // Out of drive space or offline downloads for the day.
+      Error.throwWithStackTrace(TransferUnavailable(error.message), stackTrace);
+    }
   }
 
   /// The files of [input] PikPak can lease now; null when its servers have
@@ -260,39 +287,61 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     return files;
   }
 
-  List<Json> _records(
-    String id,
-    String savePath,
-    List<({String path, int size, String? gcid, String? cloudId})> files,
-  ) {
-    final used = <String>{};
-    return [
-      for (final (index, file) in files.indexed)
-        () {
-          var relative = _relativePath(file.path);
-          if (!used.add(relative.toLowerCase())) {
-            relative = p.join('$index', relative);
-            used.add(relative.toLowerCase());
-          }
-          final name = file.path.split('/').last;
-          return <String, dynamic>{
-            'id': '$index',
-            'downloadId': id,
-            'name': name,
-            'relativePath': relative,
-            'path': p.join(savePath, relative),
-            'size': file.size,
-            'gcid': ?file.gcid,
-            'cloudFileId': ?file.cloudId,
-            'ranges': <List<int>>[],
-            'downloadedBytes': 0,
-            'progress': 0.0,
-            'complete': false,
-            'mediaKind': mayBeVideo(name, file.size) ? 'video' : 'other',
-          };
-        }(),
+  /// Sets the files of [task] to [listed]. One it has already stays as it
+  /// is, as after others were deleted: the index and the drive may order and
+  /// nest the same files differently, so its name and size tell it.
+  void _list(Json task, Iterable<_ListedFile> listed) {
+    final had = objects(task['files']);
+    final used = {for (final file in had) _pathKey('${file['relativePath']}')};
+    var lastId = had
+        .map((file) => int.parse('${file['id']}'))
+        .fold(-1, (last, id) => max(last, id));
+    task['files'] = [
+      for (final file in listed)
+        _taken(had, file) ?? _record(task, '${++lastId}', file, used),
+      ...had,
     ];
+    task.remove('trimmed');
   }
+
+  /// Takes the record of [file] out of [had]; null when it is not there.
+  static Json? _taken(List<Json> had, _ListedFile file) {
+    final name = file.path.split('/').last;
+    final index = had.indexWhere(
+      (record) => record['name'] == name && record['size'] == file.size,
+    );
+    return index < 0 ? null : had.removeAt(index);
+  }
+
+  /// A record of [file], not fetched yet, at a path none of [used] takes.
+  Json _record(Json task, String id, _ListedFile file, Set<String> used) {
+    var relative = _relativePath(file.path);
+    if (!used.add(_pathKey(relative))) {
+      relative = p.join(id, relative);
+      used.add(_pathKey(relative));
+    }
+    final name = file.path.split('/').last;
+    return <String, dynamic>{
+      'id': id,
+      'downloadId': '${task['id']}',
+      'name': name,
+      'relativePath': relative,
+      'path': p.join('${task['savePath']}', relative),
+      'size': file.size,
+      'gcid': ?file.gcid,
+      'cloudFileId': ?file.cloudId,
+      'ranges': <List<int>>[],
+      'downloadedBytes': 0,
+      'progress': 0.0,
+      'complete': false,
+      'mediaKind': mayBeVideo(name, file.size) ? 'video' : 'other',
+    };
+  }
+
+  static String _pathKey(String relative) => relative.toLowerCase();
+
+  static _ListedFile _indexedFile(PikPakIndexedFile file) =>
+      (path: file.path, size: file.size, gcid: file.gcid, cloudId: null);
 
   Future<String> _lease(PikPakIndexedFile file) =>
       _cached(file.gcid!, () => client.lease(file));
@@ -369,7 +418,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   Future<void> _run(Json task, Completer<void> halt) async {
     try {
       task['errorMessage'] = null;
-      if (objects(task['files']).isEmpty) {
+      if (objects(task['files']).isEmpty || _relisting(task)) {
         await _acquire(task, halt);
         if (!_runs(task, halt)) return;
       }
@@ -453,21 +502,27 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     }
     if (!_runs(task, halt)) return;
     task.remove('cloudProgress');
-    task['files'] = _records('${task['id']}', '${task['savePath']}', [
+    final listed = <_ListedFile>[
       for (final file in files)
         if (file.size > 0)
           (path: file.path, size: file.size, gcid: null, cloudId: file.id),
-    ]);
-    if (objects(task['files']).isEmpty) {
-      throw StateError('PikPak 云端下载没有可缓存的文件');
-    }
+    ];
+    if (listed.isEmpty) throw StateError('PikPak 云端下载没有可缓存的文件');
+    _list(task, listed);
+    _updateProgress(task);
     await _persist(task);
   }
+
+  /// Whether files deleted from [task] are being fetched again and are yet to
+  /// be listed: until then it holds only the ones that stayed.
+  static bool _relisting(Json task) =>
+      task['trimmed'] == true && task['complete'] != true;
 
   /// Every byte is local; files the player still reads are renamed later.
   bool _fetched(Json task) {
     final files = (task['files'] as List).cast<Json>();
     return files.isNotEmpty &&
+        !_relisting(task) &&
         files.every(
           (file) =>
               file['complete'] == true ||
@@ -612,9 +667,16 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       )..clip(length)).toJson();
     }
     final files = task['files'] = objects(task['files']);
+    // PikPak's servers are still to bring back what was deleted.
+    final refetching = task['trimmed'] == true && task['cloudTaskId'] != null;
     task['complete'] =
-        files.isNotEmpty && files.every((file) => file['complete'] == true);
-    if (task['complete'] == true) task['status'] = 'completed';
+        files.isNotEmpty &&
+        !refetching &&
+        files.every((file) => file['complete'] == true);
+    if (task['complete'] == true) {
+      task['status'] = 'completed';
+      task['errorMessage'] = null;
+    }
     _updateProgress(task);
   }
 
@@ -650,7 +712,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     task['downloadedBytes'] = bytes;
     task['progress'] = task['complete'] == true
         ? 1.0
-        : total > 0
+        : total > 0 && !_relisting(task)
         ? bytes / total
         : 0.0;
   }
@@ -745,7 +807,8 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     _emit();
   }
 
-  /// Deletes [fileIds] of a finished task; its other files stay.
+  /// Deletes [fileIds] of a finished task; its other files stay, and adding
+  /// the resource again fetches the deleted ones.
   @override
   Future<void> removeFiles(String id, Set<String> fileIds) async {
     _requireOpen();
@@ -765,6 +828,8 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       for (final file in files)
         if (!fileIds.contains('${file['id']}')) file,
     ];
+    task['trimmed'] = true;
+    _updateProgress(task);
     await _persist(task);
     _emit();
   }
@@ -820,6 +885,9 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
 
   (Json, Json, int) _video(String id, String? fileId) {
     final task = _task(id);
+    if (fileId == null && _relisting(task)) {
+      throw StateError('正在读取资源的文件列表');
+    }
     final videos = objects(task['files'])
         .where((file) => file['mediaKind'] == 'video')
         .toList();

@@ -10,8 +10,7 @@ typedef SavedContent = (CacheMethod method, String fingerprint);
 /// adding it again fetches them.
 Map<SavedContent, DownloadTask> tasksByContent(TransferSnapshot snapshot) => {
   for (final task in snapshot.tasks)
-    if (task.fingerprint case final fingerprint?
-        when task.seedStop != SeedStop.trimmed)
+    if (task.fingerprint case final fingerprint? when !task.trimmed)
       (task.method, fingerprint): task,
 };
 

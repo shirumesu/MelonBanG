@@ -90,6 +90,7 @@ class DownloadTask {
     this.persistenceError,
     this.seedingStopped = false,
     this.seedStop,
+    this.trimmed = false,
     this.swarm = const SwarmStats(),
     this.files = const [],
     this.cloudProgress,
@@ -114,6 +115,10 @@ class DownloadTask {
   final int uploadedBytes;
   final bool seedingStopped;
   final SeedStop? seedStop;
+
+  /// Finished, with some of its files deleted since: adding the resource
+  /// again fetches them.
+  final bool trimmed;
   final SwarmStats swarm;
   final List<DownloadFile> files;
 
@@ -306,7 +311,8 @@ abstract interface class TorrentTransfer implements Transfer {
     List<String> releaseGroups,
   });
 
-  /// Deletes [fileIds] of a finished task and keeps its other files.
+  /// Deletes [fileIds] of a finished task and keeps its other files, which
+  /// leaves it [DownloadTask.trimmed].
   Future<void> removeFiles(String id, Set<String> fileIds);
 }
 
