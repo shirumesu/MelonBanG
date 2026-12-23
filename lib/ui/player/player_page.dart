@@ -112,7 +112,8 @@ class PlayerPage extends StatefulWidget {
   /// Why the chosen source stopped; the video stays paused under it.
   final PlaybackFailure? failure;
   final VoidCallback onRetryFailure;
-  final Future<void> Function(Episode episode, bool watched) onMarkEpisode;
+  final Future<void> Function(Episode episode, EpisodeStatus status)
+  onMarkEpisode;
   final ValueChanged<Subject> onOpenSubject;
 
   /// The player alone in a small window above the others; dragging the
@@ -324,8 +325,18 @@ class PlayerPageState extends State<PlayerPage>
     setState(() => controls = false);
   }
 
+  void endDanmakuInput() {
+    focus.requestFocus();
+    reveal();
+  }
+
   /// Brief on-screen confirmation for actions without a visible control.
   void showFeedback(String text) {
+    if (!mounted) {
+      // A comment that failed to send after the player was left.
+      playback.notices.show(Notice(text, tone: NoticeTone.failed));
+      return;
+    }
     feedbackTimer?.cancel();
     setState(() => feedback = text);
     // Long enough to read: a word flashes by, a sentence stays a little.
@@ -725,29 +736,7 @@ class PlayerPageState extends State<PlayerPage>
       String label, {
       bool enabled = true,
       bool checked = false,
-    }) => PopupMenuItem(
-      value: value,
-      enabled: enabled,
-      height: 34,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 20,
-            child: checked
-                ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-                : null,
-          ),
-          const SizedBox(width: Gap.xs),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: FontSize.body,
-              color: enabled ? Colors.white : Colors.white38,
-            ),
-          ),
-        ],
-      ),
-    );
+    }) => contextMenuItem(value, label, enabled: enabled, checked: checked);
     final choice = await showContextMenu<String>(
       context,
       position: position,
@@ -757,7 +746,7 @@ class PlayerPageState extends State<PlayerPage>
         item('screenshot', '截图', enabled: playable),
         if (!widget.mini) item('stats', '详细参数', checked: stats),
         if (episodes) ...[
-          const PopupMenuDivider(height: 9, color: Colors.white12),
+          contextMenuDivider,
           item('previous', '上一话', enabled: previous != null),
           item('next', '下一话', enabled: next != null),
         ],
@@ -1279,9 +1268,13 @@ class PlayerPageState extends State<PlayerPage>
     danmakuDraft: danmakuDraft,
     danmakuHint: danmakuHint,
     danmakuInput: danmakuInput,
-    onDanmakuInputDone: () {
-      focus.requestFocus();
-      reveal();
+    onDanmakuInputDone: endDanmakuInput,
+    onDanmakuSent: (text) {
+      // Text typed while it was sending is the next comment: it stays, and
+      // so do the keys.
+      if (!mounted || danmakuDraft.text != text) return;
+      danmakuDraft.clear();
+      endDanmakuInput();
     },
     danmakuMenu: (visibility) => ConstrainedBox(
       constraints: BoxConstraints(
@@ -1578,7 +1571,7 @@ class _PanelHandle extends StatelessWidget {
           child: Icon(
             open ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
             size: 22,
-            color: Colors.white,
+            color: overlayText,
           ),
         ),
       ),

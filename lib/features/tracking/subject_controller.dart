@@ -68,29 +68,35 @@ class SubjectController extends ChangeNotifier {
 
   /// Saves [change], returning the episodes it marked
   /// ([TrackingRepository.setCollection]).
-  Future<Map<int, EpisodeStatus>> saveCollection(CollectionChange change) =>
-      _save(
-        (id) => tracking.setCollection(id, change),
-        (item, marked) => item.copyWith(
-          collection: (item.collection ?? const SubjectCollection()).apply(
-            change,
-          ),
-          episodes: marked.isEmpty && change.episodes.isEmpty
-              ? null
-              : [
-                  for (final episode in item.episodes)
-                    if (change.episodes[episode.id] case final status?)
-                      episode.withStatus(status)
-                    else if (marked.containsKey(episode.id))
-                      episode.withStatus(EpisodeStatus.watched)
-                    else
-                      episode,
-                ],
-        ),
-      );
+  Future<Map<int, EpisodeStatus>> saveCollection(
+    int subjectId,
+    CollectionChange change,
+  ) => _save(
+    subjectId,
+    () => tracking.setCollection(subjectId, change),
+    (item, marked) => item.copyWith(
+      collection: (item.collection ?? const SubjectCollection()).apply(change),
+      episodes: marked.isEmpty && change.episodes.isEmpty
+          ? null
+          : [
+              for (final episode in item.episodes)
+                if (change.episodes[episode.id] case final status?)
+                  episode.withStatus(status)
+                else if (marked.containsKey(episode.id))
+                  episode.withStatus(EpisodeStatus.watched)
+                else
+                  episode,
+            ],
+    ),
+  );
 
-  Future<void> saveEpisodes(List<int> ids, EpisodeStatus status) => _save(
-    (id) => tracking.setEpisodes(id, ids, status),
+  Future<void> saveEpisodes(
+    int subjectId,
+    List<int> ids,
+    EpisodeStatus status,
+  ) => _save(
+    subjectId,
+    () => tracking.setEpisodes(subjectId, ids, status),
     (item, _) => item.copyWith(
       episodes: [
         for (final episode in item.episodes)
@@ -99,16 +105,16 @@ class SubjectController extends ChangeNotifier {
     ),
   );
 
-  /// Saves the edit to Bangumi, then reflects it and what [write] returns
-  /// in the shown detail.
+  /// Saves the edit of [subjectId] to Bangumi, then reflects it and what
+  /// [write] returns in the detail if that is still the one shown.
   Future<T> _save<T>(
-    Future<T> Function(int subjectId) write,
+    int subjectId,
+    Future<T> Function() write,
     Subject Function(Subject, T) update,
   ) async {
-    final subjectId = subject!.id;
     final ticket = _ticket;
     final user = tracking.account.userId;
-    final result = await write(subjectId);
+    final result = await write();
     if (ticket == _ticket &&
         subject?.id == subjectId &&
         user == tracking.account.userId) {

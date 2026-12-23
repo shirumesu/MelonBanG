@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/cancellation.dart';
 import '../../core/notices.dart';
 import '../../domain/danmaku.dart';
 import '../../domain/sources.dart';
@@ -60,8 +61,16 @@ class SourcesPage extends StatefulWidget {
 
 class _SourcesPageState extends State<SourcesPage> {
   final _update = ActionFeedback();
-  var _search = ActionFeedback();
-  var _resolve = ActionFeedback();
+
+  /// Trying a source out: a search, then a subject's episodes, then an
+  /// episode's stream. Each shows its own progress and failure, and doing
+  /// one again replaces the one under way.
+  var _search = _Step();
+  var _reading = _Step();
+  var _resolve = _Step();
+
+  /// Sources being read again after they failed.
+  final _rechecking = <String>{};
   final _query = TextEditingController();
   String? _selected;
   bool _narrowDetail = false;
@@ -70,11 +79,12 @@ class _SourcesPageState extends State<SourcesPage> {
 
   /// What a BT index's manual search found; null before one.
   List<TorrentRelease>? _releases;
-  List<SourceEpisode> _episodes = [];
+
+  /// The subject chosen and its episodes; null until read.
   SourceSubject? _subject;
+  List<SourceEpisode>? _episodes;
   SourceEpisode? _episode;
   ResolvedStream? _resolved;
-  int _generation = 0;
   final _filter = TextEditingController();
   _Kind? _kind;
   bool _problemsOnly = false;
@@ -155,8 +165,9 @@ class _SourcesPageState extends State<SourcesPage> {
     danmaku,
     danmaku.preferences,
     widget.connectivity,
-    _search,
-    _resolve,
+    _search.feedback,
+    _reading.feedback,
+    _resolve.feedback,
   ]);
 
   @override
@@ -183,9 +194,9 @@ class _SourcesPageState extends State<SourcesPage> {
 
   @override
   void dispose() {
-    _generation++;
-    for (final feedback in [_update, _search, _resolve]) {
-      feedback.dispose();
+    _update.dispose();
+    for (final step in [_search, _reading, _resolve]) {
+      step.stop();
     }
     _query.dispose();
     _filter.dispose();
@@ -209,100 +220,107 @@ class _SourcesPageState extends State<SourcesPage> {
 
   void _select(String id) {
     if (id == 'melon') unawaited(danmaku.refreshQuota());
-    _generation++;
-    _search.dispose();
-    _resolve.dispose();
     setState(() {
-      _search = ActionFeedback();
-      _resolve = ActionFeedback();
-      _changes = _mergeChanges();
+      _search.stop();
+      _search = _Step();
       _selected = id;
       _narrowDetail = true;
       _searched = false;
       _subjects = [];
       _releases = null;
-      _episodes = [];
-      _subject = null;
-      _episode = null;
-      _resolved = null;
+      _choose(null);
+    });
+  }
+
+  /// Turns to [site] of the subjects found, or to none.
+  void _choose(SourceSubject? site) {
+    _reading.stop();
+    _reading = _Step();
+    _subject = site;
+    _episodes = null;
+    _open(null);
+  }
+
+  /// Turns to [episode] of those read, or to none.
+  void _open(SourceEpisode? episode) {
+    _resolve.stop();
+    _resolve = _Step();
+    _episode = episode;
+    _resolved = null;
+    _changes = _mergeChanges();
+  }
+
+  /// Reads source [id], which failed, once more. Its banner says how that
+  /// went: the registry notes it.
+  Future<void> _recheck(String id) async {
+    setState(() => _rechecking.add(id));
+    try {
+      await registry.recheck(id);
+    } on Object catch (_) {
+      // Reported by registry.errors.
+    } finally {
+      if (mounted) setState(() => _rechecking.remove(id));
+    }
+  }
+
+  /// Runs [read] of the keyword as the search, replacing one under way, and
+  /// shows its result with [show].
+  void _startSearch<T>(
+    String missing,
+    Future<T> Function(String query, RequestCancellation cancel) read,
+    void Function(T rows) show,
+  ) {
+    _search.stop();
+    final step = _Step();
+    setState(() {
+      _search = step;
+      _changes = _mergeChanges();
+    });
+    step.run(() async {
+      final query = _query.text.trim();
+      if (query.isEmpty) return missing;
+      final rows = await read(query, step.cancel);
+      if (mounted && step.current) setState(() => show(rows));
+      return null;
     });
   }
 
   /// Searches BT index [id] as resource search would, to try it out.
-  void _torrentSearch(String id) {
-    if (_search.busy) return;
-    final generation = ++_generation;
-    unawaited(
-      _search.run(() async {
-        final query = _query.text.trim();
-        if (query.isEmpty) return '请输入关键词';
-        final rows = await registry.searchTorrents(id, query);
-        if (mounted && generation == _generation) {
-          setState(() => _releases = rows);
-        }
-        return null;
-      }),
-    );
-  }
+  void _torrentSearch(String id) => _startSearch(
+    '请输入关键词',
+    (query, cancel) => registry.searchTorrents(id, query, cancel: cancel),
+    (rows) => _releases = rows,
+  );
 
-  void _manualSearch(String id) {
-    if (_search.busy) return;
-    final generation = ++_generation;
-    unawaited(
-      _search.run(() async {
-        final query = _query.text.trim();
-        if (query.isEmpty) return '请输入番名';
-        final rows = await registry.searchSubjects(id, [query], refresh: true);
-        if (mounted && generation == _generation) {
-          setState(() {
-            _searched = true;
-            _subjects = rows;
-            _subject = null;
-            _episodes = [];
-            _episode = null;
-            _resolved = null;
-          });
-        }
-        return null;
-      }),
-    );
-  }
+  void _manualSearch(String id) => _startSearch(
+    '请输入番名',
+    (query, cancel) =>
+        registry.searchSubjects(id, [query], refresh: true, cancel: cancel),
+    (rows) {
+      _searched = true;
+      _subjects = rows;
+      _choose(null);
+    },
+  );
 
   void _loadEpisodes(String id, SourceSubject site) {
-    if (_search.busy) return;
-    final generation = ++_generation;
-    unawaited(
-      _search.run(() async {
-        final rows = await registry.episodes(id, site);
-        if (mounted && generation == _generation) {
-          setState(() {
-            _subject = site;
-            _episodes = rows;
-            _episode = null;
-            _resolved = null;
-          });
-        }
-        return null;
-      }),
-    );
+    setState(() => _choose(site));
+    final step = _reading;
+    step.run(() async {
+      final rows = await registry.episodes(id, site, cancel: step.cancel);
+      if (mounted && step.current) setState(() => _episodes = rows);
+      return null;
+    });
   }
 
   void _resolveEpisode(SourceEpisode episode) {
-    if (_resolve.busy) return;
-    final generation = _generation;
-    setState(() {
-      _episode = episode;
-      _resolved = null;
+    setState(() => _open(episode));
+    final step = _resolve;
+    step.run(() async {
+      final value = await registry.resolve(episode.ref, cancel: step.cancel);
+      if (mounted && step.current) setState(() => _resolved = value);
+      return null;
     });
-    unawaited(
-      _resolve.run(() async {
-        final value = await registry.resolve(episode.ref);
-        if (mounted && generation == _generation) {
-          setState(() => _resolved = value);
-        }
-        return null;
-      }),
-    );
   }
 
   @override
@@ -373,6 +391,7 @@ class _SourcesPageState extends State<SourcesPage> {
       ),
       FeedbackIssue(
         feedback: _update,
+        margin: IssueBanner.below,
         onRetry: () => _update.run(() async {
           await registry.refreshRules();
           return null;
@@ -385,6 +404,7 @@ class _SourcesPageState extends State<SourcesPage> {
         ),
       IssueBanner(
         issue: registry.needsUpdate ? '部分来源需要更新应用后才能使用' : null,
+        margin: IssueBanner.below,
         tone: NoticeTone.warning,
         actions: [NoticeAction('检查更新', widget.onOpenUpdates)],
       ),
@@ -550,13 +570,13 @@ class _SourcesPageState extends State<SourcesPage> {
           decoration: InputDecoration(
             isDense: true,
             hintText: '搜索数据源',
-            prefixIcon: const Icon(Icons.search, size: 18),
+            prefixIcon: const Icon(Icons.search, size: IconSize.control),
             suffixIcon: query.isEmpty
                 ? null
                 : IconButton(
                     tooltip: '清除',
                     onPressed: _filter.clear,
-                    icon: const Icon(Icons.close, size: 16),
+                    icon: const Icon(Icons.close, size: IconSize.small),
                   ),
           ),
         ),
@@ -613,14 +633,14 @@ class _SourcesPageState extends State<SourcesPage> {
                     result?.state == ProbeState.waiting
                 ? null
                 : () => unawaited(probe.retest([entry.probe])),
-            icon: const Icon(Icons.network_check, size: 16),
+            icon: const Icon(Icons.network_check, size: IconSize.small),
             label: const Text('测试连接'),
           ),
         ],
         if (website != null)
           TextButton.icon(
             onPressed: () => openExternal(context, website),
-            icon: const Icon(Icons.open_in_new, size: 16),
+            icon: const Icon(Icons.open_in_new, size: IconSize.small),
             label: const Text('打开站点'),
           ),
       ],
@@ -636,7 +656,7 @@ class _SourcesPageState extends State<SourcesPage> {
     final quota = danmaku.quota;
     return ListView(
       key: PageStorageKey('data-source:${entry.id}'),
-      padding: const EdgeInsets.fromLTRB(pageGutter, 0, pageGutter, 40),
+      padding: const EdgeInsets.fromLTRB(pageGutter, 0, pageGutter, pageFoot),
       children: [
         if (narrow) _back(),
         SectionTitle(title: entry.name, top: 0, trailing: _badge(entry)),
@@ -703,7 +723,7 @@ class _SourcesPageState extends State<SourcesPage> {
   /// and out happens.
   Widget _account(String status, {required bool signedIn, Widget? badge}) =>
       MelonPanel(
-        padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.md, Gap.md, Gap.md),
+        padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.md, Gap.xs, Gap.md),
         child: Row(
           children: [
             Expanded(
@@ -772,14 +792,23 @@ class _SourcesPageState extends State<SourcesPage> {
         : registry.currentDomain(id);
     return ListView(
       key: PageStorageKey('data-source:$id'),
-      padding: const EdgeInsets.fromLTRB(pageGutter, 0, pageGutter, 40),
+      padding: const EdgeInsets.fromLTRB(pageGutter, 0, pageGutter, pageFoot),
       children: [
         if (narrow) _back(),
         SectionTitle(title: entry.name, top: 0, trailing: _badge(entry)),
-        IssueBanner(
-          issue: registry.errors[id],
-          actions: [if (manual) NoticeAction('重试', () => _manualSearch(id))],
-        ),
+        if (_rechecking.contains(id))
+          const IssueBanner(issue: '正在重试…', tone: NoticeTone.info)
+        else
+          IssueBanner(
+            // What was just tried here says so beside it.
+            issue:
+                _search.feedback.issue == null &&
+                    _reading.feedback.issue == null &&
+                    _resolve.feedback.issue == null
+                ? registry.errors[id]
+                : null,
+            actions: [NoticeAction('重试', () => unawaited(_recheck(id)))],
+          ),
         MelonPanel(
           padding: const EdgeInsets.symmetric(
             horizontal: Gap.lg,
@@ -844,7 +873,7 @@ class _SourcesPageState extends State<SourcesPage> {
         ),
         const SizedBox(width: Gap.sm),
         FeedbackButton(
-          feedback: _search,
+          feedback: _search.feedback,
           label: '搜索',
           runningLabel: '读取中',
           successLabel: '已读取',
@@ -853,37 +882,47 @@ class _SourcesPageState extends State<SourcesPage> {
         ),
       ],
     ),
-    FeedbackIssue(feedback: _search, onRetry: () => _manualSearch(id)),
+    FeedbackIssue(
+      feedback: _search.feedback,
+      margin: IssueBanner.below,
+      onRetry: () => _manualSearch(id),
+    ),
     if (_searched &&
         _subjects.isEmpty &&
-        !_search.busy &&
-        _search.issue == null)
+        !_search.feedback.busy &&
+        _search.feedback.issue == null)
       const EmptyState.compact(text: '未找到结果', center: false),
     if (_subjects.isNotEmpty)
       Padding(
         padding: const EdgeInsets.only(top: Gap.sm),
         child: _subjectChoices(id),
       ),
-    if (_subject != null)
+    if (_episodes case final episodes?) ...[
       SectionTitle(
-        title: '${_subject!.title}（${_episodes.length}）',
+        title: '${_subject!.title}（${episodes.length}）',
         top: Gap.lg,
       ),
-    if (_episodes.isNotEmpty) _episodeChoices(),
+      if (episodes.isNotEmpty) _episodeChoices(episodes),
+    ],
     FeedbackIssue(
-      feedback: _resolve,
+      feedback: _resolve.feedback,
+      margin: IssueBanner.below,
       onRetry: () {
         if (_episode != null) _resolveEpisode(_episode!);
       },
     ),
-    if (_resolved != null) _resolvedStream(_resolved!),
+    if (_resolved != null)
+      Padding(
+        padding: const EdgeInsets.only(top: Gap.sm),
+        child: _resolvedStream(_resolved!),
+      ),
   ];
 
   Widget _subjectChoices(String id) => MelonPanel(
-    padding: EdgeInsets.zero,
+    padding: const EdgeInsets.all(Gap.xs),
     child: Column(
       children: [
-        for (final site in _subjects)
+        for (final site in _subjects) ...[
           ListTile(
             dense: true,
             minTileHeight: 44,
@@ -898,17 +937,28 @@ class _SourcesPageState extends State<SourcesPage> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(width: Gap.sm),
-                const Icon(Icons.chevron_right, size: 18),
+                DelayedBusy(
+                  busy: _subject == site && _reading.feedback.busy,
+                  builder: (context, shown) => shown
+                      ? const BusyIndicator(size: 18)
+                      : const Icon(Icons.chevron_right, size: IconSize.control),
+                ),
               ],
             ),
-            onTap: _search.busy ? null : () => _loadEpisodes(id, site),
+            onTap: () => _loadEpisodes(id, site),
           ),
+          if (_reading.feedback.issue case final issue? when _subject == site)
+            Container(
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.md, Gap.sm),
+              child: InlineIssue(issue, onRetry: () => _loadEpisodes(id, site)),
+            ),
+        ],
       ],
     ),
   );
 
   Widget _resolvedStream(ResolvedStream resolved) => MelonPanel(
-    padding: const EdgeInsets.all(Gap.lg),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -920,13 +970,13 @@ class _SourcesPageState extends State<SourcesPage> {
         if (resolved.format == StreamFormat.hls && resolved.playlist != null)
           const Text('已去除插播广告'),
         FeedbackButton(
-          feedback: _resolve,
+          feedback: _resolve.feedback,
           label: '试播',
           runningLabel: '打开中',
           successLabel: '已打开',
           icon: Icons.play_arrow,
           onPressed: () => _resolve.run(() async {
-            await widget.onPlay(_resolved!);
+            await widget.onPlay(resolved);
             return null;
           }),
         ),
@@ -952,7 +1002,7 @@ class _SourcesPageState extends State<SourcesPage> {
           ),
           const SizedBox(width: Gap.sm),
           FeedbackButton(
-            feedback: _search,
+            feedback: _search.feedback,
             label: '搜索',
             runningLabel: '搜索中',
             successLabel: '已搜索',
@@ -961,8 +1011,14 @@ class _SourcesPageState extends State<SourcesPage> {
           ),
         ],
       ),
-      FeedbackIssue(feedback: _search, onRetry: () => _torrentSearch(id)),
-      if (releases != null && !_search.busy && _search.issue == null) ...[
+      FeedbackIssue(
+        feedback: _search.feedback,
+        margin: IssueBanner.below,
+        onRetry: () => _torrentSearch(id),
+      ),
+      if (releases != null &&
+          !_search.feedback.busy &&
+          _search.feedback.issue == null) ...[
         Padding(
           padding: const EdgeInsets.only(top: Gap.sm),
           child: Text(
@@ -978,7 +1034,7 @@ class _SourcesPageState extends State<SourcesPage> {
           Padding(
             padding: const EdgeInsets.only(top: Gap.sm),
             child: MelonPanel(
-              padding: EdgeInsets.zero,
+              padding: const EdgeInsets.all(Gap.xs),
               child: Column(
                 children: [
                   for (final release in releases.take(5))
@@ -998,7 +1054,7 @@ class _SourcesPageState extends State<SourcesPage> {
                       ),
                       trailing: release.detailUrl == null
                           ? null
-                          : const Icon(Icons.open_in_new, size: 16),
+                          : const Icon(Icons.open_in_new, size: IconSize.small),
                       onTap: switch (release.detailUrl) {
                         final url? => () => openExternal(context, url),
                         null => null,
@@ -1012,12 +1068,13 @@ class _SourcesPageState extends State<SourcesPage> {
     ];
   }
 
-  Widget _episodeChoices() => MelonPanel(
-    padding: const EdgeInsets.all(Gap.lg),
+  Widget _episodeChoices(List<SourceEpisode> episodes) => MelonPanel(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final line in _episodes.map((e) => e.line).toSet()) ...[
+        for (final (i, line)
+            in episodes.map((e) => e.line).toSet().indexed) ...[
+          if (i > 0) const SizedBox(height: Gap.lg),
           Padding(
             padding: const EdgeInsets.only(bottom: Gap.sm),
             child: Text(line, style: Theme.of(context).textTheme.titleSmall),
@@ -1026,24 +1083,38 @@ class _SourcesPageState extends State<SourcesPage> {
             spacing: Gap.sm,
             runSpacing: Gap.sm,
             children: [
-              for (final episode in _episodes.where((e) => e.line == line))
+              for (final episode in episodes.where((e) => e.line == line))
                 MelonChip(
                   tinted: true,
                   label: episode.label,
                   // An episode's own title, or a part's length.
                   tooltip: episode.description,
                   selected: _episode == episode,
-                  onPressed: _resolve.busy
-                      ? null
-                      : () => _resolveEpisode(episode),
+                  onPressed: () => _resolveEpisode(episode),
                 ),
             ],
           ),
-          const SizedBox(height: Gap.sm),
         ],
       ],
     ),
   );
+}
+
+/// One step of trying a source out: its progress and what stops it.
+class _Step {
+  final feedback = ActionFeedback();
+  final cancel = RequestCancellation();
+
+  /// Whether nothing replaced it.
+  bool get current => !cancel.isCancelled;
+
+  void run(Future<String?> Function() action) =>
+      unawaited(feedback.run(action));
+
+  void stop() {
+    cancel.cancel();
+    feedback.dispose();
+  }
 }
 
 enum _Kind {
@@ -1120,7 +1191,7 @@ class _SourceRow extends StatelessWidget {
       null => null,
     };
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.only(bottom: Gap.xxs),
       child: AnimatedContainer(
         duration: motionDuration(context, 200),
         curve: MotionCurves.fade,

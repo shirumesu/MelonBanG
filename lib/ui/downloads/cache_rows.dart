@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/notices.dart';
@@ -14,6 +15,30 @@ import 'download_task_widgets.dart';
 
 /// Where the rows of a show sit inside its panel.
 final BorderRadius _rowRadius = insetRadius(panelBorderRadius, Gap.sm);
+
+/// Opens the menu of [child], a row or card, from the keyboard too while the
+/// focus is in it: at its middle, as no pointer says where.
+class MenuKeys extends StatelessWidget {
+  const MenuKeys({super.key, required this.onMenu, required this.child});
+  final ValueChanged<Offset> onMenu;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    void open() {
+      final box = context.findRenderObject()! as RenderBox;
+      onMenu(box.localToGlobal(box.size.center(Offset.zero)));
+    }
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.contextMenu): open,
+        const SingleActivator(LogicalKeyboardKey.f10, shift: true): open,
+      },
+      child: child,
+    );
+  }
+}
 
 /// The ground of a cache row: tinted while picked, a click picks it and a
 /// secondary click opens its menu; without [onTap] it cannot be picked.
@@ -35,11 +60,14 @@ class _RowGround extends StatelessWidget {
         ? Theme.of(context).colorScheme.primary.withValues(alpha: .12)
         : Colors.transparent,
     borderRadius: _rowRadius,
-    child: InkWell(
-      borderRadius: _rowRadius,
-      onTap: onTap,
-      onSecondaryTapUp: (details) => onMenu(details.globalPosition),
-      child: child,
+    child: MenuKeys(
+      onMenu: onMenu,
+      child: InkWell(
+        borderRadius: _rowRadius,
+        onTap: onTap,
+        onSecondaryTapUp: (details) => onMenu(details.globalPosition),
+        child: child,
+      ),
     ),
   );
 }
@@ -106,10 +134,7 @@ class CacheTaskRow extends StatelessWidget {
     ].join('  ');
     return Row(
       children: [
-        SizedBox(
-          width: 64,
-          child: Text(label, style: const TextStyle(fontSize: FontSize.body)),
-        ),
+        SizedBox(width: 64, child: Text(label, style: TextRole.body)),
         Expanded(
           child: Tooltip(
             message: _fileName,
@@ -149,7 +174,7 @@ class CacheTaskRow extends StatelessWidget {
               IconButton(
                 tooltip: task.videos.length > 1 ? '删除整个合集' : '删除',
                 onPressed: onRemove,
-                icon: const Icon(Icons.delete_outline, size: 20),
+                icon: const Icon(Icons.delete_outline, size: IconSize.row),
               ),
             ],
           ),
@@ -279,7 +304,10 @@ class CacheVideoRow extends StatelessWidget {
                     onPressed: blocked != null
                         ? null
                         : () => onPlay(task.id, file.id),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                    icon: const Icon(
+                      Icons.play_arrow_rounded,
+                      size: IconSize.row,
+                    ),
                   ),
                   // Kept in place while hidden, so the play buttons line up.
                   Visibility.maintain(
@@ -287,7 +315,10 @@ class CacheVideoRow extends StatelessWidget {
                     child: IconButton(
                       tooltip: '删除这个视频',
                       onPressed: onRemove,
-                      icon: const Icon(Icons.delete_outline, size: 20),
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        size: IconSize.row,
+                      ),
                     ),
                   ),
                 ],

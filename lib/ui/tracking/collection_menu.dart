@@ -9,6 +9,7 @@ import '../core/collection_labels.dart';
 import '../core/context_menu.dart';
 import '../core/external_link.dart';
 import '../core/notice_cards.dart';
+import '../subscriptions/open_subscription.dart';
 import '../subscriptions/subscription_dialogs.dart';
 import 'collection_editor.dart';
 
@@ -35,7 +36,7 @@ class CollectionMenu {
   final bool Function(int id) played;
 
   /// Plays the episode the subject's own play button would.
-  final Future<void> Function(Subject) onWatch;
+  final ValueChanged<Subject> onWatch;
   final ValueChanged<Subject> onFindResources;
   final ValueChanged<Object> onError;
 
@@ -45,21 +46,20 @@ class CollectionMenu {
     final subscribed = subscriptions.subscriptions.containsKey(item.id);
     PopupMenuItem<Object> action(_Action value, String label) =>
         contextMenuItem(value, label, checked: false);
-    const divider = PopupMenuDivider(height: 9);
     final choice = await showContextMenu<Object>(
       context,
       position: position,
       items: [
         action(_Action.watch, started ? '继续观看' : '开始观看'),
-        divider,
+        contextMenuDivider,
         for (final MapEntry(key: value, value: label)
             in collectionLabels.entries)
           contextMenuItem(value, label, checked: value == status),
         action(_Action.edit, '编辑收藏…'),
-        divider,
+        contextMenuDivider,
         action(_Action.subscribe, subscribed ? '订阅设置' : '订阅'),
         action(_Action.resources, '查找资源'),
-        divider,
+        contextMenuDivider,
         action(_Action.bangumi, '在 Bangumi 打开'),
         action(_Action.copy, '复制标题'),
       ],
@@ -69,7 +69,7 @@ class CollectionMenu {
       case final CollectionStatus value:
         await _setStatus(context, item, value);
       case _Action.watch:
-        await onWatch(item);
+        onWatch(item);
       case _Action.edit:
         await _edit(context, item);
       case _Action.subscribe:
@@ -157,22 +157,13 @@ class CollectionMenu {
     }
   }
 
-  Future<void> _subscribe(BuildContext context, Subject item) async {
-    final Subject detail;
-    try {
-      detail = await subscriptions.detail(item.id);
-    } on Object catch (error) {
-      onError(error);
-      return;
-    }
-    if (!context.mounted) return;
-    await showSubscription(
-      context,
-      controller: subscriptions,
-      subject: detail,
-      preferredGroups: preferredGroups(),
-      onError: onError,
-      markWatching: markWatchingFor(personal),
-    );
-  }
+  Future<void> _subscribe(BuildContext context, Subject item) =>
+      openSubscription(
+        context,
+        controller: subscriptions,
+        id: item.id,
+        preferredGroups: preferredGroups(),
+        onError: onError,
+        markWatching: markWatchingFor(personal),
+      );
 }

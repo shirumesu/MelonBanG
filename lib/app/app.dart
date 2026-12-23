@@ -812,7 +812,10 @@ class _MelonAppState extends State<MelonApp>
 
   /// Plays [item] where its subject page's play button would: the episode
   /// to resume, else the next one not watched, once it has aired.
-  Future<void> watchNext(Subject item) async {
+  void watchNext(Subject item) =>
+      unawaited(coordinator.prepareNext(item, () => _nextToWatch(item)));
+
+  Future<(Subject, Episode)> _nextToWatch(Subject item) async {
     final detail = await service.tracking.subject(item.id, forPlayback: true);
     final left = await resume.resumeFor(item.id);
     final episode = nextEpisode(
@@ -829,11 +832,7 @@ class _MelonAppState extends State<MelonApp>
     if (!resumesAt(left, episode) && !episodeAired(episode, airings)) {
       throw StateError('${episode.label}还没有播出');
     }
-    await coordinator.prepare(
-      detail,
-      episode,
-      () => coordinator.selectEpisode(detail, episode),
-    );
+    return (detail, episode);
   }
 
   /// Opens the resources page for [subject], or one of its chapters, seeded
@@ -1517,14 +1516,18 @@ class _MelonAppState extends State<MelonApp>
 
   Widget _home() => CallbackShortcuts(
     bindings: {
-      const SingleActivator(LogicalKeyboardKey.keyF, meta: true): focusSearch,
-      const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-          focusSearch,
-      const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): goBack,
-      const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true): goBack,
-      if (Platform.isMacOS)
+      // A Mac's text fields move the caret with Control F and Option ←.
+      if (Platform.isMacOS) ...{
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): focusSearch,
+        const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true):
+            goBack,
         const SingleActivator(LogicalKeyboardKey.comma, meta: true): () =>
             navigate('settings'),
+      } else ...{
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            focusSearch,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): goBack,
+      },
     },
     // The mouse's back button goes back like the title-bar action.
     child: Listener(
@@ -1622,7 +1625,7 @@ class _MelonAppState extends State<MelonApp>
             : personal.sessionExpired
             ? '登录已过期'
             : personal.needsAuthorization
-            ? '钥匙串未授权，暂停同步'
+            ? '钥匙串未授权'
             : personal.credentialsUnsaved
             ? '登录没能保存到钥匙串'
             : null,
@@ -1761,7 +1764,7 @@ class _MelonAppState extends State<MelonApp>
         PaintingBinding.instance.imageCache.clear();
         PaintingBinding.instance.imageCache.clearLiveImages();
       },
-      onExit: quit,
+      onRelaunch: relaunch,
       storage: service.storage,
       folders: (data: service.dataDirectory!, media: service.bt.directory),
       readTasks: () => downloads.snapshot.value.tasks,
@@ -1937,7 +1940,7 @@ class _MelonAppState extends State<MelonApp>
         subscriptions: service.subscriptions,
         preferredGroups: () => playback.settings.preferredGroups,
         played: (id) => resume.played.containsKey(id),
-        onWatch: (item) => perform(() => watchNext(item)),
+        onWatch: watchNext,
         onFindResources: findResources,
         onError: showError,
       ),

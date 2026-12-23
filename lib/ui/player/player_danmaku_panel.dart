@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/cancellation.dart';
 import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../domain/danmaku.dart';
@@ -34,19 +35,18 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
 
   /// The source whose match is being changed.
   String? editing;
-  bool loading = false;
+
+  /// What the open matching waits for: a search, a group being opened or a
+  /// pick being loaded. The next one asked for replaces it.
+  RequestCancellation? _request;
   bool searching = false;
-  String? loadError;
   String? searchError;
 
   /// Search results, then each opened group, as (group title, rows).
   List<(String, List<DanmakuCandidate>)> levels = [];
   String? _sessionId;
-  int _searchRequest = 0;
-  int _loadRequest = 0;
   Playback get playback => widget.playback;
   DanmakuController get danmaku => playback.danmaku;
-  bool get busy => loading || searching;
 
   @override
   void initState() {
@@ -61,54 +61,55 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
       final sessionId = playback.session?.id;
       if (sessionId != _sessionId) {
         _sessionId = sessionId;
-        _searchRequest++;
-        _loadRequest++;
+        _stop();
         editing = null;
         levels = [];
-        loading = searching = false;
-        loadError = searchError = null;
       }
     });
   }
 
   @override
   void dispose() {
+    _request?.cancel();
     playback.removeListener(refresh);
     query.dispose();
     super.dispose();
   }
 
-  void edit(String source) {
-    setState(() {
-      editing = editing == source ? null : source;
-      _searchRequest++;
-      query.text = editing == null ? '' : widget.title ?? '';
-      levels = [];
-      searching = false;
-      searchError = null;
-    });
-    if (editing != null && danmaku.searchable(source)) {
-      unawaited(search(source));
-    }
+  /// Lets go of what the open matching waits for. A pick goes on loading,
+  /// and only no longer closes the matching.
+  void _stop() {
+    _request?.cancel();
+    searching = false;
+    searchError = null;
   }
 
-  Future<void> load(Future<void> Function() action) async {
-    if (busy) return;
-    final ticket = ++_loadRequest;
+  RequestCancellation _begin() {
+    setState(_stop);
+    return _request = RequestCancellation();
+  }
+
+  void edit(String source) {
+    final opening = editing != source;
     setState(() {
-      loading = true;
-      loadError = null;
+      _stop();
+      editing = opening ? source : null;
+      query.text = opening ? widget.title ?? '' : '';
+      levels = [];
     });
-    try {
-      await action();
-      if (mounted && ticket == _loadRequest) setState(() => editing = null);
-    } on Object catch (error) {
-      if (mounted && ticket == _loadRequest) {
-        setState(() => loadError = '弹幕加载失败：${errorMessage(error)}');
-      }
-    } finally {
-      if (mounted && ticket == _loadRequest) setState(() => loading = false);
-    }
+    if (opening && danmaku.searchable(source)) unawaited(search(source));
+  }
+
+  /// Loads [locator], which closes the matching once its comments are in;
+  /// it stays open to pick another when they cannot be loaded.
+  Future<void> pick(String provider, String locator) async {
+    final request = _begin();
+    await danmaku.load(provider, locator);
+    if (!mounted || request.isCancelled) return;
+    final loaded = danmaku.sources.any(
+      (source) => source.id == provider && source.status == DanmakuStatus.ready,
+    );
+    if (loaded) setState(() => editing = null);
   }
 
   Future<void> search(String provider) async {
@@ -125,42 +126,34 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     String? group,
     Future<List<DanmakuCandidate>> Function() fetch,
   ) async {
-    if (busy) return;
-    final ticket = ++_searchRequest;
-    final sessionId = playback.session?.id;
-    bool current() =>
-        mounted &&
-        ticket == _searchRequest &&
-        sessionId == playback.session?.id;
+    final request = _begin();
     var currentGroup = group;
     setState(() {
       searching = true;
-      searchError = null;
       if (currentGroup == null) levels = [];
     });
     List<DanmakuCandidate> rows;
     try {
-      rows = await fetch();
-      while (current() && rows.length == 1 && rows.single.open != null) {
+      rows = await request.race(fetch());
+      while (rows.length == 1 && rows.single.open != null) {
         currentGroup = rows.single.title;
-        rows = await rows.single.open!();
+        rows = await request.race(rows.single.open!());
       }
     } on Object catch (error) {
-      if (mounted && current()) {
-        setState(() {
-          searching = false;
-          searchError = '搜索失败：${errorMessage(error)}';
-        });
-      }
+      if (!mounted || request.isCancelled) return;
+      setState(() {
+        searching = false;
+        searchError = '搜索失败：${errorMessage(error)}';
+      });
       return;
     }
-    if (!mounted || !current()) return;
+    if (!mounted || request.isCancelled) return;
     setState(() {
       searching = false;
       levels = [...levels, (currentGroup ?? '', rows)];
     });
     if (currentGroup != null && rows.length == 1) {
-      await load(() => danmaku.load(provider, rows.single.locator!));
+      await pick(provider, rows.single.locator!);
     }
   }
 
@@ -170,56 +163,67 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     final sources = playback.session == null
         ? const <DanmakuSourceState>[]
         : danmaku.sources;
+    // The rows of sources stand further out for their highlight, their words
+    // level with the rest.
+    Widget inset(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+      child: child,
+    );
     return ListView(
-      padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.md, Gap.lg, Gap.xl),
+      padding: const EdgeInsets.fromLTRB(Gap.sm, Gap.md, Gap.sm, Gap.xl),
       children: [
-        Row(
-          children: [
-            Text('来源', style: Theme.of(context).textTheme.titleSmall),
-            const Spacer(),
-            TextButton(
-              onPressed: busy || sources.isEmpty
-                  ? null
-                  : () => load(
-                      () => danmaku.autoMatch(
-                        playback.player.state.duration.inMilliseconds / 1000,
+        Padding(
+          // The button's words end at the inset.
+          padding: const EdgeInsets.only(left: Gap.sm),
+          child: Row(
+            children: [
+              Text('来源', style: Theme.of(context).textTheme.titleSmall),
+              const Spacer(),
+              TextButton(
+                onPressed: sources.isEmpty
+                    ? null
+                    : () => unawaited(
+                        danmaku.autoMatch(
+                          playback.player.state.duration.inMilliseconds / 1000,
+                        ),
                       ),
-                    ),
-              child: const Text('重新匹配'),
-            ),
-          ],
+                child: const Text('重新匹配'),
+              ),
+            ],
+          ),
         ),
         // Its own line: with copies and the limit counted, it outgrows the
         // panel's width beside the title.
-        if (sources.isNotEmpty)
-          Text(
-            [
-              '共 ${danmaku.comments.length} 条',
-              if (danmaku.duplicates > 0) '已去重 ${danmaku.duplicates} 条',
-              if (danmaku.thinned > 0) '按上限少显示 ${danmaku.thinned} 条',
-            ].join('，'),
-            style: small,
-          )
-        else
-          const EmptyState.compact(text: '播放视频后在这里查看和更换弹幕来源', center: false),
+        inset(
+          sources.isEmpty
+              ? const EmptyState.compact(
+                  text: '播放视频后在这里查看和更换弹幕来源',
+                  center: false,
+                )
+              : Text(
+                  [
+                    '共 ${danmaku.comments.length} 条',
+                    if (danmaku.duplicates > 0) '已去重 ${danmaku.duplicates} 条',
+                    if (danmaku.thinned > 0) '按上限少显示 ${danmaku.thinned} 条',
+                  ].join('，'),
+                  style: small,
+                ),
+        ),
         if (sources.isNotEmpty && !danmaku.preferences.enabled)
           Padding(
-            padding: const EdgeInsets.only(top: Gap.xs),
+            padding: const EdgeInsets.fromLTRB(Gap.sm, Gap.xs, Gap.sm, 0),
             child: Text('弹幕已隐藏，按 D 键重新显示', style: small),
           ),
-        if (loading)
+        if (sources.any(
+          (source) => source.enabled && source.status == DanmakuStatus.loading,
+        ))
           const Padding(
-            padding: EdgeInsets.only(top: Gap.xs),
+            padding: EdgeInsets.fromLTRB(Gap.sm, Gap.xs, Gap.sm, 0),
             child: ProgressLine(height: 2),
-          ),
-        if (loadError != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-            child: InlineIssue(loadError!),
           ),
         for (final source in sources) sourceRow(source),
         const SizedBox(height: Gap.md),
-        DanmakuFilterEditor(preferences: danmaku.preferences),
+        inset(DanmakuFilterEditor(preferences: danmaku.preferences)),
       ],
     );
   }
@@ -229,46 +233,48 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     // A source matched by the playing chapters has nothing to choose.
     final searchable = danmaku.searchable(source.id);
     final open = editing == source.id && searchable;
-    return Container(
-      margin: const EdgeInsets.only(top: Gap.xs),
-      decoration: BoxDecoration(
-        color: open ? scheme.surfaceContainerLow : null,
+    return Padding(
+      // The lines above come and go; the field being typed in stays.
+      key: ValueKey(source.id),
+      padding: const EdgeInsets.only(top: Gap.xs),
+      // The rows of matches draw their ink on it.
+      child: Material(
+        color: open ? scheme.surfaceContainerLow : Colors.transparent,
         borderRadius: controlBorderRadius,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.sm, Gap.xs, 0, Gap.xs),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _SourceLabel(source: source, searchable: searchable),
-                ),
-                if (searchable)
-                  TextButton(
-                    onPressed: busy ? null : () => edit(source.id),
-                    child: Text(
-                      open
-                          ? '收起'
-                          : source.status == DanmakuStatus.ready
-                          ? '更换'
-                          : '匹配',
-                    ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Gap.sm,
+                vertical: Gap.xs,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _SourceLabel(source: source, searchable: searchable),
                   ),
-                MelonSwitch(
-                  value: source.enabled,
-                  onChanged: busy
-                      ? null
-                      : (value) => load(
-                          () async => danmaku.setDefault(source.id, value),
-                        ),
-                ),
-              ],
+                  if (searchable)
+                    TextButton(
+                      onPressed: () => edit(source.id),
+                      child: Text(
+                        open
+                            ? '收起'
+                            : source.status == DanmakuStatus.ready
+                            ? '更换'
+                            : '匹配',
+                      ),
+                    ),
+                  MelonSwitch(
+                    value: source.enabled,
+                    onChanged: (value) => danmaku.setDefault(source.id, value),
+                  ),
+                ],
+              ),
             ),
-          ),
-          if (open) matching(source),
-        ],
+            if (open) matching(source),
+          ],
+        ),
       ),
     );
   }
@@ -282,8 +288,11 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
           IconButton(
             tooltip: '返回',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.arrow_back, size: 18),
-            onPressed: busy ? null : () => setState(() => levels.removeLast()),
+            icon: const Icon(Icons.arrow_back, size: IconSize.control),
+            onPressed: () => setState(() {
+              _stop();
+              levels.removeLast();
+            }),
           ),
         Expanded(
           child: Text(
@@ -301,6 +310,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
   Widget matching(DanmakuSourceState source) {
     Widget choice(DanmakuCandidate match) => ListTile(
       dense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: Gap.sm),
       shape: const RoundedRectangleBorder(borderRadius: badgeBorderRadius),
       title: Text(match.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: match.subtitle == null || match.subtitle!.isEmpty
@@ -308,11 +318,9 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
           : Text(match.subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: match.open == null
           ? null
-          : const Icon(Icons.chevron_right, size: 18),
-      onTap: busy
-          ? null
-          : match.open == null
-          ? () => load(() => danmaku.load(source.id, match.locator!))
+          : const Icon(Icons.chevron_right, size: IconSize.control),
+      onTap: match.open == null
+          ? () => pick(source.id, match.locator!)
           : () => reveal(source.id, match.title, match.open!),
     );
     final level = levels.lastOrNull;
@@ -323,11 +331,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
         children: [
           for (final match in source.candidates) choice(match),
           const SizedBox(height: Gap.xs),
-          _SearchBar(
-            query: query,
-            onSubmitted: () => search(source.id),
-            onSearch: busy ? null : () => search(source.id),
-          ),
+          _SearchBar(query: query, onSearch: () => search(source.id)),
           if (searching)
             const Padding(
               padding: EdgeInsets.only(top: Gap.sm),
@@ -347,6 +351,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
                   : '这里没有可加载的弹幕',
               center: false,
             ),
+          if (level != null) const SizedBox(height: Gap.xs),
           for (final match in level?.$2 ?? const <DanmakuCandidate>[])
             choice(match),
         ],
@@ -405,7 +410,7 @@ class _SourceLabel extends StatelessWidget {
           ),
         ),
         if (status.isNotEmpty) ...[
-          const SizedBox(height: 2),
+          const SizedBox(height: Gap.xxs),
           if (searchable)
             statusText
           else
@@ -417,35 +422,30 @@ class _SourceLabel extends StatelessWidget {
 }
 
 class _SearchBar extends StatelessWidget {
-  const _SearchBar({
-    required this.query,
-    required this.onSubmitted,
-    required this.onSearch,
-  });
+  const _SearchBar({required this.query, required this.onSearch});
   final TextEditingController query;
-  final VoidCallback onSubmitted;
-  final VoidCallback? onSearch;
+  final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
         child: SizedBox(
-          height: 36,
+          height: ControlHeight.regular,
           child: TextField(
             controller: query,
-            style: const TextStyle(fontSize: FontSize.body),
+            style: TextRole.body,
             decoration: const InputDecoration(
               isDense: true,
               hintText: '搜索番剧名称或粘贴链接',
             ),
-            onSubmitted: (_) => onSubmitted(),
+            onSubmitted: (_) => onSearch(),
           ),
         ),
       ),
       const SizedBox(width: Gap.sm),
       SizedBox(
-        height: 36,
+        height: ControlHeight.regular,
         child: FilledButton.tonal(onPressed: onSearch, child: const Text('搜索')),
       ),
     ],

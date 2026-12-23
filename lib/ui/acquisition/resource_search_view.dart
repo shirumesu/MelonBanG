@@ -14,6 +14,7 @@ import '../../domain/transfer.dart';
 import '../../features/acquisition/online_candidates.dart';
 import '../../features/acquisition/resource_metadata.dart';
 import '../../features/acquisition/resource_results.dart';
+import '../../features/acquisition/saved_results.dart';
 import '../../features/acquisition/title_matching.dart';
 import '../../features/playback/play_ranking.dart';
 import '../../features/playback/resource_search.dart';
@@ -24,6 +25,7 @@ import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
 import '../core/progress_line.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
@@ -66,7 +68,7 @@ class ResourceSearchView extends StatefulWidget {
   /// Trailing actions of the heading row, such as open-in-page and close.
   final List<Widget> actions;
 
-  /// Opens the cache page; given, a download added here offers it.
+  /// Opens the cache page; given, what became of a download offers it.
   final VoidCallback? onOpenDownloads;
   @override
   State<ResourceSearchView> createState() => _ResourceSearchViewState();
@@ -88,8 +90,13 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   /// Downloads started here, by candidate id.
   final adding = <String>{};
   final downloadErrors = <String, String>{};
-  final downloadTasks = <String, String>{};
-  final _taskSignatures = <String, (DownloadStatus, double, String?)>{};
+
+  /// The download list by what its tasks save, and what each result looked
+  /// up in it would save, by candidate id.
+  late Map<SavedContent, DownloadTask> saved = tasksByContent(
+    controller.downloads.snapshot(),
+  );
+  final contents = <String, SavedContent?>{};
   late final StreamSubscription<TransferSnapshot> downloadChanges;
   final annotations = <String, ResourceTitleInfo>{};
   late Listenable _changes = _mergeChanges();
@@ -111,8 +118,14 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
 
   /// Whether results not stating a selected filter show, after the rest.
   bool showUnstated = false;
+
+  /// The result last played, while it opens.
   String? opening;
+  int _plays = 0;
   PageStorageBucket? storage;
+
+  /// Kept for a batch still being added once the page is left.
+  late final Notices notices;
   bool formRestored = false;
   bool restoringForm = false;
   late final String storageId;
@@ -132,6 +145,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   @override
   void initState() {
     super.initState();
+    notices = NoticesScope.of(context);
     storageId = ResourceSearchView.formStorageId(subject?.id, episode?.id);
     keyword.addListener(saveForm);
     episodeQuery.addListener(saveForm);
@@ -140,28 +154,19 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
+  /// Tasks change every second while one runs, so only a change to one of
+  /// the results looked up rebuilds them.
   void _onDownloadSnapshot(TransferSnapshot snapshot) {
-    if (downloadTasks.isEmpty || !mounted) return;
-    var changed = false;
-    for (final taskId in downloadTasks.values) {
-      final task = snapshot.task(taskId);
-      final next = task == null
-          ? null
-          : (task.status, task.progress, task.errorMessage);
-      if (_taskSignatures[taskId] != next) {
-        if (next == null) {
-          _taskSignatures.remove(taskId);
-        } else {
-          _taskSignatures[taskId] = next;
-        }
-        changed = true;
-      }
-    }
-    if (changed) {
-      setState(() {
-        // Rebuild to reflect updated download task snapshots.
-        return;
-      });
+    (DownloadStatus, double, String?)? shown(DownloadTask? task) =>
+        task == null ? null : (task.status, task.progress, task.errorMessage);
+    final before = saved;
+    final now = tasksByContent(snapshot);
+    if (contents.values.any(
+      (content) => shown(before[content]) != shown(now[content]),
+    )) {
+      setState(() => saved = now);
+    } else {
+      saved = now;
     }
   }
 
@@ -271,6 +276,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     setState(() {
       parts.clear();
       annotations.clear();
+      contents.clear();
       _resultsCache = null;
     });
     try {
@@ -290,7 +296,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     } on Object catch (error) {
       if (mounted) {
         showMessage(
-          NoticesScope.of(context),
+          notices,
           '搜索失败：${errorMessage(error)}',
           tone: NoticeTone.failed,
         );
@@ -322,82 +328,82 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         : '${selected.length} 项';
   }
 
-  /// The task a download from this view created, while it exists.
+  /// The task saving [candidate], whichever page or run added it.
   DownloadTask? taskOf(PlayCandidate candidate) =>
-      switch (downloadTasks[candidate.id]) {
-        final id? => controller.downloads.snapshot().task(id),
-        null => null,
-      };
+      saved[contents[candidate.id] ??= savedContent(candidate)];
 
-  /// Downloads [candidate] as [episode], by default the searched one;
-  /// whether a task was added.
-  Future<bool> download(PlayCandidate candidate, {Episode? episode}) async {
+  /// Downloads [candidate] as [episode] of [subject], by default the searched
+  /// one; why it could not be added, or null once it is in the download list.
+  Future<String?> download(
+    PlayCandidate candidate,
+    Subject subject, {
+    Episode? episode,
+  }) async {
+    if (taskOf(candidate) != null) return null;
     final id = candidate.id;
-    if (adding.contains(id) || taskOf(candidate) != null) return false;
-    final method = candidate.kind == PlayKind.pikpak
-        ? CacheMethod.pikpak
-        : CacheMethod.bt;
-    setState(() {
-      adding.add(id);
-      downloadErrors.remove(id);
-    });
+    if (mounted) {
+      setState(() {
+        adding.add(id);
+        downloadErrors.remove(id);
+      });
+    }
     try {
       final task = await switch (candidate.target) {
         ReleaseTarget(candidate: final release) => controller.enqueue(
           release,
-          method: method,
+          method: releaseMethod(candidate),
           episode: episode,
         ),
-        OnlineTarget() ||
-        DownloadTarget() => controller.saveOnline(candidate, episode: episode),
+        OnlineTarget() || DownloadTarget() => controller.saveOnline(
+          candidate,
+          subject,
+          episode: episode,
+        ),
       };
-      if (mounted) {
-        setState(() {
-          downloadTasks[id] = task.id;
-          _taskSignatures[task.id] = (
-            task.status,
-            task.progress,
-            task.errorMessage,
-          );
-        });
-      }
-      return true;
+      if (mounted) setState(() => saved[savedContent(candidate)!] = task);
+      return null;
     } on Object catch (error) {
-      if (mounted) {
-        setState(() => downloadErrors[id] = '添加失败：${errorMessage(error)}');
-      }
-      return false;
+      final reason = errorMessage(error);
+      if (mounted) setState(() => downloadErrors[id] = '添加失败：$reason');
+      return reason;
     } finally {
       if (mounted) setState(() => adding.remove(id));
     }
   }
 
+  /// A single download failing says so on its own row.
   Future<void> downloadOne(PlayCandidate candidate, {Episode? episode}) async {
-    if (await download(candidate, episode: episode)) {
-      offerDownloads(1, episode: episode ?? searched);
+    final subject = this.subject!;
+    final label = (episode ?? searched)?.label ?? '';
+    if (await download(candidate, subject, episode: episode) == null) {
+      tellDownloads('${subject.title} $label已加入缓存');
     }
   }
 
-  /// Confirms [count] added downloads by the show and, for one, its
-  /// [episode], so the message says what went to the cache page, with the
-  /// way there.
-  void offerDownloads(int count, {Episode? episode}) {
-    final open = widget.onOpenDownloads;
-    if (open == null || count == 0 || !mounted) return;
-    final title = subject?.title;
-    showMessage(
-      NoticesScope.of(context),
-      tone: NoticeTone.done,
-      switch ((title, count)) {
-        (null, 1) => '已加入缓存',
-        (null, _) => '已将 $count 话加入缓存',
-        (final title?, 1) => '$title ${episode?.label ?? ''}已加入缓存',
-        (final title?, _) => '已将$title $count 话加入缓存',
-      },
-      actionLabel: '查看缓存',
-      onAction: open,
-    );
-  }
+  /// Says what became of a download, with the way to the cache page where
+  /// the host has one.
+  void tellDownloads(
+    String text, {
+    NoticeTone tone = NoticeTone.done,
+    String? detail,
+  }) => notices.show(
+    Notice(
+      text,
+      detail: detail,
+      tone: tone,
+      actions: [
+        if (widget.onOpenDownloads case final open?) NoticeAction('查看缓存', open),
+      ],
+    ),
+  );
+
+  /// How many of [candidates] could not be added, for the row of their
+  /// series: their own rows, which say why, may be folded away.
+  List<String> failedNote(Iterable<PlayCandidate> candidates) => [
+    if (candidates.where((e) => downloadErrors.containsKey(e.id)).length
+        case final count when count > 0)
+      '$count 话添加失败',
+  ];
 
   bool playable(PlayCandidate candidate, Episode? target) =>
       target != null &&
@@ -409,21 +415,18 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
 
   Future<void> play(PlayCandidate candidate, Episode target) async {
     // A possible match plays without asking: its row is marked, and a
-    // wrong episode is one step back.
-    if (opening != null) return;
+    // wrong episode is one step back. One picked while another opens
+    // replaces it, so what becomes of the other no longer shows.
+    final play = ++_plays;
     setState(() => opening = candidate.id);
     try {
       await widget.onPlay(candidate, target);
     } on Object catch (error) {
-      if (mounted) {
-        showMessage(
-          NoticesScope.of(context),
-          errorMessage(error),
-          tone: NoticeTone.failed,
-        );
+      if (mounted && play == _plays) {
+        showMessage(notices, errorMessage(error), tone: NoticeTone.failed);
       }
     } finally {
-      if (mounted) setState(() => opening = null);
+      if (mounted && play == _plays) setState(() => opening = null);
     }
   }
 
@@ -468,18 +471,45 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       ),
     );
     if (chosen == null || !mounted) return;
-    final (name, episodes) = chosen;
-    onVersion?.call(name);
-    final options = versions[name]!;
-    var added = 0;
+    final (picked, episodes) = chosen;
+    onVersion?.call(picked);
+    final options = versions[picked]!;
+    // A batch holding several of the episodes is added once, as a whole.
+    final releases = <PlayCandidate, List<Episode>>{};
     for (final episode in episodes) {
-      // A batch holding several of them is added once, as a whole.
-      final candidate = options[episode.id]!;
-      final batch = annotate(candidate).batch;
-      if (await download(candidate, episode: batch ? null : episode)) added++;
-      if (!mounted) return;
+      (releases[options[episode.id]!] ??= []).add(episode);
     }
-    offerDownloads(added);
+    var added = 0;
+    var failed = 0;
+    String? reason;
+    // Goes on once the page is left, as to watch the downloads.
+    for (final MapEntry(key: candidate, value: held) in releases.entries) {
+      final failure = await download(
+        candidate,
+        subject,
+        episode: annotate(candidate).batch ? null : held.single,
+      );
+      if (failure == null) {
+        added += held.length;
+      } else {
+        failed += held.length;
+        reason ??= failure;
+      }
+    }
+    final name = subject.title;
+    tellDownloads(
+      switch ((added, failed)) {
+        (_, 0) => '已将$name $added 话加入缓存',
+        (0, _) => '$name $failed 话加入缓存失败',
+        _ => '$name 已加入 $added 话，$failed 话失败',
+      },
+      tone: failed == 0
+          ? NoticeTone.done
+          : added == 0
+          ? NoticeTone.failed
+          : NoticeTone.warning,
+      detail: reason,
+    );
   }
 
   /// Cached annotations, renewed when site metadata adds release groups.
@@ -616,7 +646,12 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           ),
         ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(pageGutter, 0, pageGutter, 40),
+          padding: const EdgeInsets.fromLTRB(
+            pageGutter,
+            0,
+            pageGutter,
+            pageFoot,
+          ),
           sliver: SliverList.builder(
             itemCount: entries.length + 2,
             // Rows keep their state when new results reorder the list.
@@ -685,7 +720,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+              if (i > 0) const InsetDivider(),
               _entryRow(results, entry),
             ],
           ),
@@ -808,7 +843,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
               context,
               rule.website ?? sourceRegistry.currentDomain(rule.id),
             ),
-            icon: const Icon(Icons.open_in_new, size: 15),
+            icon: const Icon(Icons.open_in_new, size: IconSize.small),
             label: const Text('打开站点'),
           ),
           // Left out of searches until retried, so it stays failed.
@@ -900,7 +935,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     onSubmitted: (_) => search(),
     decoration: InputDecoration(
       hintText: '资源关键词',
-      prefixIcon: const Icon(Icons.search, size: 19),
+      prefixIcon: const Icon(Icons.search, size: IconSize.control),
       suffixIcon: Padding(
         padding: const EdgeInsets.only(right: Gap.xs),
         child: aliasMenu,
@@ -957,19 +992,30 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           children: [
             _filterHeading(context, results),
             const SizedBox(height: Gap.sm),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final menu in <Widget>[
-                    _providerMenu(context),
-                    _qualityMenu(results),
-                    _groupMenu(results),
-                    _subtitleMenu(results),
-                  ]) ...[menu, const SizedBox(width: Gap.sm)],
-                  if (filtered) ..._filterResets(results),
-                ],
-              ),
+            // What undoes the filters stays in reach when the menus are too
+            // wide to show at once.
+            Row(
+              children: [
+                Flexible(
+                  child: ScrollEdgeFade(
+                    axis: Axis.horizontal,
+                    color: background,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        spacing: Gap.sm,
+                        children: [
+                          _providerMenu(context),
+                          _qualityMenu(results),
+                          _groupMenu(results),
+                          _subtitleMenu(results),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (filtered) ..._filterResets(results),
+              ],
             ),
           ],
         ),
@@ -999,9 +1045,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         if (filtered)
           Text(
             '筛选后 ${results.visible.length} 条',
-            style: small?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+            style: small?.copyWith(fontFeatures: tabularFigures),
           ),
         if (state.terms != null && !results.grouping) ...[
           const SizedBox(width: Gap.sm),
@@ -1012,7 +1056,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                 episodeQuery.clear();
                 unawaited(search());
               },
-              icon: const Icon(Icons.download_rounded, size: 17),
+              icon: const Icon(Icons.download_rounded, size: IconSize.control),
               label: const Text('批量下载'),
             ),
           ),
@@ -1148,7 +1192,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   );
 
   List<Widget> _filterResets(ResourceResults results) => [
-    const SizedBox(width: Gap.xs),
+    const SizedBox(width: Gap.md),
     TextButton(onPressed: clearFilters, child: const Text('清除筛选')),
     if (results.unstatedCount > 0)
       Tooltip(
@@ -1330,7 +1374,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       ],
       recommended: candidate.id == results.recommendedId,
       playing: opening == candidate.id,
-      onPlay: playable(candidate, chapter) && opening == null
+      onPlay: playable(candidate, chapter) && opening != candidate.id
           ? () => play(candidate, chapter!)
           : null,
       error: downloadErrors[candidate.id],
@@ -1383,9 +1427,9 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       ),
       play: playable(candidate, target)
           ? ResourcePlayButton(
-              onPressed: opening == null
-                  ? () => play(candidate, target!)
-                  : null,
+              onPressed: opening == candidate.id
+                  ? null
+                  : () => play(candidate, target!),
               instant: candidate.instant,
               playing: opening == candidate.id,
               showLabel: wide,
@@ -1432,7 +1476,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             if (several) '${versions.length} 个版本',
             ...results.unstated(best),
           ],
-          warnings: [if (options.isEmpty) '未对应本作剧集'],
+          warnings: [
+            if (options.isEmpty) '未对应本作剧集',
+            ...failedNote(options.values),
+          ],
           action: (wide) => ResourceBatchButton(
             showLabel: wide,
             added:
@@ -1557,7 +1604,13 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
               ? '第 ${episodeSpans(matched)} 话'
               : '${rows.length} 个条目',
           notes: [...notesOf(candidate), ...results.unstated(candidate)],
-          warnings: warningsOf(candidate),
+          warnings: [
+            ...warningsOf(candidate),
+            ...failedNote([
+              for (final items in lines?.values ?? const <List<OnlinePart>>[])
+                for (final (entry, _, _) in items) entry,
+            ]),
+          ],
           recommended: id == results.recommendedId,
           expanded: expanded,
           onExpand: () => toggleExpanded(id),
@@ -1617,7 +1670,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     if (rows.isEmpty) {
       return const [
         Padding(
-          padding: EdgeInsets.fromLTRB(26, 0, Gap.sm, 0),
+          padding: EdgeInsets.fromLTRB(resourceDetailInset, 0, Gap.sm, 0),
           child: EmptyState.compact(text: '没有可播放的条目', center: false),
         ),
       ];
@@ -1631,7 +1684,12 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   }
 
   Widget _onlineNotice(Widget child) => Padding(
-    padding: const EdgeInsets.fromLTRB(26, Gap.sm, Gap.sm, Gap.sm),
+    padding: const EdgeInsets.fromLTRB(
+      resourceDetailInset,
+      Gap.sm,
+      Gap.sm,
+      Gap.sm,
+    ),
     child: child,
   );
 
@@ -1643,7 +1701,12 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     final theme = Theme.of(context);
     final options = onlineLineOptions(items);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(26, Gap.xs, Gap.sm, 0),
+      padding: const EdgeInsets.fromLTRB(
+        resourceDetailInset,
+        Gap.xs,
+        Gap.sm,
+        0,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -1664,7 +1727,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                 title: candidate.title,
                 source: [candidate.sourceLabel, name].join('  '),
               ),
-              icon: const Icon(Icons.download_rounded, size: 16),
+              icon: const Icon(Icons.download_rounded, size: IconSize.small),
               label: const Text('批量下载'),
             ),
         ],
@@ -1692,7 +1755,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       play: target == null
           ? null
           : ResourcePlayButton(
-              onPressed: opening == null ? () => play(entry, target) : null,
+              onPressed: opening == entry.id ? null : () => play(entry, target),
               instant: true,
               playing: opening == entry.id,
               showLabel: wide,
@@ -1731,9 +1794,8 @@ class _SubjectHeading extends StatelessWidget {
       children: [
         CoverFrame(
           radius: badgeBorderRadius,
-          child: SizedBox(
-            width: 34,
-            height: 46,
+          child: SizedBox.fromSize(
+            size: CoverSize.compact,
             child: SubjectCover(
               url: subject?.coverUrl,
               title: subject?.title ?? '未命名',
@@ -1753,7 +1815,7 @@ class _SubjectHeading extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               if (episode != null) ...[
-                const SizedBox(height: 2),
+                const SizedBox(height: Gap.xxs),
                 Text(
                   episode.label,
                   style: Theme.of(context).textTheme.bodySmall,
@@ -1781,7 +1843,12 @@ class _VersionPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(26, Gap.sm, Gap.sm, Gap.xs),
+    padding: const EdgeInsets.fromLTRB(
+      resourceDetailInset,
+      Gap.sm,
+      Gap.sm,
+      Gap.xs,
+    ),
     child: Row(
       children: [
         Text('版本', style: Theme.of(context).textTheme.bodySmall),
@@ -1868,7 +1935,7 @@ class _ResultsSkeleton extends StatelessWidget {
         child: Column(
           children: [
             for (final (i, share) in const [1.0, .8, .9, .65, .75].indexed) ...[
-              if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+              if (i > 0) const InsetDivider(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   Gap.lg,

@@ -519,7 +519,7 @@ class SubscriptionController extends ChangeNotifier {
     final subject = _details[subscription.subjectId];
     // A failed cache still holds its episode, so no other release is chosen
     // for it: another would mostly fail alike (PikPak signed out, a full
-    // disk), and the downloads page retries this one.
+    // disk), and [retry] goes on with this one.
     final tasks = _snapshot();
     for (final MapEntry(key: id, value: entry) in subscription.ledger.entries) {
       if (entry.taskId case final taskId?) {
@@ -528,8 +528,7 @@ class SubscriptionController extends ChangeNotifier {
           final label = subject?.episode(id)?.label ?? '一集';
           return SubscriptionIssue(
             '$label缓存失败'
-            '${task.errorMessage == null ? '' : '：${task.errorMessage}'}'
-            '，可在下载页重试',
+            '${task.errorMessage == null ? '' : '：${task.errorMessage}'}',
           );
         }
       }
@@ -1117,16 +1116,26 @@ class SubscriptionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears a failure the user has seen; the next check tries again.
+  /// Clears a failure the user has seen and tries again: caches that failed
+  /// go on, and a check looks for the rest, noting what it found.
   Future<void> retry(int id) async {
     final subscription = subscriptions[id];
     if (subscription == null) return;
+    final tasks = _snapshot();
+    for (final entry in subscription.ledger.values) {
+      if (entry.taskId case final taskId?
+          when tasks.task(taskId)?.status == DownloadStatus.failed) {
+        await downloads.resume(taskId);
+      }
+    }
     subscription
       ..issue = null
       ..failures = 0;
     await _save(subscription);
     notifyListeners();
-    _soon.add(id);
+    _asked.add(id);
+    // One already running, as after a filter just changed, answers this too.
+    if (!_checking.contains(id)) _soon.add(id);
     unawaited(_pump());
   }
 

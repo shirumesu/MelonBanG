@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/cancellation.dart';
 import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../domain/sources.dart';
@@ -113,7 +114,10 @@ class _BangumiRow extends StatelessWidget {
   Widget build(BuildContext context) => watch(
     controls.personal,
     (context) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: Gap.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: panelInset,
+        vertical: Gap.md,
+      ),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -215,7 +219,7 @@ class _BangumiActions extends StatelessWidget {
                         '已缓存的番剧、订阅和本机的设置不受影响。',
                     onSignOut: controls.onAccountAction,
                   ),
-            icon: const Icon(Icons.logout, size: 18),
+            icon: const Icon(Icons.logout, size: IconSize.control),
             label: Text(
               !personal.accountBusy
                   ? '退出登录'
@@ -231,7 +235,10 @@ class _BangumiActions extends StatelessWidget {
                 : personal.needsAuthorization && !personal.sessionExpired
                 ? controls.onUnlock
                 : controls.onAccountAction,
-            icon: const Icon(Icons.account_circle_outlined, size: 18),
+            icon: const Icon(
+              Icons.account_circle_outlined,
+              size: IconSize.control,
+            ),
             label: Text(
               personal.accountBusy
                   ? '等待浏览器授权…'
@@ -308,9 +315,12 @@ class _SyncRow extends StatelessWidget {
               IconButton(
                 tooltip: '立即同步',
                 onPressed: busy ? null : () => unawaited(sync.syncNow()),
-                icon: busy
-                    ? const BusyIndicator()
-                    : const Icon(Icons.sync_rounded, size: 20),
+                icon: DelayedBusy(
+                  busy: busy,
+                  builder: (context, shown) => shown
+                      ? const BusyIndicator()
+                      : const Icon(Icons.sync_rounded, size: IconSize.row),
+                ),
               ),
             MelonSwitch(
               value: sync.enabled,
@@ -388,7 +398,13 @@ class _ServiceRow extends StatelessWidget {
           ),
           if (expanded case final child?)
             Padding(
-              padding: const EdgeInsets.fromLTRB(72, 0, 20, 20),
+              padding: const EdgeInsets.fromLTRB(
+                // Under the row's words, past its icon.
+                panelInset + 36 + Gap.lg,
+                0,
+                panelInset,
+                Gap.md,
+              ),
               child: child,
             ),
         ],
@@ -413,6 +429,7 @@ class _PikPakRowState extends State<_PikPakRow> {
   bool busy = false;
   String? error;
   String? captcha;
+  RequestCancellation? _login;
 
   PikPakTransfer get pikpak => widget.pikpak;
 
@@ -432,6 +449,8 @@ class _PikPakRowState extends State<_PikPakRow> {
     });
     try {
       await action();
+    } on RequestCancelled {
+      // As the user asked.
     } on Object catch (failure) {
       if (mounted) {
         setState(() {
@@ -452,10 +471,30 @@ class _PikPakRowState extends State<_PikPakRow> {
     if (username.text.trim().isEmpty || password.text.isEmpty) {
       throw StateError('请输入 PikPak 账号和密码');
     }
-    await pikpak.signIn(username.text.trim(), password.text);
+    final cancel = _login = RequestCancellation();
+    try {
+      await cancel.race(pikpak.signIn(username.text.trim(), password.text));
+    } on RequestCancelled {
+      // PikPak may still answer, which must not sign in any more.
+      await pikpak.signOut();
+      rethrow;
+    }
     password.clear();
     if (mounted) setState(() => open = false);
   });
+
+  /// Closes the form with what the last try left, dropping one under way.
+  void cancelLogin() {
+    setState(() {
+      open = false;
+      error = captcha = null;
+    });
+    if (busy) {
+      _login?.cancel();
+    } else if (pikpak.verificationUrl != null) {
+      unawaited(run(pikpak.signOut));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -506,10 +545,7 @@ class _PikPakRowState extends State<_PikPakRow> {
       );
     }
     if (open) {
-      return TextButton(
-        onPressed: busy ? null : () => setState(() => open = false),
-        child: const Text('取消'),
-      );
+      return TextButton(onPressed: cancelLogin, child: const Text('取消'));
     }
     return OutlinedButton(
       onPressed: () => setState(() => open = true),
@@ -569,7 +605,7 @@ class _PikPakRowState extends State<_PikPakRow> {
     ),
     TextButton.icon(
       onPressed: busy ? null : () => openExternal(context, url),
-      icon: const Icon(Icons.open_in_new, size: 16),
+      icon: const Icon(Icons.open_in_new, size: IconSize.small),
       label: const Text('打开 PikPak 验证'),
     ),
   ];
@@ -588,7 +624,9 @@ class _BilibiliRowState extends State<_BilibiliRow> {
   BilibiliQrState state = BilibiliQrState.waiting;
   Timer? timer;
   bool busy = false;
-  bool polling = false;
+
+  /// The code the running request asks about.
+  BilibiliQr? asked;
   String? error;
 
   BilibiliAccount get account => widget.account;
@@ -643,8 +681,8 @@ class _BilibiliRowState extends State<_BilibiliRow> {
 
   Future<void> poll() async {
     final code = qr;
-    if (code == null || polling) return;
-    polling = true;
+    if (code == null || identical(asked, code)) return;
+    asked = code;
     try {
       final next = await account.poll(code);
       // Signed in even if the code was cancelled meanwhile; the name and
@@ -653,16 +691,19 @@ class _BilibiliRowState extends State<_BilibiliRow> {
       if (!mounted || !identical(qr, code)) return;
       setState(() {
         state = next;
+        error = null;
         if (next == BilibiliQrState.signedIn) qr = null;
       });
       if (next == BilibiliQrState.signedIn || next == BilibiliQrState.expired) {
         timer?.cancel();
       }
     } on Object catch (failure) {
-      // Shown under the code while the timer keeps asking.
-      if (mounted) setState(() => error = errorMessage(failure));
+      // Shown under the code until the timer asks again with success.
+      if (mounted && identical(qr, code)) {
+        setState(() => error = errorMessage(failure));
+      }
     } finally {
-      polling = false;
+      if (identical(asked, code)) asked = null;
     }
   }
 
@@ -759,7 +800,10 @@ class _BilibiliRowState extends State<_BilibiliRow> {
                 const SizedBox(height: Gap.md),
                 FilledButton.icon(
                   onPressed: busy ? null : () => unawaited(start()),
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    size: IconSize.control,
+                  ),
                   label: const Text('刷新二维码'),
                 ),
               ],

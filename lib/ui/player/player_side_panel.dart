@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,8 @@ import '../../domain/playback_session.dart';
 import '../../domain/transfer.dart';
 import '../../features/playback/play_ranking.dart';
 import '../../features/playback/playback.dart';
+import '../core/cut_text.dart';
+import '../core/episode_undo.dart';
 import '../core/motion.dart';
 import '../core/selection_controls.dart';
 import '../core/skin.dart';
@@ -64,7 +67,8 @@ class PlayerSidePanel extends StatefulWidget {
   final ValueChanged<Episode?> onFindResources;
   final void Function(String id, String? fileId) onPlayFile;
   final Future<void> Function(DownloadTask) onToggleTask;
-  final Future<void> Function(Episode episode, bool watched) onMarkEpisode;
+  final Future<void> Function(Episode episode, EpisodeStatus status)
+  onMarkEpisode;
   final ValueChanged<Subject> onOpenSubject;
   final ValueChanged<Object> onError;
 
@@ -74,6 +78,7 @@ class PlayerSidePanel extends StatefulWidget {
 
 class _PlayerSidePanelState extends State<PlayerSidePanel> {
   int _tabDirection = 1;
+  final _undo = EpisodeUndo();
 
   @override
   void didUpdateWidget(PlayerSidePanel oldWidget) {
@@ -81,6 +86,13 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
     if (widget.tab != oldWidget.tab) {
       _tabDirection = widget.tab.index > oldWidget.tab.index ? 1 : -1;
     }
+    if (widget.subject?.id != oldWidget.subject?.id) _undo.withdraw();
+  }
+
+  @override
+  void dispose() {
+    _undo.dispose();
+    super.dispose();
   }
 
   Episode? get current => switch ((widget.subject, widget.session)) {
@@ -90,11 +102,25 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
     _ => null,
   };
 
-  Future<void> mark(Episode episode, bool watched) async {
+  /// Marks [episode] and offers to take the mark back for a few seconds.
+  Future<void> mark(Episode episode, EpisodeStatus status) async {
+    if (!await _save(episode, status)) return;
+    if (!mounted || widget.subject?.id != episode.subjectId) return;
+    _undo.offer(
+      [episode],
+      status,
+      undo: () => unawaited(_save(episode, episode.status)),
+    );
+  }
+
+  /// False when it was not saved, which is reported.
+  Future<bool> _save(Episode episode, EpisodeStatus status) async {
     try {
-      await widget.onMarkEpisode(episode, watched);
+      await widget.onMarkEpisode(episode, status);
+      return true;
     } on Object catch (e) {
       widget.onError(e);
+      return false;
     }
   }
 
@@ -139,6 +165,17 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
                 child: SizedBox.expand(child: _pane(tab, episode)),
               ),
             ),
+            // Below the list, which can be longer than the panel.
+            if (tab == PlayerPanelTab.episodes)
+              EpisodeUndoLine(
+                _undo,
+                padding: const EdgeInsets.fromLTRB(
+                  Gap.lg,
+                  Gap.xs,
+                  Gap.lg,
+                  Gap.sm,
+                ),
+              ),
           ],
         ),
       ),
@@ -162,7 +199,7 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
         onFindResources: widget.onFindResources,
         onPlayFile: widget.onPlayFile,
         onToggleTask: widget.onToggleTask,
-        onMark: mark,
+        onMark: (episode, status) => unawaited(mark(episode, status)),
       ),
     ),
     PlayerPanelTab.discussion => PlayerDiscussionPane(
@@ -194,7 +231,7 @@ class _PanelHeading extends StatelessWidget {
     final episode = this.episode;
     final onOpenSubject = this.onOpenSubject;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.lg, Gap.md, 0),
+      padding: const EdgeInsets.fromLTRB(panelInset, panelInset, panelInset, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -202,19 +239,16 @@ class _PanelHeading extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                CutText(
                   title,
                   maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.titleSmall
                       ?.copyWith(fontSize: FontSize.emphasis),
                 ),
                 if (episode != null) ...[
                   const SizedBox(height: Gap.xs),
-                  Text(
+                  CutText(
                     episodeLabel(episode),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -249,7 +283,7 @@ class _DetailButton extends StatelessWidget {
         textStyle: appFont.copyWith(fontSize: FontSize.small),
       ),
       onPressed: onPressed,
-      icon: const Icon(Icons.info_outline_rounded, size: 15),
+      icon: const Icon(Icons.info_outline_rounded, size: IconSize.small),
       label: const Text('番剧详情'),
     );
   }

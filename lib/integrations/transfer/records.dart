@@ -68,6 +68,7 @@ DownloadTask downloadTask(Json task, CacheMethod method) {
     files: objects(task['files']).map(downloadFile).toList(),
     cloudProgress: (task['cloudProgress'] as num?)?.toDouble(),
     source: task['source'] as String?,
+    fingerprint: task['fingerprint'] as String?,
   );
 }
 

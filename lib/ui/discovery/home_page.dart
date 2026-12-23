@@ -255,8 +255,8 @@ class _HomePageState extends State<HomePage> {
       signInButton: widget.personal.signedIn
           ? null
           : SignInButton(
-              busy: widget.personal.accountBusy,
-              onPressed: widget.onAccountAction,
+              account: widget.personal,
+              onSignIn: widget.onAccountAction,
             ),
     );
   }

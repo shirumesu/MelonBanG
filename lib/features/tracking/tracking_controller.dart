@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/cancellation.dart';
 import '../../core/error_message.dart';
 import '../../domain/catalog.dart';
 import 'tracking_repository.dart';
@@ -164,6 +165,8 @@ class TrackingController extends ChangeNotifier {
         pullError = null;
         _pulledAt = null;
       }
+    } on RequestCancelled {
+      // As the user asked.
     } finally {
       // A network failure must not hide a successfully restored login.
       accountBusy = false;

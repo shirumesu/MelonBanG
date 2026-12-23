@@ -23,6 +23,7 @@ class DanmakuComposer extends StatefulWidget {
     required this.focusNode,
     required this.onPopupChanged,
     required this.onFeedback,
+    required this.onSent,
     required this.onDone,
     required this.hint,
     this.compact = false,
@@ -32,6 +33,9 @@ class DanmakuComposer extends StatefulWidget {
   final FocusNode focusNode;
   final ValueChanged<bool> onPopupChanged;
   final ValueChanged<String> onFeedback;
+
+  /// The text that went out, which can be after this has gone.
+  final ValueChanged<String> onSent;
   final VoidCallback onDone;
 
   /// The empty field's line while it can send.
@@ -52,7 +56,11 @@ class DanmakuComposer extends StatefulWidget {
 }
 
 class _DanmakuComposerState extends State<DanmakuComposer> {
-  bool _sending = false;
+  /// The session whose comment is still going out: it holds up the next one
+  /// of its episode only.
+  String? _sendingFor;
+  bool get _sending =>
+      _sendingFor != null && _sendingFor == widget.playback.session?.id;
 
   /// Counts down the wait between comments.
   Timer? _tick;
@@ -94,7 +102,8 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
       return;
     }
     if (_sending) return;
-    setState(() => _sending = true);
+    final session = widget.playback.session?.id;
+    setState(() => _sendingFor = session);
     final player = widget.playback.player;
     final sent = widget.draft.text;
     try {
@@ -102,18 +111,15 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
         player.state.position.inMilliseconds / 1000,
         text,
       );
-      // Text typed while it was sending is the next comment: it stays, and
-      // so do the keys.
-      if (widget.draft.text == sent) {
-        widget.draft.clear();
-        widget.onDone();
-      }
+      widget.onSent(sent);
     } on Object catch (e) {
       widget.onFeedback(
         e is StateError ? errorMessage(e) : '弹幕发送失败：${errorMessage(e)}',
       );
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted && _sendingFor == session) {
+        setState(() => _sendingFor = null);
+      }
     }
   }
 
@@ -147,9 +153,7 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
             decoration: BoxDecoration(
               color: focused ? overlayFillActive : overlayFill,
               borderRadius: pillBorderRadius,
-              border: Border.all(
-                color: focused ? overlayOutline : Colors.white10,
-              ),
+              border: Border.all(color: focused ? overlayOutline : overlayWash),
             ),
             child: Row(
               children: [
@@ -160,7 +164,7 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
                     preferences: danmaku.preferences,
                     onPopupChanged: widget.onPopupChanged,
                   ),
-                  Container(width: 1, height: 16, color: Colors.white12),
+                  Container(width: 1, height: 16, color: overlayWash),
                   const SizedBox(width: Gap.sm),
                 ],
                 Expanded(
@@ -217,9 +221,9 @@ class _DraftField extends StatelessWidget {
     textInputAction: TextInputAction.send,
     inputFormatters: [LengthLimitingTextInputFormatter(100)],
     onSubmitted: (_) => onSubmitted(),
-    cursorColor: Colors.white,
+    cursorColor: overlayText,
     cursorHeight: 15,
-    style: const TextStyle(fontSize: FontSize.body, color: Colors.white),
+    style: const TextStyle(fontSize: FontSize.body, color: overlayText),
     // The theme's outlines would draw a box inside the pill.
     decoration: InputDecoration(
       isCollapsed: true,
@@ -233,7 +237,7 @@ class _DraftField extends StatelessWidget {
       hintMaxLines: 1,
       hintStyle: const TextStyle(
         fontSize: FontSize.body,
-        color: Colors.white54,
+        color: overlayHint,
         overflow: TextOverflow.ellipsis,
       ),
     ),
@@ -262,7 +266,7 @@ class _SendButton extends StatelessWidget {
       child: Tooltip(
         message: message,
         child: Material(
-          color: sendable ? Colors.white : Colors.transparent,
+          color: sendable ? overlayText : Colors.transparent,
           shape: const StadiumBorder(),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -279,7 +283,7 @@ class _SendButton extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: FontSize.small,
                             color: overlayMuted,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                            fontFeatures: tabularFigures,
                           ),
                         )
                       : DelayedBusy(
@@ -291,8 +295,10 @@ class _SendButton extends StatelessWidget {
                                 )
                               : Icon(
                                   Icons.send_rounded,
-                                  size: 16,
-                                  color: sendable ? overlayInk : Colors.white38,
+                                  size: IconSize.small,
+                                  color: sendable
+                                      ? overlayInk
+                                      : overlayDisabled,
                                 ),
                         ),
                 ),
@@ -335,11 +341,11 @@ class _SendStyleMenu extends StatelessWidget {
         type: MaterialType.transparency,
         child: InkWell(
           customBorder: const CircleBorder(),
-          overlayColor: const WidgetStatePropertyAll(Colors.white12),
+          overlayColor: const WidgetStatePropertyAll(overlayWash),
           onTap: popover.toggle,
           child: SizedBox(
             width: 36,
-            height: 32,
+            height: ControlHeight.small,
             child: Center(
               child: Text(
                 'A',
@@ -432,7 +438,7 @@ class _ColorSwatch extends StatelessWidget {
           color: Color(0xff000000 | color),
           borderRadius: badgeBorderRadius,
           border: Border.all(
-            color: selected ? Colors.white : Colors.white24,
+            color: selected ? overlayText : overlayTrack,
             width: selected ? 2 : 1,
           ),
         ),

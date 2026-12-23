@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/notices.dart';
 import '../core/byte_units.dart';
 import '../core/floating_surface.dart';
 import '../core/motion.dart';
 import '../core/rolling_text.dart';
 import '../core/theme.dart';
+import '../core/tone.dart';
 
 /// Floats at the foot of the cache page while several rows are picked:
 /// how many and how large, with the way to delete them or let them go. It
@@ -104,14 +106,11 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
     final scheme = Theme.of(context).colorScheme;
     return FloatingSurface(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.sm, Gap.sm, Gap.sm),
+        padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.xs, Gap.xs, Gap.xs),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            RollingText(
-              '已选 $_count 项',
-              style: const TextStyle(fontSize: FontSize.body),
-            ),
+            RollingText('已选 $_count 项', style: TextRole.body),
             if (_bytes > 0) ...[
               const SizedBox(width: Gap.sm),
               RollingText(
@@ -133,12 +132,12 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
                     ),
                     const SizedBox(width: Gap.xs),
                     FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: scheme.errorContainer,
-                        foregroundColor: scheme.onErrorContainer,
-                      ),
+                      style: toneButtonStyle(scheme, NoticeTone.failed),
                       onPressed: widget.onDelete,
-                      icon: const Icon(Icons.delete_outline, size: 18),
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        size: IconSize.control,
+                      ),
                       label: const Text('删除'),
                     ),
                   ],

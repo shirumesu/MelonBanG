@@ -245,18 +245,20 @@ class ResourceSearchController extends ChangeNotifier {
     );
   }
 
-  /// Saves an online entry as [episode], by default the searched one.
-  Future<DownloadTask> saveOnline(PlayCandidate candidate, {Episode? episode}) {
-    final subject = state.subject;
-    return downloads.addOnline(
-      (candidate.target as OnlineTarget).ref!,
-      title: candidate.title,
-      source: candidate.sourceLabel,
-      subjectId: subject?.id,
-      episodeId: (episode ?? state.searched)?.id,
-      coverUrl: subject?.coverUrl,
-    );
-  }
+  /// Saves an online entry as [episode] of [subject], by default the searched
+  /// one.
+  Future<DownloadTask> saveOnline(
+    PlayCandidate candidate,
+    Subject subject, {
+    Episode? episode,
+  }) => downloads.addOnline(
+    (candidate.target as OnlineTarget).ref!,
+    title: candidate.title,
+    source: candidate.sourceLabel,
+    subjectId: subject.id,
+    episodeId: (episode ?? state.searched)?.id,
+    coverUrl: subject.coverUrl,
+  );
 
   @override
   void dispose() {

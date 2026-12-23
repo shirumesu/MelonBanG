@@ -11,6 +11,7 @@ import '../../features/appearance/appearance.dart';
 import '../core/byte_units.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
+import '../core/panel.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
@@ -61,14 +62,8 @@ class _BitTorrentRows {
   );
 
   SettingsGroup get downloading => SettingsGroup([
-    item(
-      '下载速度 下载 限速 不限速 限制速度',
-      (context, form) => form.speed('downloadKiB', '下载速度'),
-    ),
-    item(
-      '上传速度 上传 限速 不限速 限制速度',
-      (context, form) => form.speed('uploadKiB', '上传速度'),
-    ),
+    item('下载速度 下载 限速 不限速 限制速度', (context, form) => form.speed('downloadKiB')),
+    item('上传速度 上传 限速 不限速 限制速度', (context, form) => form.speed('uploadKiB')),
     item(
       '同时下载 任务',
       (context, form) => form.taskSlider('activeDownloads', '同时下载', 5),
@@ -95,7 +90,7 @@ class _BitTorrentRows {
     item(
       '每任务连接上限 连接 用户',
       (context, form) => SettingRow(
-        title: '每任务连接上限',
+        title: _BitTorrentForm._titles['connectionsPerTask']!,
         help: '每个任务 5–500 位用户\n总数随运行中的任务增加',
         trailing: form.numberField('connectionsPerTask'),
       ),
@@ -103,7 +98,7 @@ class _BitTorrentRows {
     item(
       '监听端口 端口',
       (context, form) => SettingRow(
-        title: '监听端口',
+        title: _BitTorrentForm._titles['listenPort']!,
         help: '0 为自动，固定端口 1–65535',
         trailing: form.numberField('listenPort'),
       ),
@@ -154,15 +149,18 @@ class _BitTorrentRowState extends State<_BitTorrentRow> {
     widget.onSave,
   );
 
+  late Notices notices;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     form.useUnits(ByteUnitsScope.of(context));
+    notices = NoticesScope.of(context);
   }
 
   @override
   void dispose() {
-    form.release();
+    form.release(notices);
     super.dispose();
   }
 
@@ -178,7 +176,7 @@ class _BitTorrentRowState extends State<_BitTorrentRow> {
 /// number applies when its field is submitted or left, after validation.
 class _BitTorrentForm extends ChangeNotifier {
   _BitTorrentForm._(BitTorrentSettings settings, this.onSave) {
-    for (final key in numericKeys) {
+    for (final key in _titles.keys) {
       fields[key] = TextEditingController();
       focusNodes[key] = FocusNode()
         ..addListener(() {
@@ -211,13 +209,29 @@ class _BitTorrentForm extends ChangeNotifier {
     return _shared ??= _BitTorrentForm._(_saved ?? settings, onSave);
   }
 
-  /// When the last row goes, such as on leaving settings, a number typed
-  /// but not yet committed is saved when valid.
-  void release() {
+  /// When the last row goes, such as on leaving settings, numbers typed but
+  /// not yet committed are saved when valid; [notices] name the others, since
+  /// the fields that would say why are gone.
+  void release(Notices notices) {
     if (--_users > 0) return;
     _shared = null;
     final (:values, :errors) = _check();
-    if (errors.isEmpty && !mapEquals(values, draft)) _save(values);
+    if (!mapEquals(values, draft)) _save(values);
+    if (errors.isNotEmpty) {
+      // Cards cannot join the tree while the rows are leaving it.
+      scheduleMicrotask(
+        () => notices.show(
+          Notice(
+            '下载设置没有全部保存',
+            detail: [
+              for (final MapEntry(:key, :value) in errors.entries)
+                '${_titles[key]}：$value',
+            ].join('\n'),
+            tone: NoticeTone.failed,
+          ),
+        ),
+      );
+    }
     _disposed = true;
     dispose();
   }
@@ -231,14 +245,16 @@ class _BitTorrentForm extends ChangeNotifier {
   String? error;
   bool _disposed = false;
   Future<void> _saving = Future.value();
-  static const numericKeys = [
-    'downloadKiB',
-    'uploadKiB',
-    'seedRatio',
-    'seedMinutes',
-    'connectionsPerTask',
-    'listenPort',
-  ];
+
+  /// The numbers typed, by the titles of their rows.
+  static const _titles = {
+    'downloadKiB': '下载速度',
+    'uploadKiB': '上传速度',
+    'seedRatio': '目标分享率',
+    'seedMinutes': '累计分享时间',
+    'connectionsPerTask': '每任务连接上限',
+    'listenPort': '监听端口',
+  };
 
   /// Speeds are typed in the megabytes the app shows: MB or MiB.
   ByteUnits units = ByteUnits.binary;
@@ -247,7 +263,7 @@ class _BitTorrentForm extends ChangeNotifier {
   void useUnits(ByteUnits next) {
     if (next == units) return;
     units = next;
-    for (final key in numericKeys.where((key) => key.endsWith('KiB'))) {
+    for (final key in _titles.keys.where((key) => key.endsWith('KiB'))) {
       if (limited[key] == true) fields[key]!.text = _speed(draft[key] as int);
     }
   }
@@ -276,7 +292,7 @@ class _BitTorrentForm extends ChangeNotifier {
 
   void load(BitTorrentSettings settings) {
     draft = settings.toJson();
-    for (final key in numericKeys) {
+    for (final key in _titles.keys) {
       var value = '${draft[key]}';
       if (key.endsWith('KiB')) {
         limited[key] = (draft[key] as int) > 0;
@@ -309,7 +325,7 @@ class _BitTorrentForm extends ChangeNotifier {
   ({Map<String, dynamic> values, Map<String, String> errors}) _check() {
     final values = {...draft};
     final errors = <String, String>{};
-    for (final key in numericKeys) {
+    for (final key in _titles.keys) {
       if (draft['seedMode'] != 'limited' &&
           ['seedRatio', 'seedMinutes'].contains(key)) {
         continue;
@@ -346,6 +362,8 @@ class _BitTorrentForm extends ChangeNotifier {
         values['seedRatio'] == 0 &&
         values['seedMinutes'] == 0) {
       errors['seedRatio'] = '分享率和分享时间至少一项大于 0';
+      values['seedRatio'] = draft['seedRatio'];
+      values['seedMinutes'] = draft['seedMinutes'];
     }
     return (values: values, errors: errors);
   }
@@ -405,7 +423,7 @@ class _BitTorrentForm extends ChangeNotifier {
                       message: '已保存',
                       child: Icon(
                         Icons.check_rounded,
-                        size: 16,
+                        size: IconSize.small,
                         color: accentOf(context).accent,
                       ),
                     ),
@@ -451,8 +469,8 @@ class _BitTorrentForm extends ChangeNotifier {
     onChanged: (value) => change(() => draft[key] = value),
   );
 
-  Widget speed(String key, String title) => SettingRow(
-    title: title,
+  Widget speed(String key) => SettingRow(
+    title: _titles[key]!,
     trailing: Wrap(
       spacing: Gap.sm,
       runSpacing: Gap.sm,
@@ -478,7 +496,7 @@ class _BitTorrentForm extends ChangeNotifier {
 
   /// The seeding plan, with its targets when it stops by itself.
   Widget seeding() {
-    const divider = Divider(height: 1, indent: 20, endIndent: 20);
+    const divider = InsetDivider();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -498,13 +516,13 @@ class _BitTorrentForm extends ChangeNotifier {
         if (draft['seedMode'] == 'limited') ...[
           divider,
           SettingRow(
-            title: '目标分享率',
+            title: _titles['seedRatio']!,
             help: '上传量 ÷ 文件大小，最高 1000\n与分享时间任一达到即停止',
             trailing: numberField('seedRatio', hint: '0 表示不限'),
           ),
           divider,
           SettingRow(
-            title: '累计分享时间',
+            title: _titles['seedMinutes']!,
             help: '只计实际做种时间，重启不清零，最多 1440 分钟\n与分享率任一达到即停止',
             trailing: numberField('seedMinutes', unit: '分钟', hint: '0 表示不限'),
           ),

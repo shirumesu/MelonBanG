@@ -14,6 +14,7 @@ import '../../features/subscriptions/subscription_controller.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/context_menu.dart';
+import '../core/cut_text.dart';
 import '../core/dialogs.dart';
 import '../core/motion.dart';
 import '../core/overlay_glass.dart';
@@ -24,6 +25,7 @@ import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
+import '../subscriptions/open_subscription.dart';
 import '../subscriptions/subscription_dialogs.dart';
 import 'cache_rows.dart';
 import 'cache_selection_bar.dart';
@@ -94,6 +96,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
   /// Rows picked to delete together; only rows of open entries stay picked.
   final selection = CacheSelection();
 
+  /// Takes the keyboard for the picks made with the pointer.
+  final _keys = FocusNode(skipTraversal: true);
+
   /// Tasks being deleted, dimmed until they go.
   final _deleting = <String>{};
 
@@ -112,6 +117,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       timer.cancel();
     }
     _retryTimers.clear();
+    _keys.dispose();
     super.dispose();
   }
 
@@ -270,17 +276,22 @@ class _DownloadsPageState extends State<DownloadsPage> {
   void _toggle(DownloadTask task) =>
       _perform(() => widget.downloads.toggle(task));
 
-  Future<void> _openSubscription(int id) => _perform(() async {
-    final subject = subjects[id] ?? await widget.subscriptions.detail(id);
-    if (!mounted) return;
-    await showSubscription(
+  Future<void> _openSubscription(int id) => switch (subjects[id]) {
+    final subject? => showSubscription(
       context,
       controller: widget.subscriptions,
       subject: subject,
       preferredGroups: widget.preferredGroups(),
       onError: widget.onError,
-    );
-  });
+    ),
+    null => openSubscription(
+      context,
+      controller: widget.subscriptions,
+      id: id,
+      preferredGroups: widget.preferredGroups(),
+      onError: widget.onError,
+    ),
+  };
 
   /// The subscription's state under the title, and its button beside the
   /// watch button; nothing for a show without one.
@@ -306,7 +317,10 @@ class _DownloadsPageState extends State<DownloadsPage> {
         tooltip: '订阅设置',
         onPressed: () => _openSubscription(id),
         color: tone ?? Theme.of(context).colorScheme.primary,
-        icon: const Icon(Icons.notifications_active_rounded, size: 20),
+        icon: const Icon(
+          Icons.notifications_active_rounded,
+          size: IconSize.row,
+        ),
       ),
     );
   }
@@ -315,7 +329,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
   /// from the last clicked one.
   void _click(String entry, List<CachePick> rows, CachePick pick) {
     final keys = HardwareKeyboard.instance;
-    setState(
+    _pick(
       () => selection.click(
         entry,
         rows,
@@ -324,6 +338,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
         range: keys.isShiftPressed,
       ),
     );
+  }
+
+  /// Changes the picks, which Esc and Delete then act on.
+  void _pick(VoidCallback change) {
+    setState(change);
+    if (!_keys.hasFocus) _keys.requestFocus();
   }
 
   /// The menu of a row, a task or one video of a batch. On a row outside
@@ -339,7 +359,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final pick = (task: task.id, file: file?.id);
     final pickable = file == null || task.complete;
     if (pickable && !selection.contains(pick)) {
-      setState(() => selection.only(entry, pick));
+      _pick(() => selection.only(entry, pick));
     }
     if (pickable && selection.length > 1) {
       final choice = await showContextMenu<String>(
@@ -376,7 +396,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
         if (task.files.isNotEmpty)
           contextMenuItem('reveal', showInFileManagerLabel),
         if (file == null || task.complete) ...[
-          const PopupMenuDivider(height: 9),
+          contextMenuDivider,
           contextMenuItem(
             'delete',
             file != null
@@ -420,7 +440,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       items: [
         if (subjectId != null) contextMenuItem('subject', '番剧详情'),
         if (subscribed) contextMenuItem('subscription', '订阅设置'),
-        if (subjectId != null) const PopupMenuDivider(height: 9),
+        if (subjectId != null) contextMenuDivider,
         contextMenuItem('delete', '删除全部缓存', destructive: true),
       ],
     );
@@ -491,23 +511,37 @@ class _DownloadsPageState extends State<DownloadsPage> {
       final visible = _visible(snapshot.tasks);
       _prune(snapshot, visible);
       final tasks = {for (final task in snapshot.tasks) task.id: task};
-      return Stack(
-        children: [
-          Positioned.fill(child: _page(context, snapshot, visible)),
-          Positioned(
-            left: pageGutter,
-            right: pageGutter,
-            bottom: Gap.lg,
-            child: Center(
-              child: CacheSelectionBar(
-                count: selection.length,
-                bytes: selection.bytes(tasks),
-                onDelete: () => _removeSelected(snapshot),
-                onClear: () => setState(selection.clear),
+      void delete() => unawaited(_removeSelected(snapshot));
+      void clear() => setState(selection.clear);
+      return CallbackShortcuts(
+        bindings: {
+          if (!selection.isEmpty) ...{
+            const SingleActivator(LogicalKeyboardKey.escape): clear,
+            const SingleActivator(LogicalKeyboardKey.delete): delete,
+            const SingleActivator(LogicalKeyboardKey.backspace): delete,
+          },
+        },
+        child: Focus(
+          focusNode: _keys,
+          child: Stack(
+            children: [
+              Positioned.fill(child: _page(context, snapshot, visible)),
+              Positioned(
+                left: pageGutter,
+                right: pageGutter,
+                bottom: Gap.lg,
+                child: Center(
+                  child: CacheSelectionBar(
+                    count: selection.length,
+                    bytes: selection.bytes(tasks),
+                    onDelete: delete,
+                    onClear: clear,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       );
     },
   );
@@ -544,7 +578,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final arriving = _arrivals(active: active, cached: cached);
     return PageScroll(
       children: [
-        const SectionTitle(title: '缓存'),
+        const SectionTitle.page(title: '缓存'),
         _filters(context, tasks),
         // A transfer that could not start; the others work on.
         for (final issue in widget.downloads.downloads.failures.values)
@@ -563,7 +597,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
           for (final subscription in subscriptions)
             Padding(
               key: ValueKey('subscription:${subscription.subjectId}'),
-              padding: const EdgeInsets.only(bottom: Gap.md),
+              padding: const EdgeInsets.only(bottom: Gap.lg),
               child: _waiting(subscription),
             ),
           if (entries.isNotEmpty) _entryList(snapshot, entries, arriving),
@@ -756,11 +790,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
               child: IgnorePointer(
                 ignoring: deleting,
                 child: AnimatedOpacity(
-                  opacity: deleting ? .45 : 1,
+                  opacity: deleting ? Dim.stale : 1,
                   duration: motionOpacityDuration(context, 160),
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: Gap.md),
-                    child: _entry(context, snapshot, entry),
+                    padding: const EdgeInsets.only(bottom: Gap.lg),
+                    child: _entry(snapshot, entry),
                   ),
                 ),
               ),
@@ -779,14 +813,10 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   static String _entryId(List<DownloadTask> tasks) => _entryOf(tasks.first);
 
-  Widget _entry(
-    BuildContext context,
-    TransferSnapshot snapshot,
-    List<DownloadTask> tasks,
-  ) {
+  Widget _entry(TransferSnapshot snapshot, List<DownloadTask> tasks) {
     final subjectId = tasks.first.subjectId;
     if (subjectId != null) _loadSubject(subjectId);
-    return _group(context, snapshot, subjects[subjectId], tasks);
+    return _group(snapshot, subjects[subjectId], tasks);
   }
 
   /// Starts or continues watching an entry: the subject's cache from where
@@ -815,7 +845,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
           : '还没有可以观看的视频',
       child: FilledButton.icon(
         onPressed: onPressed,
-        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+        icon: const Icon(Icons.play_arrow_rounded, size: IconSize.control),
         label: Text(
           choose
               ? '选择视频'
@@ -881,7 +911,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
   /// opens a row per task and per video of a batch, which can be picked; a
   /// lone task's card also shows that task's state and its pause button.
   Widget _group(
-    BuildContext context,
     TransferSnapshot snapshot,
     Subject? subject,
     List<DownloadTask> tasks,
@@ -892,24 +921,27 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final title = subject?.title ?? ordered.first.title;
     void toggleOpen() =>
         setState(() => open ? expanded.remove(key) : expanded.add(key));
+    void menu(Offset position) =>
+        unawaited(_entryMenu(position, snapshot, title, tasks));
     return MelonPanel(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            customBorder: CardTheme.of(context).shape,
-            onTap: toggleOpen,
-            onSecondaryTapUp: (details) =>
-                _entryMenu(details.globalPosition, snapshot, title, tasks),
-            child: Padding(
-              padding: const EdgeInsets.all(Gap.lg),
-              child: _entryCard(
-                subject,
-                ordered,
-                title: title,
-                open: open,
-                onToggleOpen: toggleOpen,
+          MenuKeys(
+            onMenu: menu,
+            child: InkWell(
+              onTap: toggleOpen,
+              onSecondaryTapUp: (details) => menu(details.globalPosition),
+              child: Padding(
+                padding: const EdgeInsets.all(panelInset),
+                child: _entryCard(
+                  subject,
+                  ordered,
+                  title: title,
+                  open: open,
+                  onToggleOpen: toggleOpen,
+                ),
               ),
             ),
           ),
@@ -918,10 +950,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             childBuilder: (context) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Divider(
-                  height: 1,
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
+                const Divider(),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     Gap.sm,
@@ -1287,10 +1316,9 @@ class _SubjectTitleLinkState extends State<_SubjectTitleLink> {
   @override
   Widget build(BuildContext context) {
     final lit = hovered || focused;
-    final text = Text(
+    final text = CutText(
       widget.title,
       maxLines: 2,
-      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         fontSize: FontSize.emphasis,
         fontWeight: FontWeight.w700,
@@ -1323,17 +1351,14 @@ class DownloadsSkeleton extends StatelessWidget {
     busy: true,
     builder: (context, shown) => PageScroll(
       children: [
-        const SectionTitle(title: '缓存'),
+        const SectionTitle.page(title: '缓存'),
         if (shown) SkeletonGroup(label: '正在恢复缓存任务', child: _body()),
       ],
     ),
   );
 
   Widget _body() {
-    const title = TextStyle(
-      fontSize: FontSize.emphasis,
-      fontWeight: FontWeight.w700,
-    );
+    const title = TextRole.emphasis;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1342,15 +1367,18 @@ class DownloadsSkeleton extends StatelessWidget {
           runSpacing: Gap.md,
           children: [
             SkeletonBlock(width: 386, height: 44, radius: controlBorderRadius),
-            SkeletonBlock(width: 108, height: 36, radius: controlBorderRadius),
+            SkeletonBlock(
+              width: 108,
+              height: ControlHeight.regular,
+              radius: controlBorderRadius,
+            ),
           ],
         ),
         const SizedBox(height: Gap.lg),
         for (final share in const [.45, .62, .38])
           Padding(
-            padding: const EdgeInsets.only(bottom: Gap.md),
+            padding: const EdgeInsets.only(bottom: Gap.lg),
             child: MelonPanel(
-              padding: const EdgeInsets.all(Gap.lg),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1373,7 +1401,7 @@ class DownloadsSkeleton extends StatelessWidget {
                   const SizedBox(width: Gap.md),
                   const SkeletonBlock(
                     width: 112,
-                    height: 36,
+                    height: ControlHeight.regular,
                     radius: controlBorderRadius,
                   ),
                   const SizedBox(width: Gap.sm),

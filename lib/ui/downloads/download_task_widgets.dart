@@ -8,6 +8,7 @@ import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/progress_line.dart';
 import '../core/rolling_text.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 import 'download_labels.dart';
@@ -115,7 +116,7 @@ class DownloadPlayButton extends StatelessWidget {
           : () => onPlay(task.id, videos.single.id),
       icon: Icon(
         choose ? Icons.playlist_play_rounded : Icons.play_arrow_rounded,
-        size: 20,
+        size: IconSize.row,
       ),
     );
   }
@@ -153,7 +154,10 @@ class DownloadToggleButton extends StatelessWidget {
     if (labelled) {
       return OutlinedButton.icon(
         onPressed: () => onToggle(task),
-        icon: MotionSwap(value: icon, child: Icon(icon, size: 18)),
+        icon: MotionSwap(
+          value: icon,
+          child: Icon(icon, size: IconSize.control),
+        ),
         label: Text(toggleLabel(toggle)),
       );
     }
@@ -179,32 +183,40 @@ Future<void> chooseDownloadVideo(
     title: const Text('选择视频'),
     content: SizedBox(
       width: 560,
-      child: ListView.separated(
-        shrinkWrap: true,
-        itemCount: task.videos.length,
-        separatorBuilder: (_, _) => const Divider(height: 1),
-        itemBuilder: (context, index) {
-          final file = task.videos[index];
-          final size = ByteUnitsScope.of(context).format(file.size);
-          return ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.video_file_outlined, size: 20),
-            title: Text(
-              file.name,
-              style: const TextStyle(fontSize: FontSize.small),
-            ),
-            subtitle: Text(
-              file.progress >= 1
-                  ? size
-                  : '$size  ${(file.progress * 100).floor()}%',
-            ),
-            trailing: const Icon(Icons.play_arrow_rounded, size: 20),
-            onTap: () {
-              Navigator.pop(context);
-              onPlay(task.id, file.id);
-            },
-          );
-        },
+      child: ScrollEdgeFade(
+        child: ListView.separated(
+          shrinkWrap: true,
+          itemCount: task.videos.length,
+          separatorBuilder: (_, _) => const Divider(),
+          itemBuilder: (context, index) {
+            final file = task.videos[index];
+            final size = ByteUnitsScope.of(context).format(file.size);
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(
+                Icons.video_file_outlined,
+                size: IconSize.row,
+              ),
+              title: Text(
+                file.name,
+                style: const TextStyle(fontSize: FontSize.small),
+              ),
+              subtitle: Text(
+                file.progress >= 1
+                    ? size
+                    : '$size  ${(file.progress * 100).floor()}%',
+              ),
+              trailing: const Icon(
+                Icons.play_arrow_rounded,
+                size: IconSize.row,
+              ),
+              onTap: () {
+                Navigator.pop(context);
+                onPlay(task.id, file.id);
+              },
+            );
+          },
+        ),
       ),
     ),
     actions: [

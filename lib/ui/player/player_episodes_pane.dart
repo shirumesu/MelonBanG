@@ -12,6 +12,7 @@ import '../../features/playback/play_ranking.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/context_menu.dart';
+import '../core/cut_text.dart';
 import '../core/episode_cell.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
@@ -65,7 +66,7 @@ class PlayerEpisodesPane extends StatefulWidget {
   final ValueChanged<Episode?> onFindResources;
   final void Function(String id, String? fileId) onPlayFile;
   final Future<void> Function(DownloadTask) onToggleTask;
-  final Future<void> Function(Episode episode, bool watched) onMark;
+  final void Function(Episode episode, EpisodeStatus status) onMark;
 
   @override
   State<PlayerEpisodesPane> createState() => _PlayerEpisodesPaneState();
@@ -268,7 +269,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
             episodeLabel(episode),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: FontSize.body),
+            style: TextRole.body,
           ),
         ),
         if (state.isNotEmpty) ...[
@@ -321,21 +322,15 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
         : null;
     final released = aired(episode);
     final cached = playable != null;
-    final (background, foreground, outline) = playing
-        ? (scheme.primary, scheme.onPrimary, null)
-        : episode.watched
-        ? (scheme.primaryContainer, scheme.onPrimaryContainer, null)
-        : !released
-        ? (
-            scheme.surfaceContainerHigh,
-            scheme.onSurfaceVariant.withValues(alpha: .6),
-            null,
-          )
-        : (Colors.transparent, scheme.onSurface, scheme.outlineVariant);
-    // A cache shows as a primary outline on any cell but the playing one.
-    final border = cached && !playing
-        ? scheme.primary.withValues(alpha: .45)
-        : outline;
+    final look = episodeCellLook(
+      scheme,
+      episode.watched
+          ? EpisodeCellTone.done
+          : released
+          ? EpisodeCellTone.open
+          : EpisodeCellTone.closed,
+      cached: cached,
+    );
     final onTap = playing
         ? null
         // An episode not yet aired plays only from a cache, perhaps of an
@@ -359,14 +354,12 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
             menu(episode, details.globalPosition, playing),
         child: SkinSurface(
           role: SkinRole.cell,
-          radius: controlBorderRadius,
+          radius: badgeBorderRadius,
           child: Material(
-            color: background,
+            color: playing ? scheme.primary : look.fill,
             shape: RoundedRectangleBorder(
-              borderRadius: controlBorderRadius,
-              side: border == null
-                  ? BorderSide.none
-                  : BorderSide(color: border, width: 1.5),
+              borderRadius: badgeBorderRadius,
+              side: playing ? BorderSide.none : look.side,
             ),
             clipBehavior: Clip.antiAlias,
             child: MergeSemantics(
@@ -380,7 +373,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
                     child: _CellFace(
                       episode: episode,
                       playing: playing,
-                      foreground: foreground,
+                      foreground: playing ? scheme.onPrimary : look.ink,
                       progress: playing ? null : downloading?.progress,
                     ),
                   ),
@@ -409,30 +402,15 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
       case 'resources':
         widget.onFindResources(episode);
       case 'mark':
-        await widget.onMark(episode, !episode.watched);
+        widget.onMark(
+          episode,
+          episode.watched ? EpisodeStatus.unwatched : EpisodeStatus.watched,
+        );
     }
   }
 
   Widget legend(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final small = Theme.of(context).textTheme.bodySmall;
-    Widget item(Widget mark, String label) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        mark,
-        const SizedBox(width: Gap.xs),
-        Text(label, style: small),
-      ],
-    );
-    Widget box({Color? fill, Color? outline}) => Container(
-      width: 10,
-      height: 10,
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: BorderRadius.circular(3),
-        border: outline == null ? null : Border.all(color: outline, width: 1.5),
-      ),
-    );
     return Row(
       children: [
         Expanded(
@@ -440,14 +418,26 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
             spacing: Gap.md,
             runSpacing: Gap.xs,
             children: [
-              item(box(fill: scheme.primaryContainer), '已看'),
-              item(box(outline: scheme.outlineVariant), '未看'),
-              item(box(outline: scheme.primary.withValues(alpha: .45)), '已缓存'),
-              item(
-                Container(width: 10, height: 2, color: scheme.primary),
-                '下载中',
+              const EpisodeLegendEntry('已看', tone: EpisodeCellTone.done),
+              const EpisodeLegendEntry('未看', tone: EpisodeCellTone.open),
+              const EpisodeLegendEntry(
+                '已缓存',
+                tone: EpisodeCellTone.open,
+                cached: true,
               ),
-              item(box(fill: scheme.surfaceContainerHigh), '未更新'),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 12,
+                    height: 2,
+                    margin: const EdgeInsets.only(right: Gap.xs),
+                    color: scheme.primary,
+                  ),
+                  Text('下载中', style: Theme.of(context).textTheme.bodySmall),
+                ],
+              ),
+              const EpisodeLegendEntry('未更新', tone: EpisodeCellTone.closed),
             ],
           ),
         ),
@@ -463,7 +453,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Divider(height: 1, color: scheme.outlineVariant),
+        const Divider(),
         InkWell(
           borderRadius: controlBorderRadius,
           onTap: () => setState(() => tasksOpen = !tasksOpen),
@@ -471,7 +461,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
             padding: const EdgeInsets.symmetric(vertical: Gap.md),
             child: Row(
               children: [
-                const Text('缓存任务', style: TextStyle(fontSize: FontSize.body)),
+                const Text('缓存任务', style: TextRole.body),
                 const SizedBox(width: Gap.sm),
                 Text(
                   [
@@ -525,9 +515,8 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
             Row(
               children: [
                 if (task.coverUrl != null) ...[
-                  SizedBox(
-                    width: 28,
-                    height: 38,
+                  SizedBox.fromSize(
+                    size: CoverSize.mini,
                     child: CoverFrame(
                       radius: tightBorderRadius,
                       child: SubjectCover(
@@ -647,21 +636,14 @@ class _SourceCard extends StatelessWidget {
             if (_torrent)
               Padding(
                 padding: const EdgeInsets.only(right: Gap.sm),
-                child: Text(
+                child: CutText(
                   task?.title ?? source?.title ?? session.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: small,
                 ),
               ),
             if (live != null) ...[
               const SizedBox(height: Gap.xs),
-              Text(
-                live,
-                style: small?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
+              Text(live, style: small?.copyWith(fontFeatures: tabularFigures)),
             ],
             if (task != null && !task.complete) ...[
               const SizedBox(height: Gap.sm),
@@ -718,14 +700,7 @@ class _SourceHeading extends StatelessWidget {
           ),
         ),
         const SizedBox(width: Gap.sm),
-        Expanded(
-          child: Text(
-            name ?? '',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: FontSize.body),
-          ),
-        ),
+        Expanded(child: CutText(name ?? '', style: TextRole.body)),
         if (onFindResources != null)
           TextButton(onPressed: onFindResources, child: const Text('换资源')),
       ],
@@ -743,7 +718,11 @@ class _RememberedLine extends StatelessWidget {
     final small = Theme.of(context).textTheme.bodySmall;
     return Row(
       children: [
-        Icon(Icons.bookmark_outline, size: 14, color: small?.color),
+        Icon(
+          Icons.bookmark_outline,
+          size: IconSize.inline,
+          color: small?.color,
+        ),
         const SizedBox(width: Gap.xs),
         Expanded(
           child: Tooltip(
@@ -783,12 +762,16 @@ class _CellFace extends StatelessWidget {
       children: [
         Center(
           child: playing
-              ? Icon(Icons.equalizer_rounded, size: 18, color: foreground)
+              ? Icon(
+                  Icons.equalizer_rounded,
+                  size: IconSize.control,
+                  color: foreground,
+                )
               : DefaultTextStyle.merge(
                   style: TextStyle(
                     fontSize: FontSize.body,
                     color: foreground,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontFeatures: tabularFigures,
                   ),
                   child: EpisodeNumber(episode),
                 ),

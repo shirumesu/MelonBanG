@@ -74,7 +74,10 @@ class SubscribeButton extends StatelessWidget {
       if (subscription == null) {
         return OutlinedButton.icon(
           onPressed: open,
-          icon: const Icon(Icons.notifications_none_rounded, size: 18),
+          icon: const Icon(
+            Icons.notifications_none_rounded,
+            size: IconSize.control,
+          ),
           label: const Text('订阅更新'),
         );
       }
@@ -90,16 +93,16 @@ class SubscribeButton extends StatelessWidget {
           style: switch (issue) {
             null => null,
             // An episode out late is something to know, not a failure.
-            SubscriptionIssue(episode: _?) => FilledButton.styleFrom(
-              backgroundColor: scheme.tertiaryContainer,
-              foregroundColor: scheme.onTertiaryContainer,
+            SubscriptionIssue(episode: _?) => toneButtonStyle(
+              scheme,
+              NoticeTone.warning,
             ),
-            _ => FilledButton.styleFrom(
-              backgroundColor: scheme.errorContainer,
-              foregroundColor: scheme.onErrorContainer,
-            ),
+            _ => toneButtonStyle(scheme, NoticeTone.failed),
           },
-          icon: const Icon(Icons.notifications_active_rounded, size: 18),
+          icon: const Icon(
+            Icons.notifications_active_rounded,
+            size: IconSize.control,
+          ),
           label: Text(issue == null ? '已订阅' : issue.late ?? '订阅出错'),
         ),
       );
@@ -164,7 +167,7 @@ Future<void> showSubscription(
   MarkWatching markWatching = MarkWatching.unavailable,
 }) => showMelonDialog<void>(
   context: context,
-  builder: (context) => _SubscriptionDialog(
+  builder: (context) => SubscriptionDialog(
     controller: controller,
     subject: subject,
     preferredGroups: preferredGroups,
@@ -173,8 +176,9 @@ Future<void> showSubscription(
   ),
 );
 
-class _SubscriptionDialog extends StatefulWidget {
-  const _SubscriptionDialog({
+class SubscriptionDialog extends StatefulWidget {
+  const SubscriptionDialog({
+    super.key,
     required this.controller,
     required this.subject,
     required this.preferredGroups,
@@ -187,8 +191,10 @@ class _SubscriptionDialog extends StatefulWidget {
   final ValueChanged<Object> onError;
   final MarkWatching markWatching;
 
+  static const width = 540.0;
+
   @override
-  State<_SubscriptionDialog> createState() => _SubscriptionDialogState();
+  State<SubscriptionDialog> createState() => _SubscriptionDialogState();
 }
 
 enum _Part { groups, qualities, languages, forms }
@@ -207,7 +213,7 @@ typedef _Pick = ({
   OnlineRelease? online,
 });
 
-class _SubscriptionDialogState extends State<_SubscriptionDialog> {
+class _SubscriptionDialogState extends State<SubscriptionDialog> {
   /// The subscription when the dialog opened. The dialog follows the live
   /// one, which a check may end meanwhile; [earlier] and [cached] stay as
   /// they were when it opened.
@@ -242,6 +248,9 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
 
   /// Why the search found nothing: no site answered, or it failed.
   String? searchError;
+
+  /// No site is turned on, so searching again finds nothing either.
+  bool noSites = false;
   bool searching = true;
   bool saving = false;
 
@@ -308,6 +317,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
       setState(() {
         releases = result.candidates;
         survey = surveyReleases(widget.subject, result.candidates);
+        noSites = result.sources.isEmpty;
         searchError = switch (result.sources) {
           [] => '没有可用的资源站',
           final sources
@@ -340,11 +350,32 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
     }
   }
 
-  Future<void> _run(Future<void> Function() action) async {
+  /// Searches again what no site answered.
+  void _searchAgain() {
+    setState(() {
+      searching = true;
+      searchError = null;
+      if (onlineError != null) {
+        onlineError = null;
+        onlineSearched = false;
+      }
+    });
+    unawaited(_search());
+    if (filter.online) _searchOnline();
+  }
+
+  /// Runs [action], then closes the dialog unless what it changes shows here.
+  Future<void> _run(Future<void> Function() action, {bool close = true}) async {
+    if (saving) return;
     setState(() => saving = true);
     try {
       await action();
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      if (close) {
+        Navigator.pop(context);
+      } else {
+        setState(() => saving = false);
+      }
     } on Object catch (e) {
       widget.onError(e);
       if (mounted) setState(() => saving = false);
@@ -542,9 +573,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
         (subscription.filter != filter ||
             (cacheEarlier && earlier.isNotEmpty) ||
             _marksWatching);
-    final tabular = small?.copyWith(
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final tabular = small?.copyWith(fontFeatures: tabularFigures);
     final intro = ended
         ? '这部番的订阅已取消，缓存的剧集保留'
         : subscription == null
@@ -555,7 +584,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
       scrollable: true,
       title: _title(context, subscription, ended: ended),
       content: SizedBox(
-        width: 540,
+        width: SubscriptionDialog.width,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -579,6 +608,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
               ],
               busy: searching || onlineSearching,
               searchError: searchError,
+              onRetry: noSites ? null : _searchAgain,
             ),
             const SizedBox(height: Gap.sm),
             ..._options(subscription),
@@ -602,7 +632,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(widget.subject.title),
-        const SizedBox(height: 2),
+        const SizedBox(height: Gap.xxs),
         Text(
           subscriptionStatus(widget.controller, subscription).text,
           style: small?.copyWith(
@@ -611,6 +641,13 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
         ),
       ],
     );
+  }
+
+  /// Tries again with the filter as it reads in the dialog, saved or not.
+  Future<void> _retry() async {
+    final controller = widget.controller;
+    await controller.subscribe(widget.subject, filter);
+    await controller.retry(widget.subject.id);
   }
 
   Widget _issueBanner(Subscription? subscription) {
@@ -630,13 +667,11 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
                 subscription!.subjectId,
                 episode,
               ),
+              close: false,
             ),
           )
         else
-          NoticeAction(
-            '重试',
-            () => _run(() => widget.controller.retry(subscription!.subjectId)),
-          ),
+          NoticeAction('重试', () => _run(_retry, close: false)),
       ],
     );
   }
@@ -967,16 +1002,30 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
           if (!subscription.paused)
             Tooltip(
               message: '立即查找新剧集',
-              child: TextButton.icon(
-                onPressed: checking
-                    ? null
-                    : () => unawaited(
-                        widget.controller.checkOne(subscription.subjectId),
-                      ),
-                icon: checking
-                    ? const BusyIndicator(size: 14)
-                    : const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(checking ? '检查中' : '立即检查'),
+              child: DelayedBusy(
+                busy: checking,
+                builder: (context, shown) => TextButton.icon(
+                  onPressed: checking
+                      ? null
+                      : () => unawaited(
+                          widget.controller.checkOne(subscription.subjectId),
+                        ),
+                  icon: SizedBox.square(
+                    dimension: IconSize.control,
+                    child: shown
+                        ? const Center(
+                            child: BusyIndicator(size: IconSize.inline),
+                          )
+                        : const Icon(
+                            Icons.refresh_rounded,
+                            size: IconSize.control,
+                          ),
+                  ),
+                  label: SteadyLabel(
+                    labels: const ['立即检查', '检查中'],
+                    current: shown ? '检查中' : '立即检查',
+                  ),
+                ),
               ),
             ),
         ],
@@ -997,9 +1046,7 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
     if (subscription != null)
       TextButton(
         onPressed: saving ? null : () => _unsubscribe(subscription),
-        style: TextButton.styleFrom(
-          foregroundColor: Theme.of(context).colorScheme.error,
-        ),
+        style: destructiveTextButtonStyle(Theme.of(context).colorScheme),
         child: const Text('取消订阅'),
       ),
     TextButton(
@@ -1034,6 +1081,7 @@ class _PicksPreview extends StatelessWidget {
     required this.rows,
     required this.busy,
     required this.searchError,
+    required this.onRetry,
   });
 
   /// [_PickRow]s, the latest episode first.
@@ -1042,6 +1090,9 @@ class _PicksPreview extends StatelessWidget {
   /// Some site, of releases or online, has yet to answer.
   final bool busy;
   final String? searchError;
+
+  /// Null when searching again cannot help.
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -1066,7 +1117,10 @@ class _PicksPreview extends StatelessWidget {
             alignment: Alignment.topLeft,
             child: rows.isEmpty
                 ? switch (searchError) {
-                    final error? when !busy => InlineIssue(error),
+                    final error? when !busy => InlineIssue(
+                      error,
+                      onRetry: onRetry,
+                    ),
                     _ => Text(
                       busy ? '正在查找符合筛选的文件…' : '最近没有符合筛选的文件',
                       style: small,
@@ -1127,7 +1181,7 @@ class _EventRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 2),
+    padding: const EdgeInsets.only(top: Gap.xxs),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1172,7 +1226,7 @@ class _PickRow extends StatelessWidget {
   Widget build(BuildContext context) => Tooltip(
     message: title,
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: Gap.xxs),
       child: Row(
         children: [
           SizedBox(width: 64, child: Text(episode, style: style)),

@@ -361,6 +361,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
           ),
           FeedbackIssue(
             feedback: _commentFeedback,
+            margin: IssueBanner.below,
             onRetry: _editing
                 ? _publishComment
                 : () => unawaited(_saveComment('')),
@@ -390,6 +391,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     final small = Theme.of(context).textTheme.bodySmall;
     final score = collection.score;
     final comment = collection.comment;
+    final publish = comment.isEmpty ? '发布' : '保存';
     final scoreStyle = small?.copyWith(color: scheme.onSurfaceVariant);
     final length = _composer.text.runes.length;
     return ListenableBuilder(
@@ -442,23 +444,9 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
                           _composer.text == comment
                       ? null
                       : _publishComment,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (saving) ...[
-                        BusyIndicator(
-                          size: 14,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: Gap.sm),
-                      ],
-                      Text(switch ((comment.isEmpty, saving)) {
-                        (true, false) => '发布',
-                        (true, true) => '发布中…',
-                        (false, false) => '保存',
-                        (false, true) => '保存中…',
-                      }),
-                    ],
+                  child: SteadyLabel(
+                    labels: [publish, '$publish中…'],
+                    current: saving ? '$publish中…' : publish,
                   ),
                 ),
               ),
@@ -515,7 +503,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
               child: const Text('编辑'),
             ),
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: scheme.error),
+              style: destructiveTextButtonStyle(scheme),
               onPressed: () => setState(() => _confirmDelete = true),
               child: const Text('删除'),
             ),
@@ -525,10 +513,10 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
           comment,
           style: const TextStyle(fontSize: FontSize.body, height: 1.6),
         ),
-        if (_confirmDelete) const SizedBox(height: Gap.sm),
         // A second press while deleting is ignored by _commentFeedback.
         IssueBanner(
           issue: _confirmDelete ? '删除这条吐槽？评分、标签和收藏状态都会保留。' : null,
+          margin: IssueBanner.below,
           tone: NoticeTone.warning,
           actions: [
             NoticeAction('取消', () => setState(() => _confirmDelete = false)),
@@ -570,7 +558,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
           boxShadow: panelShadows(context),
         ),
         sliver: SliverPadding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(panelInset),
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverToBoxAdapter(child: _header(context)),
@@ -610,13 +598,13 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
               onPressed: _feedback.busy
                   ? null
                   : () => unawaited(_load(refresh: true)),
-              icon: const Icon(Icons.refresh_rounded, size: 18),
+              icon: const Icon(Icons.refresh_rounded, size: IconSize.control),
             ),
           ),
           IconButton(
             tooltip: '在 Bangumi 打开',
             onPressed: () => _open('/subject/${widget.subjectId}'),
-            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            icon: const Icon(Icons.open_in_new_rounded, size: IconSize.control),
           ),
         ],
       ),
@@ -645,7 +633,13 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
           if (rows.isEmpty && _feedback.issue == null)
             SliverToBoxAdapter(
               child: loaded == null
-                  ? _EntriesSkeleton(segment: segment)
+                  ? PostsSkeleton(
+                      label: switch (segment) {
+                        'comments' => '正在加载吐槽',
+                        'reviews' => '正在加载评论',
+                        _ => '正在加载讨论',
+                      },
+                    )
                   : const EmptyState.compact(text: '这里还没有内容', center: false),
             ),
           SliverList.builder(
@@ -692,68 +686,11 @@ class _PostTitle extends StatelessWidget {
               alignment: PlaceholderAlignment.middle,
               child: Padding(
                 padding: EdgeInsets.only(left: Gap.xs),
-                child: Icon(Icons.open_in_new_rounded, size: 13),
+                child: Icon(Icons.open_in_new_rounded, size: IconSize.inline),
               ),
             ),
         ],
       ),
     ),
   );
-}
-
-/// [segment]'s entries in grey while its first page loads.
-class _EntriesSkeleton extends StatelessWidget {
-  const _EntriesSkeleton({required this.segment});
-  final String segment;
-
-  static const _labels = {
-    'comments': '正在加载吐槽',
-    'reviews': '正在加载评论',
-    'topics': '正在加载讨论',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final small = Theme.of(context).textTheme.bodySmall;
-    return DelayedBusy(
-      busy: true,
-      builder: (context, shown) => SkeletonGroup(
-        label: _labels[segment]!,
-        shown: shown,
-        child: Column(
-          children: [
-            for (final share in const [.9, .6, .75])
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: Gap.md),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SkeletonBlock(
-                      width: 32,
-                      height: 32,
-                      radius: pillBorderRadius,
-                    ),
-                    const SizedBox(width: Gap.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SkeletonLine(style: small, width: 96),
-                          const SizedBox(height: Gap.sm),
-                          const SkeletonLine(style: postTextStyle),
-                          SkeletonLine(
-                            style: postTextStyle,
-                            widthFactor: share,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }

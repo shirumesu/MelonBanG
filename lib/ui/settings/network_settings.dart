@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/notices.dart';
 import '../../core/proxy.dart';
 import '../../features/network/connectivity.dart';
+import '../core/action_feedback.dart';
+import '../core/cut_text.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
@@ -47,7 +49,7 @@ SettingsSection networkSection({
                 ),
               ),
               if (proxy.mode == ProxyMode.custom) ...[
-                const Divider(height: 1, indent: 20, endIndent: 20),
+                const InsetDivider(),
                 _ProxyAddress(proxy: proxy),
               ],
             ],
@@ -262,7 +264,12 @@ class _ConnectivityState extends State<_Connectivity> {
           _ConnectivityHeader(check: check),
           if (results.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.md),
+              padding: const EdgeInsets.fromLTRB(
+                panelInset,
+                0,
+                panelInset,
+                Gap.md,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -478,10 +485,11 @@ class _ConnectivityHeader extends StatelessWidget {
         onPressed: check.running ? check.stop : () => unawaited(check.runAll()),
         icon: Icon(
           check.running ? Icons.stop_rounded : Icons.network_check,
-          size: 18,
+          size: IconSize.control,
         ),
-        label: Text(
-          check.running
+        label: SteadyLabel(
+          labels: const ['停止测试', '开始测试', '重新测试'],
+          current: check.running
               ? '停止测试'
               : results.isEmpty
               ? '开始测试'
@@ -502,12 +510,16 @@ class _Tally extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(toneIcon(tone), size: 16, color: toneColor(context, tone)),
+      Icon(
+        toneIcon(tone),
+        size: IconSize.small,
+        color: toneColor(context, tone),
+      ),
       const SizedBox(width: Gap.xs),
       Text(
         '$label $count',
         style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ?.copyWith(fontFeatures: tabularFigures),
       ),
     ],
   );
@@ -527,18 +539,11 @@ class _ProbeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 32,
+    height: ControlHeight.small,
     child: Row(
       children: [
         Expanded(
-          child: Tooltip(
-            message: '${target.url}',
-            child: Text(
-              target.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          child: Tooltip(message: '${target.url}', child: CutText(target.name)),
         ),
         const SizedBox(width: Gap.sm),
         ConstrainedBox(
@@ -583,16 +588,18 @@ class ProbeStatus extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (tone != null) ...[
-          Icon(toneIcon(tone), size: 16, color: toneColor(context, tone)),
+          Icon(
+            toneIcon(tone),
+            size: IconSize.small,
+            color: toneColor(context, tone),
+          ),
           const SizedBox(width: Gap.xs),
         ],
         Flexible(
-          child: Text(
+          child: CutText(
             text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                ?.copyWith(fontFeatures: tabularFigures),
           ),
         ),
       ],

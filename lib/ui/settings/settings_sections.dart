@@ -185,7 +185,7 @@ class _AccentPicker extends StatelessWidget {
       scale: shown ? 1 : 0,
       duration: motionDuration(context, 220),
       curve: shown ? MotionCurves.gentleBounce : MotionCurves.exitForward,
-      child: Icon(icon, size: 15, color: Colors.white),
+      child: Icon(icon, size: IconSize.small, color: Colors.white),
     );
 
     Widget swatch(String id, String name, Color? color, {IconData? icon}) {
@@ -592,7 +592,10 @@ SettingsSection danmakuSection(DanmakuPreferences prefs) {
         SettingsItem(
           '弹幕 屏蔽 关键词 正则 过滤',
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+            padding: const EdgeInsets.symmetric(
+              horizontal: panelInset,
+              vertical: Gap.md,
+            ),
             child: DanmakuFilterEditor(preferences: prefs, heading: false),
           ),
         ),
@@ -751,8 +754,8 @@ SettingsSection shortcutsSection() => SettingsSection(
         ('发弹幕', 'Enter'),
         ('全屏', 'F / F11'),
         ('退出全屏 / 小窗', 'Esc'),
-        ('搜索番剧', 'Ctrl / ⌘ + F'),
-        ('返回', 'Alt + ← / ⌘ + ['),
+        ('搜索番剧', Platform.isMacOS ? '⌘ + F' : 'Ctrl + F'),
+        ('返回', Platform.isMacOS ? '⌘ + [' : 'Alt + ←'),
         if (Platform.isMacOS) ('打开设置', '⌘ + ,'),
       ])
         SettingsItem(

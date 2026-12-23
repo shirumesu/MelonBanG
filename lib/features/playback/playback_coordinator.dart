@@ -179,8 +179,32 @@ class PlaybackCoordinator extends ChangeNotifier {
   final DownloadRepository downloads;
   late PlaybackShell shell;
 
-  /// Subject of the player route, with its episode list.
-  Subject? subject;
+  Subject? _subject;
+
+  /// Subject of the player route, with its episode list; marks still being
+  /// saved show already.
+  Subject? get subject {
+    final saved = _subject;
+    if (saved == null || _marks.isEmpty) return saved;
+    final marked = {
+      for (final (:episodeId, :status) in _marks) episodeId: status,
+    };
+    return saved.copyWith(
+      episodes: [
+        for (final episode in saved.episodes)
+          if (marked[episode.id] case final status?)
+            episode.withStatus(status)
+          else
+            episode,
+      ],
+    );
+  }
+
+  /// The episode marks still being saved, oldest first.
+  final _marks = <({int episodeId, EpisodeStatus status})>[];
+
+  /// Ends when the last mark made has been saved or has failed.
+  Future<void> _marking = Future.value();
   PreparingPlayback? preparing;
 
   /// Why the chosen source stopped while a video is open.
@@ -279,24 +303,45 @@ class PlaybackCoordinator extends ChangeNotifier {
       return;
     }
     _watchedSession = key;
-    final write = _perform(
-      () => _setEpisode(subjectId, episodeId, EpisodeStatus.watched),
+    unawaited(
+      _perform(() => _setEpisode(subjectId, episodeId, EpisodeStatus.watched)),
     );
-    _operations = Future.wait([_operations, write]).then((_) {
-      // Queue waits for completion only.
-      return;
-    });
   }
 
-  Future<void> markEpisode(Episode episode, bool watched) => _setEpisode(
-    episode.subjectId,
-    episode.id,
-    watched ? EpisodeStatus.watched : EpisodeStatus.unwatched,
-  );
+  Future<void> markEpisode(Episode episode, EpisodeStatus status) =>
+      _setEpisode(episode.subjectId, episode.id, status);
+
+  /// Shows the mark at once and saves it after those made before; it no
+  /// longer shows when that fails.
+  Future<void> _setEpisode(
+    int subjectId,
+    int episodeId,
+    EpisodeStatus status,
+  ) async {
+    final mark = (episodeId: episodeId, status: status);
+    _marks.add(mark);
+    notifyListeners();
+    final earlier = _marking;
+    final ended = Completer<void>();
+    _marking = ended.future;
+    await earlier;
+    final before = _subject?.episode(episodeId)?.status;
+    try {
+      await _saveEpisode(subjectId, episodeId, status);
+    } on Object {
+      // The subject may have been read again while the mark was written.
+      if (before != null) _record(episodeId, before);
+      rethrow;
+    } finally {
+      _marks.remove(mark);
+      ended.complete();
+      if (!_closed) notifyListeners();
+    }
+  }
 
   /// Bangumi rejects episode progress for subjects outside the collection,
   /// so watching one first adds the subject to 在看 and says so.
-  Future<void> _setEpisode(
+  Future<void> _saveEpisode(
     int subjectId,
     int episodeId,
     EpisodeStatus status,
@@ -319,7 +364,7 @@ class PlaybackCoordinator extends ChangeNotifier {
         stackTrace,
       );
     }
-    final current = subject;
+    final current = _subject;
     if (collecting) {
       playback.notices.show(
         Notice(
@@ -332,18 +377,27 @@ class PlaybackCoordinator extends ChangeNotifier {
         ),
       );
     }
-    if (_closed || current?.id != subjectId) return;
-    subject = current!.copyWith(
+    if (_subject?.id != subjectId) return;
+    _record(
+      episodeId,
+      status,
       collection: collecting
           ? const SubjectCollection(status: CollectionStatus.watching)
           : null,
-      episodes: [
-        for (final episode in current.episodes)
-          if (episode.id == episodeId) episode.withStatus(status) else episode,
-      ],
     );
-    notifyListeners();
   }
+
+  void _record(
+    int episodeId,
+    EpisodeStatus status, {
+    SubjectCollection? collection,
+  }) => _subject = _subject?.copyWith(
+    collection: collection,
+    episodes: [
+      for (final episode in _subject!.episodes)
+        if (episode.id == episodeId) episode.withStatus(status) else episode,
+    ],
+  );
 
   /// Drops pending selection, checks and autoplay.
   void cancel() {
@@ -384,18 +438,16 @@ class PlaybackCoordinator extends ChangeNotifier {
     // A chosen file has no source choice to show beside it.
     remembered = null;
     _cancelDeadlines();
-    shell.enterPlayer();
-    final ticket = ++_preparingTicket;
-    _retryPreparing = () =>
-        play(load, title: title, coverUrl: coverUrl, downloadId: downloadId);
-    subject = null;
-    preparing = PreparingPlayback(
-      title: title,
-      coverUrl: coverUrl,
-      status: '正在打开视频…',
-      downloadId: downloadId,
+    final ticket = _enterPreparing(
+      PreparingPlayback(
+        title: title,
+        coverUrl: coverUrl,
+        status: '正在打开视频…',
+        downloadId: downloadId,
+      ),
+      retry: () =>
+          play(load, title: title, coverUrl: coverUrl, downloadId: downloadId),
     );
-    notifyListeners();
     try {
       await _queue(() async {
         final session = await load();
@@ -441,7 +493,7 @@ class PlaybackCoordinator extends ChangeNotifier {
   /// Plays [episode] of the subject on the player route, picking its source
   /// as every other automatic start does.
   void playEpisode(Episode episode) {
-    final current = subject;
+    final current = _subject;
     if (current != null) {
       unawaited(
         prepare(current, episode, () => selectEpisode(current, episode)),
@@ -612,22 +664,65 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
+  /// Enters the player on [value], which stands in for the video until
+  /// [_show] clears it or [_failPreparing] says why none plays; the ticket
+  /// says whether it is still the one shown.
+  int _enterPreparing(
+    PreparingPlayback value, {
+    required Future<void> Function() retry,
+  }) {
+    // The video being left stays where it was, behind the preparing view.
+    unawaited(playback.pause());
+    shell.enterPlayer();
+    final ticket = ++_preparingTicket;
+    _retryPreparing = retry;
+    _subject = value.subject;
+    preparing = value;
+    notifyListeners();
+    return ticket;
+  }
+
+  /// Enters the player for [item], of which only its list entry is known,
+  /// and plays the episode [find] reads is next.
+  Future<void> prepareNext(
+    Subject item,
+    Future<(Subject, Episode)> Function() find,
+  ) async {
+    playback.cancelAutoplay();
+    // What was still being chosen must not open meanwhile.
+    _nextSelection();
+    _cancelDeadlines();
+    final ticket = _enterPreparing(
+      PreparingPlayback(
+        title: item.title,
+        coverUrl: item.coverUrl,
+        status: '正在读取剧集…',
+      ),
+      retry: () => prepareNext(item, find),
+    );
+    final (Subject, Episode) next;
+    try {
+      next = await find();
+    } on Object catch (e) {
+      _failPreparing(ticket, errorMessage(e));
+      return;
+    }
+    if (_closed || ticket != _preparingTicket) return;
+    final (subject, episode) = next;
+    await prepare(subject, episode, () => selectEpisode(subject, episode));
+  }
+
   /// Enters the player at once and keeps it in a preparing state until
-  /// [start] opens a session (cleared by [_show]) or fails.
+  /// [start] opens a session or fails.
   Future<void> prepare(
     Subject item,
     Episode episode,
     Future<void> Function() start,
   ) async {
-    // The video being left stays where it was, behind the preparing view.
-    unawaited(playback.pause());
-    shell.enterPlayer();
-    final ticket = ++_preparingTicket;
-    _retryPreparing = () =>
-        prepare(item, episode, () => selectEpisode(item, episode));
-    subject = item;
-    preparing = PreparingPlayback.episode(item, episode);
-    notifyListeners();
+    final ticket = _enterPreparing(
+      PreparingPlayback.episode(item, episode),
+      retry: () => prepare(item, episode, () => selectEpisode(item, episode)),
+    );
     try {
       await start();
     } on RequestCancelled {
@@ -909,7 +1004,7 @@ class PlaybackCoordinator extends ChangeNotifier {
         prepare(item, episode, () => playCandidate(candidate, item, episode));
     if (preparing == null && playback.uri == null) {
       _preparingTicket++;
-      subject = item;
+      _subject = item;
       preparing = PreparingPlayback.episode(item, episode);
     }
     if (preparing != null) {
@@ -1074,8 +1169,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     final id = session.subjectId;
     final currentId = session.episodeId;
     if (id == null || currentId == null) return null;
-    final item = subject?.id == id
-        ? subject!
+    final item = _subject?.id == id
+        ? _subject!
         : await tracking.subject(id, forPlayback: true);
     cancellation.throwIfCancelled();
     final next = _nextAired(item, currentId);
@@ -1108,7 +1203,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     final subjectId = playback.session?.subjectId;
     shell.enterPlayer();
     _preparingTicket++;
-    if (subject?.id != subjectId) subject = null;
+    if (_subject?.id != subjectId) _subject = null;
     preparing = null;
     failure = null;
     notifyListeners();
@@ -1117,7 +1212,7 @@ class PlaybackCoordinator extends ChangeNotifier {
       _perform(() async {
         final detail = await tracking.subject(subjectId, forPlayback: true);
         if (!_closed && sessionId == playback.session?.id) {
-          subject = detail;
+          _subject = detail;
           notifyListeners();
         }
       }),
@@ -1136,6 +1231,7 @@ class PlaybackCoordinator extends ChangeNotifier {
       await subscription.cancel();
     }
     await _operations;
+    await _marking;
     await playback.close();
   }
 }

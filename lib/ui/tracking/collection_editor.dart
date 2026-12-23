@@ -7,9 +7,11 @@ import '../../domain/catalog.dart';
 import '../../domain/collection_edit.dart';
 import '../core/action_feedback.dart';
 import '../core/collection_labels.dart';
+import '../core/cut_text.dart';
 import '../core/dialogs.dart';
 import '../core/floating_surface.dart';
 import '../core/motion.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
@@ -17,9 +19,16 @@ import 'collection_controls.dart';
 
 /// An unsaved drawer edit.
 class CollectionDraft {
-  const CollectionDraft(this.collection, {this.completeEpisodes = false});
+  const CollectionDraft(
+    this.collection, {
+    this.completeEpisodes = false,
+    this.tagInput = '',
+  });
   final SubjectCollection collection;
   final bool completeEpisodes;
+
+  /// A tag typed but not yet added; saving adds it.
+  final String tagInput;
 }
 
 /// Unsaved drawer edits, kept per account and subject for this app run.
@@ -76,7 +85,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   /// Set once saving found text Bangumi cannot keep, so the hint then follows
   /// each edit.
   bool commentChecked = false;
-  final tagInput = TextEditingController();
+  late final tagInput = TextEditingController(text: draft.tagInput);
   String? tagError;
 
   /// How many times saving or adding was refused, each shaking its field.
@@ -93,7 +102,8 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
       (status != CollectionStatus.wish && score != saved.score) ||
       !listEquals(tags, saved.tags) ||
       draft.collection.comment != saved.comment ||
-      draft.completeEpisodes;
+      draft.completeEpisodes ||
+      draft.tagInput.trim().isNotEmpty;
 
   @override
   void dispose() {
@@ -120,6 +130,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
           comment: comment ?? current.comment,
         ),
         completeEpisodes: completeEpisodes ?? draft.completeEpisodes,
+        tagInput: tagInput.text,
       ),
     );
     if (changed) {
@@ -190,7 +201,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
 
   void _save() {
     if (!_canSave) return;
-    final tagsAdded = tagInput.text.trim().isEmpty || _addTags(tagInput.text);
+    final tagsAdded = draft.tagInput.trim().isEmpty || _addTags(tagInput.text);
     if (!_commentAccepted() || !tagsAdded) return;
     final value = draft.collection;
     Navigator.pop(
@@ -244,15 +255,19 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
                 _DrawerHeader(subject: widget.subject),
                 // Every field stays built, so saving can scroll to the comment.
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _fields(context),
+                  child: ScrollEdgeFade(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: dialogInset,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _fields(context),
+                      ),
                     ),
                   ),
                 ),
-                const Divider(height: 1),
+                const Divider(),
                 _DrawerActions(
                   onDiscard: changed ? _discard : null,
                   onSave: _canSave ? _save : null,
@@ -307,6 +322,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
               const Spacer(),
               if (score > 0 && !wish)
                 TextButton(
+                  style: insetTextButtonStyle,
                   onPressed: () => _update(score: 0),
                   child: const Text('清除'),
                 ),
@@ -394,6 +410,8 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
                     onChanged: (value) {
                       if (endsWithTagSeparator(value)) {
                         _addTags(value);
+                      } else {
+                        _update();
                       }
                     },
                   ),
@@ -472,12 +490,11 @@ class _DrawerHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, Gap.lg, Gap.md, Gap.md),
+      padding: const EdgeInsets.fromLTRB(dialogInset, Gap.lg, Gap.md, Gap.md),
       child: Row(
         children: [
-          SizedBox(
-            width: 40,
-            height: 54,
+          SizedBox.fromSize(
+            size: CoverSize.row,
             child: CoverFrame(
               radius: badgeBorderRadius,
               child: SubjectCover(
@@ -493,12 +510,7 @@ class _DrawerHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('编辑收藏', style: text.titleMedium),
-                Text(
-                  subject.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall,
-                ),
+                CutText(subject.title, style: text.bodySmall),
               ],
             ),
           ),
@@ -526,7 +538,10 @@ class _DrawerActions extends StatelessWidget {
         ? '⌘ + Enter'
         : 'Ctrl + Enter';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, Gap.md, 20, Gap.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: dialogInset,
+        vertical: Gap.md,
+      ),
       child: Row(
         children: [
           const Spacer(),

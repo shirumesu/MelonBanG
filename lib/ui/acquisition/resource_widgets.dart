@@ -7,6 +7,7 @@ import '../../domain/sources.dart';
 import '../../domain/transfer.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
+import '../core/cut_text.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/press.dart';
@@ -21,6 +22,13 @@ import 'resource_labels.dart';
 double _downloadWidth({required bool labelled}) => labelled ? 84 : 36;
 double _playWidth({required bool labelled}) => labelled ? 76 : 36;
 const double _actionGap = Gap.sm;
+
+/// Before a row's title; what stands under the title starts there too.
+const double _chevronWidth = IconSize.small + Gap.xxs;
+
+/// Left of what an expanded row holds. Its own rows add [Gap.sm] for their
+/// highlight, which puts their text under the title.
+const double resourceDetailInset = Gap.lg + _chevronWidth - Gap.sm;
 
 /// A compact action of a result row: an icon, and a label when wide.
 class _ResourceAction extends StatelessWidget {
@@ -83,7 +91,7 @@ class _ResourceAction extends StatelessWidget {
                   style: TextStyle(
                     fontSize: FontSize.small,
                     color: foreground,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontFeatures: tabularFigures,
                   ),
                 ),
               ],
@@ -95,8 +103,8 @@ class _ResourceAction extends StatelessWidget {
   );
 }
 
-/// Downloads a torrent or online entry into the cache; once added it
-/// follows that task.
+/// Downloads a torrent or online entry into the cache; one in the download
+/// list follows its task.
 class ResourceDownloadButton extends StatelessWidget {
   const ResourceDownloadButton({
     super.key,
@@ -111,7 +119,7 @@ class ResourceDownloadButton extends StatelessWidget {
   final bool failed;
   final bool showLabel;
 
-  /// The task this button added, while it exists.
+  /// The task saving the result, while one exists.
   final DownloadTask? task;
 
   @override
@@ -130,22 +138,28 @@ class ResourceDownloadButton extends StatelessWidget {
     final (Widget icon, String label, String tooltip) = switch (task) {
       _ when spinning => (
         Padding(
-          padding: const EdgeInsets.all(2),
+          padding: const EdgeInsets.all(Gap.xxs),
           child: BusyIndicator(size: 14, color: foreground),
         ),
         '加入中',
         '正在加入缓存',
       ),
       DownloadTask(complete: true) => (
-        Icon(Icons.download_done_rounded, size: 18, color: foreground),
+        Icon(
+          Icons.download_done_rounded,
+          size: IconSize.control,
+          color: foreground,
+        ),
         '已下载',
         '已下载到本机，可在缓存页查看',
       ),
       final DownloadTask task => (
         Padding(
-          padding: const EdgeInsets.all(2),
+          padding: const EdgeInsets.all(Gap.xxs),
           child: MotionValue(
             value: task.progress,
+            // The share downloaded, which the busy ring does not show.
+            // ignore: use-design-system-item
             builder: (context, value) => CircularProgressIndicator(
               strokeWidth: 2,
               value: value,
@@ -158,12 +172,12 @@ class ResourceDownloadButton extends StatelessWidget {
         '${downloadStatus(task)} $percent%，可在缓存页查看',
       ),
       null when failed => (
-        Icon(Icons.refresh_rounded, size: 18, color: foreground),
+        Icon(Icons.refresh_rounded, size: IconSize.control, color: foreground),
         '重试',
         '添加失败',
       ),
       null => (
-        Icon(Icons.download_rounded, size: 18, color: foreground),
+        Icon(Icons.download_rounded, size: IconSize.control, color: foreground),
         '下载',
         '下载到本机',
       ),
@@ -206,12 +220,12 @@ class ResourcePlayButton extends StatelessWidget {
     return _ResourceAction(
       icon: spinning
           ? Padding(
-              padding: const EdgeInsets.all(2),
+              padding: const EdgeInsets.all(Gap.xxs),
               child: BusyIndicator(size: 14, color: scheme.onPrimaryContainer),
             )
           : Icon(
               Icons.play_arrow_rounded,
-              size: 18,
+              size: IconSize.control,
               color: scheme.onPrimaryContainer,
             ),
       label: showLabel ? (spinning ? '打开中' : '观看') : null,
@@ -237,7 +251,8 @@ class ResourceBatchButton extends StatelessWidget {
   /// Null when none of the episodes belongs to the subject.
   final VoidCallback? onPressed;
 
-  /// Every episode was added from here; [loading] reads the entries first.
+  /// Every episode is in the download list; [loading] reads the entries
+  /// first.
   final bool added;
   final bool loading;
   final bool showLabel;
@@ -249,19 +264,19 @@ class ResourceBatchButton extends StatelessWidget {
   Widget _build(BuildContext context, bool spinning) {
     final scheme = Theme.of(context).colorScheme;
     final foreground = onPressed == null
-        ? scheme.onSurface.withValues(alpha: .38)
+        ? scheme.onSurface.withValues(alpha: Dim.disabled)
         : added
         ? scheme.primary
         : scheme.onSurface;
     return _ResourceAction(
       icon: spinning
           ? Padding(
-              padding: const EdgeInsets.all(2),
+              padding: const EdgeInsets.all(Gap.xxs),
               child: BusyIndicator(size: 14, color: foreground),
             )
           : Icon(
               added ? Icons.download_done_rounded : Icons.download_rounded,
-              size: 18,
+              size: IconSize.control,
               color: foreground,
             ),
       label: showLabel ? (added ? '已添加' : '批量下载') : null,
@@ -313,7 +328,7 @@ class ResourceSearchStatus extends StatelessWidget {
         if (waiting)
           const ProgressLine(height: 2)
         else
-          const SizedBox(height: 2),
+          const SizedBox(height: Gap.xxs),
         const SizedBox(height: Gap.sm),
         Text(
           starting
@@ -468,11 +483,11 @@ class ResourceResultRow extends StatelessWidget {
         _OriginalTitle(
           title: expanded ? info.title : null,
           detailUrl: detailUrl,
-          padding: const EdgeInsets.only(left: 18, top: Gap.sm),
+          padding: const EdgeInsets.only(left: _chevronWidth, top: Gap.sm),
         ),
         if (error != null)
           Padding(
-            padding: const EdgeInsets.only(left: 18, top: Gap.xs),
+            padding: const EdgeInsets.only(left: _chevronWidth, top: Gap.xs),
             child: InlineIssue(error!),
           ),
       ],
@@ -551,7 +566,7 @@ class _ResourceRowFrame extends StatelessWidget {
                     _titleRow(),
                     const SizedBox(height: Gap.xs),
                     Padding(
-                      padding: const EdgeInsets.only(left: 18),
+                      padding: const EdgeInsets.only(left: _chevronWidth),
                       child: _RowTags(
                         recommended: recommended,
                         kind: kind,
@@ -564,7 +579,10 @@ class _ResourceRowFrame extends StatelessWidget {
                     ),
                     if (!wide)
                       Padding(
-                        padding: const EdgeInsets.only(left: 18, top: Gap.xs),
+                        padding: const EdgeInsets.only(
+                          left: _chevronWidth,
+                          top: Gap.xs,
+                        ),
                         child: Text(
                           [
                             group,
@@ -599,7 +617,7 @@ class _ResourceRowFrame extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Padding(
-        padding: const EdgeInsets.only(top: 1, right: 2),
+        padding: const EdgeInsets.only(top: 1, right: Gap.xxs),
         child: _RowChevron(expanded: expanded, tooltip: expandTooltip),
       ),
       Expanded(
@@ -607,10 +625,7 @@ class _ResourceRowFrame extends StatelessWidget {
           title,
           maxLines: wrapTitle ? null : 1,
           overflow: wrapTitle ? null : TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: FontSize.body,
-            fontWeight: FontWeight.w700,
-          ),
+          style: TextRole.bodyStrong,
         ),
       ),
     ],
@@ -620,9 +635,7 @@ class _ResourceRowFrame extends StatelessWidget {
   List<Widget> _columns(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
-    final figures = small?.copyWith(
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final figures = small?.copyWith(fontFeatures: tabularFigures);
     return [
       const SizedBox(width: Gap.md),
       SizedBox(
@@ -630,13 +643,11 @@ class _ResourceRowFrame extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            CutText(
               group.isEmpty ? '—' : group,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: small?.copyWith(color: scheme.onSurface),
             ),
-            Text(source, style: small?.copyWith(fontSize: FontSize.small)),
+            CutText(source, style: small?.copyWith(fontSize: FontSize.small)),
           ],
         ),
       ),
@@ -752,7 +763,7 @@ class _OriginalTitle extends StatelessWidget {
                   TextButton.icon(
                     style: TextButton.styleFrom(padding: EdgeInsets.zero),
                     onPressed: () => openExternal(context, url),
-                    icon: const Icon(Icons.open_in_new, size: 13),
+                    icon: const Icon(Icons.open_in_new, size: IconSize.inline),
                     label: const Text('打开发布页'),
                   ),
               ],
@@ -776,7 +787,7 @@ class _RowChevron extends StatelessWidget {
       duration: motionDuration(context, 150),
       child: Icon(
         Icons.chevron_right,
-        size: 16,
+        size: IconSize.small,
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     ),
@@ -790,7 +801,7 @@ Widget _tag(
   Color? foreground,
   bool bold = false,
 }) => Container(
-  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: Gap.xxs),
   decoration: BoxDecoration(
     color: background ?? Theme.of(context).colorScheme.surfaceContainerLow,
     borderRadius: badgeBorderRadius,
@@ -884,7 +895,12 @@ class ResourceEpisodePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => Padding(
-      padding: const EdgeInsets.fromLTRB(26, 0, Gap.sm, Gap.sm),
+      padding: const EdgeInsets.fromLTRB(
+        resourceDetailInset,
+        0,
+        Gap.sm,
+        Gap.sm,
+      ),
       child: Material(
         color: insetSurface(context),
         borderRadius: controlBorderRadius,
@@ -956,11 +972,17 @@ class ResourceEpisodeRow extends StatelessWidget {
                 _OriginalTitle(
                   title: expanded ? title : null,
                   detailUrl: detailUrl,
-                  padding: const EdgeInsets.only(left: 18, bottom: Gap.xs),
+                  padding: const EdgeInsets.only(
+                    left: _chevronWidth,
+                    bottom: Gap.xs,
+                  ),
                 ),
                 if (error != null)
                   Padding(
-                    padding: const EdgeInsets.only(left: 18, bottom: Gap.xs),
+                    padding: const EdgeInsets.only(
+                      left: _chevronWidth,
+                      bottom: Gap.xs,
+                    ),
                     child: InlineIssue(error!),
                   ),
               ],
@@ -994,7 +1016,7 @@ class ResourceEpisodeRow extends StatelessWidget {
     return Row(
       children: [
         SizedBox(
-          width: 18,
+          width: _chevronWidth,
           child: onExpand == null || title == null
               ? null
               : _RowChevron(expanded: expanded, tooltip: '显示原标题'),
@@ -1002,17 +1024,12 @@ class ResourceEpisodeRow extends StatelessWidget {
         // An upload's part names run long.
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 280),
-          child: Tooltip(
-            message: label.length > 16 ? label : '',
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: FontSize.body,
-                fontWeight: FontWeight.w700,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
+          child: CutText(
+            label,
+            style: const TextStyle(
+              fontSize: FontSize.body,
+              fontWeight: FontWeight.w700,
+              fontFeatures: tabularFigures,
             ),
           ),
         ),
@@ -1060,7 +1077,7 @@ class _FigureCell extends StatelessWidget {
       child: Text(
         text,
         style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            ?.copyWith(fontFeatures: tabularFigures),
       ),
     ),
   );

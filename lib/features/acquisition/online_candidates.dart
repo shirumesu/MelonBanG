@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import '../../core/error_message.dart';
 import '../../core/network.dart';
@@ -182,8 +181,7 @@ final class OnlineRelease {
 
   /// Tells this entry apart in a subscription's book, as torrents go by
   /// their identity.
-  String get identity =>
-      'online:${entry.ref.sourceId}:${jsonEncode(entry.ref.data)}';
+  String get identity => 'online:${entry.ref.key}';
 }
 
 /// What [onlineReleases] found so far.

@@ -94,6 +94,7 @@ class DownloadTask {
     this.files = const [],
     this.cloudProgress,
     this.source,
+    this.fingerprint,
   });
   final String id;
   final String title;
@@ -122,6 +123,9 @@ class DownloadTask {
 
   /// The online source and line an online download saves.
   final String? source;
+
+  /// The info hash for BT and PikPak, the source and entry for online tasks.
+  final String? fingerprint;
 
   bool get complete => progress >= 1;
   bool get cloud => method == CacheMethod.pikpak;

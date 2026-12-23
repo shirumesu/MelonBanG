@@ -59,6 +59,7 @@ class PlayerControls extends StatelessWidget {
     required this.danmakuDraft,
     required this.danmakuInput,
     required this.onDanmakuInputDone,
+    required this.onDanmakuSent,
     required this.danmakuHint,
     required this.mini,
     required this.onMini,
@@ -93,6 +94,7 @@ class PlayerControls extends StatelessWidget {
 
   /// Gives the keys back to the video after sending or leaving the field.
   final VoidCallback onDanmakuInputDone;
+  final ValueChanged<String> onDanmakuSent;
   final String danmakuHint;
   final ValueChanged<bool> onPopupChanged;
   final VoidCallback onWindowFullScreen;
@@ -146,7 +148,7 @@ class PlayerControls extends StatelessWidget {
       ),
     ),
     child: DefaultTextStyle.merge(
-      style: const TextStyle(color: Colors.white),
+      style: const TextStyle(color: overlayText),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -165,7 +167,7 @@ class PlayerControls extends StatelessWidget {
               onDragEnd: onDragEnd,
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: Gap.xxs),
           MotionReflow(
             widths: mini
                 ? const [_miniVolumeWidth]
@@ -236,14 +238,14 @@ class PlayerControls extends StatelessWidget {
     style: ButtonStyle(
       foregroundColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.disabled)
-            ? Colors.white38
-            : Colors.white,
+            ? overlayDisabled
+            : overlayText,
       ),
       backgroundColor: WidgetStateProperty.resolveWith(
         (states) =>
             states.contains(WidgetState.selected) ? overlayFillActive : null,
       ),
-      overlayColor: const WidgetStatePropertyAll(Colors.white12),
+      overlayColor: const WidgetStatePropertyAll(overlayWash),
       minimumSize: WidgetStatePropertyAll(Size.square(side)),
       padding: WidgetStatePropertyAll(EdgeInsets.all(padding)),
       iconSize: WidgetStatePropertyAll(icon),
@@ -272,6 +274,7 @@ class PlayerControls extends StatelessWidget {
               onPopupChanged: onPopupChanged,
               onFeedback: onFeedback,
               onDone: onDanmakuInputDone,
+              onSent: onDanmakuSent,
               hint: danmakuHint,
               compact: mini,
             ),
@@ -404,7 +407,7 @@ class PlayerControls extends StatelessWidget {
             onPressed: onMini,
             icon: const GestureIcon(
               IconGesture.swell,
-              child: Icon(Icons.open_in_full_rounded, size: 16),
+              child: Icon(Icons.open_in_full_rounded, size: IconSize.small),
             ),
           ),
         )
@@ -500,12 +503,12 @@ class _ReturnButton extends StatelessWidget {
         textStyle: WidgetStatePropertyAll(
           appFont.copyWith(
             fontSize: FontSize.small,
-            fontFeatures: const [FontFeature.tabularFigures()],
+            fontFeatures: tabularFigures,
           ),
         ),
       ),
       onPressed: onPressed,
-      icon: const Icon(Icons.undo_rounded, size: 16),
+      icon: const Icon(Icons.undo_rounded, size: IconSize.small),
       label: Text(formatTime(at)),
     ),
   );

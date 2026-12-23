@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../core/cancellation.dart';
 import '../core/error_message.dart';
 import '../core/json.dart';
@@ -151,6 +153,9 @@ final class StreamRef {
   const StreamRef(this.sourceId, this.data);
   final String sourceId;
   final Json data;
+
+  /// The same for every reading of the same entry.
+  String get key => '$sourceId:${jsonEncode(data)}';
 }
 
 final class SourceEpisode {

@@ -217,6 +217,17 @@ class SourceRegistry extends ChangeNotifier {
     _notify();
   }
 
+  /// Reads source [id] once, so a failure noted earlier clears once the site
+  /// works again. What failed may be one title or episode the site lacks, so
+  /// a title every site knows is searched instead.
+  Future<void> recheck(String id) {
+    const title = '海贼王';
+    return switch (instance(id).kind) {
+      SourceKind.online => searchSubjects(id, const [title], refresh: true),
+      SourceKind.torrent => searchTorrents(id, title),
+    };
+  }
+
   void succeeded(String id) {
     _failedInARow.remove(id);
     if (!health.containsKey(id) && !errors.containsKey(id)) return;

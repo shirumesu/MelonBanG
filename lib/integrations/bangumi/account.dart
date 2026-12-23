@@ -124,7 +124,7 @@ class AccountRepository implements Account {
     final generation = ++_signInGeneration;
     void checkCurrent() {
       if (_closed || generation != _signInGeneration) {
-        throw StateError('登录已取消');
+        throw const RequestCancelled();
       }
     }
 
@@ -141,7 +141,7 @@ class AccountRepository implements Account {
     );
     if (_closed || generation != _signInGeneration) {
       await server.close(force: true);
-      throw StateError('登录已取消');
+      throw const RequestCancelled();
     }
     final authorization = Completer<String>();
     _authorization = authorization;
@@ -232,12 +232,16 @@ class AccountRepository implements Account {
       'code': code,
       'state': state,
     });
-    if (_closed || _authorization != authorization) throw StateError('登录已取消');
+    if (_closed || _authorization != authorization) {
+      throw const RequestCancelled();
+    }
     final me = await api.map(
       Uri.https('api.bgm.tv', '/v0/me'),
       headers: {'Authorization': 'Bearer ${token['access_token']}'},
     );
-    if (_closed || _authorization != authorization) throw StateError('登录已取消');
+    if (_closed || _authorization != authorization) {
+      throw const RequestCancelled();
+    }
     return <String, dynamic>{
       ...token,
       'user': {
@@ -283,7 +287,9 @@ class AccountRepository implements Account {
         stackTrace,
       );
     }
-    if (_closed || generation != _signInGeneration) throw StateError('登录已取消');
+    if (_closed || generation != _signInGeneration) {
+      throw const RequestCancelled();
+    }
     _restoreNeedsAuthorization = _unlockDeclined = false;
     if (saved != null) {
       _bundle = object(jsonDecode(saved));
@@ -450,7 +456,7 @@ class AccountRepository implements Account {
     _authorization = null;
     _callback = null;
     if (pending != null && !pending.isCompleted) {
-      pending.completeError(StateError('登录已取消'));
+      pending.completeError(const RequestCancelled());
     }
     await callback?.close(force: true);
   }

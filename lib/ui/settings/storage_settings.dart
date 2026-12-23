@@ -28,7 +28,7 @@ SettingsSection storageSection({
   required List<DownloadTask> Function() readTasks,
   required Future<void> Function() onClearCache,
   required Future<int> Function() readCacheSize,
-  required VoidCallback onExit,
+  required VoidCallback onRelaunch,
 }) => SettingsSection(
   id: 'storage',
   title: '存储',
@@ -40,7 +40,7 @@ SettingsSection storageSection({
         _StorageSettings(
           readCacheSize: readCacheSize,
           onClearCache: onClearCache,
-          onExit: onExit,
+          onRelaunch: onRelaunch,
           storage: storage,
           folders: folders,
           readTasks: readTasks,
@@ -95,10 +95,10 @@ class _StorageSettings extends StatefulWidget {
     required this.readTasks,
     required this.onClearCache,
     required this.readCacheSize,
-    required this.onExit,
+    required this.onRelaunch,
   });
   final StorageLocations? storage;
-  final VoidCallback onExit;
+  final VoidCallback onRelaunch;
   final StorageFolders folders;
 
   /// The caches there are, for what an episode takes.
@@ -314,17 +314,14 @@ class _StorageSettingsState extends State<_StorageSettings> {
     final copied = plan['copied'] == true;
     final total = copy?.total ?? 0;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: Gap.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: panelInset,
+        vertical: Gap.md,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            copied ? '迁移已准备好' : '正在后台迁移',
-            style: const TextStyle(
-              fontSize: FontSize.body,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          Text(copied ? '迁移已准备好' : '正在后台迁移', style: TextRole.bodyStrong),
           const SizedBox(height: Gap.sm),
           if (plan['data'] != widget.folders.data)
             SelectableText('应用数据 → ${plan['data']}', style: small),
@@ -335,7 +332,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
             InlineIssue('复制已停止：$message')
           else if (copied)
             Text(
-              '重新打开应用即可完成迁移，并删除原位置的文件'
+              '重启应用即可完成迁移，并删除原位置的文件'
               '${(copy?.left ?? 0) > 0 ? '；${copy!.left} 个正在使用的文件届时补上' : ''}',
               style: small,
             )
@@ -356,7 +353,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
                 style: small,
               ),
             const SizedBox(height: Gap.xs),
-            Text('期间可以照常使用，复制完成后重新打开应用即可完成迁移', style: small),
+            Text('期间可以照常使用，复制完成后重启应用即可完成迁移', style: small),
           ],
           const SizedBox(height: Gap.md),
           Wrap(
@@ -364,8 +361,8 @@ class _StorageSettingsState extends State<_StorageSettings> {
             children: [
               if (copied)
                 FilledButton(
-                  onPressed: busy ? null : widget.onExit,
-                  child: const Text('退出应用'),
+                  onPressed: busy ? null : widget.onRelaunch,
+                  child: const Text('重启并完成迁移'),
                 ),
               if (copy?.error != null)
                 OutlinedButton(
@@ -400,7 +397,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
           tooltip: '刷新空间用量',
           visualDensity: VisualDensity.compact,
           onPressed: measuring ? null : () => unawaited(refreshUsage()),
-          icon: const Icon(Icons.refresh, size: 18),
+          icon: const Icon(Icons.refresh, size: IconSize.control),
         ),
         const SizedBox(width: Gap.xs),
         OutlinedButton.icon(
@@ -410,7 +407,10 @@ class _StorageSettingsState extends State<_StorageSettings> {
               busy || widget.storage == null || widget.storage!.pending != null
               ? null
               : () => choose(media),
-          icon: const Icon(Icons.drive_file_move_outline, size: 18),
+          icon: const Icon(
+            Icons.drive_file_move_outline,
+            size: IconSize.control,
+          ),
           label: const Text('更改位置'),
         ),
       ],
@@ -418,13 +418,13 @@ class _StorageSettingsState extends State<_StorageSettings> {
   );
 
   Widget _path(String value) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.md),
+    padding: const EdgeInsets.fromLTRB(panelInset, 0, panelInset, Gap.md),
     child: SelectableText(value, style: Theme.of(context).textTheme.bodySmall),
   );
 
   @override
   Widget build(BuildContext context) {
-    const divider = Divider(height: 1, indent: 20, endIndent: 20);
+    const divider = InsetDivider();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -444,7 +444,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: panelInset),
           child: FeedbackIssue(
             feedback: cleanup,
             onRetry: () => unawaited(clearCache()),
@@ -466,7 +466,12 @@ class _StorageSettingsState extends State<_StorageSettings> {
         ],
         if (error != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.md),
+            padding: const EdgeInsets.fromLTRB(
+              panelInset,
+              0,
+              panelInset,
+              Gap.md,
+            ),
             child: InlineIssue(error!),
           ),
       ],
@@ -557,7 +562,7 @@ class _MoveConfirmation extends StatelessWidget {
             tone: NoticeTone.warning,
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: Gap.lg),
         const Text('重新打开应用后生效，原位置的文件会被删除；跨磁盘时会先在后台复制'),
         const SizedBox(height: Gap.md),
         const Text('迁移完成前请保持原位置和新位置的磁盘连接。'),
@@ -655,7 +660,7 @@ class _StorageSetupState extends State<StorageSetup> {
               Text('欢迎使用 MelonBanG', style: text.headlineSmall),
               const SizedBox(height: Gap.sm),
               const Text('先选好番剧下载到哪里。视频很占空间，建议放在剩余空间较大的磁盘上。'),
-              const SizedBox(height: 20),
+              const SizedBox(height: Gap.lg),
               MelonPanel(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -695,7 +700,7 @@ class _StorageSetupState extends State<StorageSetup> {
                 const SizedBox(height: Gap.md),
                 InlineIssue(error!),
               ],
-              const SizedBox(height: 20),
+              const SizedBox(height: Gap.lg),
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton(

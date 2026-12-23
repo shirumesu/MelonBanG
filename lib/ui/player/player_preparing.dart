@@ -51,17 +51,17 @@ class BufferingStatus extends StatelessWidget {
     final task = this.task;
     final line = _transferLine(task, ByteUnitsScope.of(context));
     final hint = _swarmHint(task);
-    const shadow = [Shadow(blurRadius: 6)];
+    const shadow = [overlayTextShadow];
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const BusyIndicator(size: 28, color: Colors.white),
+          const BusyIndicator(size: 28, color: overlayText),
           const SizedBox(height: Gap.md),
           Text(
             opening ? '正在打开视频…' : '正在缓冲…',
             style: const TextStyle(
-              color: Colors.white,
+              color: overlayText,
               fontSize: FontSize.body,
               shadows: shadow,
             ),
@@ -73,7 +73,7 @@ class BufferingStatus extends StatelessWidget {
               style: const TextStyle(
                 color: overlayMuted,
                 fontSize: FontSize.small,
-                fontFeatures: [FontFeature.tabularFigures()],
+                fontFeatures: tabularFigures,
                 shadows: shadow,
               ),
             ),
@@ -138,7 +138,7 @@ class PreparingView extends StatelessWidget {
       preparing.title,
       textAlign: TextAlign.center,
       style: const TextStyle(
-        color: Colors.white,
+        color: overlayText,
         fontSize: FontSize.title,
         fontWeight: FontWeight.w700,
       ),
@@ -185,7 +185,7 @@ class PreparingView extends StatelessWidget {
                     style: const TextStyle(
                       color: overlayMuted,
                       fontSize: FontSize.small,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: tabularFigures,
                     ),
                   ),
                 ],
@@ -232,10 +232,10 @@ class _PreparingStatus extends StatelessWidget {
         MotionSwap(
           value: failed == null,
           child: failed == null
-              ? const BusyIndicator(color: Colors.white)
+              ? const BusyIndicator(color: overlayText)
               : Icon(
                   toneIcon(NoticeTone.failed),
-                  size: 18,
+                  size: IconSize.control,
                   color: toneColor(context, NoticeTone.failed, glass: true),
                 ),
         ),
@@ -277,7 +277,7 @@ class _ChosenSource extends StatelessWidget {
         if (source.sourceName.isNotEmpty)
           TextSpan(
             text: '${source.sourceName}  ',
-            style: const TextStyle(color: Colors.white),
+            style: const TextStyle(color: overlayText),
           ),
         TextSpan(text: source.site),
       ],
@@ -334,7 +334,7 @@ class FailureCard extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLines: 6,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white, fontSize: FontSize.body),
+          style: const TextStyle(color: overlayText, fontSize: FontSize.body),
         ),
         const SizedBox(height: Gap.lg),
         _RecoveryActions(
@@ -377,7 +377,7 @@ class _RecoveryActions extends StatelessWidget {
       if (onRetry != null)
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: Colors.white,
+            backgroundColor: overlayText,
             foregroundColor: overlayInk,
           ),
           onPressed: onRetry,

@@ -94,7 +94,7 @@ class OnlineDownloads implements OnlineTransfer {
     String? coverUrl,
   }) async {
     _requireOpen();
-    final fingerprint = '${ref.sourceId}:${jsonEncode(ref.data)}';
+    final fingerprint = ref.key;
     coverUrl ??= await cachedCover(store, subjectId);
     _requireOpen();
     final existing = _tasks.values
@@ -139,6 +139,11 @@ class OnlineDownloads implements OnlineTransfer {
       identical(_tasks['${task['id']}'], task) &&
       task['manualPaused'] != true;
 
+  /// Whether the run [halt] stops goes on: a task paused and resumed before
+  /// it ended waits for a run of its own.
+  bool _runs(Json task, Completer<void> halt) =>
+      !halt.isCompleted && _active(task);
+
   void _schedule() {
     if (_closed || _worker != null) return;
     final next = _tasks.values
@@ -154,7 +159,7 @@ class OnlineDownloads implements OnlineTransfer {
     final halt = _halt = Completer<void>();
     // Counts speed and saves progress once a second while a task runs.
     _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    _worker = _run(next, halt.future).whenComplete(() {
+    _worker = _run(next, halt).whenComplete(() {
       _worker = null;
       _runningId = null;
       _halt = null;
@@ -163,13 +168,13 @@ class OnlineDownloads implements OnlineTransfer {
     });
   }
 
-  Future<void> _run(Json task, Future<void> halt) async {
+  Future<void> _run(Json task, Completer<void> halt) async {
     try {
       task['status'] = 'metadata';
       task['errorMessage'] = null;
       _emit();
       final job = _Job(this, task, halt, await resolve(_ref(task)));
-      if (!_active(task)) return;
+      if (!_runs(task, halt)) return;
       if (job.stream.danmakuProvider case final provider?) {
         task['danmakuProvider'] = provider;
         task['danmakuLocator'] = job.stream.danmakuLocator;
@@ -181,13 +186,18 @@ class OnlineDownloads implements OnlineTransfer {
       } else {
         await job.direct();
       }
-      if (!_active(task)) return;
+      // One paused as its last file was put in place is complete all the
+      // same.
+      if (!identical(_tasks['${task['id']}'], task) ||
+          _files(task).any((file) => file['complete'] != true)) {
+        return;
+      }
       task['complete'] = true;
       task['status'] = 'completed';
       task['downloadSpeedBytesPerSecond'] = 0;
       await _persist(task);
     } on Object catch (error) {
-      if (!_active(task)) return;
+      if (!_runs(task, halt)) return;
       task['status'] = 'failed';
       task['errorMessage'] = errorMessage(error);
       task['downloadSpeedBytesPerSecond'] = 0;
@@ -278,10 +288,14 @@ class OnlineDownloads implements OnlineTransfer {
     final task = _task(id);
     if (task['complete'] == true) return;
     task['manualPaused'] = true;
-    await _stopWorker(id);
     task['status'] = 'paused';
     task['downloadSpeedBytesPerSecond'] = 0;
-    await _persist(task);
+    _received.remove(id);
+    _emit();
+    // Saved before the run ends, which can take until a request does.
+    await Future.wait([_persist(task), _stopWorker(id)]);
+    // What it still wrote; a task removed meanwhile must not come back.
+    if (identical(_tasks[id], task)) await _persist(task);
     _schedule();
     _emit();
   }
@@ -290,7 +304,12 @@ class OnlineDownloads implements OnlineTransfer {
   Future<void> resume(String id) async {
     _requireOpen();
     final task = _task(id);
-    if (task['complete'] == true || _runningId == id) return;
+    if (task['complete'] == true) return;
+    // One still stopping or just failed is queued again, and runs once its
+    // last run has ended.
+    if (_runningId == id && task['status'] != 'failed' && _runs(task, _halt!)) {
+      return;
+    }
     task['manualPaused'] = false;
     task['errorMessage'] = null;
     task['status'] = 'queued';
@@ -405,8 +424,7 @@ class _Expired implements Exception {
 /// One run of a task: its current stream, read again when links expire.
 class _Job {
   _Job(this.transfer, this.task, this.halt, this.stream) {
-    halt.whenComplete(() {
-      _halted = true;
+    halt.future.whenComplete(() {
       for (final abort in _aborts.toList()) {
         if (!abort.isCompleted) abort.complete();
       }
@@ -415,7 +433,7 @@ class _Job {
   }
   final OnlineDownloads transfer;
   final Json task;
-  final Future<void> halt;
+  final Completer<void> halt;
   ResolvedStream stream;
   _Media? media;
   Future<void>? _refreshing;
@@ -425,10 +443,9 @@ class _Job {
   /// The requests still running, each stopped when the job halts; a long
   /// HLS download makes thousands, so each leaves once its body is read.
   final _aborts = <Completer<void>>{};
-  bool _halted = false;
 
   String get savePath => '${task['savePath']}';
-  bool get active => transfer._active(task);
+  bool get active => transfer._runs(task, halt);
 
   /// Reads the stream again; three reads in a row without a successful
   /// fetch fail the task.
@@ -493,7 +510,7 @@ class _Job {
     Map<String, String> headers = const {},
   }) async {
     final abort = Completer<void>();
-    if (_halted) abort.complete();
+    if (halt.isCompleted) abort.complete();
     _aborts.add(abort);
     final http.StreamedResponse response;
     try {

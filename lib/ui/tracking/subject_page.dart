@@ -17,6 +17,7 @@ import '../../features/tracking/subject_controller.dart';
 import '../../features/tracking/tracking_controller.dart';
 import '../core/action_feedback.dart';
 import '../core/collection_labels.dart';
+import '../core/episode_undo.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
@@ -92,8 +93,8 @@ class SubjectPage extends StatelessWidget {
         loading: subjects.loading,
         signedIn: personal.signedIn,
         signInButton: SignInButton(
-          busy: personal.accountBusy,
-          onPressed: () =>
+          account: personal,
+          onSignIn: () =>
               unawaited(personal.toggleAccount().catchError(onError)),
         ),
         coverTint: coverTint,
@@ -102,13 +103,13 @@ class SubjectPage extends StatelessWidget {
         resume: resume.resumeOf(subject?.id),
         airings: airings,
         cachedEpisodeIds: resume.playableOf(subject?.id),
-        onSaveCollection: (change) async {
-          final marked = await subjects.saveCollection(change);
+        onSaveCollection: (id, change) async {
+          final marked = await subjects.saveCollection(id, change);
           unawaited(subjects.reload().catchError(onError));
           return marked;
         },
-        onSaveEpisodes: (ids, status) async {
-          await subjects.saveEpisodes(ids, status);
+        onSaveEpisodes: (id, ids, status) async {
+          await subjects.saveEpisodes(id, ids, status);
           unawaited(subjects.reload().catchError(onError));
         },
         onFindResources: onFindResources,
@@ -159,9 +160,13 @@ class _SubjectDetail extends StatefulWidget {
 
   /// Saves the change, returning the episodes it marked
   /// ([SubjectController.saveCollection]).
-  final Future<Map<int, EpisodeStatus>> Function(CollectionChange)
+  final Future<Map<int, EpisodeStatus>> Function(
+    int subjectId,
+    CollectionChange,
+  )
   onSaveCollection;
-  final Future<void> Function(List<int>, EpisodeStatus) onSaveEpisodes;
+  final Future<void> Function(int subjectId, List<int>, EpisodeStatus)
+  onSaveEpisodes;
   final ValueChanged<Episode?> onFindResources;
   final ValueChanged<Episode> onPlayEpisode;
   final ValueChanged<Episode> onOpenEpisode;
@@ -175,7 +180,6 @@ class _SubjectDetail extends StatefulWidget {
 }
 
 class _SubjectDetailState extends State<_SubjectDetail> {
-  CollectionStatus? _selectedStatus;
   String? _feedback;
 
   /// Whether [_feedback] says that the show has joined the collection.
@@ -186,7 +190,12 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   /// Fields that restore the collection before the last quick edit.
   CollectionChange? _undo;
   int _nudges = 0;
-  bool _savingCollection = false;
+
+  /// The edits still being saved, oldest first; they show already.
+  var _unsaved = <CollectionChange>[];
+
+  /// Ends when the last edit made has been saved or has failed.
+  Future<void> _saves = Future.value();
   bool _summaryExpanded = false;
   bool _infoExpanded = false;
   bool _tagsExpanded = false;
@@ -204,10 +213,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   final _episodeOverrides = <int, EpisodeStatus>{};
   String? _episodeError;
 
-  /// The last mark, with each episode's status before it, while it can be
-  /// taken back.
-  ({Map<int, EpisodeStatus> before, String text})? _episodeUndo;
-  Timer? _episodeUndoTimer;
+  final _episodeUndo = EpisodeUndo();
 
   /// The episode under the pointer; only the summary beside 剧集 follows it.
   final _hoverEpisode = ValueNotifier<Episode?>(null);
@@ -226,15 +232,11 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   bool get _episodesLoading =>
       _loadingPart('episodes') && (widget.subject?.episodes.isEmpty ?? true);
 
-  SubjectCollection get _collection {
-    final saved = widget.subject?.collection ?? const SubjectCollection();
-    return SubjectCollection(
-      status: _selectedStatus ?? saved.status,
-      score: saved.score,
-      tags: saved.tags,
-      comment: saved.comment,
-    );
-  }
+  /// The collection as the user left it, saved or still being saved.
+  SubjectCollection get _collection => _unsaved.fold(
+    widget.subject?.collection ?? const SubjectCollection(),
+    (collection, change) => collection.apply(change),
+  );
 
   CollectionStatus? get _status => _collection.status;
 
@@ -246,23 +248,20 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.subject?.id != widget.subject?.id) {
       _feedbackTimer?.cancel();
-      _selectedStatus = _feedback = _collectionError = _nudge = null;
+      _feedback = _collectionError = _nudge = null;
       _undo = _hoverEpisode.value = null;
-      _episodeError = _episodeUndo = null;
-      _episodeUndoTimer?.cancel();
-      _savingCollection = _summaryExpanded = _infoExpanded = false;
-      _tagsExpanded = false;
+      _episodeError = null;
+      _episodeUndo.withdraw();
+      _unsaved = [];
+      _summaryExpanded = _infoExpanded = _tagsExpanded = false;
       _episodeOverrides.clear();
-    } else if (!_savingCollection &&
-        oldWidget.subject?.status != widget.subject?.status) {
-      _selectedStatus = null;
     }
   }
 
   @override
   void dispose() {
     _feedbackTimer?.cancel();
-    _episodeUndoTimer?.cancel();
+    _episodeUndo.dispose();
     _releaseTimer?.cancel();
     _hoverEpisode.dispose();
     super.dispose();
@@ -289,54 +288,71 @@ class _SubjectDetailState extends State<_SubjectDetail> {
 
   bool _aired(Episode episode) => episodeAired(episode, widget.airings);
 
-  /// Saves [fields], then says [label] and offers [undo], which also puts
-  /// back the episodes the save marked.
+  /// Shows [fields] at once and saves them after the edits made before; then
+  /// says [label] and offers [undo], which also puts back the episodes the
+  /// save marked. False when they were not saved, and no longer show.
   Future<bool> _saveFields(
     CollectionChange fields, {
     required String label,
     CollectionChange? undo,
   }) async {
-    if (_savingCollection) return false;
-    final subjectId = widget.subject?.id;
-    final previousStatus = _selectedStatus;
+    final subjectId = widget.subject!.id;
+    final save = widget.onSaveCollection;
+    final unsaved = _unsaved;
     final joins = _status == null && fields.status != null;
     _feedbackTimer?.cancel();
     setState(() {
-      if (fields.status case final status?) _selectedStatus = status;
-      _savingCollection = true;
+      unsaved.add(fields);
       _collectionError = _nudge = null;
       _feedback = '正在保存…';
       _joined = false;
       _undo = null;
     });
+    final earlier = _saves;
+    final ended = Completer<void>();
+    _saves = ended.future;
+    await earlier;
+    Map<int, EpisodeStatus>? marked;
+    String? failure;
     try {
-      final marked = await widget.onSaveCollection(fields);
-      if (!mounted || widget.subject?.id != subjectId) return true;
-      setState(() {
-        _savingCollection = false;
-        _joined = joins;
-        _feedback = marked.isEmpty ? label : '$label，${marked.length} 话正片标为已看';
-        _undo = marked.isEmpty ? undo : undo?.restoring(marked);
-      });
-      _feedbackTimer = Timer(const Duration(seconds: 5), () {
-        if (mounted) {
-          setState(() {
-            _feedback = null;
-            _undo = null;
-          });
-        }
-      });
-      return true;
+      marked = await save(subjectId, fields);
     } on Object catch (error) {
-      if (!mounted || widget.subject?.id != subjectId) return false;
-      setState(() {
-        _selectedStatus = previousStatus;
-        _savingCollection = false;
-        _feedback = null;
-        _collectionError = '保存失败：${errorMessage(error)}';
-      });
-      return false;
+      failure = '保存失败：${errorMessage(error)}';
+    } finally {
+      ended.complete();
     }
+    // Another subject may show by now.
+    if (!mounted || !identical(unsaved, _unsaved)) return marked != null;
+    setState(() {
+      unsaved.remove(fields);
+      if (failure != null) _collectionError = failure;
+      // The latest edit speaks for those before it.
+      if (unsaved.isNotEmpty) return;
+      _feedback = null;
+      if (marked == null) return;
+      _saved(marked, label: label, undo: undo, joins: joins);
+    });
+    return marked != null;
+  }
+
+  /// Says what the last edit did, for a few seconds.
+  void _saved(
+    Map<int, EpisodeStatus> marked, {
+    required String label,
+    required CollectionChange? undo,
+    required bool joins,
+  }) {
+    _joined = joins;
+    _feedback = marked.isEmpty ? label : '$label，${marked.length} 话正片标为已看';
+    _undo = marked.isEmpty ? undo : undo?.restoring(marked);
+    _feedbackTimer = Timer(_undo == null ? Linger.success : Linger.undo, () {
+      if (mounted) {
+        setState(() {
+          _feedback = null;
+          _undo = null;
+        });
+      }
+    });
   }
 
   void _nudgeStatus(String message) {
@@ -405,19 +421,20 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     } on FormatException catch (error) {
       return error.message;
     }
-    // The typed tags stay in the field when they were not saved.
-    if (_savingCollection) return '正在保存上一项修改，请稍后再添加';
     final previous = _tags;
     final saved = await _saveFields(
       CollectionChange(tags: normalized),
       label: '已保存标签',
       undo: CollectionChange(tags: previous),
     );
+    // The typed tags stay in the field when they were not saved.
     return saved ? null : '标签未保存';
   }
 
-  Future<void> _saveComment(String comment) =>
-      widget.onSaveCollection(CollectionChange(comment: comment));
+  Future<void> _saveComment(String comment) => widget.onSaveCollection(
+    widget.subject!.id,
+    CollectionChange(comment: comment),
+  );
 
   Future<void> _openDrawer({bool focusComment = false}) async {
     final subjectId = widget.subject?.id;
@@ -469,34 +486,18 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       return;
     }
     if (!mounted || widget.subject?.id != subjectId) return;
-    final what = episodes.length == 1
-        ? episodes.single.label
-        : '${episodes.length} 话';
-    _episodeUndoTimer?.cancel();
-    setState(
-      () => _episodeUndo = (
-        before: before,
-        text: '已将$what标为${status == EpisodeStatus.watched ? '已看' : '未看'}',
-      ),
+    _episodeUndo.offer(
+      episodes,
+      status,
+      undo: () => unawaited(_saveEpisodes(before)),
     );
-    _episodeUndoTimer = Timer(const Duration(seconds: 8), () {
-      if (mounted) setState(() => _episodeUndo = null);
-    });
-  }
-
-  /// Puts back the statuses the last mark changed.
-  Future<void> _undoEpisodes() async {
-    final undo = _episodeUndo;
-    if (undo == null) return;
-    _episodeUndoTimer?.cancel();
-    setState(() => _episodeUndo = null);
-    await _saveEpisodes(undo.before);
   }
 
   /// Saves each episode's status in [changes], showing them at once; false
   /// when saving failed, which then shows under the grid.
   Future<bool> _saveEpisodes(Map<int, EpisodeStatus> changes) async {
-    final subjectId = widget.subject?.id;
+    final subjectId = widget.subject!.id;
+    final save = widget.onSaveEpisodes;
     setState(() {
       _episodeOverrides.addAll(changes);
       _episodeError = null;
@@ -510,12 +511,14 @@ class _SubjectDetailState extends State<_SubjectDetail> {
           )) {
         throw StateError('需要先加入收藏');
       }
+      // Joining may be among the edits still going out.
+      await _saves;
       final byStatus = <EpisodeStatus, List<int>>{};
       for (final MapEntry(key: id, value: status) in changes.entries) {
         (byStatus[status] ??= []).add(id);
       }
       for (final MapEntry(key: status, value: ids) in byStatus.entries) {
-        await widget.onSaveEpisodes(ids, status);
+        await save(subjectId, ids, status);
       }
       return true;
     } on Object catch (error) {
@@ -732,7 +735,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     final room =
         side == null || top == null || bottom == null || summary == null
         ? null
-        : side - _heroPadding * 2 - (top + bottom - summary);
+        : side - heroInset * 2 - (top + bottom - summary);
     bool moved(double? a, double? b) =>
         a == null || b == null ? a != b : (a - b).abs() > .5;
     if (moved(side, _sideHeight) || moved(room, _summaryRoom)) {
@@ -911,13 +914,13 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         if (upcoming != null && !_episodesLoading)
           ProminentButton(
             onPressed: null,
-            icon: const Icon(Icons.schedule_rounded, size: 18),
+            icon: const Icon(Icons.schedule_rounded, size: IconSize.control),
             label: _ReleaseCountdown(upcoming),
           )
         else if (done)
           FilledButton.tonalIcon(
             onPressed: () => widget.onPlayEpisode(next),
-            icon: const Icon(Icons.play_arrow_rounded, size: 19),
+            icon: const Icon(Icons.play_arrow_rounded, size: IconSize.control),
             label: Text(playLabel),
           )
         else
@@ -925,12 +928,12 @@ class _SubjectDetailState extends State<_SubjectDetail> {
             onPressed: next == null || _episodesLoading
                 ? null
                 : () => widget.onPlayEpisode(next),
-            icon: const Icon(Icons.play_arrow_rounded, size: 19),
+            icon: const Icon(Icons.play_arrow_rounded, size: IconSize.control),
             label: Text(playLabel),
           ),
         OutlinedButton.icon(
           onPressed: () => widget.onFindResources(null),
-          icon: const Icon(Icons.download_outlined, size: 18),
+          icon: const Icon(Icons.download_outlined, size: IconSize.control),
           label: const Text('查找资源'),
         ),
         if (widget.subscribeButton case final button? when !_episodesLoading)
@@ -1117,23 +1120,10 @@ class _SubjectDetailState extends State<_SubjectDetail> {
             padding: const EdgeInsets.only(top: Gap.sm),
             child: InlineIssue(_episodeError!),
           )
-        else if (_episodeUndo case final undo?)
-          Padding(
+        else
+          EpisodeUndoLine(
+            _episodeUndo,
             padding: const EdgeInsets.only(top: Gap.sm),
-            child: Semantics(
-              liveRegion: true,
-              child: Row(
-                children: [
-                  Flexible(child: Text(undo.text, style: text.bodySmall)),
-                  const SizedBox(width: Gap.xs),
-                  TextButton(
-                    style: compactTextButtonStyle,
-                    onPressed: () => unawaited(_undoEpisodes()),
-                    child: const Text('撤销'),
-                  ),
-                ],
-              ),
-            ),
           ),
       ],
     );
@@ -1142,26 +1132,29 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   Widget _collectionCard(Subject item) {
     final text = Theme.of(context).textTheme;
     final status = _status;
-    return MelonPanel(
-      padding: const EdgeInsets.fromLTRB(20, Gap.md, Gap.md, Gap.md),
+    return TitledPanel(
+      title: '我的收藏',
+      detail: widget.signedIn && CollectionDrafts.has(_draftKey)
+          ? const MelonBadge('有草稿')
+          : null,
+      trailing: widget.signedIn
+          ? TextButton.icon(
+              onPressed: () => unawaited(_openDrawer()),
+              icon: const Icon(Icons.edit_outlined, size: IconSize.control),
+              label: const Text('编辑'),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _collectionHeader(),
-          const SizedBox(height: Gap.sm),
-          Padding(
-            padding: const EdgeInsets.only(right: Gap.sm),
-            child: _Nudge(
-              trigger: _nudges,
-              child: MelonSegmentedControl<CollectionStatus>(
-                options: collectionLabels,
-                value: status,
-                onChanged: _savingCollection
-                    ? null
-                    : (value) => unawaited(_saveStatus(value)),
-                allowDrag: true,
-                semanticLabel: '收藏状态',
-              ),
+          _Nudge(
+            trigger: _nudges,
+            child: MelonSegmentedControl<CollectionStatus>(
+              options: collectionLabels,
+              value: status,
+              onChanged: (value) => unawaited(_saveStatus(value)),
+              allowDrag: true,
+              semanticLabel: '收藏状态',
             ),
           ),
           if (widget.signedIn) ...[
@@ -1189,29 +1182,9 @@ class _SubjectDetailState extends State<_SubjectDetail> {
                 ],
               ),
             ),
-          const SizedBox(height: Gap.sm),
           _collectionFeedback(),
         ],
       ),
-    );
-  }
-
-  Widget _collectionHeader() {
-    final draft = widget.signedIn && CollectionDrafts.has(_draftKey);
-    return Row(
-      children: [
-        Text('我的收藏', style: Theme.of(context).textTheme.titleSmall),
-        if (draft) ...[const SizedBox(width: Gap.sm), const MelonBadge('有草稿')],
-        const Spacer(),
-        if (widget.signedIn)
-          TextButton.icon(
-            onPressed: _savingCollection
-                ? null
-                : () => unawaited(_openDrawer()),
-            icon: const Icon(Icons.edit_outlined, size: 17),
-            label: const Text('编辑'),
-          ),
-      ],
     );
   }
 
@@ -1232,8 +1205,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
             tooltip: '清除评分',
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-            onPressed: _savingCollection ? null : () => _saveScore(0),
-            icon: const Icon(Icons.close_rounded, size: 16),
+            onPressed: () => _saveScore(0),
+            icon: const Icon(Icons.close_rounded, size: IconSize.small),
           ),
       ],
     );
@@ -1250,9 +1223,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
           visualDensity: VisualDensity.compact,
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           deleteButtonTooltipMessage: '移除 $tag',
-          onDeleted: _savingCollection
-              ? null
-              : () => unawaited(_saveTags([..._tags]..remove(tag))),
+          onDeleted: () => unawaited(_saveTags([..._tags]..remove(tag))),
         ),
       TagAdder(
         tags: _tags,
@@ -1299,18 +1270,18 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       content = InlineIssue(_collectionError!);
     } else if (_nudge != null) {
       content = InlineIssue(_nudge!, tone: NoticeTone.warning);
-    } else if (_savingCollection || _feedback != null || _undo != null) {
+    } else if (_feedback != null) {
       content = Wrap(
         spacing: Gap.xs,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          if (_savingCollection)
+          if (_unsaved.isNotEmpty)
             const Padding(
               padding: EdgeInsets.only(right: Gap.xs),
               child: BusyIndicator(size: 12),
             ),
-          if (_feedback != null) Text(_feedback!, style: small),
-          if (_undo != null && !_savingCollection)
+          Text(_feedback!, style: small),
+          if (_undo != null)
             TextButton(
               onPressed: () {
                 final undo = _undo!;
@@ -1364,12 +1335,12 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     if (rows.isEmpty) return null;
     final small = Theme.of(context).textTheme.bodySmall;
     final shown = _infoExpanded ? rows : rows.take(10);
-    return MelonPanel(
+    return TitledPanel(
+      title: '作品资料',
+      padding: TitledPanel.rows,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('作品资料', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: Gap.sm),
           AnimatedSize(
             duration: motionDuration(context, 280),
             curve: MotionCurves.standard,
@@ -1378,7 +1349,10 @@ class _SubjectDetailState extends State<_SubjectDetail> {
               children: [
                 for (final row in shown)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Gap.sm,
+                      vertical: Gap.xs,
+                    ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1400,6 +1374,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
           ),
           if (rows.length > 10)
             TextButton(
+              style: compactTextButtonStyle,
               onPressed: () => setState(() => _infoExpanded = !_infoExpanded),
               child: Text(_infoExpanded ? '收起' : '展开全部 ${rows.length} 项'),
             ),
@@ -1454,7 +1429,7 @@ class _Nudge extends StatelessWidget {
             borderRadius: controlBorderRadius,
             border: Border.all(
               color: color.withValues(alpha: (1 - t) * .8),
-              width: 2,
+              width: Stroke.ring,
             ),
           ),
           child: child,
@@ -1503,10 +1478,10 @@ class _HeroPanel extends StatelessWidget {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.all(_heroPadding),
+            padding: const EdgeInsets.all(heroInset),
             child: switch (minHeight) {
               final side? => ConstrainedBox(
-                constraints: BoxConstraints(minHeight: side - _heroPadding * 2),
+                constraints: BoxConstraints(minHeight: side - heroInset * 2),
                 child: child,
               ),
               _ => child,
@@ -1573,7 +1548,7 @@ class _HeroTitle extends StatelessWidget {
           constraints: const BoxConstraints.tightFor(width: 28, height: 28),
           onPressed: () =>
               openExternal(context, 'https://bgm.tv/subject/${item.id}'),
-          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+          icon: const Icon(Icons.open_in_new_rounded, size: IconSize.control),
         ),
       ],
     );
@@ -1608,14 +1583,14 @@ class _HeroRating extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.star_rounded, color: gold, size: 26),
-              const SizedBox(width: 2),
+              const SizedBox(width: Gap.xxs),
               Text(
                 scoreLabel(score),
                 style: const TextStyle(
                   fontSize: FontSize.headline,
                   fontWeight: FontWeight.w700,
                   height: 1,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: tabularFigures,
                 ),
               ),
             ],
@@ -1716,7 +1691,6 @@ Widget _box(Widget child) => SliverToBoxAdapter(
   ),
 );
 
-const _heroPadding = 20.0;
 const _toggleHeight = 30.0;
 const _summaryStyle = TextStyle(fontSize: FontSize.body, height: 1.75);
 
