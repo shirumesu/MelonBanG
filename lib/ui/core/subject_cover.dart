@@ -99,6 +99,7 @@ class SubjectCover extends StatefulWidget {
     this.id = 0,
     this.fit = BoxFit.cover,
     this.viewable = false,
+    this.blurred = false,
   });
   final Object? url;
   final String title;
@@ -107,6 +108,9 @@ class SubjectCover extends StatefulWidget {
 
   /// Whether a click or Enter on the cover opens it large.
   final bool viewable;
+
+  /// A backdrop: the cover blurred, and nothing where there is none.
+  final bool blurred;
 
   @override
   State<SubjectCover> createState() => _SubjectCoverState();
@@ -206,7 +210,9 @@ class _SubjectCoverState extends State<SubjectCover> {
     final id = widget.id;
     final title = widget.title;
     final address = _address;
-    final fallback = CoverPlaceholder(label: title);
+    final fallback = widget.blurred
+        ? const SizedBox.expand()
+        : CoverPlaceholder(label: title);
     return AnimatedSwitcher(
       duration: motionDuration(context),
       child: address == null
@@ -221,6 +227,7 @@ class _SubjectCoverState extends State<SubjectCover> {
                     constraints.maxWidth.isFinite ? constraints.maxWidth : 512,
                   ),
                   fit: widget.fit,
+                  blurred: widget.blurred,
                   onMissing: (address) {
                     setState(() => _unusable.add(address));
                     _syncSubscription();

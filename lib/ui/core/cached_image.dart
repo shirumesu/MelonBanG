@@ -42,7 +42,13 @@ ImageProvider cachedImageProvider(
   BuildContext context,
   String url, {
   int? cacheWidth,
-}) => _CachedImage(ContentCacheScope.of(context), url, cacheWidth: cacheWidth);
+  bool blurred = false,
+}) => _CachedImage(
+  ContentCacheScope.of(context),
+  url,
+  cacheWidth: cacheWidth,
+  blurred: blurred,
+);
 
 /// An [Image] backed by [ContentCache]. A failed load is retried once, and
 /// again as soon as any other view reads the same address; otherwise it
@@ -58,9 +64,14 @@ class CachedImage extends StatefulWidget {
     this.alignment = Alignment.center,
     this.frameBuilder,
     this.onMissing,
+    this.blurred = false,
   });
   final String url;
   final int? cacheWidth;
+
+  /// Decodes the picture already blurred, for a backdrop: a live blur would
+  /// be worked out again in every frame the window draws.
+  final bool blurred;
   final BoxFit? fit;
   final AlignmentGeometry alignment;
   final ImageFrameBuilder? frameBuilder;
@@ -154,6 +165,7 @@ class _CachedImageState extends State<CachedImage> {
       context,
       widget.url,
       cacheWidth: widget.cacheWidth,
+      blurred: widget.blurred,
     ),
     gaplessPlayback: true,
     fit: widget.fit,
@@ -168,10 +180,21 @@ class _CachedImageState extends State<CachedImage> {
 
 @immutable
 class _CachedImage extends ImageProvider<_CachedImage> {
-  const _CachedImage(this.cache, this.url, {this.cacheWidth});
+  const _CachedImage(
+    this.cache,
+    this.url, {
+    this.cacheWidth,
+    this.blurred = false,
+  });
   final ContentCache cache;
   final String url;
   final int? cacheWidth;
+  final bool blurred;
+
+  /// A blurred picture's width and its blur: stretched over a panel some
+  /// four times wider, it is as soft as a 12 px blur there.
+  static const _blurredWidth = 256.0;
+  static const _blur = 3.3;
 
   @override
   Future<_CachedImage> obtainKey(ImageConfiguration configuration) =>
@@ -181,11 +204,41 @@ class _CachedImage extends ImageProvider<_CachedImage> {
   ImageStreamCompleter loadImage(
     _CachedImage key,
     ImageDecoderCallback decode,
-  ) => MultiFrameImageStreamCompleter(
-    codec: _load(decode),
-    scale: 1,
-    debugLabel: url,
-  );
+  ) => blurred
+      ? OneFrameImageStreamCompleter(_loadBlurred(decode))
+      : MultiFrameImageStreamCompleter(
+          codec: _load(decode),
+          scale: 1,
+          debugLabel: url,
+        );
+
+  Future<ImageInfo> _loadBlurred(ImageDecoderCallback decode) async {
+    final codec = await _load(decode);
+    final sharp = (await codec.getNextFrame()).image;
+    codec.dispose();
+    final size = Size(
+      _blurredWidth,
+      _blurredWidth * sharp.height / sharp.width,
+    );
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawImageRect(
+      sharp,
+      Offset.zero & Size(sharp.width.toDouble(), sharp.height.toDouble()),
+      Offset.zero & size,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: _blur,
+          sigmaY: _blur,
+          tileMode: TileMode.clamp,
+        ),
+    );
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(size.width.ceil(), size.height.ceil());
+    picture.dispose();
+    sharp.dispose();
+    return ImageInfo(image: image, debugLabel: url);
+  }
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
     try {
@@ -210,8 +263,9 @@ class _CachedImage extends ImageProvider<_CachedImage> {
       other is _CachedImage &&
       other.cache == cache &&
       other.url == url &&
-      other.cacheWidth == cacheWidth;
+      other.cacheWidth == cacheWidth &&
+      other.blurred == blurred;
 
   @override
-  int get hashCode => Object.hash(cache, url, cacheWidth);
+  int get hashCode => Object.hash(cache, url, cacheWidth, blurred);
 }

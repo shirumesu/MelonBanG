@@ -267,34 +267,32 @@ final Color _spotlightMuted = Colors.white.withValues(alpha: .72);
 
 final _spotlightSpaces = RegExp(r'\s+');
 
-/// A tiny decode stretched over the panel is already soft, so a light blur
-/// finishes it; the old and new backdrops cross-fade under one blur.
+/// The cover, blurred, past the panel's edges; the old and new ones
+/// cross-fade.
 class _SpotlightBackdrop extends StatelessWidget {
   const _SpotlightBackdrop(this.item);
   final Subject item;
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: ImageFiltered(
-      imageFilter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-      child: Transform.scale(
-        scale: 1.4,
-        child: AnimatedSwitcher(
-          duration: motionDuration(context, 400),
-          layoutBuilder: (current, previous) =>
-              Stack(fit: StackFit.expand, children: [...previous, ?current]),
-          child: FittedBox(
-            key: ValueKey(item.id),
-            fit: BoxFit.cover,
-            clipBehavior: Clip.hardEdge,
-            child: SizedBox(
-              width: 36,
-              height: 50,
-              child: SubjectCover(
-                url: item.coverUrl,
-                title: item.title,
-                id: item.id,
-              ),
+    child: Transform.scale(
+      scale: 1.4,
+      child: AnimatedSwitcher(
+        duration: motionDuration(context, 400),
+        layoutBuilder: (current, previous) =>
+            Stack(fit: StackFit.expand, children: [...previous, ?current]),
+        child: FittedBox(
+          key: ValueKey(item.id),
+          fit: BoxFit.cover,
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox(
+            width: 36,
+            height: 50,
+            child: SubjectCover(
+              url: item.coverUrl,
+              title: item.title,
+              id: item.id,
+              blurred: true,
             ),
           ),
         ),
