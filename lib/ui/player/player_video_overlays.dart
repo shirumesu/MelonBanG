@@ -118,13 +118,7 @@ class PausedPlayButton extends StatelessWidget {
               !failed &&
               !playback.frameStepping &&
               !menuOpen;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              SkinSlot(SkinSpot.pausedPicture, active: paused),
-              _button(context, paused: paused),
-            ],
-          );
+          return _button(context, paused: paused);
         },
       ),
     );
@@ -141,23 +135,20 @@ class PausedPlayButton extends StatelessWidget {
           scale: paused || motionReduced(context) ? 1 : .88,
           duration: motionDuration(context, paused ? 200 : 140),
           curve: paused ? MotionCurves.standard : MotionCurves.exitForward,
-          child: SkinSlot(
-            SkinSpot.pausedButton,
-            child: Material(
-              color: Colors.black45,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: IconButton(
-                tooltip: '播放 (Space)',
-                iconSize: 40,
-                padding: const EdgeInsets.all(Gap.md),
-                color: Colors.white,
-                onPressed: () {
-                  playback.cancelAutoplay();
-                  unawaited(playback.resume());
-                },
-                icon: const Icon(Icons.play_arrow_rounded),
-              ),
+          child: Material(
+            color: Colors.black45,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: IconButton(
+              tooltip: '播放 (Space)',
+              iconSize: 40,
+              padding: const EdgeInsets.all(Gap.md),
+              color: Colors.white,
+              onPressed: () {
+                playback.cancelAutoplay();
+                unawaited(playback.resume());
+              },
+              icon: const Icon(Icons.play_arrow_rounded),
             ),
           ),
         ),

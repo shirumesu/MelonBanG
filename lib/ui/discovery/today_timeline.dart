@@ -141,6 +141,7 @@ class _TodayTimelineState extends State<TodayTimeline> {
           final index = i > nowIndex ? i - 1 : i;
           return _TimelineEntry(
             item: items[index],
+            index: index,
             aired: aired[index],
             first: index == 0 && nowIndex != 0,
             last: index == items.length - 1 && nowIndex != items.length,
@@ -183,8 +184,10 @@ class _TodayTimelineSkeleton extends StatelessWidget {
                       ),
                     ),
                     _TimelineRail(
-                      above: i == 0 ? null : rail,
-                      below: i == _shares.length - 1 ? null : rail,
+                      above: i == 0 ? null : (color: rail, passed: false),
+                      below: i == _shares.length - 1
+                          ? null
+                          : (color: rail, passed: false),
                       dot: const SkeletonBlock(
                         width: 10,
                         height: 10,
@@ -213,15 +216,24 @@ class _TodayTimelineSkeleton extends StatelessWidget {
   }
 }
 
+/// Half of the line beside a row, and whether its time has passed.
+typedef _RailHalf = ({Color color, bool passed});
+
 class _TimelineRail extends StatelessWidget {
   const _TimelineRail({
     required this.above,
     required this.below,
     required this.dot,
+    this.seed,
   });
-  final Color? above;
-  final Color? below;
+
+  /// Null where the line has not begun or has ended.
+  final _RailHalf? above;
+  final _RailHalf? below;
   final Widget dot;
+
+  /// Tells rows apart for a skin; null for rows that stand in for others.
+  final int? seed;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -230,24 +242,34 @@ class _TimelineRail extends StatelessWidget {
       alignment: Alignment.center,
       children: [
         Column(
-          children: [
-            Expanded(
-              child: Container(width: 2, color: above ?? Colors.transparent),
-            ),
-            Expanded(
-              child: Container(width: 2, color: below ?? Colors.transparent),
-            ),
-          ],
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [_half(above, 0), _half(below, 1)],
         ),
         dot,
       ],
     ),
   );
+
+  Widget _half(_RailHalf? half, int side) {
+    if (half == null) return const Spacer();
+    final line = Center(child: Container(width: 2, color: half.color));
+    return Expanded(
+      child: seed == null
+          ? line
+          : SkinSlot(
+              SkinSpot.timelineRail,
+              active: half.passed,
+              seed: seed! * 2 + side,
+              child: line,
+            ),
+    );
+  }
 }
 
 class _TimelineEntry extends StatelessWidget {
   const _TimelineEntry({
     required this.item,
+    required this.index,
     required this.aired,
     required this.first,
     required this.last,
@@ -255,6 +277,9 @@ class _TimelineEntry extends StatelessWidget {
     required this.onOpen,
   });
   final Subject item;
+
+  /// Its place in the day.
+  final int index;
   final bool aired;
   final bool first;
   final bool last;
@@ -265,9 +290,12 @@ class _TimelineEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final instant = item.airingAt;
-    final line = aired
-        ? scheme.primary.withValues(alpha: .35)
-        : scheme.outlineVariant;
+    final line = (
+      color: aired
+          ? scheme.primary.withValues(alpha: .35)
+          : scheme.outlineVariant,
+      passed: aired,
+    );
     return SizedBox(
       height: _TodayTimelineState.rowHeight,
       child: InkWell(
@@ -289,12 +317,13 @@ class _TimelineEntry extends StatelessWidget {
                 ),
               ),
               _TimelineRail(
+                seed: index,
                 above: first ? null : line,
                 below: last ? null : line,
                 dot: SkinSlot(
                   SkinSpot.timelineDot,
                   active: aired,
-                  seed: item.id,
+                  seed: index,
                   child: Container(
                     width: 10,
                     height: 10,
@@ -384,10 +413,13 @@ class _NowMarker extends StatelessWidget {
               ),
             ),
             _TimelineRail(
+              seed: 0,
               above: connectAbove
-                  ? scheme.primary.withValues(alpha: .55)
+                  ? (color: scheme.primary.withValues(alpha: .55), passed: true)
                   : null,
-              below: connectBelow ? scheme.outlineVariant : null,
+              below: connectBelow
+                  ? (color: scheme.outlineVariant, passed: false)
+                  : null,
               dot: Container(
                 width: 12,
                 height: 12,

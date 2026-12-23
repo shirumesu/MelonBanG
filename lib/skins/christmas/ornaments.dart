@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ui/core/motion.dart';
 import 'art.dart';
-import 'colors.dart';
 import 'lights.dart';
 import 'snow/sprites.dart';
 
@@ -131,45 +130,6 @@ class _DoneBellState extends State<DoneBell>
       ),
     ),
   );
-}
-
-/// A bulb in place of a show's dot on today's timeline, lit once the show
-/// has aired.
-class TimelineBulb extends StatelessWidget {
-  const TimelineBulb({super.key, required this.lit, required this.seed});
-  final bool lit;
-  final int seed;
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: const Size.square(10),
-    painter: _BulbPainter(
-      ChristmasColors.of(context),
-      ChristmasColors.bulbs[seed % ChristmasColors.bulbs.length],
-      lit: lit,
-    ),
-  );
-}
-
-class _BulbPainter extends CustomPainter {
-  const _BulbPainter(this.colors, this.color, {required this.lit});
-  final ChristmasColors colors;
-  final Color color;
-  final bool lit;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const scale = 1.25;
-    canvas
-      ..save()
-      ..translate(size.width / 2, size.height / 2 - 5.6 * scale);
-    paintBulb(canvas, colors, color, glow: lit ? 1 : 0, size: scale);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_BulbPainter old) =>
-      old.colors != colors || old.color != color || old.lit != lit;
 }
 
 /// A snow crystal turning in place of the ring that says something is

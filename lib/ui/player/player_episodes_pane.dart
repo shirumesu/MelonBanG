@@ -15,6 +15,7 @@ import '../core/context_menu.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/progress_line.dart';
+import '../core/skin.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
 import '../downloads/download_labels.dart';
@@ -356,28 +357,32 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
       child: GestureDetector(
         onSecondaryTapUp: (details) =>
             menu(episode, details.globalPosition, playing),
-        child: Material(
-          color: background,
-          shape: RoundedRectangleBorder(
-            borderRadius: controlBorderRadius,
-            side: border == null
-                ? BorderSide.none
-                : BorderSide(color: border, width: 1.5),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: MergeSemantics(
-            child: Semantics(
-              button: true,
-              selected: playing,
-              label: playing ? '$label 正在播放' : label,
-              child: InkWell(
-                onTap: onTap,
-                child: ExcludeSemantics(
-                  child: _CellFace(
-                    episode: episode,
-                    playing: playing,
-                    foreground: foreground,
-                    progress: playing ? null : downloading?.progress,
+        child: SkinSurface(
+          role: SkinRole.cell,
+          radius: controlBorderRadius,
+          child: Material(
+            color: background,
+            shape: RoundedRectangleBorder(
+              borderRadius: controlBorderRadius,
+              side: border == null
+                  ? BorderSide.none
+                  : BorderSide(color: border, width: 1.5),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: MergeSemantics(
+              child: Semantics(
+                button: true,
+                selected: playing,
+                label: playing ? '$label 正在播放' : label,
+                child: InkWell(
+                  onTap: onTap,
+                  child: ExcludeSemantics(
+                    child: _CellFace(
+                      episode: episode,
+                      playing: playing,
+                      foreground: foreground,
+                      progress: playing ? null : downloading?.progress,
+                    ),
                   ),
                 ),
               ),
@@ -617,60 +622,64 @@ class _SourceCard extends StatelessWidget {
     final task = this.task;
     final episode = this.episode;
     final live = _live(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.xs, Gap.md),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: controlBorderRadius,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _SourceHeading(
-            kind: _kind,
-            name:
-                source?.sourceLabel ??
-                task?.releaseGroups.firstOrNull ??
-                task?.source,
-            onFindResources: episode == null
-                ? null
-                : () => onFindResources(episode),
-          ),
-          if (_torrent)
-            Padding(
-              padding: const EdgeInsets.only(right: Gap.sm),
-              child: Text(
-                task?.title ?? source?.title ?? session.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: small,
-              ),
+    return SkinSurface(
+      role: SkinRole.panel,
+      radius: controlBorderRadius,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.xs, Gap.md),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: controlBorderRadius,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _SourceHeading(
+              kind: _kind,
+              name:
+                  source?.sourceLabel ??
+                  task?.releaseGroups.firstOrNull ??
+                  task?.source,
+              onFindResources: episode == null
+                  ? null
+                  : () => onFindResources(episode),
             ),
-          if (live != null) ...[
-            const SizedBox(height: Gap.xs),
-            Text(
-              live,
-              style: small?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
+            if (_torrent)
+              Padding(
+                padding: const EdgeInsets.only(right: Gap.sm),
+                child: Text(
+                  task?.title ?? source?.title ?? session.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: small,
+                ),
               ),
-            ),
-          ],
-          if (task != null && !task.complete) ...[
-            const SizedBox(height: Gap.sm),
-            Padding(
-              padding: const EdgeInsets.only(right: Gap.sm),
-              child: MotionValue(
-                value: task.progress,
-                builder: (context, value) =>
-                    ProgressLine(value: value, height: 2, rounded: true),
+            if (live != null) ...[
+              const SizedBox(height: Gap.xs),
+              Text(
+                live,
+                style: small?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
+            ],
+            if (task != null && !task.complete) ...[
+              const SizedBox(height: Gap.sm),
+              Padding(
+                padding: const EdgeInsets.only(right: Gap.sm),
+                child: MotionValue(
+                  value: task.progress,
+                  builder: (context, value) =>
+                      ProgressLine(value: value, height: 2, rounded: true),
+                ),
+              ),
+            ],
+            if (remembered case final remembered?) ...[
+              const SizedBox(height: Gap.xs),
+              _RememberedLine(remembered: remembered, onForget: onForgetSource),
+            ],
           ],
-          if (remembered case final remembered?) ...[
-            const SizedBox(height: Gap.xs),
-            _RememberedLine(remembered: remembered, onForget: onForgetSource),
-          ],
-        ],
+        ),
       ),
     );
   }

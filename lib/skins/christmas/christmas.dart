@@ -17,7 +17,7 @@ final christmas = SkinLook(
   dark: _dark,
   options: ChristmasOptions.all,
   wear: ChristmasSkin.new,
-  knob: paintSnowball,
+  knob: paintEngraving,
   progress: (height) => height < 3 ? null : paintCane,
 );
 

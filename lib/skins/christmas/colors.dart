@@ -18,6 +18,8 @@ enum ChristmasColors {
     nearHill: Color(0xfff0f7f9),
     farFir: Color(0xffa9c9d1),
     nearFir: Color(0xff93bbb6),
+    moon: Color(0xffffffff),
+    lamplight: Color(0x4dffd48a),
     mist: Color(0xccf6fafb),
   ),
   dark(
@@ -36,6 +38,8 @@ enum ChristmasColors {
     nearHill: Color(0xff2b464f),
     farFir: Color(0xff2f4b53),
     nearFir: Color(0xff34605a),
+    moon: Color(0x40bfe0ea),
+    lamplight: Color(0x38ffc879),
     mist: Color(0x33bfd5dd),
   );
 
@@ -55,6 +59,8 @@ enum ChristmasColors {
     required this.nearHill,
     required this.farFir,
     required this.nearFir,
+    required this.moon,
+    required this.lamplight,
     required this.mist,
   });
 
@@ -72,7 +78,7 @@ enum ChristmasColors {
   /// What a click throws up.
   final Color crystal;
 
-  /// Ferns of frost, their strength included.
+  /// Crystals on the glass at their strongest.
   final Color frost;
   final Color wire;
   final Color socket;
@@ -87,6 +93,10 @@ enum ChristmasColors {
   final Color nearHill;
   final Color farFir;
   final Color nearFir;
+
+  /// The glow in the sky, and that of the fir's lights on the snow.
+  final Color moon;
+  final Color lamplight;
 
   /// Moisture on the glass at its thickest.
   final Color mist;
@@ -103,7 +113,6 @@ enum ChristmasColors {
   ];
   static const cane = Color(0xffc7283f);
 
-  /// Moisture over a video, whatever the theme.
-  static const mistOnVideo = Color(0x73dbe7ec);
-  static const frostOnVideo = Color(0x80d9edf4);
+  /// The crystal on a white knob, whatever the theme.
+  static const engraving = Color(0xff4a9db5);
 }

@@ -33,7 +33,7 @@ class Ledge {
       rect.width >= (surface.role == SkinRole.poster ? 90 : 26);
 
   /// Seconds between two looks at snow that only builds up.
-  static const _rest = 2.5;
+  static const _rest = 1.5;
 
   final RenderSkinSurface surface;
   final Pile pile;
@@ -91,6 +91,23 @@ class Ledge {
     return from <= top && to > top;
   }
 
+  /// How far under the edge, and over the snow, the pointer still touches it.
+  static const _reach = 4.0;
+
+  /// The pointer went from [from] to [to]: sweeps the snow in its way, telling
+  /// [loose]. True when there was any.
+  bool sweep(Offset from, Offset to, Loosened loose) {
+    if (!inSight || !clip.contains(to)) return false;
+    final high = math.min(from.dy, to.dy);
+    final low = math.max(from.dy, to.dy);
+    if (high > rect.top + _reach || low < rect.top - pile.cap - _reach) {
+      return false;
+    }
+    if (to.dx < rect.left - _reach || to.dx > rect.right + _reach) return false;
+    pile.sweep(from.dx - rect.left, to.dx - rect.left, loose);
+    return true;
+  }
+
   /// Builds up the snow and moves what is loose. True while it needs every
   /// beat.
   bool move(
@@ -106,7 +123,10 @@ class Ledge {
     }
     final arriving = this.arriving;
     if (arriving) _shownFor += dt;
-    if (snowing) {
+    // Where none is seen to fall, what was knocked off comes back all the
+    // same.
+    final mending = !snowing && pile.swept;
+    if (snowing || mending) {
       _unsettled += dt;
       _wait -= dt;
       if (_wait <= 0) {
@@ -119,7 +139,7 @@ class Ledge {
       pile.move(dt, spill);
       return true;
     }
-    return arriving;
+    return arriving || mending;
   }
 
   static final _paint = Paint()..filterQuality = FilterQuality.low;

@@ -51,8 +51,8 @@ abstract final class ChristmasOptions {
     SkinOption(
       physics,
       title: '真实物理',
-      detail: '雪花落到边缘上慢慢堆积，太厚时从两侧滑落',
-      keywords: '堆雪 物理模拟 性能',
+      detail: '雪花落到边缘上慢慢堆积，太厚时从两侧滑落，鼠标划过会扫掉',
+      keywords: '堆雪 物理模拟 扫雪 性能',
       needs: [snow, piles],
     ),
     SkinOption(
@@ -65,7 +65,7 @@ abstract final class ChristmasOptions {
     SkinOption(
       crystals,
       title: '点击雪花',
-      detail: '点击页面时溅起几片冰晶',
+      detail: '点击窗口任何地方都溅起几片雪花，视频画面除外',
       keywords: '特效 反馈',
     ),
   ];

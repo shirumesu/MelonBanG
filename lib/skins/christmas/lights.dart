@@ -73,6 +73,10 @@ class _Bulb {
 class Lights extends ChangeNotifier implements Moving {
   Lights(this.clock);
   final SkinClock clock;
+
+  /// How many places show it. As one page takes over from another, the new
+  /// place comes before the old one goes.
+  int _shown = 0;
   final _random = math.Random();
   var _bulbs = <_Bulb>[];
   double _width = 0;
@@ -81,6 +85,7 @@ class Lights extends ChangeNotifier implements Moving {
   int _busy = 0;
   int _beat = 0;
   bool _still = false;
+  bool _calm = false;
 
   /// How far apart it is pinned up, about.
   static const _span = 165.0;
@@ -93,8 +98,18 @@ class Lights extends ChangeNotifier implements Moving {
   /// Over the pages' top edge, on the title bar's lower one.
   static const _pin = -4.0;
 
-  /// While [still] the bulbs neither swing nor change by themselves.
-  void hold({required bool still}) {
+  void show() {
+    if (_shown++ == 0) clock.add(this);
+  }
+
+  void hide() {
+    if (--_shown == 0) clock.remove(this);
+  }
+
+  /// While [still] the bulbs neither swing nor change by themselves; while
+  /// [calm] they only swing when they are touched.
+  void hold({required bool still, required bool calm}) {
+    _calm = calm;
     if (still == _still) return;
     _still = still;
     for (final bulb in _bulbs) {
@@ -113,7 +128,7 @@ class Lights extends ChangeNotifier implements Moving {
 
   /// Something is done.
   void cheer() {
-    if (_still) return;
+    if (_still || _calm) return;
     _cheer = 1.2;
     clock.wake();
   }
@@ -166,7 +181,7 @@ class Lights extends ChangeNotifier implements Moving {
     if (_still) return false;
     _time += dt;
     _cheer = math.max(0, _cheer - dt);
-    var busy = _busy > 0 || _cheer > 0;
+    var busy = !_calm && (_busy > 0 || _cheer > 0);
     for (final (index, bulb) in _bulbs.indexed) {
       bulb
         ..speed = (bulb.speed - bulb.turn * 60 * dt) * math.exp(-2.4 * dt)
@@ -176,12 +191,13 @@ class Lights extends ChangeNotifier implements Moving {
     }
     // Breathing is slow enough for ten frames a second. It is no reason to
     // keep the clock running by itself.
-    if (busy || _beat++ % 3 == 0) notifyListeners();
+    if (busy || !_calm && _beat++ % 3 == 0) notifyListeners();
     return busy;
   }
 
   double _wanted(int index, _Bulb bulb) {
     if (!bulb.on) return 0;
+    if (_calm) return .9;
     if (_busy > 0) return (index - _time * 11) % 5 < 1.5 ? 1 : .18;
     if (_cheer > 0) return (_cheer / .15).floor().isEven ? 1 : .4;
     return .84 + .16 * math.sin(_time * 1.7 + bulb.phase);
@@ -201,8 +217,11 @@ class Lights extends ChangeNotifier implements Moving {
 }
 
 class LightString extends StatefulWidget {
-  const LightString({super.key, required this.lights});
+  const LightString({super.key, required this.lights, this.calm = false});
   final Lights lights;
+
+  /// Beside something being watched: it does not change by itself.
+  final bool calm;
 
   @override
   State<LightString> createState() => _LightStringState();
@@ -218,7 +237,7 @@ class _LightStringState extends State<LightString> {
   @override
   void initState() {
     super.initState();
-    widget.lights.clock.add(widget.lights);
+    widget.lights.show();
     LampPointer.instance.addListener(_follow);
   }
 
@@ -237,7 +256,7 @@ class _LightStringState extends State<LightString> {
     super.didChangeDependencies();
     final colors = ChristmasColors.of(context);
     final ratio = MediaQuery.devicePixelRatioOf(context);
-    widget.lights.hold(still: motionReduced(context));
+    widget.lights.hold(still: motionReduced(context), calm: widget.calm);
     if (_colors == colors && _sprites?.ratio == ratio) return;
     _colors = colors;
     _sprites?.dispose();
@@ -247,7 +266,7 @@ class _LightStringState extends State<LightString> {
   @override
   void dispose() {
     LampPointer.instance.removeListener(_follow);
-    widget.lights.clock.remove(widget.lights);
+    widget.lights.hide();
     _sprites?.dispose();
     super.dispose();
   }

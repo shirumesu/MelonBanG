@@ -47,14 +47,20 @@ enum SkinSpot {
   /// The dot of a show on today's timeline; active once it has aired.
   timelineDot,
 
-  /// Over the video, under its controls; active while it rests paused.
-  pausedPicture,
-
-  /// The large play button on a paused video.
-  pausedButton,
+  /// Half of the line beside a row of today's timeline, the upper where
+  /// [SkinSlot.seed] is even; active where that time has passed.
+  timelineRail,
 
   /// The card counting down to the next episode.
   nextEpisode,
+}
+
+/// What kind of place a [SkinStage] is.
+enum SkinPlace {
+  page,
+
+  /// The panel beside a video, where nothing may move by itself.
+  besideVideo,
 }
 
 /// Paints on the round [knob] of a switch or slider, which is of [color] and
@@ -133,11 +139,19 @@ class SkinLook {
 
 /// A skin being worn, from [SkinLook.wear] until [dispose].
 abstract class Skin {
-  /// Between the window's ground and the pages, as large as they are.
-  Widget get behind;
+  /// Between the ground of [place] and what stands there, as large as it is.
+  Widget behind(SkinPlace place);
 
-  /// Over the pages, under dialogs and menus. It must let clicks through.
-  Widget get front;
+  /// Over what stands in [place], under dialogs and menus. It must let clicks
+  /// through.
+  Widget front(SkinPlace place);
+
+  /// Over all of the window, dialogs and menus included. It must let clicks
+  /// through.
+  Widget get over;
+
+  /// The window was pressed at [at], anywhere but in a [SkinHush].
+  void press(Offset at);
 
   /// What stands in [slot]; its child as it is unless the skin has
   /// something for the spot. Takes the child's size and leaves its clicks.
@@ -196,19 +210,57 @@ class _SkinWearerState extends State<SkinWearer> {
     super.dispose();
   }
 
+  /// The press that went to a [SkinHush]; it hears of it before this does.
+  int? _hushed;
+
+  void _press(PointerDownEvent event) {
+    if (event.pointer != _hushed) _skin?.press(event.localPosition);
+  }
+
   @override
-  Widget build(BuildContext context) =>
-      SkinScope._(look: widget.look, skin: _skin, child: widget.child);
+  Widget build(BuildContext context) => SkinScope._(
+    look: widget.look,
+    skin: _skin,
+    hush: (pointer) => _hushed = pointer,
+    child: Listener(
+      onPointerDown: _press,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Keyed, so the app keeps its state as a skin comes and goes.
+          KeyedSubtree(key: const ValueKey('window'), child: widget.child),
+          if (_skin case final skin?)
+            KeyedSubtree(key: const ValueKey('over'), child: skin.over),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Presses in [child] are none of the skin's business, such as on a video.
+class SkinHush extends StatelessWidget {
+  const SkinHush({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (event) => context
+        .getInheritedWidgetOfExactType<SkinScope>()
+        ?._hush(event.pointer),
+    child: child,
+  );
 }
 
 class SkinScope extends InheritedWidget {
   const SkinScope._({
     required this.look,
     required this.skin,
+    required this._hush,
     required super.child,
   });
   final SkinLook? look;
   final Skin? skin;
+  final ValueChanged<int> _hush;
 
   /// The look worn, null for none.
   static SkinLook? lookOf(BuildContext context) => _of(context)?.look;
@@ -223,11 +275,17 @@ class SkinScope extends InheritedWidget {
   bool updateShouldNotify(SkinScope oldWidget) => oldWidget.skin != skin;
 }
 
-/// The pages between what a skin draws [Skin.behind] and in [Skin.front] of
-/// them. [bare] while a page wants neither, such as a video.
+/// [child] between what a skin draws [Skin.behind] and in [Skin.front] of it.
+/// [bare] while it wants neither, such as a page that is a video.
 class SkinStage extends StatelessWidget {
-  const SkinStage({super.key, required this.child, this.bare = false});
+  const SkinStage({
+    super.key,
+    required this.child,
+    this.place = SkinPlace.page,
+    this.bare = false,
+  });
   final Widget child;
+  final SkinPlace place;
   final bool bare;
 
   @override
@@ -239,11 +297,17 @@ class SkinStage extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           if (skin != null)
-            KeyedSubtree(key: const ValueKey('behind'), child: skin.behind),
+            KeyedSubtree(
+              key: const ValueKey('behind'),
+              child: skin.behind(place),
+            ),
           // Keyed, so the pages keep their state as a skin comes and goes.
           KeyedSubtree(key: const ValueKey('pages'), child: child),
           if (skin != null)
-            KeyedSubtree(key: const ValueKey('front'), child: skin.front),
+            KeyedSubtree(
+              key: const ValueKey('front'),
+              child: skin.front(place),
+            ),
         ],
       ),
     );
@@ -257,8 +321,8 @@ class _StageBox extends SingleChildRenderObjectWidget {
   RenderSkinStage createRenderObject(BuildContext context) => RenderSkinStage();
 }
 
-/// Knows every [SkinSurface] on the pages, shown or not. Those of dialogs
-/// are not on it.
+/// Knows every [SkinSurface] on it, shown or not, but for those on a stage of
+/// their own. Those of dialogs are on none.
 class RenderSkinStage extends RenderProxyBox {
   final Set<RenderSkinSurface> surfaces = {};
 }

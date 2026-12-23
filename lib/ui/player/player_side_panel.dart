@@ -12,6 +12,7 @@ import '../../features/playback/play_ranking.dart';
 import '../../features/playback/playback.dart';
 import '../core/motion.dart';
 import '../core/selection_controls.dart';
+import '../core/skin.dart';
 import '../core/theme.dart';
 import 'player_danmaku_panel.dart';
 import 'player_discussion_pane.dart';
@@ -106,37 +107,40 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
     final tab = linked ? widget.tab : PlayerPanelTab.danmaku;
     return Material(
       color: scheme.surface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _PanelHeading(
-            title: subject?.title ?? widget.session?.title ?? '播放器',
-            episode: episode,
-            onOpenSubject: subject != null && linked
-                ? () => widget.onOpenSubject(subject)
-                : null,
-          ),
-          if (linked)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.md, Gap.lg, 0),
-              child: MelonSegmentedControl<PlayerPanelTab>(
-                options: const {
-                  PlayerPanelTab.episodes: '剧集',
-                  PlayerPanelTab.discussion: '讨论',
-                  PlayerPanelTab.danmaku: '弹幕',
-                },
+      child: SkinStage(
+        place: SkinPlace.besideVideo,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PanelHeading(
+              title: subject?.title ?? widget.session?.title ?? '播放器',
+              episode: episode,
+              onOpenSubject: subject != null && linked
+                  ? () => widget.onOpenSubject(subject)
+                  : null,
+            ),
+            if (linked)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.md, Gap.lg, 0),
+                child: MelonSegmentedControl<PlayerPanelTab>(
+                  options: const {
+                    PlayerPanelTab.episodes: '剧集',
+                    PlayerPanelTab.discussion: '讨论',
+                    PlayerPanelTab.danmaku: '弹幕',
+                  },
+                  value: tab,
+                  onChanged: widget.onTab,
+                ),
+              ),
+            Expanded(
+              child: MotionDirectionalSwitch(
                 value: tab,
-                onChanged: widget.onTab,
+                direction: _tabDirection,
+                child: SizedBox.expand(child: _pane(tab, episode)),
               ),
             ),
-          Expanded(
-            child: MotionDirectionalSwitch(
-              value: tab,
-              direction: _tabDirection,
-              child: SizedBox.expand(child: _pane(tab, episode)),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -11,7 +11,7 @@ import 'ledge.dart';
 import 'sprites.dart';
 
 /// What of the snow is on.
-typedef SnowOptions = ({bool snow, bool piles, bool physics, bool crystals});
+typedef SnowOptions = ({bool snow, bool piles, bool physics});
 
 /// The snow among and before the panels: flakes that land on the
 /// interface's edges, the snow lying there, and what falls off it. Notifies
@@ -32,7 +32,6 @@ class Snowfall extends ChangeNotifier implements Moving {
   final _ledges = <RenderSkinSurface, Ledge>{};
   final _flakes = <Flake>[];
   final _clumps = <_Clump>[];
-  final _crystals = <_Crystal>[];
   Size _size = Size.zero;
 
   /// 1 while it snows in full; it stops for a window not in use.
@@ -58,7 +57,6 @@ class Snowfall extends ChangeNotifier implements Moving {
     if (still == _still) return;
     _still = still;
     _clumps.clear();
-    _crystals.clear();
     if (still) {
       clock.remove(this);
     } else {
@@ -171,9 +169,8 @@ class Snowfall extends ChangeNotifier implements Moving {
       }
     }
     _tumble(dt);
-    _crystals.removeWhere((crystal) => !crystal.move(dt));
     notifyListeners();
-    return busy || _clumps.isNotEmpty || _crystals.isNotEmpty;
+    return busy || _clumps.isNotEmpty;
   }
 
   void _fall(double dt) {
@@ -257,10 +254,9 @@ class Snowfall extends ChangeNotifier implements Moving {
     });
   }
 
-  // --- what a press does
+  // --- what the pointer does
 
-  /// A press at [at]: shakes the snow off what was pressed and throws up a
-  /// few crystals.
+  /// A press at [at] shakes the snow off what was pressed.
   void press(Offset at) {
     if (_still) return;
     Ledge? pressed;
@@ -271,8 +267,8 @@ class Snowfall extends ChangeNotifier implements Moving {
       final best = pressed?.rect;
       if (best == null || area < best.width * best.height) pressed = ledge;
     }
-    if (pressed != null) _shake(pressed);
-    if (_options.crystals) _throwCrystals(at);
+    if (pressed == null) return;
+    _shake(pressed);
     clock.wake();
   }
 
@@ -294,24 +290,36 @@ class Snowfall extends ChangeNotifier implements Moving {
     });
   }
 
-  void _throwCrystals(Offset at) {
-    const count = 6;
-    for (var i = 0; i < count; i++) {
-      final angle = (i + _between(-.3, .3)) * math.pi * 2 / count;
-      final speed = _between(45, 105);
-      _crystals.add(
-        _Crystal(
-          x: at.dx,
-          y: at.dy,
-          across: math.cos(angle) * speed,
-          down: math.sin(angle) * speed - 18,
-          radius: _between(2.6, 4.6),
-          turn: _between(0, 6),
-          spin: _between(-3, 3),
-          sprite: i.isEven ? SnowSprite.star : SnowSprite.fern,
-        ),
-      );
+  /// The pointer went by [way] to [to], sweeping off the snow it went
+  /// through.
+  void brush(Offset to, Offset way) {
+    if (_still || !_options.piles || !_options.physics) return;
+    if (way.distanceSquared < 1) return;
+    final across = way.dx.clamp(-16.0, 16.0) * 8;
+    final up = way.dy.clamp(-10.0, 0.0) * 6;
+    var any = false;
+    for (final ledge in _ledges.values) {
+      final rect = ledge.rect;
+      final swept = ledge.sweep(to - way, to, (x, height, mass) {
+        // One lump, and powder that hangs in the air a little longer.
+        for (final share in const [.62, .24, .14]) {
+          _clumps.add(
+            _Clump(
+              from: ledge,
+              mass: math.min(mass * share, 12),
+              x: rect.left + x + _between(-3, 3),
+              y: rect.top - height * _between(.2, 1),
+              across: across * _between(.5, 1.2) + _between(-22, 22),
+              down: up + _between(-70, -8),
+              turn: _between(0, 6),
+              weight: share > .5 ? 1 : .4,
+            ),
+          );
+        }
+      });
+      if (swept) any = true;
     }
+    if (any) clock.wake();
   }
 
   /// Whether something of the page covers [at].
@@ -398,16 +406,6 @@ class Snowfall extends ChangeNotifier implements Moving {
         alpha: clump.alpha,
       );
     }
-    for (final crystal in _crystals) {
-      _batch.add(
-        crystal.sprite,
-        at: Offset(crystal.x, crystal.y),
-        radius: crystal.radius,
-        turn: crystal.turn,
-        color: colors.crystal,
-        alpha: crystal.life * 1.6,
-      );
-    }
     _batch.draw(canvas);
   }
 
@@ -436,9 +434,13 @@ class _Clump {
     required this._across,
     required this._down,
     required this.turn,
+    this.weight = 1,
   });
   final Ledge from;
   final double mass;
+
+  /// How hard it falls; powder floats.
+  final double weight;
   double x;
   double y;
   double turn;
@@ -453,45 +455,11 @@ class _Clump {
 
   bool move(double dt) {
     age += dt;
-    _down += 330 * dt;
+    _down = (_down + 330 * weight * dt) * math.exp((weight - 1) * 3 * dt);
     _across *= math.exp(-1.6 * dt);
     x += _across * dt;
     y += _down * dt;
     turn += _across * .04 * dt;
     return age < _life;
-  }
-}
-
-/// An ice crystal thrown up by a click.
-class _Crystal {
-  _Crystal({
-    required this.x,
-    required this.y,
-    required this._across,
-    required this._down,
-    required this.radius,
-    required this.turn,
-    required this._spin,
-    required this.sprite,
-  });
-  final double radius;
-  final SnowSprite sprite;
-  final double _spin;
-  double x;
-  double y;
-  double turn;
-  double _across;
-  double _down;
-  double life = 1;
-
-  bool move(double dt) {
-    life -= dt / .75;
-    final drag = math.exp(-3.4 * dt);
-    _across *= drag;
-    _down = _down * drag + 60 * dt;
-    x += _across * dt;
-    y += _down * dt;
-    turn += _spin * dt;
-    return life > 0;
   }
 }

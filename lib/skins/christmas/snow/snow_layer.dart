@@ -11,8 +11,8 @@ import 'flake.dart';
 import 'snowfall.dart';
 import 'sprites.dart';
 
-/// The snow in front of the pages; see [Snowfall]. It hears the clicks of
-/// the page under it and lets them through.
+/// The snow in front of a stage; see [Snowfall]. It hears the pointer over
+/// what is under it and lets everything through.
 class SnowLayer extends StatefulWidget {
   const SnowLayer({
     super.key,
@@ -104,6 +104,11 @@ class _SnowLayerState extends State<SnowLayer> {
     super.dispose();
   }
 
+  void _brush(PointerEvent event) {
+    if (event.kind != PointerDeviceKind.mouse) return;
+    _snow.brush(event.localPosition, event.localDelta);
+  }
+
   void _press(PointerDownEvent event) {
     if (event.buttons & kPrimaryButton == 0) return;
     final at = event.localPosition;
@@ -115,6 +120,8 @@ class _SnowLayerState extends State<SnowLayer> {
   Widget build(BuildContext context) => Listener(
     behavior: HitTestBehavior.translucent,
     onPointerDown: _press,
+    onPointerHover: _brush,
+    onPointerMove: _brush,
     child: IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(

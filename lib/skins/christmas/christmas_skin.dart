@@ -3,19 +3,22 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/settings.dart';
 import '../../ui/core/skin.dart';
 import 'art.dart';
+import 'baked.dart';
 import 'clock.dart';
 import 'colors.dart';
 import 'gift.dart';
+import 'land.dart';
 import 'lights.dart';
 import 'mist.dart';
 import 'options.dart';
 import 'ornaments.dart';
-import 'paused_frost.dart';
 import 'sidebar_scene.dart';
 import 'sitter.dart';
+import 'snow/crystals.dart';
 import 'snow/drift.dart';
 import 'snow/flake.dart';
 import 'snow/snow_layer.dart';
+import 'timeline.dart';
 
 /// The Christmas skin while it is worn: what stands where, and what of it
 /// is on.
@@ -33,6 +36,7 @@ class ChristmasSkin implements Skin {
   final _clock = SkinClock();
   final _weather = Weather();
   late final Lights _lights = Lights(_clock);
+  late final _crystals = Crystals(_clock);
   final _sitter = Sitter();
 
   bool _on(BoolSetting option) => _settings.get(option);
@@ -44,48 +48,79 @@ class ChristmasSkin implements Skin {
   );
 
   @override
-  Widget get behind => _optional(
-    (context) => Stack(
+  Widget behind(SkinPlace place) => _optional((context) {
+    final colors = ChristmasColors.of(context);
+    final theme = Theme.of(context);
+    return Stack(
       fit: StackFit.expand,
       clipBehavior: Clip.none,
       children: [
-        if (_on(ChristmasOptions.snow)) Drift(clock: _clock, weather: _weather),
-        if (_on(ChristmasOptions.mist))
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: FractionallySizedBox(
-              heightFactor: .3,
-              child: MistPane(
-                clock: _clock,
-                shape: MistShape.foot,
-                color: ChristmasColors.of(context).mist,
+        ...switch (place) {
+          SkinPlace.page => [
+            if (_on(ChristmasOptions.snow))
+              Drift(clock: _clock, weather: _weather),
+            if (_on(ChristmasOptions.mist))
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: FractionallySizedBox(
+                  heightFactor: .3,
+                  child: MistPane(
+                    clock: _clock,
+                    shape: MistShape.foot,
+                    color: colors.mist,
+                  ),
+                ),
               ),
+          ],
+          SkinPlace.besideVideo => [
+            // Darker than the snow, which would not show on a white panel.
+            ColoredBox(
+              color: Color.lerp(
+                theme.colorScheme.surface,
+                theme.scaffoldBackgroundColor,
+                .5,
+              )!,
             ),
-          ),
+            Opacity(
+              opacity: .6,
+              child: Baked(LandPainter(colors, tall: 72, sky: false)),
+            ),
+          ],
+        },
         if (_on(ChristmasOptions.lights))
           Align(
             alignment: Alignment.topCenter,
-            child: LightString(lights: _lights),
+            child: LightString(
+              lights: _lights,
+              calm: place == SkinPlace.besideVideo,
+            ),
           ),
       ],
-    ),
-  );
+    );
+  });
 
   @override
-  Widget get front => _optional(
+  Widget front(SkinPlace place) => _optional(
     (_) => SnowLayer(
       clock: _clock,
       weather: _weather,
       options: (
-        snow: _on(ChristmasOptions.snow),
+        snow: place == SkinPlace.page && _on(ChristmasOptions.snow),
         piles: _on(ChristmasOptions.piles),
         physics: _on(ChristmasOptions.physics),
-        crystals: _on(ChristmasOptions.crystals),
       ),
       sitter: _sitter,
       onPress: _on(ChristmasOptions.lights) ? _lights.press : null,
     ),
   );
+
+  @override
+  Widget get over => CrystalLayer(crystals: _crystals);
+
+  @override
+  void press(Offset at) {
+    if (_on(ChristmasOptions.crystals)) _crystals.throwUp(at);
+  }
 
   @override
   Widget dress(BuildContext context, SkinSlot slot) {
@@ -121,16 +156,9 @@ class ChristmasSkin implements Skin {
       SkinSpot.joined =>
         slot.active ? Gifted(onOpen: _lights.cheer, child: child) : child,
       SkinSpot.timelineDot => TimelineBulb(lit: slot.active, seed: slot.seed),
-      SkinSpot.pausedPicture => _optional(
-        (_) => PausedFrost(
-          clock: _clock,
-          paused: slot.active,
-          mist: _on(ChristmasOptions.mist),
-        ),
-      ),
-      SkinSpot.pausedButton => Wreathed(
-        art: 'wreath-open',
-        size: 116,
+      SkinSpot.timelineRail => RailGarland(
+        lit: slot.active,
+        seed: slot.seed,
         child: child,
       ),
       SkinSpot.nextEpisode => Adorned(
@@ -153,6 +181,7 @@ class ChristmasSkin implements Skin {
   void dispose() {
     _unwatch();
     _lights.dispose();
+    _crystals.dispose();
     _sitter.dispose();
     _options.dispose();
     _clock.dispose();

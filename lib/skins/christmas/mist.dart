@@ -16,9 +16,6 @@ enum MistShape {
 
   /// Up from the foot of the page.
   foot,
-
-  /// Round the edges of a picture, leaving its middle clear.
-  picture,
 }
 
 /// Moisture on the glass. The mouse wipes it as it passes, a drop or two
@@ -365,19 +362,6 @@ class _MistPaneState extends State<MistPane> implements Moving {
         // The sidebar runs into the page there without an edge.
         across(const [0, 1], [0, 48 / math.max(48, bounds.width)]),
       ],
-      MistShape.picture => [
-        RadialGradient(
-          radius: .9,
-          colors: const [
-            Color(0x00000000),
-            Color(0x1a000000),
-            Color(0xb3000000),
-            Color(0xff000000),
-          ],
-          stops: const [.3, .55, .86, 1],
-          transform: _Stretch(bounds),
-        ).createShader(bounds),
-      ],
     };
   }
 
@@ -387,22 +371,6 @@ class _MistPaneState extends State<MistPane> implements Moving {
       child: CustomPaint(size: Size.infinite, painter: _MistPainter(this)),
     ),
   );
-}
-
-/// Makes a round gradient as wide as its box.
-class _Stretch extends GradientTransform {
-  const _Stretch(this.box);
-  final Rect box;
-
-  @override
-  Matrix4 transform(Rect bounds, {TextDirection? textDirection}) {
-    final center = box.center;
-    final short = box.shortestSide;
-    return Matrix4.identity()
-      ..translateByDouble(center.dx, center.dy, 0, 1)
-      ..scaleByDouble(box.width / short, box.height / short, 1, 1)
-      ..translateByDouble(-center.dx, -center.dy, 0, 1);
-  }
 }
 
 class _MistPainter extends CustomPainter {

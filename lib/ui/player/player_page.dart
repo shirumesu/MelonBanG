@@ -23,6 +23,7 @@ import '../core/context_menu.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
 import '../core/overlay_glass.dart';
+import '../core/skin.dart';
 import '../core/theme.dart';
 import 'danmaku.dart';
 import 'player_controls.dart';
@@ -880,7 +881,9 @@ class PlayerPageState extends State<PlayerPage>
       children: [
         Row(
           children: [
-            Expanded(child: video(context, panel: panelShown)),
+            Expanded(
+              child: SkinHush(child: video(context, panel: panelShown)),
+            ),
             _FoldOut(
               open: panelShown,
               child: SizedBox(

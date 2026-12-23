@@ -6,6 +6,10 @@ import 'package:flutter/painting.dart';
 
 import '../colors.dart';
 
+/// Told where along an edge snow came loose, how high it lay there and how
+/// much it is, in square pixels.
+typedef Loosened = void Function(double x, double height, double mass);
+
 /// The snow lying on one edge: how high it is over every [_step] of the
 /// edge. Fine snow builds it up slowly, flakes and clumps add to it where
 /// they land, and once an end has been full for a while its snow slides off.
@@ -30,8 +34,8 @@ class Pile {
   static const _steepest = 1.7;
   static const _resting = 1.15;
 
-  /// Fine snow fills a bare edge in about four minutes.
-  static const double _filling = 1 / 110;
+  /// Fine snow fills a bare edge in a little over a minute.
+  static const double _filling = 1 / 32;
 
   /// How high the snow gets.
   final double cap;
@@ -60,10 +64,14 @@ class Pile {
   bool stale = true;
   double _drift = 0;
 
-  double _wait() => 6 + _random.nextDouble() * 36;
+  double _wait() => 4 + _random.nextDouble() * 22;
 
   /// Still moving, so it needs [move] on every beat.
   bool get moving => _slide != null || _settling > 0;
+
+  /// Some of it was knocked off and has not come back yet.
+  bool get swept => _swept;
+  bool _swept = false;
 
   /// Stretches the snow with its edge, as full as it was all along.
   void resize(double value) {
@@ -125,6 +133,9 @@ class Pile {
       _height[i] = next;
     }
     _changed(most);
+    if (_swept && _fullness(left: true, reach: _height.length) > .6) {
+      _swept = false;
+    }
     if (!slides || moving) return;
     final reach = _reach;
     final left = _fullness(left: true, reach: reach);
@@ -172,19 +183,72 @@ class Pile {
   }
 
   /// Knocks most of it loose, telling [loose] where and how much.
-  void shake(void Function(double x, double height, double mass) loose) {
-    _slide = null;
+  void shake(Loosened loose) => _clear(0, _height.length - 1, (_) => .1, loose);
+
+  /// How far to each side of the pointer it is pushed away, in columns.
+  static const _hand = 7;
+
+  /// Something went through it from [from] to [to]: a part is pushed along
+  /// and banks up ahead, the rest comes [loose].
+  void sweep(double from, double to, Loosened loose) {
+    final low = math.min(from, to) / _step;
+    final high = math.max(from, to) / _step;
+    var taken = 0.0;
+    _clear(
+      math.max(0, (low - _hand).floor()),
+      math.min(_height.length - 1, (high + _hand).ceil()),
+      // Bare where it went, and a soft edge to either side.
+      (i) {
+        final off = math.max(0, math.max(low - i, i - high)) / _hand;
+        return .06 + .94 * off * off;
+      },
+      (x, height, mass) {
+        final pushed = from == to ? 0.0 : mass * .4;
+        taken += pushed;
+        loose(x, height, mass - pushed);
+      },
+    );
+    if (taken == 0) return;
+    final ahead = to > from ? high + _hand : low - _hand;
+    const bank = 6;
+    for (var j = -bank; j <= bank; j++) {
+      final i = (ahead + j).round();
+      // Past the end it is gone.
+      if (i < 0 || i >= _height.length) continue;
+      _height[i] = math.min(
+        _limit[i] * 1.7,
+        _height[i] +
+            taken / _step * (1 + math.cos(math.pi * j / (bank + 1))) / bank / 2,
+      );
+    }
+    _settling = math.max(_settling, .5);
+  }
+
+  /// Leaves [left] of what is full in the columns from [first] to [last],
+  /// telling [loose] of the rest.
+  void _clear(
+    int first,
+    int last,
+    double Function(int column) left,
+    Loosened loose,
+  ) {
     const lump = 3;
-    for (var i = 0; i < _height.length; i += lump) {
+    var any = false;
+    for (var i = first; i <= last; i += lump) {
       var mass = 0.0;
       final height = _height[i];
-      for (var k = i; k < math.min(i + lump, _height.length); k++) {
-        final left = math.min(_height[k], _limit[k] * .1);
-        mass += (_height[k] - left) * _step;
-        _height[k] = left;
+      for (var k = i; k < math.min(i + lump, last + 1); k++) {
+        final kept = math.min(_height[k], _limit[k] * left(k));
+        mass += (_height[k] - kept) * _step;
+        _height[k] = kept;
       }
-      if (mass > 1.5) loose((i + 1) * _step, height, mass);
+      if (mass < 1.5) continue;
+      any = true;
+      loose((i + 1) * _step, height, mass);
     }
+    if (!any) return;
+    _slide = null;
+    _swept = true;
     stale = true;
   }
 

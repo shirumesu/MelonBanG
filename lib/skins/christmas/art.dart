@@ -15,7 +15,6 @@ const _names = [
   'hat',
   'melon',
   'wreath',
-  'wreath-open',
 ];
 
 /// One of the skin's pictures, purely for looks.

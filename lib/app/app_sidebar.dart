@@ -90,10 +90,7 @@ class AppSidebar extends StatelessWidget {
             builder: (context, keyOf) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SkinSlot(
-                  SkinSpot.brand,
-                  child: _BrandHome(onTap: () => onNavigate('home')),
-                ),
+                _BrandHome(onTap: () => onNavigate('home')),
                 _entry(keyOf, 'home'),
                 _entry(
                   keyOf,
@@ -167,10 +164,9 @@ class _BrandHome extends StatelessWidget {
       message: '返回首页',
       child: Material(
         color: Colors.transparent,
-        borderRadius: controlBorderRadius,
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           key: const ValueKey('brand-home'),
+          borderRadius: controlBorderRadius,
           onTap: onTap,
           child: Semantics(
             button: true,
@@ -178,7 +174,10 @@ class _BrandHome extends StatelessWidget {
             excludeSemantics: true,
             child: Padding(
               padding: const EdgeInsets.all(Gap.sm),
-              child: Image.asset('assets/images/logotype.png', width: 150),
+              child: SkinSlot(
+                SkinSpot.brand,
+                child: Image.asset('assets/images/logotype.png', width: 150),
+              ),
             ),
           ),
         ),

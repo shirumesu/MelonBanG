@@ -3,49 +3,27 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import 'colors.dart';
+import 'snow/sprites.dart';
 
-/// A snowball in place of the plain [knob] of a switch or slider, rolling
-/// as it moves. A dark knob, as on a white switch over the video, stays as it
-/// is: it would be a lump of coal.
-void paintSnowball(Canvas canvas, RRect knob, Color color, double turn) {
-  final shown = ((color.computeLuminance() - .3) / .4).clamp(0.0, 1.0);
-  if (shown == 0) return;
-  final center = knob.center;
+/// A snow crystal engraved on the plain [knob] of a switch or slider, turning
+/// as it moves. White on a dark knob, as on a white switch over the video.
+void paintEngraving(Canvas canvas, RRect knob, Color color, double turn) {
   final radius = knob.shortestSide / 2;
-  if (radius < 3) return;
+  if (radius < 5) return;
+  final light = color.computeLuminance() > .4;
   canvas
     ..save()
-    ..clipRRect(knob)
-    ..drawRRect(
-      knob,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-.35, -.45),
-          radius: .95,
-          colors: [
-            const Color(0x00a9c6cf),
-            const Color(0x00a9c6cf),
-            const Color(0xffa9c6cf).withValues(alpha: .6 * shown),
-          ],
-          stops: const [0, .5, 1],
-        ).createShader(knob.outerRect),
-    );
-  // Dents in the snow, which show it rolling.
-  final dent = Paint()
-    ..color = const Color(0xff8fb4c0).withValues(alpha: .24 * shown);
-  for (final (angle, out, size) in const [
-    (.4, .5, .15),
-    (2.3, .42, .2),
-    (4.0, .56, .13),
-    (5.3, .2, .11),
-  ]) {
-    final at = angle + turn * math.pi * 2;
-    canvas.drawCircle(
-      center + Offset(math.cos(at), math.sin(at)) * (radius * out),
-      radius * size,
-      dent,
-    );
-  }
+    ..translate(knob.center.dx, knob.center.dy)
+    ..rotate(turn * math.pi);
+  paintCrystal(
+    canvas,
+    radius * .64,
+    (light ? ChristmasColors.engraving : const Color(0xffffffff)).withValues(
+      alpha: color.a,
+    ),
+    math.max(.9, radius * .13),
+    const [(.55, .38)],
+  );
   canvas.restore();
 }
 
