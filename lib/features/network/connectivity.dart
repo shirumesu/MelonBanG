@@ -47,8 +47,11 @@ class ConnectivityCheck extends ChangeNotifier {
   final SourceRegistry sources;
   final NetworkProxy proxy;
   final results = <String, ProbeResult>{};
-  bool running = false;
-  int _run = 0;
+
+  /// Whether a test of everything is under way.
+  bool get running => _all != null;
+  RequestCancellation? _all;
+  RequestCancellation _retests = RequestCancellation();
 
   List<ProbeTarget> get targets => [
     ProbeTarget(
@@ -124,63 +127,79 @@ class ConnectivityCheck extends ChangeNotifier {
   ProbeTarget? target(String id) =>
       targets.where((target) => target.id == id).firstOrNull;
 
-  /// Probes one target, unless a full test is running.
-  Future<ProbeResult?> probe(String id) async {
-    final target = this.target(id);
-    if (target == null || running) return null;
-    final run = _run;
-    results[id] = const ProbeResult(ProbeState.running);
-    notifyListeners();
-    final client = ApiClient(timeout: const Duration(seconds: 10));
+  /// Probes the [ids] again, also while a test of everything goes on, and
+  /// leaves the other results as they are.
+  Future<void> retest(Iterable<String> ids) {
+    final wanted = ids.toSet();
+    return _run([
+      for (final target in targets)
+        if (wanted.contains(target.id) && !_busy(target.id)) target,
+    ], _retests);
+  }
+
+  /// Probes every target.
+  Future<void> runAll() async {
+    stop();
+    results.clear();
+    final cancel = _all = RequestCancellation();
     try {
-      final result = await _probe(client, target);
-      if (run == _run) {
-        results[id] = result;
+      await _run(targets, cancel);
+    } finally {
+      if (identical(_all, cancel)) {
+        _all = null;
         notifyListeners();
       }
-      return result;
-    } finally {
-      client.close();
     }
   }
 
-  /// Probes every target, four at a time, after looking for the proxy again:
-  /// a test usually follows changing it.
-  Future<void> runAll() async {
-    final run = ++_run;
-    final list = targets;
-    results
-      ..clear()
-      ..addAll({
-        for (final target in list)
-          target.id: const ProbeResult(ProbeState.waiting),
-      });
-    running = true;
+  /// Ends every test under way, keeping the results there are.
+  void stop() {
+    _all?.cancel();
+    _all = null;
+    _retests.cancel();
+    _retests = RequestCancellation();
+    results.removeWhere((id, _) => _busy(id));
     notifyListeners();
+  }
+
+  bool _busy(String id) => switch (results[id]?.state) {
+    ProbeState.waiting || ProbeState.running => true,
+    _ => false,
+  };
+
+  /// Probes [list], four at a time, after looking for the proxy again: a test
+  /// usually follows changing it.
+  Future<void> _run(List<ProbeTarget> list, RequestCancellation cancel) async {
+    void show(ProbeTarget target, ProbeState state) {
+      results[target.id] = ProbeResult(state);
+      notifyListeners();
+    }
+
+    for (final target in list) {
+      show(target, ProbeState.waiting);
+    }
     final client = ApiClient(timeout: const Duration(seconds: 10));
-    var next = 0;
+    final left = list.iterator;
     Future<void> worker() async {
-      while (next < list.length && run == _run) {
-        final target = list[next++];
-        results[target.id] = const ProbeResult(ProbeState.running);
-        notifyListeners();
+      while (!cancel.isCancelled && left.moveNext()) {
+        final target = left.current;
+        show(target, ProbeState.running);
         final result = await _probe(client, target);
-        if (run != _run) return;
+        if (cancel.isCancelled) return;
         results[target.id] = result;
         notifyListeners();
       }
     }
 
+    final unlink = cancel.listen(client.close);
     try {
       await proxy.refresh();
-      await Future.wait([for (var i = 0; i < 4; i++) worker()]);
-    } finally {
-      client.close();
-      if (run == _run) {
-        running = false;
-        notifyListeners();
-      }
+    } on Exception catch (_) {
+      // The proxy's own row says why; what is tested goes direct then.
     }
+    await Future.wait([for (var i = 0; i < 4; i++) worker()]);
+    unlink();
+    client.close();
   }
 
   static final Set<int> _anyStatus = {

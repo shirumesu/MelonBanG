@@ -219,12 +219,27 @@ class _ConnectivityState extends State<_Connectivity> {
 
   /// Groups opened or closed by hand; the rest follow their results.
   final _toggled = <String, bool>{};
+
+  /// Tested again on their own: they stay listed among the problems, so that
+  /// how they did is seen.
+  final _retested = <String>{};
   bool _wasRunning = false;
 
   ConnectivityCheck get check => widget.check;
 
   static bool _problem(ProbeResult? result) =>
       result?.state == ProbeState.failed || result?.state == ProbeState.limited;
+
+  void _show(_ProbeFilter filter) => setState(() {
+    _filter = filter;
+    _retested.clear();
+  });
+
+  void _retest(Iterable<ProbeTarget> targets) {
+    final ids = [for (final target in targets) target.id];
+    setState(() => _retested.addAll(ids));
+    unawaited(check.retest(ids));
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -238,6 +253,7 @@ class _ConnectivityState extends State<_Connectivity> {
             ? _ProbeFilter.problems
             : _ProbeFilter.all;
         _toggled.clear();
+        _retested.clear();
       }
       _wasRunning = check.running;
       return Column(
@@ -288,7 +304,7 @@ class _ConnectivityState extends State<_Connectivity> {
           label: '全部',
           count: '${targets.length}',
           selected: _filter == _ProbeFilter.all,
-          onPressed: () => setState(() => _filter = _ProbeFilter.all),
+          onPressed: () => _show(_ProbeFilter.all),
         ),
         MelonChip(
           tinted: true,
@@ -297,7 +313,7 @@ class _ConnectivityState extends State<_Connectivity> {
           selected: _filter == _ProbeFilter.problems,
           onPressed: failed + limited == 0
               ? null
-              : () => setState(() => _filter = _ProbeFilter.problems),
+              : () => _show(_ProbeFilter.problems),
         ),
         const SizedBox(width: Gap.xs),
         _Tally(
@@ -320,7 +336,9 @@ class _ConnectivityState extends State<_Connectivity> {
   ) {
     final groups = <String, List<ProbeTarget>>{};
     for (final target in targets) {
-      if (_filter == _ProbeFilter.problems && !_problem(results[target.id])) {
+      if (_filter == _ProbeFilter.problems &&
+          !_problem(results[target.id]) &&
+          !_retested.contains(target.id)) {
         continue;
       }
       (groups[target.group] ??= []).add(target);
@@ -352,7 +370,8 @@ class _ConnectivityState extends State<_Connectivity> {
     List<ProbeTarget> members,
     Map<String, ProbeResult> results,
   ) {
-    final problems = members.where((t) => _problem(results[t.id])).length;
+    final wrong = members.where((t) => _problem(results[t.id])).toList();
+    final problems = wrong.length;
     final failing = members.any(
       (t) => results[t.id]?.state == ProbeState.failed,
     );
@@ -373,14 +392,26 @@ class _ConnectivityState extends State<_Connectivity> {
         trailing: busy
             ? const BusyIndicator(size: 12)
             : problems > 0
-            ? Text(
-                '$problems 项有问题',
-                style: small?.copyWith(
-                  color: toneColor(
-                    context,
-                    failing ? NoticeTone.failed : NoticeTone.warning,
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: Gap.sm,
+                children: [
+                  Text(
+                    '$problems 项有问题',
+                    style: small?.copyWith(
+                      color: toneColor(
+                        context,
+                        failing ? NoticeTone.failed : NoticeTone.warning,
+                      ),
+                    ),
                   ),
-                ),
+                  if (problems > 1)
+                    TextButton(
+                      onPressed: () => _retest(wrong),
+                      style: compactTextButtonStyle,
+                      child: const Text('全部重试'),
+                    ),
+                ],
               )
             : ok == members.length
             ? Text(
@@ -399,7 +430,13 @@ class _ConnectivityState extends State<_Connectivity> {
             for (final target in members)
               Padding(
                 padding: const EdgeInsets.fromLTRB(40, 0, Gap.md, 0),
-                child: _ProbeRow(target: target, result: results[target.id]),
+                child: _ProbeRow(
+                  target: target,
+                  result: results[target.id],
+                  onRetry: _problem(results[target.id])
+                      ? () => _retest([target])
+                      : null,
+                ),
               ),
           ],
         ),
@@ -432,15 +469,20 @@ class _ConnectivityHeader extends StatelessWidget {
       title: '检查各项服务能否连接',
       // Only a proxy in use is worth a line; the proxy row above says
       // the rest.
-      subtitle: route.contains('经由') ? route : null,
+      subtitle: check.running
+          ? '正在测试 $done/${targets.length}'
+          : route.contains('经由')
+          ? route
+          : null,
       trailing: FilledButton.icon(
-        onPressed: check.running ? null : () => unawaited(check.runAll()),
-        icon: check.running
-            ? const BusyIndicator()
-            : const Icon(Icons.network_check, size: 18),
+        onPressed: check.running ? check.stop : () => unawaited(check.runAll()),
+        icon: Icon(
+          check.running ? Icons.stop_rounded : Icons.network_check,
+          size: 18,
+        ),
         label: Text(
           check.running
-              ? '正在测试 $done/${targets.length}'
+              ? '停止测试'
               : results.isEmpty
               ? '开始测试'
               : '重新测试',
@@ -472,9 +514,16 @@ class _Tally extends StatelessWidget {
 }
 
 class _ProbeRow extends StatelessWidget {
-  const _ProbeRow({required this.target, required this.result});
+  const _ProbeRow({
+    required this.target,
+    required this.result,
+    required this.onRetry,
+  });
   final ProbeTarget target;
   final ProbeResult? result;
+
+  /// Null unless the service had a problem.
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -492,7 +541,18 @@ class _ProbeRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: Gap.sm),
-        ProbeStatus(result),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 240),
+          child: ProbeStatus(result),
+        ),
+        if (onRetry != null) ...[
+          const SizedBox(width: Gap.sm),
+          TextButton(
+            onPressed: onRetry,
+            style: compactTextButtonStyle,
+            child: const Text('重试'),
+          ),
+        ],
       ],
     ),
   );

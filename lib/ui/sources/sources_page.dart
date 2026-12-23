@@ -608,9 +608,11 @@ class _SourcesPageState extends State<SourcesPage> {
         if (testable) ...[
           if (result != null) Flexible(child: ProbeStatus(result)),
           TextButton.icon(
-            onPressed: probe.running || result?.state == ProbeState.running
+            onPressed:
+                result?.state == ProbeState.running ||
+                    result?.state == ProbeState.waiting
                 ? null
-                : () => unawaited(probe.probe(entry.probe)),
+                : () => unawaited(probe.retest([entry.probe])),
             icon: const Icon(Icons.network_check, size: 16),
             label: const Text('测试连接'),
           ),
