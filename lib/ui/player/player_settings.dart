@@ -135,7 +135,11 @@ class DanmakuQuickSettings extends StatelessWidget {
               focusNode: closeFocusNode,
               tooltip: '关闭',
               onPressed: onClose,
-              icon: const Icon(Icons.close, size: 18, color: overlayMuted),
+              icon: const Icon(
+                Icons.close,
+                size: IconSize.control,
+                color: overlayMuted,
+              ),
             ),
           ],
         ),
@@ -153,7 +157,7 @@ class DanmakuQuickSettings extends StatelessWidget {
                   alignment: Alignment.centerRight,
                   child: TextButton(
                     style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
+                      foregroundColor: overlayText,
                       padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
                     ),
                     onPressed: onOpenSources,
@@ -314,7 +318,7 @@ class _SliderRow extends StatelessWidget {
             style: const TextStyle(
               fontSize: FontSize.small,
               color: overlayMuted,
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: tabularFigures,
             ),
           ),
         ),
@@ -331,7 +335,7 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 36,
+    height: ControlHeight.regular,
     child: Row(
       children: [
         SizedBox(
@@ -400,7 +404,7 @@ class _Toggle extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: FontSize.small,
-              color: selected ? Colors.white : Colors.white38,
+              color: selected ? overlayText : overlayDisabled,
             ),
           ),
         ),

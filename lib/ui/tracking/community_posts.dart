@@ -60,12 +60,7 @@ class PostMeta extends StatelessWidget {
           ),
         ),
         const SizedBox(width: Gap.md),
-        Text(
-          time,
-          style: small?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
+        Text(time, style: small?.copyWith(fontFeatures: tabularFigures)),
       ],
     );
   }
@@ -348,6 +343,67 @@ class _PostSkeleton extends StatelessWidget {
   );
 }
 
+/// Posts in grey while the first of them load, after [busyDelay]: each a
+/// picture of [avatar] beside a name and two lines.
+class PostsSkeleton extends StatelessWidget {
+  const PostsSkeleton({
+    super.key,
+    required this.label,
+    this.avatar = 32,
+    this.gap = Gap.md,
+  });
+  final String label;
+  final double avatar;
+
+  /// Between the picture and the words.
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return DelayedBusy(
+      busy: true,
+      builder: (context, shown) => SkeletonGroup(
+        label: label,
+        shown: shown,
+        child: Column(
+          children: [
+            for (final share in const [.9, .6, .75])
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: Gap.md),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBlock(
+                      width: avatar,
+                      height: avatar,
+                      radius: pillBorderRadius,
+                    ),
+                    SizedBox(width: gap),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SkeletonLine(style: small, width: 96),
+                          const SizedBox(height: Gap.sm),
+                          const SkeletonLine(style: postTextStyle),
+                          SkeletonLine(
+                            style: postTextStyle,
+                            widthFactor: share,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// A topic's opening post; its replies sit in a box below, closed until
 /// asked for and then shown ten floors a page.
 class TopicThread extends StatefulWidget {
@@ -496,7 +552,9 @@ class _Pager extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
     final square = compactTextButtonStyle.copyWith(
-      minimumSize: const WidgetStatePropertyAll(Size(28, 28)),
+      minimumSize: const WidgetStatePropertyAll(
+        Size.square(ControlHeight.compact),
+      ),
     );
     final quiet = square.copyWith(
       foregroundColor: WidgetStatePropertyAll(scheme.onSurfaceVariant),
@@ -626,7 +684,7 @@ class _PostTile extends StatelessWidget {
                   time: communityDate(post.time),
                   details: [Text(label, style: small)],
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: Gap.xxs),
                 if (post.content.trim().isEmpty)
                   Text('（内容已删除）', style: small)
                 else

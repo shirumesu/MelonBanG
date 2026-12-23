@@ -40,7 +40,7 @@ class PlayerGlyph extends StatelessWidget {
           painter: _GlyphPainter(
             kind,
             theme.color!,
-            turn: Curves.easeInOutCubic.transform(hover.value) * math.pi / 2,
+            turn: MotionCurves.turn.transform(hover.value) * math.pi / 2,
           ),
         ),
       ),

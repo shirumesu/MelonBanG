@@ -21,18 +21,15 @@ class SubjectStatsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
-    return MelonPanel(
+    return TitledPanel(
+      title: '收藏统计',
+      trailing: Padding(
+        padding: const EdgeInsets.only(right: Gap.md),
+        child: Text('共 ${thousands(total)} 人', style: small),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text('收藏统计', style: Theme.of(context).textTheme.titleSmall),
-              const Spacer(),
-              Text('共 ${thousands(total)} 人', style: small),
-            ],
-          ),
-          const SizedBox(height: Gap.md),
           _ShareBar(stats),
           const SizedBox(height: Gap.md),
           for (final MapEntry(:key, :value) in collectionLabels.entries)
@@ -100,8 +97,6 @@ class _StatusRow extends StatelessWidget {
   final int count;
   final int total;
 
-  static const _tabular = [FontFeature.tabularFigures()];
-
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: Gap.xs),
@@ -123,7 +118,7 @@ class _StatusRow extends StatelessWidget {
           thousands(count),
           style: const TextStyle(
             fontSize: FontSize.small,
-            fontFeatures: _tabular,
+            fontFeatures: tabularFigures,
           ),
         ),
         SizedBox(
@@ -132,7 +127,7 @@ class _StatusRow extends StatelessWidget {
             '${(count * 100 / total).toStringAsFixed(1)}%',
             textAlign: TextAlign.right,
             style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(fontFeatures: _tabular),
+                ?.copyWith(fontFeatures: tabularFigures),
           ),
         ),
       ],

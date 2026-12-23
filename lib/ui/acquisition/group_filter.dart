@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/playback/playback_preferences.dart';
 import '../core/floating_surface.dart';
-import '../core/page_widgets.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
@@ -46,6 +47,10 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
   /// The tallest the group list grows, leaving room in the menu for the
   /// caption, the last row and the menu's 清除.
   static const _listHeight = 300.0;
+
+  /// Holds a row's result count or its preference button, so a name keeps
+  /// its width as the pointer passes.
+  static const _sideWidth = 68.0;
 
   /// The row under the pointer, and the one the keyboard is on: either
   /// offers its preference button.
@@ -108,8 +113,10 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
     List<String> others,
   ) => ReorderableListView.builder(
     buildDefaultDragHandles: false,
-    proxyDecorator: (child, index, animation) =>
-        FloatingSurface(borderRadius: controlBorderRadius, child: child),
+    proxyDecorator: (child, index, animation) => MouseRegion(
+      cursor: SystemMouseCursors.grabbing,
+      child: FloatingSurface(borderRadius: controlBorderRadius, child: child),
+    ),
     itemCount: rows.length,
     onReorderItem: (from, to) {
       final order = [...rows];
@@ -128,6 +135,25 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
         : _row(index, rows[index], preferred),
   );
 
+  /// Alt+↑ and Alt+↓ move the preferred group at [index], as in Settings.
+  KeyEventResult _moveByKey(KeyEvent event, int index) {
+    if (event is KeyUpEvent || !HardwareKeyboard.instance.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    final to = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => index - 1,
+      LogicalKeyboardKey.arrowDown => index + 1,
+      _ => null,
+    };
+    if (to == null) return KeyEventResult.ignored;
+    final order = [...widget.prefs.preferredGroups];
+    if (to >= 0 && to < order.length) {
+      order.insert(to, order.removeAt(index));
+      prefer(order);
+    }
+    return KeyEventResult.handled;
+  }
+
   Widget _row(int index, String name, List<String> preferred) {
     final isPreferred = index < preferred.length;
     final count = widget.counts[name] ?? 0;
@@ -138,10 +164,13 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
       onExit: (_) => setState(() {
         if (hovered == name) hovered = null;
       }),
-      // Focus on the row or on its button keeps the button shown.
+      // Focus on the row or on its button keeps the button shown, and moves
+      // a preferred group without dragging it.
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
+        onKeyEvent: (_, event) =>
+            isPreferred ? _moveByKey(event, index) : KeyEventResult.ignored,
         onFocusChange: (value) => setState(() {
           if (value) {
             focused = name;
@@ -224,7 +253,10 @@ class _GroupRowContent extends StatelessWidget {
         children: [
           const SizedBox(width: Gap.md),
           // A group without results offers nothing to show.
-          Opacity(opacity: count > 0 || on ? 1 : .38, child: FilterCheck(on)),
+          Opacity(
+            opacity: count > 0 || on ? 1 : Dim.disabled,
+            child: FilterCheck(on),
+          ),
           const SizedBox(width: Gap.sm),
           if (rank != null) ...[
             Container(
@@ -257,26 +289,30 @@ class _GroupRowContent extends StatelessWidget {
             ),
           ),
           const SizedBox(width: Gap.sm),
-          if (hovered)
-            TextButton(
-              style: compactTextButtonStyle.copyWith(
-                textStyle: WidgetStatePropertyAll(
-                  appFont.copyWith(fontSize: FontSize.small),
-                ),
-              ),
-              onPressed: onPrefer,
-              child: Text(rank != null ? '取消偏好' : '设为偏好'),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(right: Gap.sm),
-              child: Text(
-                '$count',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
+          SizedBox(
+            width: _GroupFilterPanelState._sideWidth,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: hovered
+                  ? TextButton(
+                      style: compactTextButtonStyle.copyWith(
+                        textStyle: WidgetStatePropertyAll(
+                          appFont.copyWith(fontSize: FontSize.small),
+                        ),
+                      ),
+                      onPressed: onPrefer,
+                      child: Text(rank != null ? '取消偏好' : '设为偏好'),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.only(right: Gap.sm),
+                      child: Text(
+                        '$count',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(fontFeatures: tabularFigures),
+                      ),
+                    ),
             ),
+          ),
           const SizedBox(width: Gap.xs),
         ],
       ),
@@ -300,13 +336,13 @@ class _OnlyPreferredRow extends StatelessWidget {
       child: SizedBox(
         height: _GroupFilterPanelState._rowHeight,
         child: Opacity(
-          opacity: onTap == null ? .38 : 1,
+          opacity: onTap == null ? Dim.disabled : 1,
           child: Row(
             children: [
               const SizedBox(width: Gap.md),
               FilterCheck(on),
               const SizedBox(width: Gap.sm),
-              const Text('只显示偏好字幕组', style: TextStyle(fontSize: FontSize.body)),
+              const Text('只显示偏好字幕组', style: TextRole.body),
             ],
           ),
         ),

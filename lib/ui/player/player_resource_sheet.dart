@@ -40,6 +40,7 @@ class _PlayerResourceSheetState extends State<PlayerResourceSheet> {
   final focus = FocusScopeNode();
   bool initialized = false;
   ResourceSearchController? search;
+  int _plays = 0;
   Episode? get episode =>
       switch (widget.episodeId ?? widget.playback.session?.episodeId) {
         final id? => widget.subject.episode(id),
@@ -111,8 +112,10 @@ class _PlayerResourceSheetState extends State<PlayerResourceSheet> {
         search: search,
         active: widget.visible,
         onPlay: (candidate, target) async {
+          final play = ++_plays;
           await widget.onPlay(candidate, target);
-          if (mounted) widget.onClose();
+          // One replaced by another pick ends normally too.
+          if (mounted && play == _plays) widget.onClose();
         },
         onOpenSources: widget.onOpenSources,
         actions: [

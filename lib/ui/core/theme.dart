@@ -9,77 +9,10 @@ import 'palette.dart';
 import 'press.dart';
 import 'skin.dart';
 import 'slider_knob.dart';
+import 'tokens.dart';
 
 export 'palette.dart' show mint;
-
-// Layout, spacing, radius and type tokens; the design spec's
-// foundations.md explains their use.
-const pageGutter = 24.0;
-const titleBarHeight = 44.0;
-const sidebarWidth = 208.0;
-const homeSideColumnWidth = 336.0;
-
-/// What a page's content needs for its side column to stand beside the rest.
-const twoColumnWidth = 860.0;
-
-/// The width of a page whose content is [twoColumnWidth] wide.
-const double twoColumnPageWidth = twoColumnWidth + 2 * pageGutter;
-
-abstract final class Gap {
-  static const xs = 4.0;
-  static const sm = 8.0;
-  static const md = 12.0;
-  static const lg = 16.0;
-  static const xl = 24.0;
-  static const xxl = 32.0;
-}
-
-const coral = Color(0xffff6b81);
-const gold = Color(0xffffb83d);
-const sky = Color(0xff8bbcf6);
-const grape = Color(0xffb6a4f0);
-
-const posterBorderRadius = BorderRadius.all(Radius.circular(8));
-const panelBorderRadius = BorderRadius.all(Radius.circular(12));
-const controlBorderRadius = BorderRadius.all(Radius.circular(8));
-const badgeBorderRadius = BorderRadius.all(Radius.circular(6));
-
-/// Dialogs and drawers: a step rounder than the panels they float over.
-const dialogBorderRadius = BorderRadius.all(Radius.circular(16));
-
-/// The smallest corner: a check box, a key cap, a highlight inset in a badge.
-const tightBorderRadius = BorderRadius.all(Radius.circular(4));
-
-/// Fully rounded ends, for progress tracks and stadium-shaped fields.
-const pillBorderRadius = BorderRadius.all(Radius.circular(999));
-
-/// [outer] shrunk by [padding]: the corner of something inset in a rounded
-/// box, such as a menu item's highlight, so both corners share one centre.
-/// Write nested corners with this rather than reusing the outer radius.
-BorderRadius insetRadius(BorderRadius outer, double padding) =>
-    BorderRadius.all(Radius.circular(math.max(0, outer.topLeft.x - padding)));
-
-/// The type scale. Sizes outside it are not used; bold (700) is for titles
-/// and headings only, never for text at [small] or below.
-abstract final class FontSize {
-  /// Numbers, key caps and badges of a word or two only: rounded Chinese
-  /// strokes crowd at this size, so sentences and labels take [small].
-  static const caption = 11.0;
-  static const small = 12.0;
-  static const body = 13.0;
-  static const emphasis = 15.0;
-  static const title = 17.0;
-  static const page = 22.0;
-  static const headline = 24.0;
-}
-
-/// The interface typeface. A style that replaces a widget's whole text style,
-/// as button and chip label styles do, starts from it; a bare [TextStyle]
-/// there renders in the system font.
-const appFont = TextStyle(
-  fontFamily: 'Resource Han Rounded',
-  fontFamilyFallback: ['Microsoft YaHei UI', 'PingFang SC'],
-);
+export 'tokens.dart';
 
 /// Accent-dependent colours the colour scheme has no role for.
 @immutable
@@ -203,6 +136,9 @@ Color mixOklab(Color a, Color b, double t) {
   return (color: accent.lampColor, strength: accent.lampStrength);
 }
 
+/// Shade in the light theme: a green cast lifts it off the grey-green page.
+const shadowTint = Color(0xff1e322a);
+
 final _darkPanelShadows = <BoxShadow>[
   BoxShadow(color: Colors.white.withValues(alpha: .13), spreadRadius: .5),
   BoxShadow(
@@ -218,17 +154,14 @@ final _darkPanelShadows = <BoxShadow>[
 ];
 
 final _lightPanelShadows = <BoxShadow>[
+  BoxShadow(color: shadowTint.withValues(alpha: .2), spreadRadius: .5),
   BoxShadow(
-    color: const Color(0xff264034).withValues(alpha: .2),
-    spreadRadius: .5,
-  ),
-  BoxShadow(
-    color: const Color(0xff1e322a).withValues(alpha: .05),
+    color: shadowTint.withValues(alpha: .05),
     blurRadius: 2,
     offset: const Offset(0, 1),
   ),
   BoxShadow(
-    color: const Color(0xff1e322a).withValues(alpha: .05),
+    color: shadowTint.withValues(alpha: .05),
     blurRadius: 12,
     offset: const Offset(0, 4),
   ),
@@ -243,7 +176,7 @@ List<BoxShadow> panelShadows(BuildContext context) =>
 
 final _lightLiftShadows = [
   BoxShadow(
-    color: const Color(0xff1e322a).withValues(alpha: .09),
+    color: shadowTint.withValues(alpha: .09),
     blurRadius: 20,
     offset: const Offset(0, 8),
   ),
@@ -268,8 +201,7 @@ List<BoxShadow> liftShadows(BuildContext context) =>
 /// [raised] lifts the poster under the pointer by deepening the ambient one.
 List<BoxShadow> posterShadows(BuildContext context, {bool raised = false}) {
   final dark = Theme.of(context).brightness == Brightness.dark;
-  const tint = Color(0xff203b30);
-  final base = dark ? Colors.black : tint;
+  final base = dark ? Colors.black : shadowTint;
   return [
     BoxShadow(
       color: base.withValues(alpha: dark ? .35 : .1),
@@ -396,12 +328,12 @@ Color menuSurface(BuildContext context) => surfacesOf(context).floating;
 
 final _lightControlShadows = <BoxShadow>[
   BoxShadow(
-    color: const Color(0xff1e322a).withValues(alpha: .16),
+    color: shadowTint.withValues(alpha: .16),
     blurRadius: 1.5,
     offset: const Offset(0, 1),
   ),
   BoxShadow(
-    color: const Color(0xff1e322a).withValues(alpha: .08),
+    color: shadowTint.withValues(alpha: .08),
     blurRadius: 4,
     offset: const Offset(0, 1.5),
   ),
@@ -520,10 +452,18 @@ WidgetStateBorderSide focusRing(ColorScheme scheme, [BorderSide? rest]) =>
 /// A text button that fits inside a line of text or a card's last line,
 /// such as 重试 beside a failure: 28 high, tight sides.
 final ButtonStyle compactTextButtonStyle = TextButton.styleFrom(
-  minimumSize: const Size(0, 28),
+  minimumSize: const Size(0, ControlHeight.compact),
   padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   visualDensity: VisualDensity.compact,
+);
+
+/// A text button [Gap.xs] inside a filled box of [controlBorderRadius], such
+/// as 重试 in an issue banner; its highlight follows the box's corner.
+final ButtonStyle insetTextButtonStyle = TextButton.styleFrom(
+  shape: RoundedRectangleBorder(
+    borderRadius: insetRadius(controlBorderRadius, Gap.xs),
+  ),
 );
 
 /// The confirming [FilledButton] of something that cannot be undone, such as
@@ -533,6 +473,11 @@ ButtonStyle destructiveButtonStyle(ColorScheme scheme) =>
       backgroundColor: scheme.error,
       foregroundColor: scheme.onError,
     );
+
+/// The [TextButton] that starts something undone only with effort, such as
+/// deleting a comment, beside the buttons that do not.
+ButtonStyle destructiveTextButtonStyle(ColorScheme scheme) =>
+    TextButton.styleFrom(foregroundColor: scheme.error);
 
 /// The theme last built for each brightness: the window rebuilds on every
 /// service change and must not build an identical theme each time.
@@ -573,7 +518,7 @@ ThemeData _appTheme(bool dark, Color accent, SkinLook? skin) {
     // on the dark blue-grey one only black reads as shade.
     shadowColor: dark
         ? Colors.black.withValues(alpha: .3)
-        : const Color(0xff203b30).withValues(alpha: .06),
+        : shadowTint.withValues(alpha: .06),
     // Desktop feedback without Material's ripple: neutral washes for hover
     // and press.
     splashFactory: NoSplash.splashFactory,
@@ -591,8 +536,8 @@ ThemeData _appTheme(bool dark, Color accent, SkinLook? skin) {
     ),
     dividerTheme: DividerThemeData(
       color: scheme.outlineVariant,
-      thickness: 1,
-      space: 24,
+      thickness: Stroke.hairline,
+      space: Stroke.hairline,
     ),
     cardTheme: CardThemeData(
       margin: EdgeInsets.zero,
@@ -606,6 +551,8 @@ ThemeData _appTheme(bool dark, Color accent, SkinLook? skin) {
     menuTheme: _menuTheme(menu),
     menuButtonTheme: _menuButtonTheme,
     listTileTheme: ListTileThemeData(
+      contentPadding: const EdgeInsets.symmetric(horizontal: Gap.md),
+      horizontalTitleGap: Gap.sm,
       shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
       selectedColor: scheme.onPrimaryContainer,
       selectedTileColor: scheme.primaryContainer,
@@ -737,9 +684,10 @@ MenuThemeData _menuTheme(_MenuSurface menu) => MenuThemeData(
   ),
 );
 
-const _menuButtonTheme = MenuButtonThemeData(
+final _menuButtonTheme = MenuButtonThemeData(
   style: ButtonStyle(
-    shape: WidgetStatePropertyAll(
+    textStyle: WidgetStatePropertyAll(appFont.merge(TextRole.body)),
+    shape: const WidgetStatePropertyAll(
       RoundedRectangleBorder(borderRadius: controlBorderRadius),
     ),
   ),
@@ -754,12 +702,8 @@ InputDecorationTheme _inputDecorationTheme(ColorScheme scheme) =>
       isDense: true,
       filled: true,
       fillColor: scheme.surfaceContainerHigh,
-      // Ten, not twelve, keeps a field 36 high, level with the buttons.
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: Gap.md,
-        vertical: 10,
-      ),
-      hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+      contentPadding: const EdgeInsets.all(Gap.md),
+      hintStyle: TextRole.body.copyWith(color: scheme.onSurfaceVariant),
       border: WidgetStateInputBorder.resolveWith((states) {
         final focused = states.contains(WidgetState.focused);
         final tint = states.contains(WidgetState.error)
@@ -774,52 +718,60 @@ InputDecorationTheme _inputDecorationTheme(ColorScheme scheme) =>
       }),
     );
 
-FilledButtonThemeData _filledButtonTheme(
-  ColorScheme scheme,
-) => FilledButtonThemeData(
-  style:
-      FilledButton.styleFrom(
-        backgroundColor: scheme.primaryContainer,
-        foregroundColor: scheme.onPrimaryContainer,
-        minimumSize: const Size(64, 36),
-        padding: const EdgeInsets.symmetric(
-          horizontal: Gap.lg,
-          vertical: Gap.sm,
-        ),
-        textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
-        shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-      ).copyWith(
-        side: focusRing(scheme),
-        backgroundBuilder: pressedLabel(PressDepth.control, solid: true),
-      ),
-);
+FilledButtonThemeData _filledButtonTheme(ColorScheme scheme) =>
+    FilledButtonThemeData(
+      style:
+          FilledButton.styleFrom(
+            backgroundColor: scheme.primaryContainer,
+            foregroundColor: scheme.onPrimaryContainer,
+            minimumSize: const Size(64, ControlHeight.regular),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Gap.lg,
+              vertical: Gap.sm,
+            ),
+            textStyle: appFont.merge(TextRole.bodyStrong),
+            shape: const RoundedRectangleBorder(
+              borderRadius: controlBorderRadius,
+            ),
+          ).copyWith(
+            side: focusRing(scheme),
+            backgroundBuilder: pressedLabel(PressDepth.control, solid: true),
+          ),
+    );
 
-OutlinedButtonThemeData _outlinedButtonTheme(
-  ColorScheme scheme,
-) => OutlinedButtonThemeData(
-  style:
-      OutlinedButton.styleFrom(
-        foregroundColor: scheme.onSurface,
-        backgroundColor: scheme.surface,
-        shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-        minimumSize: const Size(64, 36),
-        padding: const EdgeInsets.symmetric(
-          horizontal: Gap.lg,
-          vertical: Gap.sm,
-        ),
-        textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
-      ).copyWith(
-        side: focusRing(scheme, BorderSide(color: scheme.outlineVariant)),
-        backgroundBuilder: pressedLabel(PressDepth.control, solid: true),
-      ),
-);
+OutlinedButtonThemeData _outlinedButtonTheme(ColorScheme scheme) =>
+    OutlinedButtonThemeData(
+      style:
+          OutlinedButton.styleFrom(
+            foregroundColor: scheme.onSurface,
+            backgroundColor: scheme.surface,
+            shape: const RoundedRectangleBorder(
+              borderRadius: controlBorderRadius,
+            ),
+            minimumSize: const Size(64, ControlHeight.regular),
+            padding: const EdgeInsets.symmetric(
+              horizontal: Gap.lg,
+              vertical: Gap.sm,
+            ),
+            textStyle: appFont.merge(TextRole.bodyStrong),
+          ).copyWith(
+            side: focusRing(scheme, BorderSide(color: scheme.outlineVariant)),
+            backgroundBuilder: pressedLabel(PressDepth.control, solid: true),
+          ),
+    );
 
 TextButtonThemeData _textButtonTheme(ColorScheme scheme) => TextButtonThemeData(
   style:
       TextButton.styleFrom(
         shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
         // Bold CJK at 12 px fills in dense strokes; links stay Regular.
-        textStyle: appFont.copyWith(fontSize: 13, fontWeight: FontWeight.w400),
+        textStyle: appFont.merge(TextRole.body),
+        // The same at both ends with an icon too, so its words end where
+        // those of the button without one do.
+        padding: const EdgeInsets.symmetric(
+          horizontal: Gap.md,
+          vertical: Gap.sm,
+        ),
       ).copyWith(
         side: focusRing(scheme),
         backgroundBuilder: pressedLabel(PressDepth.control),
@@ -830,6 +782,7 @@ TextButtonThemeData _textButtonTheme(ColorScheme scheme) => TextButtonThemeData(
 // hover and keyboard focus fit the title bar and toolbars.
 IconButtonThemeData _iconButtonTheme(ColorScheme scheme) => IconButtonThemeData(
   style: ButtonStyle(
+    iconSize: const WidgetStatePropertyAll(IconSize.large),
     side: focusRing(scheme),
     shape: const WidgetStatePropertyAll(
       RoundedRectangleBorder(borderRadius: controlBorderRadius),
@@ -872,8 +825,15 @@ SliderThemeData _sliderTheme(
 );
 
 ScrollbarThemeData _scrollbarTheme(ColorScheme scheme) => ScrollbarThemeData(
-  thickness: const WidgetStatePropertyAll(6),
-  radius: const Radius.circular(3),
+  // Thicker under the pointer, where it is there to be grabbed.
+  thickness: WidgetStateProperty.resolveWith(
+    (states) =>
+        states.contains(WidgetState.dragged) ||
+            states.contains(WidgetState.hovered)
+        ? 9
+        : 6,
+  ),
+  radius: const Radius.circular(5),
   thumbColor: WidgetStateProperty.resolveWith(
     (states) => scheme.onSurface.withValues(
       alpha: states.contains(WidgetState.dragged)
@@ -891,7 +851,7 @@ ChipThemeData _chipTheme(ColorScheme scheme) => ChipThemeData(
   side: BorderSide.none,
   shape: const RoundedRectangleBorder(borderRadius: badgeBorderRadius),
   labelStyle: appFont.copyWith(
-    fontSize: 12,
+    fontSize: FontSize.small,
     color: scheme.onSurface,
     fontWeight: FontWeight.w400,
   ),
@@ -913,7 +873,7 @@ TooltipThemeData _tooltipTheme(ColorScheme scheme, Color shadow) =>
         ],
       ),
       textStyle: appFont.copyWith(
-        fontSize: 12,
+        fontSize: FontSize.small,
         height: 1.4,
         color: scheme.onInverseSurface,
       ),
@@ -950,32 +910,33 @@ ThemeData _withTypeScale(
     ],
     badgeTheme: BadgeThemeData(
       largeSize: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      textStyle: textTheme.bodyMedium!.copyWith(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: Gap.sm, vertical: Gap.xs),
+      textStyle: textTheme.bodyMedium!.merge(TextRole.caption),
     ),
     textTheme: textTheme.copyWith(
       headlineSmall: textTheme.headlineSmall!.copyWith(
-        fontSize: 24,
+        fontSize: FontSize.headline,
         fontWeight: FontWeight.w700,
         height: 1.25,
       ),
       titleLarge: textTheme.titleLarge!.copyWith(
-        fontSize: 22,
+        fontSize: FontSize.page,
         fontWeight: FontWeight.w700,
       ),
       titleMedium: textTheme.bodyMedium!.copyWith(
-        fontSize: 17,
+        fontSize: FontSize.title,
         fontWeight: FontWeight.w700,
       ),
-      titleSmall: textTheme.bodyMedium!.copyWith(
-        fontSize: 13,
-        fontWeight: FontWeight.w700,
+      titleSmall: textTheme.bodyMedium!.merge(TextRole.bodyStrong),
+      // Material types fields and list tiles in this one.
+      bodyLarge: textTheme.bodyMedium!.copyWith(
+        fontSize: FontSize.body,
+        height: 20 / FontSize.body,
+        letterSpacing: .25,
       ),
+      bodyMedium: textTheme.bodyMedium!.copyWith(fontSize: FontSize.prose),
       bodySmall: textTheme.bodyMedium!.copyWith(
-        fontSize: 12,
+        fontSize: FontSize.small,
         color: scheme.onSurfaceVariant,
       ),
     ),

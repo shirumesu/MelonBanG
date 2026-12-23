@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
+import '../core/cut_text.dart';
 import '../core/motion.dart';
+import '../core/overlay_glass.dart';
 import '../core/page_widgets.dart';
 import '../core/skin.dart';
 import '../core/subject_cover.dart';
@@ -74,7 +76,6 @@ class ShowcaseSkeleton extends StatelessWidget {
                   SizedBox(
                     width: homeSideColumnWidth,
                     child: MelonPanel(
-                      padding: const EdgeInsets.all(Gap.lg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -266,8 +267,6 @@ class _Spotlight extends StatelessWidget {
   }
 }
 
-final Color _spotlightMuted = Colors.white.withValues(alpha: .72);
-
 final _spotlightSpaces = RegExp(r'\s+');
 
 /// The cover, blurred, past the panel's edges; the old and new ones
@@ -336,30 +335,27 @@ class _SpotlightBody extends StatelessWidget {
               Text(
                 '#$rank',
                 style: TextStyle(
-                  color: rank <= 3 ? gold : _spotlightMuted,
+                  color: rank <= 3 ? gold : overlayMuted,
                   fontSize: FontSize.body,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                  fontFeatures: tabularFigures,
                 ),
               ),
               const SizedBox(height: Gap.sm),
-              Text(
+              CutText(
                 title,
                 maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: overlayText,
                   fontSize: FontSize.headline,
                   height: 1.25,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               if (original.isNotEmpty && original != title)
-                Text(
+                CutText(
                   original,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: _spotlightMuted,
+                  style: const TextStyle(
+                    color: overlayMuted,
                     fontSize: FontSize.small,
                   ),
                 ),
@@ -374,8 +370,8 @@ class _SpotlightBody extends StatelessWidget {
                       summary,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: _spotlightMuted,
+                      style: const TextStyle(
+                        color: overlayMuted,
                         fontSize: FontSize.body,
                         height: 1.6,
                       ),
@@ -449,7 +445,7 @@ class _SpotlightTags extends StatelessWidget {
           style: const TextStyle(
             color: gold,
             fontSize: FontSize.title,
-            fontFeatures: [FontFeature.tabularFigures()],
+            fontFeatures: tabularFigures,
           ),
         ),
         for (final tag in tags)
@@ -458,14 +454,14 @@ class _SpotlightTags extends StatelessWidget {
               horizontal: Gap.sm,
               vertical: Gap.xs,
             ),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .14),
+            decoration: const BoxDecoration(
+              color: overlayFillActive,
               borderRadius: badgeBorderRadius,
             ),
             child: Text(
               tag,
               style: const TextStyle(
-                color: Colors.white,
+                color: overlayText,
                 fontSize: FontSize.small,
               ),
             ),
@@ -487,7 +483,7 @@ class _SpotlightActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const white = Colors.white;
+    const white = overlayText;
     return Row(
       children: [
         FilledButton(
@@ -555,7 +551,7 @@ class _RankList extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.local_fire_department_outlined,
-                    size: 18,
+                    size: IconSize.control,
                     color: scheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: Gap.sm),
@@ -613,7 +609,7 @@ class _RankRow extends StatelessWidget {
                 '$rank',
                 style: TextStyle(
                   fontSize: FontSize.body,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                  fontFeatures: tabularFigures,
                   color: rank <= 3
                       ? badgeInk(
                           gold,
@@ -623,20 +619,13 @@ class _RankRow extends StatelessWidget {
                 ),
               ),
             ),
-            Expanded(
-              child: Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: FontSize.body),
-              ),
-            ),
+            Expanded(child: CutText(item.title, style: TextRole.body)),
             const SizedBox(width: Gap.sm),
             Text(
               '★ ${scoreLabel(item.score)}',
               style: TextStyle(
                 fontSize: FontSize.small,
-                fontFeatures: const [FontFeature.tabularFigures()],
+                fontFeatures: tabularFigures,
                 color: scheme.tertiary,
               ),
             ),

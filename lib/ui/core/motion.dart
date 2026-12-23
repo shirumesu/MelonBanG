@@ -85,6 +85,9 @@ abstract final class MotionCurves {
   static const Curve menuBounce = Cubic(0.2, 1.45, 0.35, 1);
   static const Curve gentleBounce = Cubic(0.2, 1.22, 0.35, 1);
 
+  /// An icon turning where it stands.
+  static const Curve turn = Curves.easeInOutCubic;
+
   /// Something leaving, or running back to where it was.
   static const Curve exit = Curves.easeOutCubic;
 
@@ -244,6 +247,16 @@ const busyDelay = Duration(milliseconds: 300);
 
 /// How long a loader stays once shown, so it never flickers.
 const busyMinimum = Duration(milliseconds: 500);
+
+/// How long words shown in place stay before they go by themselves; notice
+/// cards time themselves by their length.
+abstract final class Linger {
+  /// That something worked, such as 已清理 on its button.
+  static const success = Duration(seconds: 3);
+
+  /// An offer to take back what was just done.
+  static const undo = Duration(seconds: 8);
+}
 
 /// Builds with whether a loader shows for [busy]: only once it has lasted
 /// [busyDelay], then for [busyMinimum] at least, even past the end of the
@@ -1207,7 +1220,7 @@ class GestureIcon extends StatelessWidget {
       final bump = math.sin(math.pi * Curves.easeOutCubic.transform(t));
       return switch (gesture) {
         IconGesture.turn => Transform.rotate(
-          angle: Curves.easeInOutCubic.transform(t) * math.pi / 3,
+          angle: MotionCurves.turn.transform(t) * math.pi / 3,
           child: child,
         ),
         IconGesture.back => Transform.translate(

@@ -12,6 +12,7 @@ import '../../features/playback/play_ranking.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
 import '../core/context_menu.dart';
+import '../core/episode_cell.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/progress_line.dart';
@@ -20,7 +21,6 @@ import '../core/subject_cover.dart';
 import '../core/theme.dart';
 import '../downloads/download_labels.dart';
 import '../downloads/download_task_widgets.dart';
-import '../tracking/episode_grid.dart';
 
 /// A download of one episode: a task cached for it, or the episode's video
 /// in a batch; `file` is null until the task's files are known.

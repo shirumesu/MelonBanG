@@ -381,7 +381,7 @@ class _CalendarPageState extends State<CalendarPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: main),
-                const SizedBox(width: Gap.xl),
+                const SizedBox(width: Gap.lg),
                 SizedBox(width: 340, child: side),
               ],
             )
@@ -389,7 +389,7 @@ class _CalendarPageState extends State<CalendarPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 main,
-                const SizedBox(height: Gap.xl),
+                const SizedBox(height: Gap.lg),
                 side,
               ],
             ),

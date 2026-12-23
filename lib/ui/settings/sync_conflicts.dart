@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/sync/settings_sync.dart';
 import '../core/dialogs.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
@@ -50,24 +51,26 @@ class _ConflictDialogState extends State<_ConflictDialog> {
             Text('选择每项要保留的版本，其余内容已同步', style: theme.textTheme.bodySmall),
             const SizedBox(height: Gap.lg),
             Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    for (final (index, conflict) in conflicts.indexed) ...[
-                      if (index > 0) const Divider(height: Gap.xl),
-                      _ConflictRow(
-                        name: sync.labelOf(conflict),
-                        local: sync.describe(conflict, conflict.local),
-                        remote: sync.describe(conflict, conflict.remote),
-                        useRemote: remote.contains(conflict.id),
-                        onChanged: (cloud) => setState(
-                          () => cloud
-                              ? remote.add(conflict.id)
-                              : remote.remove(conflict.id),
+              child: ScrollEdgeFade(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final (index, conflict) in conflicts.indexed) ...[
+                        if (index > 0) const Divider(height: Gap.xl),
+                        _ConflictRow(
+                          name: sync.labelOf(conflict),
+                          local: sync.describe(conflict, conflict.local),
+                          remote: sync.describe(conflict, conflict.remote),
+                          useRemote: remote.contains(conflict.id),
+                          onChanged: (cloud) => setState(
+                            () => cloud
+                                ? remote.add(conflict.id)
+                                : remote.remove(conflict.id),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

@@ -4,6 +4,7 @@ import '../../domain/catalog.dart';
 import '../../domain/episode_release.dart';
 import '../../features/discovery/schedule_filter.dart';
 import '../../features/discovery/schedule_week.dart';
+import '../core/cut_text.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/progress_line.dart';
@@ -11,6 +12,7 @@ import '../core/skin.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
+import 'now_mark.dart';
 import 'release_labels.dart';
 
 /// Width of the time column and the rail beside it, which folded shows and
@@ -116,10 +118,9 @@ class ScheduleTimelineSkeleton extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(
                       left: _timeWidth + _railWidth,
-                      bottom: Gap.md,
+                      bottom: Gap.lg,
                     ),
                     child: MelonPanel(
-                      padding: const EdgeInsets.all(Gap.lg),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -194,7 +195,7 @@ class _NowLine extends StatelessWidget {
       fontSize: FontSize.small,
       fontWeight: FontWeight.w400,
       color: ink,
-      fontFeatures: const [FontFeature.tabularFigures()],
+      fontFeatures: tabularFigures,
     );
     return SizedBox(
       height: 40,
@@ -202,38 +203,18 @@ class _NowLine extends StatelessWidget {
         children: [
           _Rail(above: !first, below: !last, dot: 14),
           Padding(
-            padding: const EdgeInsets.only(bottom: Gap.md),
+            padding: const EdgeInsets.only(bottom: Gap.lg),
             child: Row(
               children: [
                 SizedBox(
                   width: _timeWidth,
                   child: Text('现在', style: style),
                 ),
-                SizedBox(
+                const SizedBox(
                   width: _railWidth,
-                  child: Center(
-                    child: Container(
-                      width: 12,
-                      height: 12,
-                      decoration: BoxDecoration(
-                        color: coral,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: coral.withValues(alpha: .2),
-                            spreadRadius: 4,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  child: Center(child: NowDot()),
                 ),
-                Expanded(
-                  child: Container(
-                    height: 1,
-                    color: coral.withValues(alpha: .5),
-                  ),
-                ),
+                const Expanded(child: NowRule()),
                 const SizedBox(width: Gap.md),
                 Text(shanghaiClock(now), style: style),
               ],
@@ -276,7 +257,7 @@ class _ScheduleEntry extends StatelessWidget {
       children: [
         _Rail(above: !first, below: !last),
         Padding(
-          padding: const EdgeInsets.only(bottom: Gap.md),
+          padding: const EdgeInsets.only(bottom: Gap.lg),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -293,7 +274,7 @@ class _ScheduleEntry extends StatelessWidget {
                     style: TextStyle(
                       fontSize: FontSize.small,
                       fontWeight: FontWeight.w400,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontFeatures: tabularFigures,
                       color: aired ? scheme.onSurfaceVariant : scheme.onSurface,
                     ),
                   ),
@@ -409,7 +390,6 @@ class _ScheduleCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return MelonPanel(
       onTap: () => onOpen(item),
-      padding: const EdgeInsets.all(Gap.lg),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Narrow cards keep room for the text beside a smaller cover.
@@ -435,12 +415,7 @@ class _ScheduleCard extends StatelessWidget {
                   children: [
                     _CardTitle(item: item, chart: chart, watching: watching),
                     if ((item.name ?? '').isNotEmpty && item.name != item.title)
-                      Text(
-                        item.name!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodySmall,
-                      ),
+                      CutText(item.name!, style: text.bodySmall),
                     const SizedBox(height: Gap.md),
                     _Stats(item: item),
                     if (_Progress.shows(slot, status)) ...[
@@ -486,17 +461,7 @@ class _CardTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
     children: [
-      Expanded(
-        child: Text(
-          item.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: FontSize.emphasis,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
+      Expanded(child: CutText(item.title, style: TextRole.emphasis)),
       if (chart case final chart?)
         Padding(
           padding: const EdgeInsets.only(left: Gap.sm),
@@ -545,16 +510,16 @@ class _Stats extends StatelessWidget {
               children: [
                 Icon(
                   Icons.star_rounded,
-                  size: 17,
+                  size: IconSize.control,
                   color: few ? scheme.outline : gold,
                 ),
-                const SizedBox(width: 2),
+                const SizedBox(width: Gap.xxs),
                 Text(
                   scoreLabel(score),
                   style: TextStyle(
                     fontSize: FontSize.emphasis,
                     fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontFeatures: tabularFigures,
                     color: few ? scheme.onSurfaceVariant : null,
                   ),
                 ),
@@ -622,9 +587,7 @@ class _Progress extends StatelessWidget {
                   ),
               ],
             ),
-            style: small?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+            style: small?.copyWith(fontFeatures: tabularFigures),
           ),
         if (episode != null && total != null && total > 0)
           SizedBox(
@@ -665,8 +628,8 @@ class _Topics extends StatelessWidget {
     final began = DateTime.tryParse(item.airDate ?? '');
     final kind = scheduleKind(item);
     return Wrap(
-      spacing: 6,
-      runSpacing: 6,
+      spacing: Gap.sm,
+      runSpacing: Gap.sm,
       children: [
         if (began != null)
           MelonBadge('${began.year}年${began.month}月', color: coral),
@@ -718,7 +681,10 @@ class _FoldedShows extends StatelessWidget {
           borderRadius: panelBorderRadius,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.md, Gap.md, Gap.md),
+          padding: const EdgeInsets.symmetric(
+            horizontal: panelInset,
+            vertical: Gap.md,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -757,6 +723,7 @@ class _FoldedShows extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.only(top: Gap.md),
                   child: Column(
+                    spacing: Gap.sm,
                     children: [
                       for (final (slot, fold) in folded)
                         _FoldedRow(slot: slot, fold: fold, onOpen: onOpen),
@@ -789,69 +756,59 @@ class _FoldedRow extends StatelessWidget {
     final small = Theme.of(context).textTheme.bodySmall;
     final watching = item.collectionStats[CollectionStatus.watching];
     final instant = item.airingAt;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Material(
-        color: scheme.surface,
-        borderRadius: insetRadius(panelBorderRadius, 2),
-        child: InkWell(
-          onTap: () => onOpen(item),
-          borderRadius: insetRadius(panelBorderRadius, 2),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Gap.md,
-              vertical: Gap.sm,
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 44,
-                  child: Text(
-                    instant == null ? '待定' : shanghaiClock(instant),
-                    style: small?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
+    return Material(
+      color: scheme.surface,
+      borderRadius: controlBorderRadius,
+      child: InkWell(
+        onTap: () => onOpen(item),
+        borderRadius: controlBorderRadius,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: Gap.md,
+            vertical: Gap.sm,
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 44,
+                child: Text(
+                  instant == null ? '待定' : shanghaiClock(instant),
+                  style: small?.copyWith(fontFeatures: tabularFigures),
+                ),
+              ),
+              SizedBox.fromSize(
+                size: CoverSize.mini,
+                child: CoverFrame(
+                  radius: tightBorderRadius,
+                  child: SubjectCover(
+                    url: item.coverUrl,
+                    title: item.title,
+                    id: item.id,
+                  ),
+                ),
+              ),
+              const SizedBox(width: Gap.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CutText(item.title),
+                    Text(
+                      [
+                        if (slot.episode case final episode?)
+                          '第 ${_number(episode)} 话',
+                        if (watching != null) '${thousands(watching)} 人在看',
+                      ].join('  '),
+                      style: small,
                     ),
-                  ),
+                  ],
                 ),
-                SizedBox(
-                  width: 30,
-                  height: 42,
-                  child: CoverFrame(
-                    radius: tightBorderRadius,
-                    child: SubjectCover(
-                      url: item.coverUrl,
-                      title: item.title,
-                      id: item.id,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: Gap.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        [
-                          if (slot.episode case final episode?)
-                            '第 ${_number(episode)} 话',
-                          if (watching != null) '${thousands(watching)} 人在看',
-                        ].join('  '),
-                        style: small,
-                      ),
-                    ],
-                  ),
-                ),
-                Tooltip(
-                  message: fold.reason,
-                  child: MelonBadge(fold.label, color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
+              ),
+              Tooltip(
+                message: fold.reason,
+                child: MelonBadge(fold.label, color: scheme.onSurfaceVariant),
+              ),
+            ],
           ),
         ),
       ),

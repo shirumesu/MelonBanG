@@ -88,23 +88,25 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
       child: IntrinsicWidth(
         child: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 120, maxWidth: 280),
-          child: SingleChildScrollView(
-            padding: padding,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Each its own Material, so an item's highlight takes the
-                // corner inset in the panel's, as menu items do elsewhere:
-                // ink paints on the nearest Material, clipped to its shape.
-                for (final item in items)
-                  Material(
-                    type: MaterialType.transparency,
-                    borderRadius: _itemCorner,
-                    clipBehavior: Clip.antiAlias,
-                    child: item,
-                  ),
-              ],
+          child: FloatingScroll(
+            child: SingleChildScrollView(
+              padding: padding,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Each its own Material, so an item's highlight takes the
+                  // corner inset in the panel's, as menu items do elsewhere:
+                  // ink paints on the nearest Material, clipped to its shape.
+                  for (final item in items)
+                    Material(
+                      type: MaterialType.transparency,
+                      borderRadius: _itemCorner,
+                      clipBehavior: Clip.antiAlias,
+                      child: item,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -166,6 +168,9 @@ class _ContextMenuLayout extends SingleChildLayoutDelegate {
       old.position != position || old.up != up || old.left != left;
 }
 
+/// Sets groups of a context menu's entries apart.
+const contextMenuDivider = PopupMenuDivider(height: Gap.sm + Stroke.hairline);
+
 /// An entry of a context menu. With [checked] set, every entry of the menu
 /// should set it, so the labels line up after the room kept for the mark.
 /// [destructive] ones, such as deleting, read in the failure colour.
@@ -178,7 +183,7 @@ PopupMenuItem<T> contextMenuItem<T>(
 }) => PopupMenuItem<T>(
   value: value,
   enabled: enabled,
-  height: 36,
+  height: ControlHeight.regular,
   child: _ContextMenuLabel(
     label,
     checked: checked,
@@ -202,7 +207,9 @@ class _ContextMenuLabel extends StatelessWidget {
       if (checked case final checked?) ...[
         SizedBox(
           width: 20,
-          child: checked ? const Icon(Icons.check_rounded, size: 16) : null,
+          child: checked
+              ? const Icon(Icons.check_rounded, size: IconSize.small)
+              : null,
         ),
         const SizedBox(width: Gap.xs),
       ],

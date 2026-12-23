@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'scroll_edge_fade.dart';
 import 'theme.dart';
 
 /// The outline of something floating over the page, a menu, a dialog or a
@@ -84,12 +85,12 @@ class FloatingBorder extends OutlinedBorder {
 
 final _lightFloatingShadows = <BoxShadow>[
   BoxShadow(
-    color: const Color(0xff1e322a).withValues(alpha: .08),
+    color: shadowTint.withValues(alpha: .08),
     blurRadius: 3,
     offset: const Offset(0, 1),
   ),
   BoxShadow(
-    color: const Color(0xff1e322a).withValues(alpha: .12),
+    color: shadowTint.withValues(alpha: .12),
     blurRadius: 14,
     offset: const Offset(0, 4),
   ),
@@ -152,4 +153,21 @@ class FloatingSurface extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What scrolls inside a [FloatingSurface] and may reach past it: its edges
+/// fade where more lies beyond, and the scrollbar keeps to the [Gap.xs] its
+/// rows stand from the side, so it covers none of them.
+class FloatingScroll extends StatelessWidget {
+  const FloatingScroll({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ScrollbarTheme(
+    data: ScrollbarTheme.of(context).copyWith(
+      thickness: const WidgetStatePropertyAll(Gap.xs),
+      crossAxisMargin: 0,
+    ),
+    child: ScrollEdgeFade(color: surfacesOf(context).floating, child: child),
+  );
 }

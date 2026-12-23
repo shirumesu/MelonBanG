@@ -3,11 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/catalog.dart';
 import '../core/action_feedback.dart';
 import '../core/cached_image.dart';
+import '../core/cut_text.dart';
 import '../core/dialogs.dart';
 import '../core/external_link.dart';
 import '../core/image_viewer.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/theme.dart';
 import 'credit_profile.dart';
 
@@ -40,26 +42,17 @@ class SubjectPeoplePanel extends StatelessWidget {
     final people = _people(subject, characters);
     final heading = characters ? '角色与配音' : '制作团队';
     final limit = characters ? 8 : 12;
-    return MelonPanel(
+    return TitledPanel(
+      title: heading,
+      trailing: people.length > limit
+          ? TextButton(
+              onPressed: () => _allPeople(context, heading, people),
+              child: Text('全部 ${people.length} 位'),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  heading,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              if (people.length > limit)
-                TextButton(
-                  onPressed: () => _allPeople(context, heading, people),
-                  child: Text('全部 ${people.length} 位'),
-                ),
-            ],
-          ),
-          const SizedBox(height: Gap.md),
           if (people.isEmpty && !loading)
             InlineIssue('$heading加载失败', onRetry: onRetry)
           else if (people.isEmpty)
@@ -102,14 +95,18 @@ class SubjectPeoplePanel extends StatelessWidget {
           child: SizedBox(
             width: 660,
             height: 600,
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  DialogHeader('$heading（${people.length}）'),
-                  const SizedBox(height: Gap.md),
-                  Expanded(
+            child: Column(
+              children: [
+                DialogHeader('$heading（${people.length}）'),
+                Expanded(
+                  child: ScrollEdgeFade(
                     child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(
+                        dialogInset,
+                        Gap.xs,
+                        dialogInset,
+                        dialogInset,
+                      ),
                       itemCount: people.length,
                       separatorBuilder: (_, _) =>
                           const SizedBox(height: Gap.sm),
@@ -118,8 +115,8 @@ class SubjectPeoplePanel extends StatelessWidget {
                           : _staffRow(context, people[index]),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -274,33 +271,18 @@ class SubjectPeoplePanel extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    CutText(
                       person.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
-                    if (role.isNotEmpty)
-                      Text(
-                        role,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: small,
-                      ),
+                    if (role.isNotEmpty) CutText(role, style: small),
                     if (actorName.isNotEmpty) ...[
                       const SizedBox(height: Gap.xs),
                       Row(
                         children: [
                           _avatar(context, actors.first, size: 18),
                           const SizedBox(width: Gap.xs),
-                          Expanded(
-                            child: Text(
-                              actorName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: small,
-                            ),
-                          ),
+                          Expanded(child: CutText(actorName, style: small)),
                         ],
                       ),
                     ],
@@ -332,22 +314,13 @@ class SubjectPeoplePanel extends StatelessWidget {
           children: [
             SizedBox(
               width: 92,
-              child: Text(
+              child: CutText(
                 role,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
             const SizedBox(width: Gap.sm),
-            Expanded(
-              child: Text(
-                person.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: FontSize.body),
-              ),
-            ),
+            Expanded(child: CutText(person.title, style: TextRole.body)),
           ],
         ),
       ),
@@ -457,10 +430,7 @@ class _PeopleSkeleton extends StatelessWidget {
             ),
             const SizedBox(width: Gap.sm),
             Expanded(
-              child: SkeletonLine(
-                style: const TextStyle(fontSize: FontSize.body),
-                widthFactor: share,
-              ),
+              child: SkeletonLine(style: TextRole.body, widthFactor: share),
             ),
           ],
         ),

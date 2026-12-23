@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../core/context_menu.dart';
+import '../core/episode_cell.dart';
 import '../core/focus_ring.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
@@ -736,21 +737,15 @@ class _EpisodeCellState extends State<_EpisodeCell> {
 
   Widget _face(BuildContext context) {
     final _EpisodeCell(:episode, :width, :watched, :aired, :cached) = widget;
-    final scheme = Theme.of(context).colorScheme;
-    final (background, foreground, outline) = watched
-        ? (
-            scheme.primaryContainer,
-            scheme.onPrimaryContainer,
-            scheme.primaryContainer,
-          )
-        : aired
-        ? (Colors.transparent, scheme.onSurfaceVariant, scheme.outlineVariant)
-        : (
-            scheme.surfaceContainerHigh,
-            scheme.onSurfaceVariant.withValues(alpha: .6),
-            scheme.surfaceContainerHigh,
-          );
-    final border = cached ? scheme.primary.withValues(alpha: .45) : outline;
+    final look = episodeCellLook(
+      Theme.of(context).colorScheme,
+      watched
+          ? EpisodeCellTone.done
+          : aired
+          ? EpisodeCellTone.open
+          : EpisodeCellTone.closed,
+      cached: cached,
+    );
     return Semantics(
       button: true,
       label: episodeCellLabel(
@@ -768,17 +763,17 @@ class _EpisodeCellState extends State<_EpisodeCell> {
           width: width,
           height: _EpisodeGridState._height,
           decoration: BoxDecoration(
-            color: background,
+            color: look.fill,
             borderRadius: badgeBorderRadius,
-            border: Border.all(color: border, width: cached ? 1.5 : 1),
+            border: Border.fromBorderSide(look.side),
           ),
           child: Center(
             child: AnimatedDefaultTextStyle(
               duration: motionDuration(context, 120),
               style: appFont.copyWith(
                 fontSize: FontSize.small,
-                color: foreground,
-                fontFeatures: const [FontFeature.tabularFigures()],
+                color: look.ink,
+                fontFeatures: tabularFigures,
               ),
               child: EpisodeNumber(episode),
             ),
@@ -817,27 +812,14 @@ class _Legend extends StatelessWidget {
       runSpacing: Gap.xs,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _LegendEntry(
-          fill: scheme.primaryContainer,
-          border: scheme.primaryContainer,
-          text: '已看',
-        ),
-        _LegendEntry(
-          fill: Colors.transparent,
-          border: scheme.outlineVariant,
-          text: '未看',
-        ),
-        _LegendEntry(
-          fill: scheme.surfaceContainerHigh,
-          border: scheme.surfaceContainerHigh,
-          text: '未更新',
-        ),
+        const EpisodeLegendEntry('已看', tone: EpisodeCellTone.done),
+        const EpisodeLegendEntry('未看', tone: EpisodeCellTone.open),
+        const EpisodeLegendEntry('未更新', tone: EpisodeCellTone.closed),
         if (anyCached)
-          _LegendEntry(
-            fill: Colors.transparent,
-            border: scheme.primary.withValues(alpha: .45),
-            borderWidth: 1.5,
-            text: '已缓存',
+          const EpisodeLegendEntry(
+            '已缓存',
+            tone: EpisodeCellTone.open,
+            cached: true,
           ),
         if (hint case final hint?)
           Text(
@@ -861,80 +843,6 @@ class _Legend extends StatelessWidget {
             onPressed: onExpand,
             child: Text(label),
           ),
-      ],
-    );
-  }
-}
-
-class _LegendEntry extends StatelessWidget {
-  const _LegendEntry({
-    required this.fill,
-    required this.border,
-    required this.text,
-    this.borderWidth = 1,
-  });
-  final Color fill;
-  final Color border;
-  final double borderWidth;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        width: 12,
-        height: 12,
-        margin: const EdgeInsets.only(right: Gap.xs),
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: badgeBorderRadius,
-          border: Border.all(color: border, width: borderWidth),
-        ),
-      ),
-      Text(text),
-    ],
-  );
-}
-
-/// What a screen reader says of an episode's cell, whose state sighted users
-/// read from its colours.
-String episodeCellLabel(
-  Episode episode, {
-  required bool watched,
-  required bool aired,
-  required bool cached,
-}) =>
-    '${episode.placedLabel} ${watched ? '已看' : (aired ? '未看' : '未更新')}'
-    '${cached ? ' 已缓存' : ''}';
-
-/// Explains the specials under the main episodes.
-const specialsHelp = '番外与特别篇\n小字为放送位置，17.5 表示在第 17、18 话之间播出';
-
-/// An episode's number in a grid cell, with where a special aired beneath
-/// it in smaller type.
-class EpisodeNumber extends StatelessWidget {
-  const EpisodeNumber(this.episode, {super.key});
-  final Episode episode;
-
-  @override
-  Widget build(BuildContext context) {
-    final between = episode.between;
-    if (between == null) return Text(episode.number, maxLines: 1);
-    final color = DefaultTextStyle.of(context).style.color;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(episode.number, maxLines: 1, style: const TextStyle(height: 1.1)),
-        Text(
-          between,
-          maxLines: 1,
-          style: TextStyle(
-            fontSize: FontSize.caption,
-            height: 1.1,
-            color: color?.withValues(alpha: .7),
-          ),
-        ),
       ],
     );
   }

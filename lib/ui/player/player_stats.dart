@@ -185,8 +185,8 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
 const _labelStyle = TextStyle(fontSize: FontSize.small, color: overlayMuted);
 const _valueStyle = TextStyle(
   fontSize: FontSize.small,
-  color: Colors.white,
-  fontFeatures: [FontFeature.tabularFigures()],
+  color: overlayText,
+  fontFeatures: tabularFigures,
 );
 
 class _StatsHeader extends StatelessWidget {
@@ -208,14 +208,14 @@ class _StatsHeader extends StatelessWidget {
           style: TextStyle(
             fontSize: FontSize.body,
             fontWeight: FontWeight.w700,
-            color: Colors.white,
+            color: overlayText,
           ),
         ),
       ),
       TextButton(
         style: TextButton.styleFrom(
-          foregroundColor: Colors.white,
-          overlayColor: Colors.white,
+          foregroundColor: overlayText,
+          overlayColor: overlayText,
           textStyle: appFont.copyWith(fontSize: FontSize.small),
         ).merge(compactTextButtonStyle),
         onPressed: onCopy,

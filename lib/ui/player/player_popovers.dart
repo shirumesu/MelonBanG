@@ -381,7 +381,7 @@ class ChoiceList extends StatelessWidget {
           children: [
             for (final item in items)
               Material(
-                color: item.selected ? Colors.white : Colors.transparent,
+                color: item.selected ? overlayText : Colors.transparent,
                 borderRadius: insetRadius(popover.widget.borderRadius, Gap.xs),
                 child: InkWell(
                   borderRadius: insetRadius(
@@ -389,7 +389,7 @@ class ChoiceList extends StatelessWidget {
                     Gap.xs,
                   ),
                   overlayColor: WidgetStatePropertyAll(
-                    (item.selected ? overlayInk : Colors.white).withValues(
+                    (item.selected ? overlayInk : overlayText).withValues(
                       alpha: .1,
                     ),
                   ),
@@ -408,8 +408,8 @@ class ChoiceList extends StatelessWidget {
                       style: TextStyle(
                         fontSize: FontSize.body,
                         fontWeight: FontWeight.w400,
-                        color: item.selected ? overlayInk : Colors.white,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                        color: item.selected ? overlayInk : overlayText,
+                        fontFeatures: tabularFigures,
                       ),
                     ),
                   ),

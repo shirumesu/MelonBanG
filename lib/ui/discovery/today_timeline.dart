@@ -4,11 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
 import '../../domain/episode_release.dart';
+import '../core/cut_text.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/skin.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
+import 'now_mark.dart';
 
 class TodayTimeline extends StatefulWidget {
   const TodayTimeline({
@@ -173,7 +176,7 @@ class _TodayTimelineSkeleton extends StatelessWidget {
             SizedBox(
               height: _TodayTimelineState.rowHeight,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.md),
+                padding: const EdgeInsets.symmetric(horizontal: panelInset),
                 child: Row(
                   children: [
                     const SizedBox(
@@ -301,7 +304,7 @@ class _TimelineEntry extends StatelessWidget {
       child: InkWell(
         onTap: () => onOpen(item),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.md),
+          padding: const EdgeInsets.symmetric(horizontal: panelInset),
           child: Row(
             children: [
               SizedBox(
@@ -311,7 +314,7 @@ class _TimelineEntry extends StatelessWidget {
                   style: TextStyle(
                     fontSize: FontSize.small,
                     fontWeight: FontWeight.w400,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontFeatures: tabularFigures,
                     color: aired ? scheme.onSurface : scheme.onSurfaceVariant,
                   ),
                 ),
@@ -342,10 +345,8 @@ class _TimelineEntry extends StatelessWidget {
               _cover(scheme),
               const SizedBox(width: Gap.md),
               Expanded(
-                child: Text(
+                child: CutText(
                   item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: FontSize.body,
                     fontWeight: FontWeight.w700,
@@ -367,9 +368,8 @@ class _TimelineEntry extends StatelessWidget {
 
   Widget _cover(ColorScheme scheme) => CoverFrame(
     radius: badgeBorderRadius,
-    child: SizedBox(
-      width: 34,
-      height: 46,
+    child: SizedBox.fromSize(
+      size: CoverSize.compact,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -398,7 +398,7 @@ class _NowMarker extends StatelessWidget {
     return SizedBox(
       height: 28,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Gap.md),
+        padding: const EdgeInsets.symmetric(horizontal: panelInset),
         child: Row(
           children: [
             SizedBox(
@@ -420,25 +420,10 @@ class _NowMarker extends StatelessWidget {
               below: connectBelow
                   ? (color: scheme.outlineVariant, passed: false)
                   : null,
-              dot: Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: coral,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: coral.withValues(alpha: .25),
-                      spreadRadius: 3,
-                    ),
-                  ],
-                ),
-              ),
+              dot: const NowDot(),
             ),
             const SizedBox(width: Gap.md),
-            Expanded(
-              child: Container(height: 1, color: coral.withValues(alpha: .45)),
-            ),
+            const Expanded(child: NowRule()),
             const SizedBox(width: Gap.sm),
             Text(
               label,
@@ -446,7 +431,7 @@ class _NowMarker extends StatelessWidget {
                 fontSize: FontSize.caption,
                 fontWeight: FontWeight.w400,
                 color: ink,
-                fontFeatures: const [FontFeature.tabularFigures()],
+                fontFeatures: tabularFigures,
               ),
             ),
           ],

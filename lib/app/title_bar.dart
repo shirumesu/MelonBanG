@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import '../core/error_message.dart';
 import '../domain/catalog.dart';
 import '../features/update/app_update.dart';
+import '../ui/core/cut_text.dart';
 import '../ui/core/floating_surface.dart';
 import '../ui/core/motion.dart';
 import '../ui/core/theme.dart';
@@ -85,7 +86,7 @@ class AppTitleBar extends StatelessWidget {
                       onPressed: onBack,
                       icon: const GestureIcon(
                         IconGesture.back,
-                        child: Icon(Icons.arrow_back, size: 18),
+                        child: Icon(Icons.arrow_back, size: IconSize.control),
                       ),
                     ),
                   ),
@@ -106,12 +107,13 @@ class AppTitleBar extends StatelessWidget {
                   IconButton(
                     tooltip: '最小化',
                     onPressed: window.minimize,
-                    icon: const Icon(Icons.remove, size: 16),
+                    icon: const Icon(Icons.remove, size: IconSize.small),
                   ),
                   _MaximizeButton(window: window),
                   IconButton(
                     tooltip: '关闭窗口',
                     onPressed: window.close,
+                    // local: drawn as heavy as the two glyphs beside it.
                     icon: const Icon(Icons.close, size: 17),
                   ),
                   const SizedBox(width: Gap.xs),
@@ -155,7 +157,7 @@ class _SidebarToggle extends StatelessWidget {
     // Material's sidebar is on the right; mirror it for ours.
     icon: Transform.flip(
       flipX: true,
-      child: const Icon(Icons.view_sidebar_outlined, size: 18),
+      child: const Icon(Icons.view_sidebar_outlined, size: IconSize.control),
     ),
   );
 }
@@ -180,7 +182,7 @@ class _RestartToUpdate extends StatelessWidget {
           child: FilledButton.tonalIcon(
             onPressed: onRestart,
             style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-            icon: const Icon(Icons.restart_alt, size: 16),
+            icon: const Icon(Icons.restart_alt, size: IconSize.small),
             label: const Text('重启以更新'),
           ),
         ),
@@ -230,6 +232,7 @@ class _MaximizeButtonState extends State<_MaximizeButton> {
     onPressed: () => widget.window.isMaximized
         ? widget.window.unmaximize()
         : widget.window.maximize(),
+    // local: drawn as large as the two glyphs beside it.
     icon: const Icon(Icons.crop_square, size: 15),
   );
 }
@@ -257,7 +260,7 @@ class _ThemeGlyph extends StatelessWidget {
     child: Icon(
       dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
       key: ValueKey(dark),
-      size: 18,
+      size: IconSize.control,
     ),
   );
 }
@@ -503,18 +506,19 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
         return ListTile(
           dense: true,
           visualDensity: VisualDensity.compact,
+          contentPadding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.xs, 0),
           tileColor: highlighted
               ? Theme.of(context).colorScheme.primary.withValues(alpha: .08)
               : null,
-          leading: Icon(icon, size: 18),
-          title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          leading: Icon(icon, size: IconSize.control),
+          title: CutText(label),
           trailing: onRemove == null
               ? null
               : IconButton(
                   tooltip: '删除这条记录',
                   visualDensity: VisualDensity.compact,
                   onPressed: onRemove,
-                  icon: const Icon(Icons.close_rounded, size: 16),
+                  icon: const Icon(Icons.close_rounded, size: IconSize.small),
                 ),
           onTap: () => _choose(index),
         );
@@ -550,7 +554,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
         ),
       if (_matchIssue case final issue?)
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, Gap.sm),
+          padding: const EdgeInsets.fromLTRB(Gap.md, 0, Gap.md, Gap.sm),
           child: Text(
             '暂时无法联想番剧：$issue',
             style: Theme.of(context).textTheme.bodySmall,
@@ -609,9 +613,9 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
                   minHeight: 32,
                 ),
                 suffixIconConstraints: const BoxConstraints(minHeight: 32),
-                prefixIcon: const Icon(Icons.search, size: 17),
+                prefixIcon: const Icon(Icons.search, size: IconSize.control),
                 suffixIcon: Padding(
-                  padding: const EdgeInsets.only(right: Gap.sm),
+                  padding: EdgeInsets.only(right: focused ? Gap.xs : Gap.sm),
                   child: _SearchSuffix(
                     focused: focused,
                     onSearch: () =>
@@ -640,10 +644,12 @@ class _SuggestionPanel extends StatelessWidget {
     child: FloatingSurface(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 340),
-        child: ListView(
-          padding: const EdgeInsets.all(Gap.xs),
-          shrinkWrap: true,
-          children: children,
+        child: FloatingScroll(
+          child: ListView(
+            padding: const EdgeInsets.all(Gap.xs),
+            shrinkWrap: true,
+            children: children,
+          ),
         ),
       ),
     ),
@@ -658,7 +664,7 @@ class _PanelHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.xs, 0),
+    padding: const EdgeInsets.only(left: Gap.md),
     child: SizedBox(
       // As tall as the row with the button, so the captions line up.
       height: 36,
@@ -697,11 +703,19 @@ class _SearchSuffix extends StatelessWidget {
               child: IconHover(
                 child: IconButton(
                   tooltip: '搜索番剧',
-                  visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size.square(24),
+                    padding: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: insetRadius(controlBorderRadius, Gap.xs),
+                    ),
+                  ),
                   onPressed: onSearch,
                   icon: const GestureIcon(
                     IconGesture.forward,
-                    child: Icon(Icons.arrow_forward, size: 16),
+                    child: Icon(Icons.arrow_forward, size: IconSize.small),
                   ),
                 ),
               ),

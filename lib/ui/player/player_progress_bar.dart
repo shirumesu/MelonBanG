@@ -308,8 +308,8 @@ class _TimeBubble extends StatelessWidget {
         textAlign: TextAlign.center,
         style: const TextStyle(
           fontSize: FontSize.caption,
-          color: Colors.white,
-          fontFeatures: [FontFeature.tabularFigures()],
+          color: overlayText,
+          fontFeatures: tabularFigures,
         ),
       ),
     ),
@@ -343,13 +343,13 @@ class _ProgressPainter extends CustomPainter {
   final double? back;
   final SkinLook? look;
 
-  static final _trackPaint = Paint()..color = Colors.white24;
-  static final _availablePaint = Paint()..color = Colors.white38;
-  static final _hoverPaint = Paint()..color = Colors.white30;
-  static final _whitePaint = Paint()..color = Colors.white;
-  static final _shadowPaint = Paint()..color = Colors.black54;
+  static final _trackPaint = Paint()..color = overlayTrack;
+  static final _availablePaint = Paint()..color = overlayDisabled;
+  static final _hoverPaint = Paint()..color = overlayOutline;
+  static final _whitePaint = Paint()..color = overlayText;
+  static final _shadowPaint = Paint()..color = overlayTextShadow.color;
   static final _ringPaint = Paint()
-    ..color = Colors.white
+    ..color = overlayText
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2;
 

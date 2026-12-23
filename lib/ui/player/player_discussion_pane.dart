@@ -8,7 +8,6 @@ import '../../domain/community.dart';
 import '../core/account_avatar.dart';
 import '../core/bbcode.dart';
 import '../core/external_link.dart';
-import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';
 import '../tracking/community_posts.dart';
@@ -66,7 +65,8 @@ class _PlayerDiscussionPaneState extends State<PlayerDiscussionPane> {
     }
     final posts = this.posts;
     final header = Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.sm, Gap.sm, Gap.xs),
+      // The button's words end at the inset.
+      padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.sm, Gap.xs, Gap.xs),
       child: Row(
         children: [
           Expanded(
@@ -78,7 +78,7 @@ class _PlayerDiscussionPaneState extends State<PlayerDiscussionPane> {
           TextButton.icon(
             onPressed: () =>
                 openExternal(context, 'https://bgm.tv/ep/${episode.id}'),
-            icon: const Icon(Icons.open_in_new, size: 15),
+            icon: const Icon(Icons.open_in_new, size: IconSize.small),
             label: const Text('在 Bangumi 打开'),
           ),
         ],
@@ -95,17 +95,20 @@ class _PlayerDiscussionPaneState extends State<PlayerDiscussionPane> {
         ),
       );
     } else if (posts == null) {
-      body = const Center(child: BusyIndicator(size: 22));
+      body = const Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: panelInset),
+          child: PostsSkeleton(label: '正在加载吐槽', avatar: 28, gap: Gap.sm),
+        ),
+      );
     } else if (posts.isEmpty) {
       body = const EmptyState.compact(text: '这一话还没有吐槽');
     } else {
       body = ListView.separated(
         padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, Gap.xl),
         itemCount: posts.length,
-        separatorBuilder: (_, _) => Divider(
-          height: 1,
-          color: Theme.of(context).colorScheme.outlineVariant,
-        ),
+        separatorBuilder: (_, _) => const Divider(),
         itemBuilder: (_, index) =>
             _Comment(post: posts[index], floor: index + 1),
       );
@@ -151,7 +154,7 @@ class _CommentState extends State<_Comment> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _byline(context, post, '#${widget.floor}'),
-                const SizedBox(height: 2),
+                const SizedBox(height: Gap.xxs),
                 _text(context, post),
                 if (replies.isNotEmpty) ...[
                   const SizedBox(height: Gap.sm),
@@ -182,7 +185,7 @@ class _CommentState extends State<_Comment> {
                                   reply,
                                   '#${widget.floor}-${index + 1}',
                                 ),
-                                const SizedBox(height: 2),
+                                const SizedBox(height: Gap.xxs),
                                 _text(context, reply),
                               ],
                             ),
@@ -234,9 +237,7 @@ class _CommentState extends State<_Comment> {
         const Spacer(),
         Text(
           communityDate(post.time),
-          style: small?.copyWith(
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
+          style: small?.copyWith(fontFeatures: tabularFigures),
         ),
       ],
     );
@@ -247,6 +248,6 @@ class _CommentState extends State<_Comment> {
       ? Text('（内容已删除）', style: Theme.of(context).textTheme.bodySmall)
       : BBCode(
           post.content,
-          style: const TextStyle(fontSize: FontSize.body, height: 1.55),
+          style: const TextStyle(fontSize: FontSize.body, height: 1.6),
         );
 }

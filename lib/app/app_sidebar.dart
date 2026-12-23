@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/notices.dart';
 import '../ui/core/account_avatar.dart';
+import '../ui/core/cut_text.dart';
 import '../ui/core/motion.dart';
 import '../ui/core/rolling_text.dart';
 import '../ui/core/sidebar_tile.dart';
@@ -308,20 +309,16 @@ class _AccountCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  CutText(
                     nickname,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: FontSize.small,
                       fontWeight: FontWeight.w400,
                     ),
                   ),
-                  Text(
+                  CutText(
                     accountIssue ??
                         (username == null ? '登录 Bangumi' : '@$username'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: FontSize.small,
                       color: accountIssue == null
@@ -361,14 +358,14 @@ class _CountBumpState extends State<_CountBump>
       tween: Tween(
         begin: 1.0,
         end: 1.4,
-      ).chain(CurveTween(curve: Curves.easeOut)),
+      ).chain(CurveTween(curve: MotionCurves.fade)),
       weight: 35,
     ),
     TweenSequenceItem(
       tween: Tween(
         begin: 1.4,
         end: 1.0,
-      ).chain(CurveTween(curve: Curves.easeIn)),
+      ).chain(CurveTween(curve: MotionCurves.exitForward)),
       weight: 65,
     ),
   ]).animate(_controller);

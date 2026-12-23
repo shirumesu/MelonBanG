@@ -34,7 +34,7 @@ class ActionFeedback extends ChangeNotifier {
     succeeded = result == null;
     notifyListeners();
     if (succeeded) {
-      _reset = Timer(const Duration(seconds: 3), () {
+      _reset = Timer(Linger.success, () {
         succeeded = false;
         notifyListeners();
       });
@@ -94,7 +94,7 @@ class FeedbackButton extends StatelessWidget {
             : Icon(
                 feedback.succeeded ? Icons.check_rounded : icon,
                 key: ValueKey(feedback.succeeded),
-                size: 18,
+                size: IconSize.control,
               ),
       ),
     );
@@ -106,7 +106,7 @@ class FeedbackButton extends StatelessWidget {
           disabledForegroundColor: Theme.of(context).colorScheme.primary,
         ),
         icon: glyph,
-        label: _FeedbackLabel(
+        label: SteadyLabel(
           labels: [label, runningLabel, successLabel],
           current: current,
         ),
@@ -115,9 +115,10 @@ class FeedbackButton extends StatelessWidget {
   }
 }
 
-class _FeedbackLabel extends StatelessWidget {
-  const _FeedbackLabel({required this.labels, required this.current});
-
+/// The words of a button that change as it works: as wide as the widest of
+/// [labels], so [current] can change without moving what is beside it.
+class SteadyLabel extends StatelessWidget {
+  const SteadyLabel({super.key, required this.labels, required this.current});
   final List<String> labels;
   final String current;
 
@@ -159,18 +160,21 @@ class FeedbackIssue extends StatelessWidget {
     required this.feedback,
     this.onRetry,
     this.actionLabel = '重试',
+    this.margin = IssueBanner.above,
   });
   final ActionFeedback feedback;
 
   /// Null when the issue offers no action.
   final VoidCallback? onRetry;
   final String actionLabel;
+  final EdgeInsetsGeometry margin;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: feedback,
     builder: (context, _) => IssueBanner(
       issue: feedback.issue,
+      margin: margin,
       actions: [
         if (onRetry case final retry?) NoticeAction(actionLabel, retry),
       ],
@@ -187,10 +191,19 @@ class IssueBanner extends StatefulWidget {
     required this.issue,
     this.tone = NoticeTone.failed,
     this.actions = const [],
+    this.margin = above,
   });
+
+  /// The [margin] over what the issue is about, and the one under it.
+  static const above = EdgeInsets.only(bottom: Gap.md);
+  static const below = EdgeInsets.only(top: Gap.sm);
+
   final String? issue;
   final NoticeTone tone;
   final List<NoticeAction> actions;
+
+  /// Folds away with the banner.
+  final EdgeInsetsGeometry margin;
 
   @override
   State<IssueBanner> createState() => _IssueBannerState();
@@ -214,7 +227,7 @@ class _IssueBannerState extends State<IssueBanner> {
       child: _issue == null
           ? const SizedBox.shrink()
           : Padding(
-              padding: const EdgeInsets.only(bottom: Gap.md),
+              padding: widget.margin,
               child: Semantics(
                 liveRegion: true,
                 child: Container(
@@ -232,7 +245,7 @@ class _IssueBannerState extends State<IssueBanner> {
                     children: [
                       Icon(
                         toneIcon(_tone),
-                        size: 18,
+                        size: IconSize.control,
                         color: toneColor(context, _tone),
                       ),
                       const SizedBox(width: Gap.sm),
@@ -244,6 +257,7 @@ class _IssueBannerState extends State<IssueBanner> {
                       ),
                       for (final action in _actions)
                         TextButton(
+                          style: insetTextButtonStyle,
                           onPressed: widget.issue == null
                               ? null
                               : action.onPressed,
@@ -289,7 +303,7 @@ class InlineIssue extends StatelessWidget {
               padding: const EdgeInsets.only(right: Gap.sm),
               child: Icon(
                 toneIcon(tone),
-                size: 14,
+                size: IconSize.inline,
                 color: toneColor(context, tone),
               ),
             ),

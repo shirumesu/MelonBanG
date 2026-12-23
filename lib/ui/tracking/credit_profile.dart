@@ -8,6 +8,7 @@ import '../../domain/catalog.dart';
 import '../core/action_feedback.dart';
 import '../core/bbcode.dart';
 import '../core/cached_image.dart';
+import '../core/cut_text.dart';
 import '../core/dialogs.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
@@ -255,7 +256,7 @@ class _CreditBrowserState extends State<_CreditBrowser> {
           child: nearest
               ? Icon(
                   Icons.chevron_left_rounded,
-                  size: 20,
+                  size: IconSize.row,
                   color: scheme.onSurfaceVariant,
                 )
               : null,
@@ -319,7 +320,11 @@ class _CreditBrowserState extends State<_CreditBrowser> {
         onTap: () => menu.isOpen ? menu.close() : menu.open(),
         children: [
           const SizedBox(height: Gap.xl),
-          Icon(Icons.layers_outlined, size: 20, color: scheme.onSurfaceVariant),
+          Icon(
+            Icons.layers_outlined,
+            size: IconSize.row,
+            color: scheme.onSurfaceVariant,
+          ),
           const SizedBox(height: Gap.xs),
           Text(
             '+$count',
@@ -407,11 +412,16 @@ class _ProfileSkeleton extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.xl, 20, Gap.xl, Gap.sm),
+          padding: const EdgeInsets.fromLTRB(
+            dialogInset,
+            Gap.xl,
+            dialogInset,
+            Gap.sm,
+          ),
           child: SkeletonLine(style: text.titleSmall, width: 72),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, 20),
+          padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, Gap.lg),
           child: LayoutBuilder(
             builder: (context, constraints) {
               // SliverGridDelegateWithMaxCrossAxisExtent's columns.
@@ -435,9 +445,7 @@ class _ProfileSkeleton extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   SkeletonLine(
-                                    style: const TextStyle(
-                                      fontSize: FontSize.body,
-                                    ),
+                                    style: TextRole.body,
                                     widthFactor: const [.7, .5, .6][i % 3],
                                   ),
                                   SkeletonLine(
@@ -558,7 +566,12 @@ class _ProfileView extends StatelessWidget {
           shrinkWrap: true,
           slivers: [
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(Gap.xl, 20, Gap.md, 0),
+              padding: const EdgeInsets.fromLTRB(
+                dialogInset,
+                dialogInset,
+                Gap.md,
+                0,
+              ),
               sliver: SliverToBoxAdapter(child: _header(context, data)),
             ),
             if (snapshot.hasError)
@@ -613,7 +626,7 @@ class _ProfileView extends StatelessWidget {
       ],
       _heading(context, character ? '出场动画' : '参与动画', data.works.length),
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, 20),
+        padding: const EdgeInsets.fromLTRB(Gap.lg, 0, Gap.lg, Gap.lg),
         sliver: data.works.isEmpty
             ? SliverToBoxAdapter(
                 child: Padding(
@@ -681,7 +694,7 @@ class _ProfileView extends StatelessWidget {
             context,
             'https://bgm.tv/${page.character ? 'character' : 'person'}/${page.credit.id}',
           ),
-          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+          icon: const Icon(Icons.open_in_new_rounded, size: IconSize.control),
         ),
         IconButton(
           tooltip: '关闭',
@@ -694,7 +707,12 @@ class _ProfileView extends StatelessWidget {
 
   Widget _heading(BuildContext context, String label, int count) =>
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(Gap.xl, 20, Gap.xl, Gap.sm),
+        padding: const EdgeInsets.fromLTRB(
+          dialogInset,
+          Gap.xl,
+          dialogInset,
+          Gap.sm,
+        ),
         sliver: SliverToBoxAdapter(
           child: Text(
             '$label  $count',
@@ -728,12 +746,7 @@ class _ProfileView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      part.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: FontSize.body),
-                    ),
+                    CutText(part.title, style: TextRole.body),
                     if (part.role case final role?)
                       Text(
                         role,
@@ -762,9 +775,8 @@ class _ProfileView extends StatelessWidget {
           children: [
             CoverFrame(
               radius: badgeBorderRadius,
-              child: SizedBox(
-                width: 40,
-                height: 56,
+              child: SizedBox.fromSize(
+                size: CoverSize.row,
                 child: SubjectCover(
                   url: subject.coverUrl,
                   title: subject.title,
@@ -778,12 +790,7 @@ class _ProfileView extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    subject.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: FontSize.body),
-                  ),
+                  CutText(subject.title, maxLines: 2, style: TextRole.body),
                   if (subject.relation case final role? when role.isNotEmpty)
                     Text(
                       role,

@@ -10,10 +10,12 @@ import '../../features/discovery/continue_range.dart';
 import '../../features/playback/next_episode.dart';
 import '../../features/playback/playback_library.dart';
 import '../core/action_feedback.dart';
+import '../core/cut_text.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/progress_line.dart';
 import '../core/rolling_text.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
@@ -416,7 +418,8 @@ class _HeroAndQueue extends StatelessWidget {
             child: ScrollEdgeFade(
               child: ListView.builder(
                 key: const PageStorageKey('continue-queue'),
-                padding: const EdgeInsets.fromLTRB(Gap.sm, Gap.sm, Gap.sm, 0),
+                // The first cover starts level with the hero's.
+                padding: const EdgeInsets.fromLTRB(Gap.sm, Gap.md, Gap.sm, 0),
                 itemCount:
                     readyRest.length +
                     (waitingRest.isEmpty ? 0 : waitingRest.length + 1),
@@ -448,12 +451,7 @@ class _WaitingHeader extends StatelessWidget {
       children: [
         Text('等待更新', style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(width: Gap.sm),
-        Expanded(
-          child: Divider(
-            height: 1,
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
+        const Expanded(child: Divider()),
       ],
     ),
   );
@@ -492,12 +490,12 @@ class _Hero extends StatelessWidget {
       ),
       final release? => FilledButton.icon(
         onPressed: null,
-        icon: const Icon(Icons.schedule_rounded, size: 18),
+        icon: const Icon(Icons.schedule_rounded, size: IconSize.control),
         label: Text('${releaseWhen(release)}更新'),
       ),
       null => ProminentButton(
         onPressed: () => onPlay(detail, next),
-        icon: const Icon(Icons.play_arrow_rounded, size: 19),
+        icon: const Icon(Icons.play_arrow_rounded, size: IconSize.control),
         label: Text(
           watch.resumed == null ? '观看${next.label}' : '继续观看${next.label}',
         ),
@@ -618,12 +616,7 @@ class _HeroHeaderText extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Flexible(
-              child: Text(
-                item.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: text.titleMedium,
-              ),
+              child: CutText(item.title, maxLines: 2, style: text.titleMedium),
             ),
             if (watch.subscription != null)
               const Padding(
@@ -637,7 +630,7 @@ class _HeroHeaderText extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 1),
                 child: Icon(
                   Icons.chevron_right_rounded,
-                  size: 20,
+                  size: IconSize.row,
                   color: scheme.onSurfaceVariant,
                 ),
               ),
@@ -765,7 +758,7 @@ class _HeroEpisode extends StatelessWidget {
         color: current
             ? scheme.primaryContainer.withValues(alpha: .35)
             : Colors.transparent,
-        borderRadius: badgeBorderRadius,
+        borderRadius: controlBorderRadius,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: aired ? () => onPlay(watch.detail!, episode) : null,
@@ -854,17 +847,15 @@ class _HeroEpisodeLine extends StatelessWidget {
               style: TextStyle(
                 fontSize: FontSize.body,
                 fontWeight: FontWeight.w400,
-                fontFeatures: const [FontFeature.tabularFigures()],
+                fontFeatures: tabularFigures,
                 color: muted,
               ),
             ),
           ),
         ),
         Expanded(
-          child: Text(
+          child: CutText(
             episode.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: FontSize.body, color: muted),
           ),
         ),
@@ -889,7 +880,7 @@ class _SubscribedMark extends StatelessWidget {
     message: '已订阅',
     child: Icon(
       Icons.notifications_active_rounded,
-      size: 14,
+      size: IconSize.inline,
       color: Theme.of(context).colorScheme.onSurfaceVariant,
     ),
   );
@@ -958,9 +949,8 @@ class _QueueRowState extends State<_QueueRow> {
                 children: [
                   CoverFrame(
                     radius: badgeBorderRadius,
-                    child: SizedBox(
-                      width: 40,
-                      height: 56,
+                    child: SizedBox.fromSize(
+                      size: CoverSize.row,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -1038,9 +1028,7 @@ class _QueueRowState extends State<_QueueRow> {
         children: [
           Text(
             '${releaseWhen(release)}更新',
-            style: small.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+            style: small.copyWith(fontFeatures: tabularFigures),
           ),
           if (watch.subscription != null) ...[
             const SizedBox(width: Gap.xs),
@@ -1068,14 +1056,7 @@ class _QueueRowText extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  watch.item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: FontSize.body),
-                ),
-              ),
+              Expanded(child: CutText(watch.item.title, style: TextRole.body)),
               if (status case final status? when !narrow) ...[
                 const SizedBox(width: Gap.sm),
                 status,
@@ -1092,7 +1073,7 @@ class _QueueRowText extends StatelessWidget {
   Widget _progress(BuildContext context) => _Progress(
     watch,
     style: Theme.of(context).textTheme.bodySmall!
-        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        .copyWith(fontFeatures: tabularFigures),
   );
 
   /// The status, which leaves the title the first line, and the progress

@@ -11,11 +11,30 @@ import 'theme.dart';
 /// like the control bar's gradient; a blue-grey reads as a foreign card.
 const overlaySurface = Color(0xe6121315);
 
+/// Text and icons over the video or a picture, and the fill of what is
+/// selected there.
+const overlayText = Color(0xffffffff);
+
 /// Text and icons on the white of a selected overlay control.
 const overlayInk = Color(0xff15181d);
 
 /// Secondary text and icons over the video.
 const overlayMuted = Color(0xb3ffffff);
+
+/// The hint of an empty field over the video.
+const overlayHint = Color(0x8affffff);
+
+/// Text and icons of what cannot be used now.
+const overlayDisabled = Color(0x61ffffff);
+
+/// The unfilled part of a track, and the edge of a colour swatch.
+const overlayTrack = Color(0x3dffffff);
+
+/// Under the pointer, and lines between things over the video.
+const overlayWash = Color(0x1fffffff);
+
+/// Under text laid straight on the picture, with no surface of its own.
+const overlayTextShadow = Shadow(color: Color(0x8a000000), blurRadius: 6);
 
 /// The resting fill of a control over the video.
 const overlayFill = Color(0x14ffffff);
@@ -28,6 +47,9 @@ const overlayOutline = Color(0x4dffffff);
 
 /// The dark wash under text laid straight on the picture.
 const overlayScrim = Color(0x99000000);
+
+/// Behind a round button standing alone on the picture.
+const overlayDisc = Color(0x73000000);
 
 /// [overlayScrim] at its deepest, where a gradient of it ends under text,
 /// as at the foot of the controls or of a poster.
@@ -45,8 +67,8 @@ ButtonStyle overlayTextButtonStyle({bool primary = false}) =>
         fontWeight: FontWeight.w700,
       ),
       foregroundColor: primary ? overlayInk : overlayMuted,
-      backgroundColor: primary ? Colors.white : null,
-      overlayColor: primary ? overlayInk : Colors.white,
+      backgroundColor: primary ? overlayText : null,
+      overlayColor: primary ? overlayInk : overlayText,
     );
 
 /// The tint of [OverlayGlass], lighter because the blur already mutes the
@@ -80,7 +102,7 @@ class OverlayGlass extends StatelessWidget {
           decoration: BoxDecoration(
             color: Colors.black,
             borderRadius: borderRadius,
-            border: Border.all(color: Colors.white),
+            border: Border.all(color: overlayText),
           ),
           child: ClipRRect(
             borderRadius: borderRadius,
@@ -159,25 +181,41 @@ ThemeData overlayThemeOf(BuildContext context) =>
       final look => _skinned[look] ??= _overlayTheme(look.knob),
     };
 
+/// A quality or speed button among the player's controls: filled while its
+/// menu is [open], quiet unless [on].
+ButtonStyle overlayMenuButtonStyle({required bool open, bool on = true}) =>
+    TextButton.styleFrom(
+      foregroundColor: on ? overlayText : overlayMuted,
+      backgroundColor: open ? overlayFillActive : null,
+      overlayColor: overlayText,
+      minimumSize: const Size(44, ControlHeight.regular),
+      padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+      textStyle: appFont.copyWith(
+        fontSize: FontSize.body,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+
 ThemeData _overlayTheme(KnobFace? knob) {
   final base = appTheme(true);
   final scheme = base.colorScheme.copyWith(
-    primary: Colors.white,
+    primary: overlayText,
     onPrimary: overlayInk,
     surface: overlaySurface,
-    onSurface: Colors.white,
+    onSurface: overlayText,
     onSurfaceVariant: overlayMuted,
     surfaceContainerLow: overlayFill,
-    surfaceContainerHigh: Colors.white.withValues(alpha: .12),
-    outlineVariant: Colors.white24,
+    surfaceContainerHigh: overlayWash,
+    outlineVariant: overlayTrack,
   );
   return base.copyWith(
     colorScheme: scheme,
+    dividerTheme: base.dividerTheme.copyWith(color: overlayWash),
     extensions: [
       ...base.extensions.values.where((e) => e is! MelonSurfaces),
       MelonSurfaces(
         inset: overlayFill,
-        raised: Colors.white,
+        raised: overlayText,
         onRaised: overlayInk,
         floating: overlaySurface,
         edge: Colors.white.withValues(alpha: .1),
@@ -186,10 +224,10 @@ ThemeData _overlayTheme(KnobFace? knob) {
     ],
     sliderTheme: base.sliderTheme.copyWith(
       trackHeight: 3,
-      activeTrackColor: Colors.white,
-      inactiveTrackColor: Colors.white24,
-      thumbColor: Colors.white,
-      overlayColor: Colors.white12,
+      activeTrackColor: overlayText,
+      inactiveTrackColor: overlayTrack,
+      thumbColor: overlayText,
+      overlayColor: overlayWash,
       thumbShape: SliderKnob(radius: 6, face: knob),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
       showValueIndicator: ShowValueIndicator.never,
@@ -200,9 +238,8 @@ ThemeData _overlayTheme(KnobFace? knob) {
             states.contains(WidgetState.selected) ? overlayInk : overlayMuted,
       ),
       trackColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? Colors.white
-            : Colors.white12,
+        (states) =>
+            states.contains(WidgetState.selected) ? overlayText : overlayWash,
       ),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     ),

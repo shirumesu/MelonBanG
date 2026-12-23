@@ -72,8 +72,8 @@ class PlayerVolumeControl extends StatelessWidget {
                 '${volume.round()}',
                 style: const TextStyle(
                   fontSize: FontSize.small,
-                  color: Colors.white,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  color: overlayText,
+                  fontFeatures: tabularFigures,
                 ),
               ),
               Expanded(
@@ -112,17 +112,7 @@ class _TextAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton(
-    style: TextButton.styleFrom(
-      foregroundColor: Colors.white,
-      backgroundColor: open ? overlayFillActive : null,
-      overlayColor: Colors.white,
-      minimumSize: const Size(44, 36),
-      padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
-      textStyle: appFont.copyWith(
-        fontSize: FontSize.body,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
+    style: overlayMenuButtonStyle(open: open),
     onPressed: onPressed,
     child: Text(label),
   );
@@ -200,19 +190,11 @@ class SuperResolutionMenu extends StatelessWidget {
     return HoverPopover(
       onPopupChanged: onPopupChanged,
       anchor: (popover) => TextButton.icon(
-        style: TextButton.styleFrom(
-          foregroundColor: on ? Colors.white : overlayMuted,
-          backgroundColor: popover.open ? overlayFillActive : null,
-          overlayColor: Colors.white,
-          minimumSize: const Size(44, 36),
-          padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
-          textStyle: appFont.copyWith(
-            fontSize: FontSize.body,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        style: overlayMenuButtonStyle(open: popover.open, on: on),
         onPressed: () => unawaited(playback.toggleSuperResolution()),
-        icon: on ? const Icon(Icons.auto_awesome_rounded, size: 15) : null,
+        icon: on
+            ? const Icon(Icons.auto_awesome_rounded, size: IconSize.small)
+            : null,
         label: Text(
           output == null || compact ? '超分' : '${resolutionLabel(output)} 超分',
         ),
@@ -234,9 +216,9 @@ class SuperResolutionMenu extends StatelessWidget {
               },
               style: const TextStyle(
                 fontSize: FontSize.small,
-                height: 1.5,
+                height: 1.45,
                 color: overlayMuted,
-                fontFeatures: [FontFeature.tabularFigures()],
+                fontFeatures: tabularFigures,
               ),
             ),
           ),

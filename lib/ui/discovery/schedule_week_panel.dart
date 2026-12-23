@@ -4,6 +4,7 @@ import '../../domain/catalog.dart';
 import '../../features/discovery/schedule_week.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/skin.dart';
 import '../core/theme.dart';
@@ -57,7 +58,7 @@ class ScheduleWeekPanel extends StatelessWidget {
     final first = days.first.date;
     final last = days.last.date;
     return MelonPanel(
-      padding: const EdgeInsets.fromLTRB(20, Gap.lg, 20, 0),
+      padding: const EdgeInsets.fromLTRB(panelInset, panelInset, panelInset, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -70,7 +71,7 @@ class ScheduleWeekPanel extends StatelessWidget {
                   '${first.month}月${first.day}日 – ${last.month}月${last.day}日',
                   style: text.bodyMedium?.copyWith(
                     color: scheme.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontFeatures: tabularFigures,
                   ),
                 ),
               ),
@@ -99,13 +100,13 @@ class ScheduleWeekPanel extends StatelessWidget {
             ],
           ),
           const SizedBox(height: Gap.md),
-          Divider(height: 1, color: scheme.outlineVariant),
+          const Divider(),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              runSpacing: 6,
+              spacing: Gap.sm,
+              runSpacing: Gap.sm,
               children: [
                 for (final value in ScheduleScope.values)
                   MelonChip(
@@ -167,39 +168,36 @@ class ScheduleCompactBar extends StatelessWidget {
               child: Row(
                 children: [
                   if (constraints.maxWidth >= 680) ...[
-                    const Text(
-                      '时间表',
-                      style: TextStyle(
-                        fontSize: FontSize.emphasis,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    const Text('时间表', style: TextRole.emphasis),
                     const SizedBox(width: Gap.md),
                   ],
                   Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final (i, day) in days.indexed) ...[
-                            if (i > 0) const SizedBox(width: 2),
-                            MelonChip(
-                              label: day.today ? '今天' : day.label,
-                              count: '${day.listed.length}',
-                              selected: i == selected,
-                              onPressed: () => onSelect(i),
-                            ),
-                          ],
-                          if (constraints.maxWidth >= 900) ...[
-                            const _Separator(),
-                            for (final value in ScheduleScope.values)
+                    child: ScrollEdgeFade(
+                      axis: Axis.horizontal,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final (i, day) in days.indexed) ...[
+                              if (i > 0) const SizedBox(width: Gap.xxs),
                               MelonChip(
-                                label: value.label,
-                                selected: value == scope,
-                                onPressed: () => onScope(value),
+                                label: day.today ? '今天' : day.label,
+                                count: '${day.listed.length}',
+                                selected: i == selected,
+                                onPressed: () => onSelect(i),
                               ),
+                            ],
+                            if (constraints.maxWidth >= 900) ...[
+                              const _Separator(),
+                              for (final value in ScheduleScope.values)
+                                MelonChip(
+                                  label: value.label,
+                                  selected: value == scope,
+                                  onPressed: () => onScope(value),
+                                ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -249,10 +247,10 @@ class WeekStepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final step = IconButton.styleFrom(
-      fixedSize: const Size.square(28),
+      fixedSize: const Size.square(ControlHeight.compact),
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      minimumSize: const Size.square(28),
+      minimumSize: const Size.square(ControlHeight.compact),
       padding: EdgeInsets.zero,
       shape: const RoundedRectangleBorder(borderRadius: badgeBorderRadius),
     );
@@ -270,13 +268,16 @@ class WeekStepper extends StatelessWidget {
             tooltip: '上一周',
             style: step,
             onPressed: onPrevious,
-            icon: const Icon(Icons.chevron_left_rounded, size: 18),
+            icon: const Icon(
+              Icons.chevron_left_rounded,
+              size: IconSize.control,
+            ),
           ),
           if (thisWeek)
             TextButton(
               onPressed: onThisWeek,
               style: TextButton.styleFrom(
-                minimumSize: const Size(0, 28),
+                minimumSize: const Size(0, ControlHeight.compact),
                 visualDensity: VisualDensity.standard,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 padding: const EdgeInsets.symmetric(horizontal: Gap.md),
@@ -296,7 +297,10 @@ class WeekStepper extends StatelessWidget {
             tooltip: '下一周',
             style: step,
             onPressed: onNext,
-            icon: const Icon(Icons.chevron_right_rounded, size: 18),
+            icon: const Icon(
+              Icons.chevron_right_rounded,
+              size: IconSize.control,
+            ),
           ),
         ],
       ),
@@ -333,7 +337,7 @@ class _DayCell extends StatelessWidget {
       button: true,
       child: Material(
         color: background,
-        borderRadius: insetRadius(panelBorderRadius, 2),
+        borderRadius: controlBorderRadius,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -471,10 +475,8 @@ class _DayHead extends StatelessWidget {
             '${day.date.month}/${day.date.day}',
             maxLines: 1,
             overflow: TextOverflow.clip,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: quiet,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: quiet, fontFeatures: tabularFigures),
           ),
         )
       else
@@ -548,7 +550,7 @@ class _DayShows extends StatelessWidget {
             overflow: TextOverflow.clip,
             style: const TextStyle(
               fontSize: FontSize.body,
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: tabularFigures,
             ),
           ),
         ),

@@ -4,23 +4,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/catalog.dart';
 import '../../domain/episode_release.dart';
 import '../../features/discovery/schedule_week.dart';
+import '../core/cut_text.dart';
 import '../core/dialogs.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/rolling_text.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/subject_cover.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
 import 'release_labels.dart';
 import 'schedule_week_panel.dart';
-
-const _panelTitle = TextStyle(
-  fontSize: FontSize.emphasis,
-  fontWeight: FontWeight.w700,
-);
-
-const _tabular = [FontFeature.tabularFigures()];
 
 /// What the chart shows: the week the page shows and its chart, and how to
 /// step to the weeks either side; the page keeps it current while the full
@@ -79,46 +74,35 @@ class WeeklyChartPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final entries = view.entries;
-    return MelonPanel(
-      // The rows' own 7 below the last cover makes up the 18 above.
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 11),
+    return TitledPanel(
+      title: '热度周榜',
+      detail: Text(
+        _range(view.monday, short: true),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: text.bodySmall?.copyWith(fontFeatures: tabularFigures),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (view.updatedAt case final at?)
+            _Updated(at: at, style: text.bodySmall),
+          if (entries.isNotEmpty)
+            TextButton(
+              onPressed: () => showMelonDialog<void>(
+                context: context,
+                builder: (_) => _ChartDialog(view: full, onOpen: onOpen),
+              ),
+              child: const Text('完整榜单'),
+            )
+          else
+            const SizedBox(width: Gap.md),
+        ],
+      ),
+      padding: TitledPanel.rows,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 28,
-            child: Row(
-              children: [
-                const Text('热度周榜', style: _panelTitle),
-                const SizedBox(width: Gap.sm),
-                Expanded(
-                  child: Text(
-                    _range(view.monday, short: true),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(fontFeatures: _tabular),
-                  ),
-                ),
-                if (view.updatedAt case final at?)
-                  _Updated(at: at, style: text.bodySmall),
-                if (entries.isNotEmpty)
-                  // Its label lines up with the rows' right edge.
-                  Transform.translate(
-                    offset: const Offset(Gap.sm, 0),
-                    child: TextButton(
-                      style: compactTextButtonStyle,
-                      onPressed: () => showMelonDialog<void>(
-                        context: context,
-                        builder: (_) =>
-                            _ChartDialog(view: full, onOpen: onOpen),
-                      ),
-                      child: const Text('完整榜单'),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: Gap.xs),
           _placeholder(view, const _ChartRowsSkeleton(rows: _shown)) ??
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,7 +162,7 @@ class _Updated extends StatelessWidget {
       scale: 1,
       child: Text(
         '${shanghaiClock(at)} 更新',
-        style: style?.copyWith(fontFeatures: _tabular),
+        style: style?.copyWith(fontFeatures: tabularFigures),
       ),
     ),
   );
@@ -248,7 +232,8 @@ class _ChartDialog extends StatelessWidget {
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 880, maxHeight: 760),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.xl, 20, Gap.lg, Gap.md),
+        // The rows add eight more at either side for their highlight.
+        padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.lg, Gap.sm, Gap.md),
         child: ValueListenableBuilder(
           valueListenable: view,
           builder: (_, view, _) => _content(view),
@@ -293,7 +278,7 @@ class _ChartDialog extends StatelessWidget {
         Flexible(
           child: Padding(
             padding: const EdgeInsets.only(right: Gap.sm),
-            child: body,
+            child: ScrollEdgeFade(child: body),
           ),
         ),
       ],
@@ -310,20 +295,15 @@ class _ChartDialogTitle extends StatelessWidget {
     final small = Theme.of(context).textTheme.bodySmall;
     return Row(
       children: [
-        const Text(
-          '热度周榜',
-          style: TextStyle(
-            fontSize: FontSize.title,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        const SizedBox(width: Gap.sm),
+        Text('热度周榜', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(width: Gap.md),
         Text(
           _range(view.monday),
           style: TextStyle(
             fontSize: FontSize.body,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontFeatures: _tabular,
+            fontFeatures: tabularFigures,
           ),
         ),
         if (view.updatedAt case final at?) ...[
@@ -340,6 +320,7 @@ class _ChartDialogTitle extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
           icon: const Icon(Icons.close),
         ),
+        const SizedBox(width: Gap.xs),
       ],
     );
   }
@@ -425,7 +406,7 @@ class _ChartDialogRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: FontSize.title,
                   fontWeight: FontWeight.w700,
-                  fontFeatures: _tabular,
+                  fontFeatures: tabularFigures,
                   color: entry.rank <= 3
                       ? scheme.primary
                       : scheme.onSurfaceVariant,
@@ -435,9 +416,8 @@ class _ChartDialogRow extends StatelessWidget {
             _ChartDialog._gap,
             _ChartDialogMove(entry: entry, comparable: comparable),
             _ChartDialog._gap,
-            SizedBox(
-              width: 30,
-              height: 42,
+            SizedBox.fromSize(
+              size: CoverSize.mini,
               child: CoverFrame(
                 radius: tightBorderRadius,
                 child: SubjectCover(
@@ -486,7 +466,7 @@ class _ChartDialogMove extends StatelessWidget {
         child: Text(
           move,
           style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: moveColor, fontFeatures: _tabular),
+              ?.copyWith(color: moveColor, fontFeatures: tabularFigures),
         ),
       ),
     );
@@ -519,15 +499,7 @@ class _ChartDialogShow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          entry.slot.subject.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: FontSize.body,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        CutText(entry.slot.subject.title, style: TextRole.bodyStrong),
         if (episode.isNotEmpty)
           Text(episode, style: Theme.of(context).textTheme.bodySmall),
       ],
@@ -543,7 +515,7 @@ TextStyle _chartNumber(
   fontSize: FontSize.body,
   fontWeight: weight,
   color: quiet ? Theme.of(context).colorScheme.onSurfaceVariant : null,
-  fontFeatures: _tabular,
+  fontFeatures: tabularFigures,
 );
 
 /// A number in the full chart, right-aligned in its column.
@@ -603,7 +575,7 @@ class _ChartRow extends StatelessWidget {
           style: TextStyle(
             fontSize: FontSize.emphasis,
             fontWeight: FontWeight.w700,
-            fontFeatures: _tabular,
+            fontFeatures: tabularFigures,
             color: entry.rank <= 3 ? scheme.primary : scheme.onSurfaceVariant,
           ),
         ),
@@ -618,7 +590,10 @@ class _ChartRow extends StatelessWidget {
           child: Text(
             move,
             textAlign: TextAlign.end,
-            style: small?.copyWith(color: moveColor, fontFeatures: _tabular),
+            style: small?.copyWith(
+              color: moveColor,
+              fontFeatures: tabularFigures,
+            ),
           ),
         ),
       ),
@@ -638,7 +613,7 @@ class _ChartRowsSkeleton extends StatelessWidget {
     children: [
       for (var i = 0; i < rows; i++)
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7),
+          padding: const EdgeInsets.all(Gap.sm),
           child: Row(
             children: [
               const SizedBox(
@@ -646,7 +621,10 @@ class _ChartRowsSkeleton extends StatelessWidget {
                 child: Center(child: SkeletonBlock(width: 12, height: 14)),
               ),
               const SizedBox(width: Gap.md),
-              const SkeletonBlock(width: 34, height: 48),
+              SkeletonBlock(
+                width: CoverSize.compact.width,
+                height: CoverSize.compact.height,
+              ),
               const SizedBox(width: Gap.md),
               Expanded(child: _SkeletonLines(share: _shares[i % 5])),
             ],
@@ -746,13 +724,12 @@ class WeekFinalesPanel extends StatelessWidget {
   final ValueChanged<Subject> onOpen;
 
   @override
-  Widget build(BuildContext context) => MelonPanel(
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, Gap.md),
+  Widget build(BuildContext context) => TitledPanel(
+    title: '本周最终话',
+    padding: TitledPanel.rows,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('本周最终话', style: _panelTitle),
-        const SizedBox(height: Gap.sm),
         for (final slot in finales)
           _SideRow(
             onTap: () => onOpen(slot.subject),
@@ -787,15 +764,14 @@ class _SideRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: onTap,
-    borderRadius: controlBorderRadius,
+    borderRadius: TitledPanel.rowRadius,
     child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+      padding: const EdgeInsets.all(Gap.sm),
       child: Row(
         children: [
           if (leading != null) ...[leading!, const SizedBox(width: Gap.md)],
-          SizedBox(
-            width: 34,
-            height: 48,
+          SizedBox.fromSize(
+            size: CoverSize.compact,
             child: CoverFrame(
               radius: badgeBorderRadius,
               child: SubjectCover(
@@ -810,22 +786,11 @@ class _SideRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: FontSize.body,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
+                CutText(item.title, style: TextRole.bodyStrong),
+                CutText(
                   detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(fontFeatures: tabularFigures),
                 ),
               ],
             ),

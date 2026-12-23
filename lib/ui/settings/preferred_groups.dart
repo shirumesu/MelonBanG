@@ -7,7 +7,7 @@ import '../core/floating_surface.dart';
 import '../core/focus_ring.dart';
 import '../core/motion.dart';
 import '../core/notice_cards.dart';
-import '../core/page_widgets.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/theme.dart';
 import 'setting_rows.dart';
 
@@ -162,7 +162,7 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
               '拖动时按 Esc 取消；选中后按 Alt + ← / → 移动，Delete 移除',
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.lg),
+          padding: const EdgeInsets.fromLTRB(panelInset, 0, panelInset, Gap.md),
           child: Listener(
             onPointerMove: (event) => _pointer = event.position,
             child: Wrap(
@@ -199,9 +199,12 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
             data: name,
             onDragStarted: _startDrag,
             onDragEnd: (_) => _endDrag(),
-            feedback: Material(
-              type: MaterialType.transparency,
-              child: Opacity(opacity: .9, child: tag),
+            feedback: MouseRegion(
+              cursor: SystemMouseCursors.grabbing,
+              child: FloatingSurface(
+                borderRadius: controlBorderRadius,
+                child: tag,
+              ),
             ),
             // Where it lands: the tag faint inside an outline.
             childWhenDragging: DecoratedBox(
@@ -210,7 +213,7 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
                 borderRadius: controlBorderRadius,
                 border: Border.all(
                   color: Theme.of(context).colorScheme.primary,
-                  width: 1.5,
+                  width: Stroke.mark,
                 ),
               ),
               child: Opacity(opacity: .35, child: tag),
@@ -295,7 +298,7 @@ class _GroupTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      height: 32,
+      height: ControlHeight.small,
       padding: const EdgeInsets.only(left: Gap.md),
       decoration: BoxDecoration(
         color: scheme.primaryContainer,
@@ -329,9 +332,18 @@ class _GroupTag extends StatelessWidget {
               iconSize: 14,
               color: scheme.onPrimaryContainer.withValues(alpha: .7),
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              constraints: const BoxConstraints.tightFor(
+                width: ControlHeight.compact,
+                height: ControlHeight.compact,
+              ),
+              style: IconButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: insetRadius(controlBorderRadius, Gap.xxs),
+                ),
+              ),
             ),
           ),
+          const SizedBox(width: Gap.xxs),
         ],
       ),
     );
@@ -392,10 +404,10 @@ class _AddGroupState extends State<_AddGroup> {
       fieldViewBuilder: (context, controller, focus, submit) => TextField(
         controller: controller,
         focusNode: focus,
-        style: const TextStyle(fontSize: FontSize.body),
+        style: TextRole.body,
         decoration: const InputDecoration(
           hintText: '添加字幕组',
-          prefixIcon: Icon(Icons.add_rounded, size: 18),
+          prefixIcon: Icon(Icons.add_rounded, size: IconSize.control),
           prefixIconConstraints: BoxConstraints(minWidth: 36),
         ),
         // Enter takes the highlighted suggestion, which the arrow keys
@@ -476,7 +488,7 @@ class _OptionTile extends StatelessWidget {
       borderRadius: corner,
       onTap: onTap,
       child: Container(
-        height: 32,
+        height: ControlHeight.small,
         padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
         decoration: BoxDecoration(
           color: highlighted ? scheme.primary.withValues(alpha: .08) : null,
@@ -498,9 +510,7 @@ class _OptionTile extends StatelessWidget {
             if (count > 0)
               Text(
                 '$count 条',
-                style: small?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+                style: small?.copyWith(fontFeatures: tabularFigures),
               ),
             if (count >= 0 && cached) ...[
               if (count > 0) const SizedBox(width: Gap.xs),
@@ -508,7 +518,7 @@ class _OptionTile extends StatelessWidget {
                 message: '缓存过',
                 child: Icon(
                   Icons.download_done_rounded,
-                  size: 14,
+                  size: IconSize.inline,
                   color: scheme.onSurfaceVariant,
                   semanticLabel: '缓存过',
                 ),

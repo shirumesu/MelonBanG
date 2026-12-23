@@ -449,26 +449,51 @@ class _NoticeContent extends StatelessWidget {
   final VoidCallback? onClose;
 
   Widget _mark() {
-    final icon = Icon(toneIcon(tone), size: 18, color: tint);
+    final icon = Icon(toneIcon(tone), size: IconSize.control, color: tint);
     return tone == NoticeTone.done
         ? SkinSlot(SkinSpot.doneMark, child: icon)
         : icon;
   }
 
+  Widget _closeButton(VoidCallback close) => Semantics(
+    button: true,
+    label: '关闭',
+    child: IconButton(
+      onPressed: close,
+      iconSize: IconSize.small,
+      visualDensity: VisualDensity.standard,
+      color: muted,
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(ControlHeight.compact),
+        shape: RoundedRectangleBorder(
+          borderRadius: insetRadius(panelBorderRadius, Gap.sm),
+        ),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: const Icon(Icons.close_rounded),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final detail = this.detail;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.md, Gap.md, Gap.xs, Gap.md),
+      padding: const EdgeInsets.fromLTRB(Gap.md, Gap.sm, Gap.sm, Gap.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(padding: const EdgeInsets.only(top: 1), child: _mark()),
+          Padding(
+            // Centred on the first line, as the close button is.
+            padding: const EdgeInsets.only(top: Gap.xs + 1),
+            child: _mark(),
+          ),
           const SizedBox(width: Gap.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const SizedBox(height: Gap.xs),
                 Text(
                   title,
                   style: appFont.copyWith(
@@ -481,7 +506,7 @@ class _NoticeContent extends StatelessWidget {
                   ),
                 ),
                 if (detail != null) ...[
-                  const SizedBox(height: 2),
+                  const SizedBox(height: Gap.xxs),
                   Text(
                     detail,
                     maxLines: 4,
@@ -514,23 +539,7 @@ class _NoticeContent extends StatelessWidget {
             ),
           ),
           const SizedBox(width: Gap.xs),
-          if (onClose case final close?)
-            Semantics(
-              button: true,
-              label: '关闭',
-              child: IconButton(
-                onPressed: close,
-                iconSize: 16,
-                visualDensity: VisualDensity.compact,
-                color: muted,
-                style: IconButton.styleFrom(
-                  minimumSize: const Size.square(28),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ),
+          if (onClose case final close?) _closeButton(close),
         ],
       ),
     );

@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'motion.dart';
+import 'tokens.dart';
 
 /// One line of text whose number rolls when it changes: the characters that
 /// differ leave upwards while the new ones arrive from below, the other way
@@ -52,7 +53,7 @@ class _RollingTextState extends State<RollingText>
     final style = DefaultTextStyle.of(context).style
         .merge(widget.style)
         // Digits of one width, so those that stay do not shift.
-        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+        .copyWith(fontFeatures: tabularFigures);
     final line = Text(
       widget.text,
       maxLines: 1,

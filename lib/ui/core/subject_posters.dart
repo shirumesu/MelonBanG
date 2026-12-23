@@ -455,7 +455,7 @@ class _PosterTitle extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: const TextStyle(
         fontSize: FontSize.body,
-        height: 1.3,
+        height: 1.25,
         color: Colors.white,
         fontWeight: FontWeight.w700,
       ),

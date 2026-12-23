@@ -136,14 +136,14 @@ class PausedPlayButton extends StatelessWidget {
           duration: motionDuration(context, paused ? 200 : 140),
           curve: paused ? MotionCurves.standard : MotionCurves.exitForward,
           child: Material(
-            color: Colors.black45,
+            color: overlayDisc,
             shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: IconButton(
               tooltip: '播放 (Space)',
               iconSize: 40,
               padding: const EdgeInsets.all(Gap.md),
-              color: Colors.white,
+              color: overlayText,
               onPressed: () {
                 playback.cancelAutoplay();
                 unawaited(playback.resume());
@@ -202,8 +202,8 @@ class PlayerFeedbackToast extends StatelessWidget {
                 if (boost) ...[
                   const Icon(
                     Icons.fast_forward_rounded,
-                    size: 18,
-                    color: Colors.white,
+                    size: IconSize.control,
+                    color: overlayText,
                   ),
                   const SizedBox(width: Gap.sm),
                 ],
@@ -211,8 +211,8 @@ class PlayerFeedbackToast extends StatelessWidget {
                   text,
                   style: const TextStyle(
                     fontSize: FontSize.body,
-                    color: Colors.white,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    color: overlayText,
+                    fontFeatures: tabularFigures,
                   ),
                 ),
               ],
@@ -277,17 +277,11 @@ class _Title extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const shadow = [Shadow(color: Colors.black54, blurRadius: 6)];
+    const shadow = [overlayTextShadow];
     return Text.rich(
       TextSpan(
         children: [
-          TextSpan(
-            text: title,
-            style: const TextStyle(
-              fontSize: FontSize.emphasis,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          TextSpan(text: title, style: TextRole.emphasis),
           if (episode case final episode?)
             TextSpan(
               text: '   ${episodeLabel(episode)}',
@@ -300,7 +294,7 @@ class _Title extends StatelessWidget {
       ),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(color: Colors.white, shadows: shadow),
+      style: const TextStyle(color: overlayText, shadows: shadow),
     );
   }
 }

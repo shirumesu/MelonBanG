@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/catalog.dart';
 import '../../domain/community.dart';
 import '../core/action_feedback.dart';
+import '../core/cut_text.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/subject_cover.dart';
@@ -70,15 +71,18 @@ class _SubjectRelationsState extends State<SubjectRelations> {
         ..._relations.where((row) => _group(row) == group),
     ];
     final shown = _expanded ? ordered : ordered.take(6).toList();
-    return MelonPanel(
+    return TitledPanel(
+      title: '关联作品',
+      padding: TitledPanel.rows,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('关联作品', style: text.titleSmall),
-          const SizedBox(height: Gap.xs),
-          FeedbackIssue(
-            feedback: _feedback,
-            onRetry: () => unawaited(_load(refresh: true)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
+            child: FeedbackIssue(
+              feedback: _feedback,
+              onRetry: () => unawaited(_load(refresh: true)),
+            ),
           ),
           ListenableBuilder(
             listenable: _feedback,
@@ -87,12 +91,20 @@ class _SubjectRelationsState extends State<SubjectRelations> {
                 ? const SizedBox.shrink()
                 : _feedback.busy
                 ? const _RelationsSkeleton()
-                : const EmptyState.compact(text: '暂无关联作品', center: false),
+                : const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: Gap.sm),
+                    child: EmptyState.compact(text: '暂无关联作品', center: false),
+                  ),
           ),
           for (final (index, row) in shown.indexed) ...[
             if (index == 0 || _group(shown[index - 1]) != _group(row))
               Padding(
-                padding: const EdgeInsets.only(top: Gap.sm, bottom: 2),
+                padding: const EdgeInsets.fromLTRB(
+                  Gap.sm,
+                  Gap.xs,
+                  Gap.sm,
+                  Gap.xxs,
+                ),
                 child: Text(_group(row), style: text.bodySmall),
               ),
             _RelationRow(
@@ -103,6 +115,7 @@ class _SubjectRelationsState extends State<SubjectRelations> {
           ],
           if (ordered.length > 6)
             TextButton(
+              style: compactTextButtonStyle,
               onPressed: () => setState(() => _expanded = !_expanded),
               child: Text(_expanded ? '收起' : '全部 ${ordered.length} 部'),
             ),
@@ -111,6 +124,8 @@ class _SubjectRelationsState extends State<SubjectRelations> {
     );
   }
 }
+
+const _rowPadding = EdgeInsets.symmetric(horizontal: Gap.sm, vertical: Gap.xs);
 
 class _RelationRow extends StatelessWidget {
   const _RelationRow({
@@ -126,15 +141,14 @@ class _RelationRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return InkWell(
-      borderRadius: controlBorderRadius,
+      borderRadius: TitledPanel.rowRadius,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+        padding: _rowPadding,
         child: Row(
           children: [
-            SizedBox(
-              width: 40,
-              height: 54,
+            SizedBox.fromSize(
+              size: CoverSize.row,
               child: CoverFrame(
                 radius: badgeBorderRadius,
                 child: SubjectCover(
@@ -149,15 +163,7 @@ class _RelationRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    row.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: FontSize.body,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                  CutText(row.title, maxLines: 2, style: TextRole.bodyStrong),
                   Text(
                     [
                       if (row.relation != group) ?row.relation,
@@ -165,7 +171,7 @@ class _RelationRow extends StatelessWidget {
                       ?row.season?.year,
                     ].join('  '),
                     style: text.bodySmall?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontFeatures: tabularFigures,
                     ),
                   ),
                 ],
@@ -194,22 +200,30 @@ class _RelationsSkeleton extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(top: Gap.sm, bottom: 2),
+              padding: const EdgeInsets.fromLTRB(
+                Gap.sm,
+                Gap.xs,
+                Gap.sm,
+                Gap.xxs,
+              ),
               child: SkeletonLine(style: small, width: 28),
             ),
             for (final share in const [.8, .55, .7])
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: Gap.xs),
+                padding: _rowPadding,
                 child: Row(
                   children: [
-                    const SkeletonBlock(width: 40, height: 54),
+                    SkeletonBlock(
+                      width: CoverSize.row.width,
+                      height: CoverSize.row.height,
+                    ),
                     const SizedBox(width: Gap.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SkeletonLine(
-                            style: const TextStyle(fontSize: FontSize.body),
+                            style: TextRole.body,
                             widthFactor: share,
                           ),
                           SkeletonLine(style: small, width: 64),

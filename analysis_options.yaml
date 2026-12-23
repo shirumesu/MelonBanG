@@ -93,6 +93,46 @@ dart_code_linter:
   unused-code:
     analyze-private-members: true
   rules:
+    # The interface takes its elements and values from lib/ui/core; an
+    # exception says why beside its ignore comment.
+    - ban-name:
+        exclude: [lib/ui/core/**, lib/skins/**]
+        entries:
+          - {ident: Curves, description: Use MotionCurves}
+          - {ident: showDialog, description: Use showMelonDialog}
+          - {ident: showGeneralDialog, description: Use showMelonDialog}
+          - {ident: showMenu, description: Use showContextMenu}
+          - {ident: showModalBottomSheet, description: Use showMelonDialog}
+          - {ident: white10, description: Use overlayWash}
+          - {ident: white12, description: Use overlayWash}
+          - {ident: white24, description: Use overlayTrack}
+          - {ident: white30, description: Use overlayOutline}
+          - {ident: white38, description: Use overlayDisabled}
+          - {ident: white54, description: Use overlayHint}
+          - {ident: white60, description: Use overlayMuted}
+          - {ident: white70, description: Use overlayMuted}
+          - {ident: black45, description: Use overlayDisc}
+          - {ident: black54, description: Use overlayScrim}
+          - {ident: black87, description: Use overlayScrimDeep}
+    - use-design-system-item:
+        exclude: [lib/ui/core/**, lib/skins/**]
+        MelonSwitch:
+          - {instead_of: Switch, from_package: material_ui}
+        MelonChip:
+          - {instead_of: Chip, from_package: material_ui}
+          - {instead_of: ChoiceChip, from_package: material_ui}
+          - {instead_of: FilterChip, from_package: material_ui}
+        MelonSegmentedControl:
+          - {instead_of: SegmentedButton, from_package: material_ui}
+        MelonChoiceMenu:
+          - {instead_of: DropdownButton, from_package: material_ui}
+          - {instead_of: DropdownMenu, from_package: material_ui}
+          - {instead_of: PopupMenuButton, from_package: material_ui}
+          - {instead_of: MenuAnchor, from_package: material_ui}
+        BusyIndicator:
+          - {instead_of: CircularProgressIndicator, from_package: material_ui}
+        ProgressLine:
+          - {instead_of: LinearProgressIndicator, from_package: material_ui}
     - always-remove-listener
     - avoid-cascade-after-if-null
     - avoid-collection-methods-with-unrelated-types

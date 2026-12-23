@@ -7,11 +7,13 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'motion.dart';
-import 'pointer_lamp.dart';
+import 'panel.dart';
 import 'press.dart';
 import 'rolling_text.dart';
 import 'skin.dart';
 import 'theme.dart';
+
+export 'panel.dart';
 
 /// A [ListenableBuilder] for a page kept while another is shown: hidden,
 /// its tickers muted, it skips [listenable]'s changes and builds once on
@@ -189,9 +191,9 @@ class PageScroll extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(
             pageGutter,
-            Gap.sm,
+            Gap.lg,
             pageGutter,
-            40,
+            pageFoot,
           ),
           sliver: SliverMainAxisGroup(slivers: slivers),
         ),
@@ -207,145 +209,6 @@ class PageSliver extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
-/// A rounded panel on the page. With [onTap] the whole panel opens
-/// something, and gives a little under a press.
-class MelonPanel extends StatelessWidget {
-  const MelonPanel({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(20),
-    this.onTap,
-    this.role = SkinRole.panel,
-  });
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final VoidCallback? onTap;
-  final SkinRole role;
-  @override
-  Widget build(BuildContext context) {
-    final onTap = this.onTap;
-    if (onTap == null) return _panel(context, null);
-    return _PressablePanel(onTap: onTap, builder: _panel);
-  }
-
-  Widget _panel(BuildContext context, WidgetStatesController? states) {
-    Widget content = Padding(padding: padding, child: child);
-    if (states != null) {
-      content = InkWell(
-        statesController: states,
-        onTap: onTap,
-        customBorder: CardTheme.of(context).shape,
-        child: content,
-      );
-    }
-    // Dark panels sit close to the page; light along the top edge gives
-    // them thickness.
-    if (Theme.of(context).brightness == Brightness.dark) {
-      content = CustomPaint(
-        foregroundPainter: EdgeLight(
-          color: Colors.white.withValues(alpha: .055),
-          radius: panelBorderRadius,
-        ),
-        child: content,
-      );
-    }
-    return SkinSurface(
-      role: role,
-      radius: panelBorderRadius,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: panelBorderRadius,
-          boxShadow: panelShadows(context),
-        ),
-        child: Card(
-          child: PointerLamp(radius: panelBorderRadius, child: content),
-        ),
-      ),
-    );
-  }
-}
-
-/// Holds the pressed state of a [MelonPanel] that opens something.
-class _PressablePanel extends StatefulWidget {
-  const _PressablePanel({required this.onTap, required this.builder});
-  final VoidCallback onTap;
-  final Widget Function(BuildContext context, WidgetStatesController states)
-  builder;
-
-  @override
-  State<_PressablePanel> createState() => _PressablePanelState();
-}
-
-class _PressablePanelState extends State<_PressablePanel> {
-  final _states = WidgetStatesController();
-
-  @override
-  void dispose() {
-    _states.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => PressScale(
-    states: _states,
-    scale: PressDepth.card,
-    child: widget.builder(context, _states),
-  );
-}
-
-/// A panel that fills its height under a heading row: [icon], [title],
-/// [detail], then [action] at the end, ruled off from [child].
-class HeadedPanel extends StatelessWidget {
-  const HeadedPanel({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.child,
-    this.detail,
-    this.action,
-  });
-  final IconData icon;
-  final String title;
-  final String? detail;
-  final Widget? action;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    return MelonPanel(
-      role: SkinRole.headedPanel,
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.sm, Gap.xs, 0),
-            child: Row(
-              children: [
-                Icon(icon, size: 18, color: scheme.onSurfaceVariant),
-                const SizedBox(width: Gap.sm),
-                Text(title, style: text.titleSmall),
-                const SizedBox(width: Gap.sm),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: RollingText(detail ?? '', style: text.bodySmall),
-                  ),
-                ),
-                ?action,
-              ],
-            ),
-          ),
-          Divider(height: 1, color: scheme.outlineVariant),
-          Expanded(child: child),
-        ],
-      ),
-    );
-  }
-}
-
 class SectionTitle extends StatelessWidget {
   const SectionTitle({
     super.key,
@@ -356,7 +219,20 @@ class SectionTitle extends StatelessWidget {
     this.icon,
     this.color,
     this.top = Gap.xl,
-  });
+  }) : _page = false;
+
+  /// The title of a whole page, over its sections.
+  const SectionTitle.page({
+    super.key,
+    required this.title,
+    this.trailing,
+    this.subtitle,
+    this.icon,
+  }) : count = null,
+       color = null,
+       top = 0,
+       _page = true;
+  final bool _page;
   final String title;
 
   /// How many the section holds, after the title.
@@ -369,40 +245,40 @@ class SectionTitle extends StatelessWidget {
   /// The secondary text colour by default; section icons stay neutral.
   final Color? color;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: top, bottom: Gap.md),
-    child: Row(
-      children: [
-        if (icon != null) ...[
-          Icon(
-            icon,
-            size: 20,
-            color: color ?? Theme.of(context).colorScheme.onSurfaceVariant,
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final style = _page ? text.titleLarge : text.titleMedium;
+    return Padding(
+      padding: EdgeInsets.only(top: top, bottom: Gap.md),
+      child: Row(
+        children: [
+          if (icon != null) ...[
+            Icon(
+              icon,
+              size: _page ? IconSize.large : IconSize.row,
+              color: color ?? Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: Gap.sm),
+          ],
+          Expanded(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: Gap.sm,
+              runSpacing: Gap.xs,
+              children: [
+                if (count case final count?)
+                  RollingText('$title $count', style: style)
+                else
+                  Text(title, style: style),
+                if (subtitle != null) Text(subtitle!, style: text.bodySmall),
+              ],
+            ),
           ),
-          const SizedBox(width: Gap.sm),
+          ?trailing,
         ],
-        Expanded(
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: Gap.sm,
-            runSpacing: Gap.xs,
-            children: [
-              if (count case final count?)
-                RollingText(
-                  '$title $count',
-                  style: Theme.of(context).textTheme.titleMedium,
-                )
-              else
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-              if (subtitle != null)
-                Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
-            ],
-          ),
-        ),
-        ?trailing,
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 /// The heading of a folding group: a turning chevron, [title], the member
@@ -442,7 +318,11 @@ class FoldHeader extends StatelessWidget {
               turns: open ? .25 : 0,
               duration: motionDuration(context, 200),
               curve: MotionCurves.standard,
-              child: Icon(Icons.chevron_right, size: 18, color: chevronColor),
+              child: Icon(
+                Icons.chevron_right,
+                size: IconSize.control,
+                color: chevronColor,
+              ),
             ),
             const SizedBox(width: Gap.xs),
             Text(title, style: text.titleSmall),
@@ -542,10 +422,10 @@ class EmptyState extends StatelessWidget {
     this.detail,
     this.action,
     this.actionLabel = '重试',
-    this.secondaryAction,
-    this.secondaryActionLabel,
     this.center = true,
-  }) : compact = true;
+  }) : compact = true,
+       secondaryAction = null,
+       secondaryActionLabel = null;
   final String text;
   final String? detail;
   final VoidCallback? action;
@@ -586,24 +466,17 @@ class EmptyState extends StatelessWidget {
 
   Widget _panel(BuildContext context) => MotionAppear(
     child: MelonPanel(
-      padding: const EdgeInsets.all(32),
+      padding: const EdgeInsets.all(Gap.xxl),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const SkinSlot(SkinSpot.emptyMark, child: _MarkHop()),
             const SizedBox(height: Gap.md),
-            Text(
-              text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: FontSize.emphasis,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            Text(text, textAlign: TextAlign.center, style: TextRole.emphasis),
             if (detail != null)
               Padding(
-                padding: const EdgeInsets.only(top: Gap.xs, bottom: Gap.sm),
+                padding: const EdgeInsets.only(top: Gap.xs),
                 child: Text(
                   detail!,
                   textAlign: TextAlign.center,
@@ -611,18 +484,22 @@ class EmptyState extends StatelessWidget {
                 ),
               ),
             if (action != null || secondaryAction != null)
-              Wrap(
-                spacing: Gap.sm,
-                alignment: WrapAlignment.center,
-                children: [
-                  if (action != null)
-                    TextButton(onPressed: action, child: Text(actionLabel)),
-                  if (secondaryAction != null && secondaryActionLabel != null)
-                    TextButton(
-                      onPressed: secondaryAction,
-                      child: Text(secondaryActionLabel!),
-                    ),
-                ],
+              Padding(
+                padding: const EdgeInsets.only(top: Gap.sm),
+                child: Wrap(
+                  spacing: Gap.sm,
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (action != null)
+                      FilledButton(onPressed: action, child: Text(actionLabel)),
+                    if (secondaryAction != null)
+                      TextButton(
+                        onPressed: secondaryAction,
+                        child: Text(secondaryActionLabel!),
+                      ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -967,85 +844,6 @@ class SkeletonLine extends StatelessWidget {
             ),
         ],
       ),
-    );
-  }
-}
-
-/// Fades the edges of a scrolling [child] into [color] wherever more
-/// content lies beyond, so a list cut off by its panel reads as one that
-/// scrolls. Drawn over the list rather than masking it, which would need an
-/// offscreen layer.
-class ScrollEdgeFade extends StatefulWidget {
-  const ScrollEdgeFade({super.key, required this.child, this.color});
-  final Widget child;
-
-  /// The panel behind the list; [ColorScheme.surface] by default.
-  final Color? color;
-
-  @override
-  State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
-}
-
-class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
-  final ValueNotifier<bool> _before = ValueNotifier(false);
-  final ValueNotifier<bool> _after = ValueNotifier(false);
-
-  bool _update(ScrollMetrics metrics) {
-    if (metrics.axis == Axis.vertical) {
-      _before.value = metrics.extentBefore > 1;
-      _after.value = metrics.extentAfter > 1;
-    }
-    return false;
-  }
-
-  @override
-  void dispose() {
-    _before.dispose();
-    _after.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final color = widget.color ?? Theme.of(context).colorScheme.surface;
-    Widget edge(ValueNotifier<bool> shown, bool top) => Positioned(
-      left: 0,
-      right: 0,
-      top: top ? 0 : null,
-      bottom: top ? null : 0,
-      height: 18,
-      child: IgnorePointer(
-        child: ValueListenableBuilder(
-          valueListenable: shown,
-          builder: (context, value, child) => AnimatedOpacity(
-            opacity: value ? 1 : 0,
-            duration: motionOpacityDuration(context, 150),
-            child: child,
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: top ? Alignment.topCenter : Alignment.bottomCenter,
-                end: top ? Alignment.bottomCenter : Alignment.topCenter,
-                colors: [color, color.withValues(alpha: 0)],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return Stack(
-      children: [
-        NotificationListener<ScrollMetricsNotification>(
-          onNotification: (notification) => _update(notification.metrics),
-          child: NotificationListener<ScrollUpdateNotification>(
-            onNotification: (notification) => _update(notification.metrics),
-            child: widget.child,
-          ),
-        ),
-        edge(_before, true),
-        edge(_after, false),
-      ],
     );
   }
 }

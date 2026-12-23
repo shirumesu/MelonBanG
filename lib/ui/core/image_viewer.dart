@@ -6,6 +6,7 @@ import 'cached_image.dart';
 import 'dialogs.dart';
 import 'external_link.dart';
 import 'motion.dart';
+import 'overlay_glass.dart';
 import 'progress_line.dart';
 import 'theme.dart';
 
@@ -265,11 +266,11 @@ class _ViewerButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     style: IconButton.styleFrom(
-      backgroundColor: Colors.black.withValues(alpha: .45),
-      foregroundColor: Colors.white,
+      backgroundColor: overlayDisc,
+      foregroundColor: overlayText,
     ),
     onPressed: onPressed,
-    icon: Icon(icon, size: 18),
+    icon: Icon(icon, size: IconSize.control),
   );
 }
 
@@ -293,7 +294,7 @@ class _ViewerNote extends StatelessWidget {
         ),
         child: Text(
           text,
-          style: const TextStyle(fontSize: FontSize.small, color: Colors.white),
+          style: const TextStyle(fontSize: FontSize.small, color: overlayText),
         ),
       ),
     ),

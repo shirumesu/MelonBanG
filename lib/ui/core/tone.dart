@@ -10,8 +10,8 @@ Color toneColor(BuildContext context, NoticeTone tone, {bool glass = false}) {
   final scheme = Theme.of(context).colorScheme;
   return switch (tone) {
     NoticeTone.info => glass ? overlayMuted : scheme.onSurfaceVariant,
-    NoticeTone.done => glass ? Colors.white : scheme.primary,
-    NoticeTone.warning => glass ? Colors.white : scheme.tertiary,
+    NoticeTone.done => glass ? overlayText : scheme.primary,
+    NoticeTone.warning => glass ? overlayText : scheme.tertiary,
     NoticeTone.failed => glass ? overlayTheme.colorScheme.error : scheme.error,
   };
 }
@@ -25,6 +25,21 @@ Color toneContainer(BuildContext context, NoticeTone tone) {
     NoticeTone.warning => scheme.tertiaryContainer,
     NoticeTone.failed => scheme.errorContainer.withValues(alpha: .45),
   };
+}
+
+/// A [FilledButton] in [tone], such as a subscription that failed; the words
+/// stay as readable as on any other.
+ButtonStyle toneButtonStyle(ColorScheme scheme, NoticeTone tone) {
+  final (fill, ink) = switch (tone) {
+    NoticeTone.info => (scheme.surfaceContainerHigh, scheme.onSurface),
+    NoticeTone.done => (scheme.primaryContainer, scheme.onPrimaryContainer),
+    NoticeTone.warning => (
+      scheme.tertiaryContainer,
+      scheme.onTertiaryContainer,
+    ),
+    NoticeTone.failed => (scheme.errorContainer, scheme.onErrorContainer),
+  };
+  return FilledButton.styleFrom(backgroundColor: fill, foregroundColor: ink);
 }
 
 IconData toneIcon(NoticeTone tone) => switch (tone) {

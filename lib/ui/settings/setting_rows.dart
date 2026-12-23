@@ -144,16 +144,7 @@ class SettingRow extends StatelessWidget {
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Flexible(
-            child: _marked(
-              context,
-              title,
-              const TextStyle(
-                fontSize: FontSize.body,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
+          Flexible(child: _marked(context, title, TextRole.bodyStrong)),
           if (help != null) ...[
             const SizedBox(width: Gap.xs),
             ExcludeSemantics(
@@ -187,9 +178,11 @@ class SettingRow extends StatelessWidget {
     };
     final row = InkWell(
       onTap: onTap,
-      customBorder: CardTheme.of(context).shape,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: Gap.md),
+        padding: const EdgeInsets.symmetric(
+          horizontal: panelInset,
+          vertical: Gap.md,
+        ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             if (trailing != null && constraints.maxWidth < 520) {
@@ -313,9 +306,8 @@ class SettingSlider extends StatelessWidget {
             child: Text(
               label,
               textAlign: TextAlign.right,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontFeatures: tabularFigures),
             ),
           ),
         ],

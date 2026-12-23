@@ -78,7 +78,7 @@ class _PlayerTimeFieldState extends State<PlayerTimeField> {
   Widget build(BuildContext context) {
     const style = TextStyle(
       fontSize: FontSize.small,
-      fontFeatures: [FontFeature.tabularFigures()],
+      fontFeatures: tabularFigures,
     );
     final total = Text(
       ' / ${formatTime(widget.duration)}',
@@ -111,7 +111,7 @@ class _PlayerTimeFieldState extends State<PlayerTimeField> {
               curve: MotionCurves.fade,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: lit ? Colors.white12 : Colors.transparent,
+                color: lit ? overlayWash : Colors.transparent,
                 borderRadius: badgeBorderRadius,
               ),
               child: AnimatedDefaultTextStyle(
@@ -119,7 +119,7 @@ class _PlayerTimeFieldState extends State<PlayerTimeField> {
                 // Replaces the inherited style, so it starts from it.
                 style: DefaultTextStyle.of(context).style
                     .merge(style)
-                    .copyWith(color: lit ? Colors.white : overlayMuted),
+                    .copyWith(color: lit ? overlayText : overlayMuted),
                 child: Text(
                   '${formatTime(widget.position)} / '
                   '${formatTime(widget.duration)}',
@@ -135,9 +135,9 @@ class _PlayerTimeFieldState extends State<PlayerTimeField> {
   Widget field(TextStyle style) => TextField(
     controller: input,
     focusNode: focus,
-    style: style.copyWith(color: Colors.white),
+    style: style.copyWith(color: overlayText),
     textAlign: TextAlign.center,
-    cursorColor: Colors.white,
+    cursorColor: overlayText,
     cursorWidth: 1.5,
     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d:：.。．]'))],
     decoration: const InputDecoration(

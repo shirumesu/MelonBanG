@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/notices.dart';
+import 'cut_text.dart';
 import 'floating_surface.dart';
 import 'motion.dart';
 import 'press.dart';
@@ -356,6 +357,8 @@ class MelonChoiceMenu<T> extends StatelessWidget {
   final ValueChanged<T>? onSelected;
   final IconData? icon;
   final String? label;
+
+  /// What the choice is about, where [label] or the value alone does not say.
   final String? tooltip;
 
   @override
@@ -370,7 +373,7 @@ class MelonChoiceMenu<T> extends StatelessWidget {
             child: entry.key == value
                 ? Icon(
                     Icons.check_rounded,
-                    size: 17,
+                    size: IconSize.control,
                     color: Theme.of(context).colorScheme.primary,
                   )
                 : null,
@@ -379,7 +382,7 @@ class MelonChoiceMenu<T> extends StatelessWidget {
         ),
     ],
     builder: (context, controller, _) => Tooltip(
-      message: tooltip ?? label ?? options[value] ?? '',
+      message: tooltip ?? '',
       child: OutlinedButton(
         style: OutlinedButton.styleFrom(
           textStyle: appFont.copyWith(
@@ -394,16 +397,10 @@ class MelonChoiceMenu<T> extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 16),
+              Icon(icon, size: IconSize.small),
               const SizedBox(width: Gap.sm),
             ],
-            Flexible(
-              child: Text(
-                label ?? options[value] ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            Flexible(child: CutText(label ?? options[value] ?? '')),
             const SizedBox(width: Gap.sm),
             ExpandChevron(open: controller.isOpen, size: 17),
           ],
@@ -461,7 +458,7 @@ class _MelonChipState extends State<MelonChip> {
     final MelonChip(:selected, :tinted, :count, :icon) = widget;
     final enabled = widget.onPressed != null;
     final ink = !enabled
-        ? scheme.onSurface.withValues(alpha: .38)
+        ? scheme.onSurface.withValues(alpha: Dim.disabled)
         : selected
         ? scheme.onPrimaryContainer
         : scheme.onSurface;
@@ -506,7 +503,7 @@ class _MelonChipState extends State<MelonChip> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (icon != null) ...[
-                          Icon(icon, size: 16, color: ink),
+                          Icon(icon, size: IconSize.small, color: ink),
                           const SizedBox(width: 6),
                         ],
                         Text(widget.label),
@@ -865,7 +862,11 @@ class _FilterMenuItem<T> extends StatelessWidget {
           : SizedBox.square(
               dimension: 16,
               child: value
-                  ? Icon(Icons.check_rounded, size: 16, color: scheme.primary)
+                  ? Icon(
+                      Icons.check_rounded,
+                      size: IconSize.small,
+                      color: scheme.primary,
+                    )
                   : null,
             ),
       trailingIcon: option.detail == null
@@ -876,7 +877,7 @@ class _FilterMenuItem<T> extends StatelessWidget {
                 option.detail!,
                 style: small?.copyWith(
                   color: option.detailColor,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                  fontFeatures: tabularFigures,
                 ),
               ),
             ),
@@ -901,19 +902,13 @@ class _FilterOptionLabel extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Flexible(
-            child: Text(
-              option.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          Flexible(child: CutText(option.label)),
           const SizedBox(width: Gap.xs),
           Tooltip(
             message: option.help,
             child: Icon(
               Icons.help_outline_rounded,
-              size: 15,
+              size: IconSize.small,
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
@@ -921,7 +916,7 @@ class _FilterOptionLabel extends StatelessWidget {
       );
     }
     if (subtitle == null) {
-      return Text(option.label, maxLines: 1, overflow: TextOverflow.ellipsis);
+      return CutText(option.label);
     }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Gap.sm),
@@ -929,11 +924,9 @@ class _FilterOptionLabel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(option.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(
+          CutText(option.label),
+          CutText(
             subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(fontSize: FontSize.small),
           ),
@@ -1029,7 +1022,7 @@ ButtonStyle _pillStyle(
   bool picked = false,
 }) => ButtonStyle(
   padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-  minimumSize: const WidgetStatePropertyAll(Size(0, 36)),
+  minimumSize: const WidgetStatePropertyAll(Size(0, ControlHeight.regular)),
   backgroundColor: on ? WidgetStatePropertyAll(scheme.primaryContainer) : null,
   foregroundColor: on || picked
       ? WidgetStatePropertyAll(on ? scheme.onPrimaryContainer : scheme.primary)
@@ -1078,17 +1071,15 @@ class _FilterMenuButton extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 16),
+          Icon(icon, size: IconSize.small),
           const SizedBox(width: Gap.sm),
         ],
-        Flexible(
-          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
+        Flexible(child: CutText(text)),
         if (warning) ...[
           const SizedBox(width: Gap.xs),
           Icon(
             toneIcon(NoticeTone.warning),
-            size: 15,
+            size: IconSize.small,
             color: toneColor(context, NoticeTone.warning),
           ),
         ],
@@ -1102,7 +1093,7 @@ class _FilterMenuButton extends StatelessWidget {
           ? TextButton(
               style: TextButton.styleFrom(
                 foregroundColor: on ? scheme.primary : scheme.onSurfaceVariant,
-                minimumSize: const Size(0, 32),
+                minimumSize: const Size(0, ControlHeight.small),
                 padding: const EdgeInsets.symmetric(horizontal: Gap.md),
               ),
               onPressed: toggle,
@@ -1125,7 +1116,7 @@ ButtonStyle filterButtonStyle(ColorScheme scheme, {required bool on}) =>
           ? scheme.primaryContainer
           : scheme.surfaceContainerHigh,
       foregroundColor: on ? scheme.onPrimaryContainer : scheme.onSurface,
-      minimumSize: const Size(0, 36),
+      minimumSize: const Size(0, ControlHeight.regular),
       padding: const EdgeInsets.symmetric(horizontal: Gap.md),
       textStyle: appFont.copyWith(
         fontSize: FontSize.body,
@@ -1153,7 +1144,7 @@ class FilterCheck extends StatelessWidget {
         borderRadius: tightBorderRadius,
         border: Border.all(
           color: value ? scheme.primary : scheme.onSurfaceVariant,
-          width: 1.5,
+          width: Stroke.mark,
         ),
       ),
       child: AnimatedScale(
@@ -1162,6 +1153,7 @@ class FilterCheck extends StatelessWidget {
         curve: value ? MotionCurves.gentleBounce : MotionCurves.exitForward,
         child: Icon(
           mixed && !this.value ? Icons.remove_rounded : Icons.check_rounded,
+          // local: fits the box.
           size: 12,
           color: scheme.onPrimary,
         ),
@@ -1431,16 +1423,18 @@ class _MenuPanelState extends State<_MenuPanel> {
   Widget build(BuildContext context) {
     final style = MenuTheme.of(context).style!;
     final none = <WidgetState>{};
-    final list = SingleChildScrollView(
-      padding: style.padding!.resolve(none),
-      child: MotionAppear(
-        offset: _direction == MotionDirection.up ? -4 : 4,
-        milliseconds: 200,
-        delay: 25,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: widget.children,
+    final list = FloatingScroll(
+      child: SingleChildScrollView(
+        padding: style.padding!.resolve(none),
+        child: MotionAppear(
+          offset: _direction == MotionDirection.up ? -4 : 4,
+          milliseconds: 200,
+          delay: 25,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: widget.children,
+          ),
         ),
       ),
     );

@@ -30,7 +30,7 @@ class SkipButton extends StatelessWidget {
       Text(
         label,
         style: const TextStyle(
-          color: Colors.white,
+          color: overlayText,
           fontSize: FontSize.body,
           fontWeight: FontWeight.w700,
         ),
@@ -38,8 +38,8 @@ class SkipButton extends StatelessWidget {
       const SizedBox(width: Gap.xs),
       const Icon(
         Icons.keyboard_double_arrow_right_rounded,
-        size: 18,
-        color: Colors.white,
+        size: IconSize.control,
+        color: overlayText,
       ),
     ],
   );
@@ -90,7 +90,7 @@ class CountdownCard extends StatelessWidget {
               child: Text(
                 '$seconds',
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: overlayText,
                   fontSize: FontSize.body,
                   fontWeight: FontWeight.w700,
                   fontFeatures: tabular,
@@ -107,12 +107,12 @@ class CountdownCard extends StatelessWidget {
             Text(
               title,
               style: const TextStyle(
-                color: Colors.white,
+                color: overlayText,
                 fontSize: FontSize.body,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: Gap.xxs),
             Text(
               detail,
               style: const TextStyle(
@@ -175,13 +175,13 @@ class _CountdownRing extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
-    canvas.drawOval(rect, stroke..color = Colors.white12);
+    canvas.drawOval(rect, stroke..color = overlayWash);
     canvas.drawArc(
       rect,
       -math.pi / 2,
       2 * math.pi * remaining,
       false,
-      stroke..color = Colors.white,
+      stroke..color = overlayText,
     );
   }
 

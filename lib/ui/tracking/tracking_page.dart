@@ -120,13 +120,19 @@ class _TrackingPageState extends State<TrackingPage> {
   Widget build(BuildContext context) =>
       ShownListenableBuilder(listenable: listenable, builder: (_) => _page());
 
+  /// Signs in, or takes back a sign-in left open in the browser.
+  NoticeAction _signIn(TrackingController personal, String label) =>
+      personal.signingIn
+      ? NoticeAction('取消登录', () => unawaited(personal.cancelSignIn()))
+      : NoticeAction(label, widget.onAccountAction);
+
   /// Why the collection may be behind Bangumi, with the step that fixes it.
   Widget _accountIssue(TrackingController personal) {
     if (!personal.signedIn) return const IssueBanner(issue: null);
     if (personal.sessionExpired) {
       return IssueBanner(
         issue: 'Bangumi 登录已过期，重新登录后继续同步',
-        actions: [NoticeAction('重新登录', widget.onAccountAction)],
+        actions: [_signIn(personal, '重新登录')],
       );
     }
     if (personal.needsAuthorization) {
@@ -252,7 +258,6 @@ class _TrackingPageState extends State<TrackingPage> {
     final personal = widget.personal;
     return PageScroll(
       children: [
-        const SizedBox(height: Gap.sm),
         MelonSegmentedControl<CollectionStatus>(
           options: {
             for (final entry in collectionLabels.entries)
@@ -285,13 +290,16 @@ class _TrackingPageState extends State<TrackingPage> {
             controller: search,
             decoration: InputDecoration(
               hintText: '搜索收藏',
-              prefixIcon: const Icon(Icons.search, size: 18),
+              prefixIcon: const Icon(Icons.search, size: IconSize.control),
               suffixIcon: search.text.isEmpty
                   ? null
                   : IconButton(
                       tooltip: '清除搜索',
                       onPressed: () => updateFilters(search.clear),
-                      icon: const Icon(Icons.close_rounded, size: 16),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: IconSize.small,
+                      ),
                     ),
             ),
             onChanged: (_) => updateFilters(() {
@@ -382,11 +390,12 @@ class _TrackingPageState extends State<TrackingPage> {
     }
     if (waiting) return const SizedBox.shrink();
     if (collection.isEmpty && !filtered && !personal.signedIn) {
+      final signIn = _signIn(personal, '登录 Bangumi');
       return EmptyState(
         text: '还没有收藏的番剧',
         detail: '登录后同步收藏和观看进度',
-        actionLabel: personal.accountBusy ? '登录中…' : '登录 Bangumi',
-        action: personal.accountBusy ? null : widget.onAccountAction,
+        actionLabel: signIn.label,
+        action: signIn.onPressed,
       );
     }
     if (items.isEmpty) {
@@ -552,7 +561,7 @@ class _SyncStatusState extends State<_SyncStatus>
                         turns: _turn,
                         child: Icon(
                           icon,
-                          size: 14,
+                          size: IconSize.inline,
                           color: spinning
                               ? small?.color
                               : accentOf(context).accent,

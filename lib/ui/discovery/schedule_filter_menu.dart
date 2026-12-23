@@ -85,7 +85,7 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
                   ? scheme.onPrimaryContainer
                   : scheme.onSurface,
             ),
-            icon: const Icon(Icons.filter_list_rounded, size: 18),
+            icon: const Icon(Icons.filter_list_rounded, size: IconSize.control),
           );
         }
         return MelonChip(
@@ -196,7 +196,7 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
           ),
           _MenuLine('隐藏', _hideChips(filter, day)),
           _MenuLine('评分', tooltip: '还没有评分的番剧不受影响', _scoreSlider(filter, day)),
-          const Divider(height: 13),
+          const Divider(height: Gap.md),
           _MenuLine(
             '收起',
             tooltip: '放到当天末尾收起，点开才显示',
@@ -237,7 +237,7 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
   );
 
   static Widget _chips(List<Widget> children) =>
-      Wrap(spacing: 6, runSpacing: 6, children: children);
+      Wrap(spacing: Gap.sm, runSpacing: Gap.sm, children: children);
 
   static Set<String> _flip(Set<String> values, String value) =>
       values.contains(value)
@@ -484,7 +484,7 @@ class _ScoreSlider extends StatelessWidget {
               ),
               style: const TextStyle(
                 fontSize: FontSize.body,
-                fontFeatures: [FontFeature.tabularFigures()],
+                fontFeatures: tabularFigures,
               ),
             ),
           ),
@@ -526,13 +526,11 @@ class _FoldSwitch extends StatelessWidget {
                     if (count != null)
                       TextSpan(
                         text: '  $count',
-                        style: small?.copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                        style: small?.copyWith(fontFeatures: tabularFigures),
                       ),
                   ],
                 ),
-                style: const TextStyle(fontSize: FontSize.body),
+                style: TextRole.body,
               ),
               const SizedBox(width: Gap.md),
               Expanded(

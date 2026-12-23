@@ -19,6 +19,7 @@ import '../core/markdown_text.dart';
 import '../core/notice_cards.dart';
 import '../core/page_widgets.dart';
 import '../core/progress_line.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
@@ -111,11 +112,16 @@ class _AboutCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, Gap.xl, 20, Gap.xl),
+            padding: const EdgeInsets.fromLTRB(
+              panelInset,
+              Gap.xl,
+              panelInset,
+              Gap.xl,
+            ),
             child: Row(
               children: [
                 Image.asset('assets/images/mark.png', width: 72, height: 72),
-                const SizedBox(width: 20),
+                const SizedBox(width: Gap.lg),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,19 +153,24 @@ class _AboutCard extends StatelessWidget {
           ),
           if (update.phase == UpdatePhase.downloading)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, Gap.lg),
+              padding: const EdgeInsets.fromLTRB(
+                panelInset,
+                0,
+                panelInset,
+                Gap.lg,
+              ),
               child: ProgressLine(value: update.progress),
             ),
           if (update.release case final release?
               when release.notes.isNotEmpty &&
                   update.phase != UpdatePhase.idle) ...[
-            const Divider(height: 1, indent: 20, endIndent: 20),
+            const InsetDivider(),
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(panelInset),
               child: MarkdownText(release.notes),
             ),
           ],
-          const Divider(height: 1, indent: 20, endIndent: 20),
+          const InsetDivider(),
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: Gap.sm,
@@ -190,24 +201,24 @@ class _AboutCard extends StatelessWidget {
     if (update.unavailable != null) {
       return OutlinedButton.icon(
         onPressed: () => openExternal(context, '$releasePage'),
-        icon: const Icon(Icons.open_in_new, size: 18),
+        icon: const Icon(Icons.open_in_new, size: IconSize.control),
         label: const Text('发行页'),
       );
     }
     return switch (update.phase) {
       UpdatePhase.available => FilledButton.icon(
         onPressed: () => unawaited(update.download()),
-        icon: const Icon(Icons.download, size: 18),
+        icon: const Icon(Icons.download, size: IconSize.control),
         label: const Text('下载更新'),
       ),
       UpdatePhase.ready => FilledButton.icon(
         onPressed: onRestart,
-        icon: const Icon(Icons.restart_alt, size: 18),
+        icon: const Icon(Icons.restart_alt, size: IconSize.control),
         label: const Text('重启并更新'),
       ),
       UpdatePhase.failed when update.release != null => OutlinedButton.icon(
         onPressed: () => unawaited(update.download()),
-        icon: const Icon(Icons.refresh, size: 18),
+        icon: const Icon(Icons.refresh, size: IconSize.control),
         label: const Text('重试'),
       ),
       _ => OutlinedButton.icon(
@@ -216,7 +227,7 @@ class _AboutCard extends StatelessWidget {
                 update.phase == UpdatePhase.downloading
             ? null
             : () => unawaited(update.check()),
-        icon: const Icon(Icons.sync, size: 18),
+        icon: const Icon(Icons.sync, size: IconSize.control),
         label: const Text('检查更新'),
       ),
     };
@@ -240,7 +251,7 @@ class _VersionLine extends StatelessWidget {
             text: version.isEmpty ? '开发版本' : version,
             style: const TextStyle(
               fontSize: FontSize.emphasis,
-              fontFeatures: [FontFeature.tabularFigures()],
+              fontFeatures: tabularFigures,
             ),
           ),
           if (SemanticVersion.tryParse(version)?.prerelease ?? false) ...[
@@ -313,14 +324,14 @@ class _AboutLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextButton.icon(
     onPressed: onPressed,
-    icon: Icon(icon, size: 16),
+    icon: Icon(icon, size: IconSize.small),
     label: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(label),
         if (external) ...[
           const SizedBox(width: Gap.xs),
-          const Icon(Icons.open_in_new_rounded, size: 12),
+          const Icon(Icons.open_in_new_rounded, size: IconSize.inline),
         ],
       ],
     ),
@@ -339,10 +350,7 @@ void _showChangelog(BuildContext context) => showMelonDialog<void>(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(Gap.xl, Gap.lg, Gap.md, Gap.xs),
-            child: DialogHeader('更新日志'),
-          ),
+          const DialogHeader('更新日志'),
           Flexible(
             child: FutureBuilder(
               future: rootBundle
@@ -354,16 +362,21 @@ void _showChangelog(BuildContext context) => showMelonDialog<void>(
                   ),
               builder: (context, notes) => switch (notes) {
                 AsyncSnapshot(:final error?) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.xl),
+                  padding: const EdgeInsets.fromLTRB(
+                    dialogInset,
+                    0,
+                    dialogInset,
+                    dialogInset,
+                  ),
                   child: InlineIssue(errorMessage(error)),
                 ),
                 AsyncSnapshot(:final data?) => ScrollEdgeFade(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(
-                      Gap.xl,
+                      dialogInset,
                       0,
-                      Gap.xl,
-                      Gap.xl,
+                      dialogInset,
+                      dialogInset,
                     ),
                     child: MarkdownText(data),
                   ),
@@ -390,7 +403,7 @@ class _UninstallRow extends StatelessWidget {
       subtitle: '关闭应用并打开卸载程序，可以选择保留或删除数据',
       trailing: OutlinedButton.icon(
         onPressed: () => _confirmWindows(context),
-        icon: const Icon(Icons.delete_outline, size: 18),
+        icon: const Icon(Icons.delete_outline, size: IconSize.control),
         label: const Text('卸载…'),
       ),
     ),
@@ -399,7 +412,7 @@ class _UninstallRow extends StatelessWidget {
       subtitle: '退出后把应用移到废纸篓，可以选择同时删除所有数据',
       trailing: OutlinedButton.icon(
         onPressed: () => _confirmMacOS(context),
-        icon: const Icon(Icons.delete_outline, size: 18),
+        icon: const Icon(Icons.delete_outline, size: IconSize.control),
         label: const Text('卸载…'),
       ),
     ),
@@ -415,7 +428,7 @@ class _UninstallRow extends StatelessWidget {
               ? AppUninstall.installation
               : p.dirname(AppUninstall.installation),
         ),
-        icon: const Icon(Icons.folder_open_outlined, size: 18),
+        icon: const Icon(Icons.folder_open_outlined, size: IconSize.control),
         label: const Text('打开文件夹'),
       ),
     ),

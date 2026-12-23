@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'scroll_edge_fade.dart';
 import 'theme.dart';
 
 /// Monospace text on each desktop system.
@@ -20,23 +21,30 @@ class CodeBlock extends StatelessWidget {
   final TextStyle style;
 
   @override
-  Widget build(BuildContext context) => Container(
-    margin: _blockGap,
-    padding: const EdgeInsets.all(Gap.sm),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: badgeBorderRadius,
-    ),
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Text(
-        text,
-        style: style
-            .merge(monospace)
-            .copyWith(fontSize: (style.fontSize ?? 13) - 1, height: 1.45),
+  Widget build(BuildContext context) {
+    final background = Theme.of(context).colorScheme.surfaceContainerHigh;
+    return Container(
+      margin: _blockGap,
+      padding: const EdgeInsets.all(Gap.sm),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: badgeBorderRadius,
       ),
-    ),
-  );
+      child: ScrollEdgeFade(
+        axis: Axis.horizontal,
+        color: background,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Text(
+            text,
+            style: style
+                .merge(monospace)
+                .copyWith(fontSize: (style.fontSize ?? 13) - 1, height: 1.45),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A quotation in rich text (BBCode, Markdown): a tinted panel with a bar

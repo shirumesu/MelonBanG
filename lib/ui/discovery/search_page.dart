@@ -81,7 +81,7 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  Widget _title(SubjectQuery query) => SectionTitle(
+  Widget _title(SubjectQuery query) => SectionTitle.page(
     title: query.keyword.isNotEmpty
         ? '“${query.keyword}” 的搜索结果'
         : query.tag != null
@@ -101,7 +101,6 @@ class _SearchPageState extends State<SearchPage> {
     icon: query.keyword.isEmpty && query.tag != null
         ? Icons.sell_outlined
         : Icons.search,
-    top: Gap.lg,
     trailing: MelonChoiceMenu<SubjectSort>(
       options: {
         for (final sort in SubjectSort.values)
@@ -123,7 +122,7 @@ class _SearchPageState extends State<SearchPage> {
       // The previous filters' results, dimmed until the new ones arrive.
       return PageSliver(
         child: SliverAnimatedOpacity(
-          opacity: search.stale ? .45 : 1,
+          opacity: search.stale ? Dim.stale : 1,
           duration: motionOpacityDuration(context, 160),
           sliver: SubjectPosterGrid(
             onOpen: widget.onOpenSubject,
@@ -185,7 +184,7 @@ class _SearchPageState extends State<SearchPage> {
               // Short result lists do not scroll, so loading stays reachable.
               : TextButton.icon(
                   onPressed: () => unawaited(discovery.loadMore()),
-                  icon: const Icon(Icons.expand_more, size: 18),
+                  icon: const Icon(Icons.expand_more, size: IconSize.control),
                   label: const Text('加载更多'),
                 ),
         ),

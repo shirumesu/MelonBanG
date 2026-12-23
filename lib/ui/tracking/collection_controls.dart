@@ -216,7 +216,7 @@ class _ScoreText extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: FontSize.emphasis,
                   fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: tabularFigures,
                 ),
               ),
               TextSpan(
@@ -362,7 +362,7 @@ class _TagAdderState extends State<TagAdder> {
         ),
       ],
       builder: (context, controller, _) => ActionChip(
-        avatar: const Icon(Icons.add_rounded, size: 16),
+        avatar: const Icon(Icons.add_rounded, size: IconSize.small),
         label: const Text('添加'),
         visualDensity: VisualDensity.compact,
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,

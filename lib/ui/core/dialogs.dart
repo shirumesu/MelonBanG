@@ -205,23 +205,39 @@ class ConfirmDialog extends StatelessWidget {
   );
 }
 
-/// A dialog's title row with a close button at its end.
+/// A dialog's title row with a close button at its end; what follows it
+/// stands [dialogInset] from the sides.
 class DialogHeader extends StatelessWidget {
-  const DialogHeader(this.title, {super.key});
+  const DialogHeader(
+    this.title, {
+    super.key,
+    this.onClose,
+    this.actions = const [],
+  });
   final String title;
 
+  /// Closes the dialog; popping its route by default.
+  final VoidCallback? onClose;
+
+  /// Before the close button.
+  final List<Widget> actions;
+
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-      ),
-      IconButton(
-        tooltip: '关闭',
-        onPressed: () => Navigator.pop(context),
-        icon: const Icon(Icons.close),
-      ),
-    ],
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(dialogInset, Gap.lg, Gap.md, Gap.xs),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        ...actions,
+        IconButton(
+          tooltip: '关闭',
+          onPressed: onClose ?? () => Navigator.pop(context),
+          icon: const Icon(Icons.close),
+        ),
+      ],
+    ),
   );
 }
 

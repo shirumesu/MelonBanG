@@ -204,7 +204,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   controller: scroll,
                   padding: const EdgeInsets.fromLTRB(
                     pageGutter,
-                    Gap.sm,
+                    0,
                     pageGutter,
                     0,
                   ),
@@ -345,8 +345,9 @@ class _ContentsState extends State<_Contents> {
             onChanged: (_) => widget.onQuery(),
             decoration: InputDecoration(
               hintText: '搜索设置',
-              prefixIcon: const Icon(Icons.search, size: 18),
-              prefixIconConstraints: const BoxConstraints(minWidth: 36),
+              prefixIcon: const Icon(Icons.search, size: IconSize.control),
+              // The glyph lines up with the icons of the entries below.
+              prefixIconConstraints: const BoxConstraints(minWidth: 44),
               suffixIcon: ListenableBuilder(
                 listenable: widget.query,
                 builder: (context, _) => widget.query.text.isEmpty
@@ -417,12 +418,15 @@ class _SectionView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.only(top: first ? Gap.lg : 40, bottom: Gap.md),
+          padding: EdgeInsets.only(
+            top: first ? Gap.lg : Gap.xxl,
+            bottom: Gap.md,
+          ),
           child: Row(
             children: [
               Icon(
                 section.icon,
-                size: 20,
+                size: IconSize.row,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: Gap.sm),
@@ -434,9 +438,9 @@ class _SectionView extends StatelessWidget {
           if (group.title case final title?)
             Padding(
               padding: EdgeInsets.fromLTRB(
-                Gap.xs,
+                panelInset,
                 index == 0 ? 0 : Gap.lg,
-                Gap.xs,
+                panelInset,
                 Gap.sm,
               ),
               child: Text(
@@ -445,7 +449,7 @@ class _SectionView extends StatelessWidget {
               ),
             )
           else if (index > 0)
-            const SizedBox(height: Gap.md),
+            const SizedBox(height: Gap.lg),
           _JumpFlash(
             flash: index == 0 ? flash : null,
             child: MelonPanel(
@@ -454,8 +458,7 @@ class _SectionView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final (row, item) in group.items.indexed) ...[
-                    if (row > 0)
-                      const Divider(height: 1, indent: 20, endIndent: 20),
+                    if (row > 0) const InsetDivider(),
                     item.child,
                   ],
                 ],

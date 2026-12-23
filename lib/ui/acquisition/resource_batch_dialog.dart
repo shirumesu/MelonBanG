@@ -5,10 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
 import '../core/dialogs.dart';
+import '../core/episode_cell.dart';
 import '../core/help_hint.dart';
 import '../core/motion.dart';
-import '../core/page_widgets.dart';
 import '../core/rolling_text.dart';
+import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
@@ -263,12 +264,9 @@ class _BatchDialogState extends State<_BatchDialog> {
       batch.title,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        fontSize: FontSize.body,
-        fontWeight: FontWeight.w700,
-      ),
+      style: TextRole.bodyStrong,
     ),
-    const SizedBox(height: 2),
+    const SizedBox(height: Gap.xxs),
     Text(batch.source, style: small),
     if (batch.versions.length > 1) ...[
       const SizedBox(height: Gap.md),
@@ -350,26 +348,23 @@ class _EpisodeCell extends StatelessWidget {
   final bool cached;
   final VoidCallback? onTap;
 
-  (Color, Color, Color) _colors(ColorScheme scheme) => on
-      ? (scheme.primary, scheme.onPrimary, scheme.primary)
-      : added
-      ? (
-          scheme.primaryContainer,
-          scheme.onPrimaryContainer,
-          scheme.primaryContainer,
-        )
-      : held
-      ? (Colors.transparent, scheme.onSurfaceVariant, scheme.outlineVariant)
-      : (
-          scheme.surfaceContainerHigh,
-          scheme.onSurfaceVariant.withValues(alpha: .4),
-          scheme.surfaceContainerHigh,
-        );
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final (background, foreground, border) = _colors(scheme);
+    final look = on
+        ? (
+            fill: scheme.primary,
+            ink: scheme.onPrimary,
+            side: BorderSide(color: scheme.primary),
+          )
+        : episodeCellLook(
+            scheme,
+            added
+                ? EpisodeCellTone.done
+                : held
+                ? EpisodeCellTone.open
+                : EpisodeCellTone.closed,
+          );
     return Tooltip(
       message: !held
           ? '这个资源没有${episode.label}'
@@ -388,23 +383,27 @@ class _EpisodeCell extends StatelessWidget {
             width: 44,
             height: 30,
             decoration: BoxDecoration(
-              color: background,
+              color: look.fill,
               borderRadius: badgeBorderRadius,
-              border: Border.all(color: border),
+              border: Border.fromBorderSide(look.side),
             ),
             child: Stack(
               alignment: Alignment.center,
               children: [
                 if (added)
-                  Icon(Icons.check_rounded, size: 15, color: foreground)
+                  Icon(
+                    Icons.check_rounded,
+                    size: IconSize.small,
+                    color: look.ink,
+                  )
                 else
                   Text(
                     episode.number,
                     maxLines: 1,
                     style: TextStyle(
                       fontSize: FontSize.small,
-                      color: foreground,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: look.ink,
+                      fontFeatures: tabularFigures,
                     ),
                   ),
                 if (cached && !added)

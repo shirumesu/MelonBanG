@@ -475,7 +475,7 @@ class _Renderer {
       alignment: Alignment.center,
       child: Icon(
         Icons.image_outlined,
-        size: 20,
+        size: IconSize.row,
         color: scheme.onSurfaceVariant,
       ),
     );

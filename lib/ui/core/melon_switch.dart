@@ -163,7 +163,7 @@ class _MelonSwitchState extends State<MelonSwitch>
           onHorizontalDragEnd: (_) => unawaited(_dragEnd()),
           onHorizontalDragCancel: () => unawaited(_dragEnd()),
           child: Opacity(
-            opacity: _enabled ? 1 : .5,
+            opacity: _enabled ? 1 : Dim.disabled,
             child: FocusRing(
               focused: _focused,
               borderRadius: pillBorderRadius,

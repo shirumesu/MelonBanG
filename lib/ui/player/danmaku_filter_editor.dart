@@ -131,7 +131,7 @@ class _FilterRow extends StatelessWidget {
           MelonSwitch(value: rule.enabled, onChanged: onEnabled),
           IconButton(
             tooltip: '删除屏蔽规则',
-            icon: const Icon(Icons.close, size: 18),
+            icon: const Icon(Icons.close, size: IconSize.control),
             onPressed: onRemove,
           ),
         ],
