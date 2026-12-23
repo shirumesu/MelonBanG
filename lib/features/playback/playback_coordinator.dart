@@ -132,7 +132,7 @@ class PlaybackCoordinator extends ChangeNotifier {
         if (_activeCandidate != null &&
             !playback.opening &&
             shell.showingPlayer) {
-          unawaited(_recover(playerFailure(reason)));
+          unawaited(_recover(reason));
         }
       }),
     );

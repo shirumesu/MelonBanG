@@ -54,13 +54,9 @@ class DandanplayDanmaku implements DanmakuSearch {
     RequestCancellation? cancel,
   }) async {
     final (uri, headers) = _signedRequest(path);
-    return await api.map(
-      uri,
-      method: body == null ? 'GET' : 'POST',
-      body: body,
-      headers: headers,
-      cancel: cancel,
-    );
+    return body == null
+        ? await api.map(uri, headers: headers, cancel: cancel)
+        : await api.ask(uri, body, headers: headers, cancel: cancel);
   }
 
   @override

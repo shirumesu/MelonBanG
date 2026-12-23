@@ -90,16 +90,13 @@ class TencentDanmaku implements DanmakuSearch {
     String query, {
     RequestCancellation? cancel,
   }) async {
-    final value = await api.map(
+    final value = await api.ask(
       Uri.https(
         'pbaccess.video.qq.com',
         '/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch',
         {'vplatform': '2'},
       ),
-      method: 'POST',
-      headers: _headers,
-      cancel: cancel,
-      body: {
+      {
         'version': '25042201',
         'clientType': 1,
         'filterValue': '',
@@ -111,6 +108,8 @@ class TencentDanmaku implements DanmakuSearch {
         'isneedQc': true,
         'extraInfo': {'multi_terminal_pc': '1'},
       },
+      headers: _headers,
+      cancel: cancel,
     );
     final data = object(value['data']);
     // The main results and the box of series the query names; other boxes
@@ -190,16 +189,13 @@ class TencentDanmaku implements DanmakuSearch {
     })
   >
   _page(String cid, String context, {RequestCancellation? cancel}) async {
-    final value = await api.map(
+    final value = await api.ask(
       Uri.https(
         'pbaccess.video.qq.com',
         '/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData',
         {'video_appid': '3000010', 'vplatform': '2'},
       ),
-      method: 'POST',
-      headers: _headers,
-      cancel: cancel,
-      body: {
+      {
         'page_params': {
           'req_from': 'web_vsite',
           'page_id': 'vsite_episode_list',
@@ -215,6 +211,8 @@ class TencentDanmaku implements DanmakuSearch {
         },
         'has_cache': 1,
       },
+      headers: _headers,
+      cancel: cancel,
     );
     final module = object(
       objects(

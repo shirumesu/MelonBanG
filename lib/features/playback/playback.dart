@@ -9,10 +9,9 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/cancellation.dart';
 import '../../core/error_message.dart';
+import '../../core/network.dart';
 import '../../core/notices.dart';
-import '../../core/proxy.dart';
 import '../../core/settings.dart';
 import '../../domain/catalog.dart';
 import '../../domain/playback_session.dart';
@@ -30,7 +29,7 @@ class Playback extends ChangeNotifier {
     this.downloads,
     this.danmaku,
     this.preferences,
-    this.proxy,
+    this.client,
     this.notices,
   ) {
     settings = PlaybackPreferences(preferences);
@@ -221,8 +220,8 @@ class Playback extends ChangeNotifier {
   final DanmakuController danmaku;
   final Settings preferences;
 
-  /// Online media goes through the app's proxy; local streams never do.
-  final NetworkProxy proxy;
+  /// Finds the way to online media's site; local streams need none.
+  final RoutedClient client;
 
   /// Messages about the playback that are not answers to a key or a click,
   /// such as a part of the file that failed or the next episode caching.
@@ -452,20 +451,7 @@ class Playback extends ChangeNotifier {
     _errorCheck = null;
     final player = _player;
     if (_closed || player == null || session?.id != sessionId) return;
-    var fatal = true;
-    final platform = player.platform;
-    if (platform is NativePlayer) {
-      final idle = await platform.getProperty('idle-active') == 'yes';
-      final fps = double.tryParse(
-        await platform.getProperty('estimated-vf-fps'),
-      );
-      final state = player.state;
-      fatal =
-          idle ||
-          !(state.playing
-              ? fps != null && fps.isFinite && fps > 0
-              : paused && !opening && !state.buffering);
-    }
+    final fatal = !await _survives(player, paused: paused);
     if (_closed || _player != player || session?.id != sessionId) return;
     if (error != null) return;
     if (!fatal) {
@@ -481,9 +467,25 @@ class Playback extends ChangeNotifier {
       if (player.state.completed) _ended();
       return;
     }
-    error = playerFailure(line);
+    final reason = error = playerFailure(
+      line,
+      host: _onlineAddress(session)?.host,
+    );
     notifyListeners();
-    _errors.add(line);
+    _errors.add(reason);
+  }
+
+  /// Whether [player] still plays with frames shown, or sits [paused] as it
+  /// was.
+  Future<bool> _survives(Player player, {required bool paused}) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return false;
+    if (await platform.getProperty('idle-active') == 'yes') return false;
+    final fps = double.tryParse(await platform.getProperty('estimated-vf-fps'));
+    final state = player.state;
+    return state.playing
+        ? fps != null && fps.isFinite && fps > 0
+        : paused && !opening && !state.buffering;
   }
 
   bool get danmakuEnabled => danmaku.preferences.enabled;
@@ -656,13 +658,14 @@ class Playback extends ChangeNotifier {
     _cacheWaitDecay?.cancel();
     _cacheWaitFloor = next.streamId != null ? 1 : 0;
     _lavfFormat = next.playlist != null ? 'hls' : null;
-    final address = Uri.tryParse(next.url);
-    _httpProxy =
-        next.streamId == null &&
-            address != null &&
-            address.isScheme('http') | address.isScheme('https')
-        ? proxy.serverFor(address)?.url
-        : null;
+    // mpv tries only the way it is given.
+    _httpProxy = switch (_onlineAddress(next)) {
+      final address? => (await client.findWay(
+        address,
+        headers: next.headers,
+      ))?.url,
+      null => null,
+    };
     // media_kit's 5 s timeout breaks a transfer stream mid-response while
     // the next piece arrives; its local server ends responses itself.
     // 0 leaves FFmpeg's unbounded read.
@@ -683,6 +686,16 @@ class Playback extends ChangeNotifier {
     if (next.audioUrl case final audio?) {
       await platform.command(['change-list', 'audio-files', 'append', audio]);
     }
+  }
+
+  /// Where [session]'s video comes from, null for one read from this device.
+  static Uri? _onlineAddress(PlaybackSession? session) {
+    if (session == null || session.streamId != null) return null;
+    final address = Uri.tryParse(session.url);
+    return address != null &&
+            (address.isScheme('http') || address.isScheme('https'))
+        ? address
+        : null;
   }
 
   Future<double?> _resumeAt(PlaybackSession next) async {

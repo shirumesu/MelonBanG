@@ -19,14 +19,12 @@ String errorMessage(Object error) => _clean(switch (error) {
   String() => error,
   UserFacingError() => error.userMessage,
   TimeoutException(:final message) => _detail(message) ?? '连接超时，请检查网络后重试',
-  HttpException(:final message) when _detail(message) != null => message,
+  // The app's own, such as a download link gone stale.
+  HttpException(:final message) when _own(message) != null => message,
   SocketException() ||
   TlsException() ||
   HttpException() ||
-  http.ClientException() => switch (networkFailure(error)) {
-    final reason? => '网络连接失败：$reason',
-    null => '网络连接失败（${_short('$error')}）',
-  },
+  http.ClientException() => _unreachable(error),
   FileSystemException(:final osError, :final message) => _withDetail(
     fileFailure(osError?.errorCode),
     osError?.message ?? message,
@@ -86,25 +84,54 @@ String fileFailure(int? code) => switch (code) {
   _ => '文件读写失败',
 };
 
+/// Which site could not be reached, by its host alone, and why.
+String _unreachable(Object error) {
+  final host = switch (error) {
+    http.ClientException(:final uri?) || HttpException(:final uri?) => uri.host,
+    SocketException(:final address?) => address.host,
+    _ => '',
+  };
+  final summary = host.isEmpty ? '网络连接失败' : '无法连接 $host';
+  return switch (networkFailure(error)) {
+    final reason? => '$summary：$reason',
+    null => _withDetail(summary, _systemWords(error)),
+  };
+}
+
+/// What the system or a library says of a failed connection, without the
+/// address it was to.
+String _systemWords(Object error) => switch (error) {
+  SocketException(:final message, :final osError) ||
+  TlsException(
+    :final message,
+    :final osError,
+  ) => [message, ?osError?.message].join(' '),
+  http.ClientException(:final message) => message,
+  HttpException(:final message) => message,
+  _ => '$error',
+};
+
 /// Why a connection failed, when its error names a known cause.
 String? networkFailure(Object error) {
-  final text = '$error';
+  if (error is HandshakeException) return '安全连接失败';
+  final text = _systemWords(error);
   if (text.contains('Failed host lookup') || text.contains('nodename')) {
     return '无法解析域名';
   }
-  if (text.contains('Connection refused')) return '连接被拒绝';
-  if (text.contains('Connection reset') || text.contains('Connection closed')) {
+  if (text.contains('timed out')) return '连接超时';
+  if (text.contains('refused')) return '连接被拒绝';
+  if (text.contains('reset') || text.contains('Connection closed')) {
     return '连接被中断';
   }
-  if (text.contains('HandshakeException') || text.contains('CERTIFICATE')) {
-    return '安全连接失败';
-  }
-  if (text.contains('Proxy') || text.contains('proxy')) return '代理连接失败';
+  if (text.contains('unreachable')) return '网络不可用';
+  if (text.contains('CERTIFICATE')) return '安全连接失败';
+  if (text.toLowerCase().contains('proxy')) return '代理连接失败';
   return null;
 }
 
-/// What an mpv or FFmpeg error line means for the user.
-String playerFailure(String line) {
+/// What an mpv or FFmpeg error line means for the user; [host] is where an
+/// online video comes from.
+String playerFailure(String line, {String? host}) {
   final text = line.toLowerCase();
   if (RegExp(r'\b(403|404|410)\b|forbidden|not found').hasMatch(text)) {
     return '播放地址已失效';
@@ -113,7 +140,7 @@ String playerFailure(String line) {
       text.contains('connection') ||
       text.contains('timed out') ||
       text.contains('network')) {
-    return '无法打开视频，可能是网络或来源出了问题';
+    return host == null ? '无法打开视频' : '无法从 $host 读取视频，可能是网络或来源出了问题';
   }
   if (text.contains('codec') ||
       text.contains('decoder') ||

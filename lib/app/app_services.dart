@@ -358,7 +358,14 @@ class AppServices {
       sources,
       pikpakTransfer,
     );
-    playback = Playback(library, downloads, danmaku, settings, proxy, notices);
+    playback = Playback(
+      library,
+      downloads,
+      danmaku,
+      settings,
+      api.client,
+      notices,
+    );
     selection.remember = () => playback.settings.rememberSource;
     // A subscribed show picks as its subscription does; others as a new
     // subscription would start, the preferred groups after the named ones.

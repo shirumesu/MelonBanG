@@ -183,7 +183,7 @@ class NetworkProxy extends ChangeNotifier {
   NetworkProxy(this.settings) : routes = NetworkRoutes(settings);
   final Settings settings;
 
-  /// Sites the proxy cannot reach, sent direct.
+  /// The sites that answer only through the proxy.
   final NetworkRoutes routes;
 
   /// The proxy the app's clients route by, set by [install] / [initialize].
@@ -232,6 +232,12 @@ class NetworkProxy extends ChangeNotifier {
   /// when that is what it found.
   AutoRoute _autoRoute = AutoRoute.detecting;
   ProxyServer? _local;
+
+  /// The proxy that was set, by the user or in the system, did not answer
+  /// the last time it was looked for, and the one found here to use until it
+  /// does.
+  bool _absent = false;
+  ProxyServer? _standIn;
   Future<void>? _refreshing;
 
   /// Why the last look at the system and local proxies failed, until one
@@ -350,16 +356,66 @@ class NetworkProxy extends ChangeNotifier {
         _local = local;
       }
     }
+    changed |= await _checkNamed();
     await _syncBridge();
-    if (changed) notifyListeners();
+    if (changed) _changed();
+  }
+
+  void _changed() {
+    routes.networkChanged();
+    notifyListeners();
+  }
+
+  /// Whether the proxy that was set answers, and what stands in for it when
+  /// it does not; true when either changed.
+  Future<bool> _checkNamed() async {
+    final named = _named;
+    final absent = named != null && !await _listens(named);
+    final standIn = absent ? await _localProxy() : null;
+    final changed = absent != _absent || '$standIn' != '$_standIn';
+    _absent = absent;
+    _standIn = standIn;
+    return changed;
+  }
+
+  /// The proxy the user or the system names, null when neither does.
+  ProxyServer? get _named => switch (mode) {
+    ProxyMode.custom => custom,
+    ProxyMode.auto when _autoRoute != AutoRoute.system => null,
+    _ => _systemHttps ?? _systemHttp ?? _systemSocks,
+  };
+
+  static Future<bool> _listens(ProxyServer server) async {
+    try {
+      final socket = await Socket.connect(
+        server.host,
+        server.port,
+        timeout: const Duration(seconds: 2),
+      );
+      socket.destroy();
+      return true;
+    } on SocketException {
+      return false;
+    }
   }
 
   Future<void> setMode(ProxyMode value) async {
     _cachedMode = value;
     await settings.set(modeSetting, value);
     await _syncBridge();
-    notifyListeners();
-    if (value == ProxyMode.system || value == ProxyMode.auto) await refresh();
+    _changed();
+    await _refreshAgain();
+  }
+
+  /// [refresh] for a setting just changed, which one already under way may
+  /// not have seen.
+  Future<void> _refreshAgain() async {
+    try {
+      await _refreshing;
+    } on Exception catch (_) {
+      // Told to whoever asked for it.
+    }
+    await refresh();
   }
 
   /// The host a TUN's fake address and a local proxy's tunnel are tried
@@ -504,13 +560,15 @@ class NetworkProxy extends ChangeNotifier {
     _customParsed = true;
     await settings.set(addressSetting, trimmed);
     await _syncBridge();
-    notifyListeners();
+    _changed();
+    unawaited(_refreshAgain());
   }
 
   /// The server requests to [uri] go through, or null for a direct one:
-  /// direct by default, and the configured proxy for a site learned to need it.
+  /// direct by default, and the configured proxy for a site that answers
+  /// only there.
   ProxyServer? serverFor(Uri uri) =>
-      routes.usesProxy(uri.host) ? configuredFor(uri) : null;
+      routes.prefersProxy(uri.host) ? configuredFor(uri) : null;
 
   /// The server the proxy setting names for [uri], whatever was learned.
   /// HTTPS and SOCKS5 proxies resolve through the local loopback HTTP bridge.
@@ -529,21 +587,21 @@ class NetworkProxy extends ChangeNotifier {
   ProxyServer? _rawConfiguredFor(Uri uri) {
     final host = uri.host;
     if (_loopback(host)) return null;
-    switch (mode) {
-      case ProxyMode.custom:
-        return custom;
-      case ProxyMode.system:
-        return _systemServer(uri, host);
-      case ProxyMode.auto:
-        return switch ((_autoRoute, _local)) {
-          (AutoRoute.system, _) => _systemServer(uri, host),
-          (AutoRoute.local, final server?)
-              when !_matchesAny(_privateExceptions, host) =>
-            server,
-          _ => null,
-        };
-    }
+    final named = switch (mode) {
+      ProxyMode.custom => custom,
+      ProxyMode.system => _systemServer(uri, host),
+      ProxyMode.auto => switch ((_autoRoute, _local)) {
+        (AutoRoute.system, _) => _systemServer(uri, host),
+        (AutoRoute.local, final server?) => _found(server, host),
+        _ => null,
+      },
+    };
+    return named != null && _standIn != null ? _found(_standIn!, host) : named;
   }
+
+  /// [server], found here rather than set by anyone, for all but the LAN.
+  static ProxyServer? _found(ProxyServer server, String host) =>
+      _matchesAny(_privateExceptions, host) ? null : server;
 
   ProxyServer? _systemServer(Uri uri, String host) {
     if (_matchesAny(_systemExceptions, host)) return null;
@@ -570,6 +628,13 @@ class NetworkProxy extends ChangeNotifier {
     final systemLabel = system.https ?? system.http ?? system.socks;
     if (_lookFailed case final error? when mode != ProxyMode.custom) {
       return '检测代理失败：${errorMessage(error)}';
+    }
+    if (_absent) {
+      final named = '${mode == ProxyMode.custom ? '' : '系统'}代理 $_named 没有响应';
+      return switch (_standIn) {
+        final server? => '$named，连不上的网站暂时经由本机代理 $server',
+        null => '$named，暂时只能直接连接',
+      };
     }
     return switch (mode) {
       ProxyMode.custom =>

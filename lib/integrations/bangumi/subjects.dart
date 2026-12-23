@@ -47,26 +47,19 @@ class BangumiSubjects {
       },
     };
     final token = await authToken?.call();
-    final Json response;
+    Json? authed;
     if (token != null && token.isNotEmpty) {
-      Json? authed;
       try {
-        authed = object(
-          await api.json(
-            uri,
-            method: 'POST',
-            body: body,
-            headers: {'Authorization': 'Bearer $token'},
-          ),
+        authed = await api.ask(
+          uri,
+          body,
+          headers: {'Authorization': 'Bearer $token'},
         );
       } on ApiException catch (e) {
         if (e.status != 401 && e.status != 403) rethrow;
       }
-      response =
-          authed ?? object(await api.json(uri, method: 'POST', body: body));
-    } else {
-      response = object(await api.json(uri, method: 'POST', body: body));
     }
+    final response = authed ?? await api.ask(uri, body);
     final data = objects(response['data']).map(_subject).toList();
     final total = number(response['total']).toInt();
     return {

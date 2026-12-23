@@ -18,6 +18,10 @@ class ProxyBridge {
 
   int? get port => _server?.port;
 
+  /// What a request is told when the upstream proxy is not there, rather
+  /// than failing to reach the site.
+  static const notAnswering = 'Proxy Not Answering';
+
   Future<int> ensureStarted() {
     if (_server case final server?) return Future.value(server.port);
     return _starting ??= _start().whenComplete(() => _starting = null);
@@ -86,9 +90,13 @@ class ProxyBridge {
       _sockets.add(opened);
       _tuneSocket(opened);
       await _pipe(client, reader, opened, remoteReader);
-    } on Object catch (_) {
+    } on Object catch (error) {
       try {
-        await _replyError(client, 502, 'Bad Gateway');
+        await _replyError(
+          client,
+          502,
+          error is _UpstreamDown ? notAnswering : 'Bad Gateway',
+        );
       } on Object catch (_) {
         // Client connection may already be closed.
       }
@@ -222,16 +230,23 @@ class ProxyBridge {
     return buffer.toString();
   }
 
+  static Future<Socket> _dial(ProxyServer upstream) async {
+    final ProxyServer(:host, :port, :scheme) = upstream;
+    try {
+      return scheme == ProxyScheme.https
+          ? await SecureSocket.connect(host, port, timeout: _connectTimeout)
+          : await Socket.connect(host, port, timeout: _connectTimeout);
+    } on SocketException catch (error, stack) {
+      Error.throwWithStackTrace(_UpstreamDown(error), stack);
+    }
+  }
+
   static Future<(Socket, _SocketReader)> _dialHttpsConnect(
     ProxyServer upstream,
     String host,
     int port,
   ) async {
-    final socket = await SecureSocket.connect(
-      upstream.host,
-      upstream.port,
-      timeout: _connectTimeout,
-    );
+    final socket = await _dial(upstream);
     try {
       final authority = '${host.contains(':') ? '[$host]' : host}:$port';
       final request = StringBuffer(
@@ -262,11 +277,7 @@ class ProxyBridge {
     ProxyServer upstream,
     List<String> lines,
   ) async {
-    final socket = await SecureSocket.connect(
-      upstream.host,
-      upstream.port,
-      timeout: _connectTimeout,
-    );
+    final socket = await _dial(upstream);
     try {
       socket.add(latin1.encode(_injectProxyAuth(lines, upstream)));
       return (socket, _SocketReader(socket));
@@ -281,11 +292,7 @@ class ProxyBridge {
     String host,
     int port,
   ) async {
-    final socket = await Socket.connect(
-      upstream.host,
-      upstream.port,
-      timeout: _connectTimeout,
-    );
+    final socket = await _dial(upstream);
     try {
       final reader = _SocketReader(socket);
       await _socks5Greet(socket, reader, upstream);
@@ -589,4 +596,12 @@ class _SocketReader {
   Stream<Uint8List> get stream => _controller.stream;
 
   Future<void> dispose() => _subscription.cancel();
+}
+
+/// The upstream proxy did not take the connection.
+class _UpstreamDown implements Exception {
+  const _UpstreamDown(this.cause);
+  final SocketException cause;
+  @override
+  String toString() => '$cause';
 }

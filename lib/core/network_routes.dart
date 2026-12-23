@@ -60,11 +60,34 @@ class NetworkRoutes extends ChangeNotifier {
 
   final _proxied = <String, DateTime>{};
 
+  /// Site → whether it last answered through the proxy, since the app started
+  /// or the network changed.
+  final _answers = <String, bool>{};
+
   /// The sites sent through the proxy and when each was learned, oldest first.
   Map<String, DateTime> get proxied => Map.unmodifiable(_proxied);
 
-  bool usesProxy(String host) =>
-      _proxied.isNotEmpty && _proxied.containsKey(siteOf(host));
+  /// Whether [host] is best reached through the proxy: as it last answered,
+  /// or as it was learned to.
+  bool prefersProxy(String host) {
+    final site = siteOf(host);
+    return _answers[site] ?? _proxied.containsKey(site);
+  }
+
+  /// The way [host] is known to answer now, null while none is.
+  bool? answeredBy(String host) => _answers[siteOf(host)];
+
+  void answered(String host, {required bool proxied}) =>
+      _answers[siteOf(host)] = proxied;
+
+  /// The way [host] was known to answer no longer reaches it.
+  void failed(String host, {required bool proxied}) {
+    final site = siteOf(host);
+    if (_answers[site] == proxied) _answers.remove(site);
+  }
+
+  /// The network or the proxy changed: how sites answered says nothing now.
+  void networkChanged() => _answers.clear();
 
   /// Remembers that [host]'s site needs the proxy, or, with [proxied] false,
   /// connects directly again.
@@ -84,6 +107,7 @@ class NetworkRoutes extends ChangeNotifier {
   }
 
   Future<void> clear() async {
+    _answers.clear();
     if (_proxied.isEmpty) return;
     _proxied.clear();
     notifyListeners();
