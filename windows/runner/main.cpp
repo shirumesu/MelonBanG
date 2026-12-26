@@ -73,8 +73,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project, /*show_on_first_frame=*/!at_login);
   // Create at the app's final logical size, centered on the primary work area,
   // so Flutter builds its initial GPU swapchain once without a startup resize.
+  // Below the 44 px title bar and inside the hidden title bar's invisible
+  // resize borders (about 7 px at the sides and bottom), the player's video
+  // area is then 16:9. A smaller work area shrinks it in proportion.
   constexpr int kWidth = 1360;
-  constexpr int kHeight = 860;
+  constexpr int kHeight = 808;
+  int width = kWidth;
+  int height = kHeight;
   RECT work{};
   int origin_x = 10;
   int origin_y = 10;
@@ -85,13 +90,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     double scale = dpi > 0 ? dpi / 96.0 : 1.0;
     int work_w = static_cast<int>((work.right - work.left) / scale);
     int work_h = static_cast<int>((work.bottom - work.top) / scale);
+    double fit = (std::min)({1.0, static_cast<double>(work_w) / kWidth,
+                             static_cast<double>(work_h) / kHeight});
+    width = static_cast<int>(kWidth * fit);
+    height = static_cast<int>(kHeight * fit);
     int left = static_cast<int>(work.left / scale);
     int top = static_cast<int>(work.top / scale);
-    origin_x = left + (std::max)(0, (work_w - kWidth) / 2);
-    origin_y = top + (std::max)(0, (work_h - kHeight) / 2);
+    origin_x = left + (work_w - width) / 2;
+    origin_y = top + (work_h - height) / 2;
   }
   Win32Window::Point origin(origin_x, origin_y);
-  Win32Window::Size size(kWidth, kHeight);
+  Win32Window::Size size(width, height);
   if (!window.Create(L"MelonBanG", origin, size)) {
     return EXIT_FAILURE;
   }

@@ -33,11 +33,13 @@ double? episodeNumber(String value) {
   return match == null ? null : double.tryParse(match[1]!);
 }
 
-/// The one row named for episode [to] the way [anchor] is named for episode
+/// The row named for episode [to] the way [anchor] is named for episode
 /// [from]: the same text before a number moved by [to] − [from], punctuation
 /// aside. Numbers equal to [from] are the anchor's episode number; without
 /// one, any number may be (a series numbered apart from the catalogue).
-/// Null unless exactly one row matches.
+/// Where several rows match, as in an uploader's collection of a season's
+/// shows all titled `『第7话 …』`, the one whose text after the number reads
+/// most like the anchor's wins. Null unless one row is the closest.
 T? followRow<T>(
   Iterable<T> rows,
   String Function(T) name,
@@ -48,21 +50,47 @@ T? followRow<T>(
   final step = to - from;
   if (step != step.roundToDouble()) return null;
   final numbers = _numbers(name(anchor));
-  final own = numbers.where((number) => number.$2 == from).toList();
-  final keys = {
-    for (final (prefix, value) in own.isEmpty ? numbers : own)
-      (prefix, value + step.toInt()),
-  };
-  final found = rows
-      .where((row) => _numbers(name(row)).any(keys.contains))
-      .toList();
-  return found.length == 1 ? found.single : null;
+  final own = numbers.where((number) => number.value == from).toList();
+  final wanted = [
+    for (final number in own.isEmpty ? numbers : own)
+      (
+        before: number.before,
+        value: number.value + step.toInt(),
+        after: number.after,
+      ),
+  ];
+  int? likeness(T row) {
+    final shared = [
+      for (final number in _numbers(name(row)))
+        for (final target in wanted)
+          if (number.before == target.before && number.value == target.value)
+            _sharedStart(number.after, target.after),
+    ];
+    return shared.isEmpty ? null : shared.reduce(math.max);
+  }
+
+  final scored = [
+    for (final row in rows)
+      if (likeness(row) case final score?) (row: row, score: score),
+  ];
+  if (scored.isEmpty) return null;
+  final best = scored.map((entry) => entry.score).reduce(math.max);
+  final closest = scored.where((entry) => entry.score == best).toList();
+  return closest.length == 1 ? closest.single.row : null;
+}
+
+int _sharedStart(String a, String b) {
+  var length = 0;
+  while (length < a.length && length < b.length && a[length] == b[length]) {
+    length++;
+  }
+  return length;
 }
 
 /// Each number in [title], in digits or Chinese up to 99, with the
-/// normalized text before it. Both ends of a range such as "1-3" are left
-/// out: such a row holds several episodes, or one episode's part.
-List<(String, int)> _numbers(String title) {
+/// normalized text before and after it. Both ends of a range such as "1-3"
+/// are left out: such a row holds several episodes, or one episode's part.
+List<({String before, int value, String after})> _numbers(String title) {
   final matches = _numberToken.allMatches(title).toList();
   bool joined(int i) =>
       i + 1 < matches.length &&
@@ -73,8 +101,9 @@ List<(String, int)> _numbers(String title) {
     for (var i = 0; i < matches.length; i++)
       if (!joined(i) && (i == 0 || !joined(i - 1)))
         (
-          normalizedTitle(title.substring(0, matches[i].start)),
-          _value(matches[i][0]!),
+          before: normalizedTitle(title.substring(0, matches[i].start)),
+          value: _value(matches[i][0]!),
+          after: normalizedTitle(title.substring(matches[i].end)),
         ),
   ];
 }

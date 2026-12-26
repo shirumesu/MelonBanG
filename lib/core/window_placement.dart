@@ -18,7 +18,8 @@ class WindowPlacement extends ChangeNotifier {
   final Settings _settings;
   final Window _window;
 
-  static const defaultSize = Size(1360, 860);
+  /// The player's video area under the title bar is then 16:9.
+  static const defaultSize = Size(1360, 809);
   static const minimumSize = Size(960, 640);
 
   static const rememberSetting = BoolSetting(

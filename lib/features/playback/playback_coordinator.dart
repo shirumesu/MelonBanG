@@ -296,12 +296,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     if (subjectId == null || episodeId == null || _watchedSession == key) {
       return;
     }
-    if (!playback.settings.autoMarkWatched) return;
-    final duration = playback.player.state.duration.inMilliseconds;
-    if (duration <= 0 ||
-        playback.player.state.position.inMilliseconds < duration * .8) {
-      return;
-    }
+    if (!playback.settings.autoMarkWatched || !playback.watchedTo(.8)) return;
     _watchedSession = key;
     unawaited(
       _perform(() => _setEpisode(subjectId, episodeId, EpisodeStatus.watched)),

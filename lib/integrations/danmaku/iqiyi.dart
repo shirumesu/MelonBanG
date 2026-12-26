@@ -74,10 +74,7 @@ class IqiyiDanmaku implements DanmakuSearch {
     for (final album in await _search(simplifiedChinese(title)))
       DanmakuCandidate(
         title: album.title,
-        subtitle: [
-          ?album.year,
-          if (album.total case final n?) '共 $n 集',
-        ].join('  '),
+        subtitle: [?album.year, ?album.progress].join('  '),
         open: () async => [
           for (final row in await _episodes(album))
             DanmakuCandidate(title: row.name, locator: row.locator),
@@ -86,34 +83,29 @@ class IqiyiDanmaku implements DanmakuSearch {
   ];
 
   /// The albums, series and films, a search for [query] finds on iQIYI
-  /// itself; clips and other sites' entries are left out.
+  /// itself. The web search lays results out as templates: 101 holds one
+  /// series, 112 a row of them; the rest are clips (108), shows with nothing
+  /// to play (104) and the like.
   Future<List<_Album>> _search(
     String query, {
     RequestCancellation? cancel,
   }) async {
     final value = await api.map(
-      Uri.https('search.video.iqiyi.com', '/o', {
-        'if': 'html5',
+      Uri.https('mesh.if.iqiyi.com', '/portal/lw/search/homePageV3', {
         'key': query,
         'pageNum': '1',
-        'pageSize': '20',
+        'pageSize': '25',
       }),
       cancel: cancel,
     );
     return [
-      for (final doc in objects(object(value['data'])['docinfos']))
-        if (object(doc['albumDocInfo']) case final album
-            when album['videoDocType'] == 1 &&
-                album['siteId'] == 'iqiyi' &&
-                _iqiyiChannel.hasMatch('${album['channel']}') &&
-                positiveId(album['albumId']) != null)
-          _Album(
-            id: '${album['albumId']}',
-            title: '${album['albumTitle']}'.trim(),
-            film: '${album['albumLink']}'.contains('/v_'),
-            total: positiveId(album['itemTotalNumber']),
-            year: _iqiyiYear.firstMatch('${album['releaseDate']}')?[0],
-          ),
+      for (final template in objects(object(value['data'])['templates']))
+        for (final row in switch (template['template']) {
+          101 => [object(template['albumInfo'])],
+          112 => objects(template['intentAlbumInfos']),
+          _ => const <Json>[],
+        })
+          ?_Album.from(row),
     ];
   }
 
@@ -291,14 +283,41 @@ class _Album {
     required this.id,
     required this.title,
     required this.film,
-    this.total,
+    this.progress,
     this.year,
   });
+
+  /// An animation or film on iQIYI itself, from a search row; null for
+  /// another site's entry. A qipu id ending in 01 is an album, one ending
+  /// in 00 a single video, as a film is.
+  static _Album? from(Json row) {
+    final id = positiveId(row['qipuId']);
+    final site = row['siteId'];
+    if (id == null ||
+        (site != null && site != 'iqiyi') ||
+        !_iqiyiChannel.hasMatch('${row['channel']}')) {
+      return null;
+    }
+    final film = id.endsWith('00');
+    if (!film && !id.endsWith('01')) return null;
+    // `28集全` or `更新至12集`; a film's is its rating.
+    final status = row['subscriptContent'];
+    // A series row dates itself in `year`, a row of a list in `superscript`.
+    final year = object(row['year'])['value'] ?? row['superscript'];
+    return _Album(
+      id: id,
+      title: '${row['title']}'.trim(),
+      film: film,
+      progress: status is String && status.contains('集') ? status : null,
+      year: year == null ? null : _iqiyiYear.firstMatch('$year')?[0],
+    );
+  }
+
   final String id;
   final String title;
 
   /// A single video, whose album id is its tvid.
   final bool film;
-  final String? total;
+  final String? progress;
   final String? year;
 }

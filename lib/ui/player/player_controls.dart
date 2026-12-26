@@ -125,10 +125,8 @@ class PlayerControls extends StatelessWidget {
   Player get player => playback.player;
 
   @override
-  Widget build(BuildContext context) => Listener(
-    onPointerDown: (_) => playback.cancelAutoplay(),
-    child: _transport(),
-  );
+  Widget build(BuildContext context) =>
+      Listener(onPointerDown: (_) => playback.userActed(), child: _transport());
 
   List<({double at, String label})> get _marks => [
     if (playback.openingEnding?.opening case final opening?)

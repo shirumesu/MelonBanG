@@ -127,7 +127,9 @@ class Playback extends ChangeNotifier {
     );
     _subscriptions.add(
       player.stream.position.listen((position) {
+        _countPlayed(position);
         _skipSongs(position);
+        _approachEnd(position);
         _positions.add(position);
       }),
     );
@@ -264,7 +266,20 @@ class Playback extends ChangeNotifier {
   bool _scoredAudio = false;
   int danmakuRevision = 0;
   int _autoplayTicket = 0;
-  String? _completedSession;
+
+  /// The session whose next episode was looked for.
+  String? _lookupSession;
+
+  /// Whether the open episode played to its end.
+  bool _atEnd = false;
+
+  /// What the lookup found, its target null when nothing plays next, until
+  /// it is shown.
+  ({AutoplayTarget? target})? _found;
+
+  /// Whether [autoplayTarget] counts down the credits, to the video's end,
+  /// rather than seconds after it.
+  bool _followsEnd = false;
 
   /// Finds what plays after a session; the cancellation it gets ends the
   /// lookup once autoplay is cancelled.
@@ -281,6 +296,9 @@ class Playback extends ChangeNotifier {
   final autoplayCountdown = ValueNotifier<int>(0);
   int get autoplaySeconds => autoplayCountdown.value;
   set autoplaySeconds(int value) => autoplayCountdown.value = value;
+
+  /// The seconds [autoplayCountdown] started from.
+  int autoplayLength = 5;
   PlaybackSession? session;
   String? uri;
   String? error;
@@ -408,12 +426,20 @@ class Playback extends ChangeNotifier {
     });
   }
 
-  /// Saves the finished episode and looks for the next; an error still
+  /// Saves the finished episode and plays the next one counting down over
+  /// the credits, or offers what was found, or looks for it; an error still
   /// being judged decides first, as a broken stream also ends.
   void _ended() {
     if (opening || error != null || _errorCheck != null) return;
+    _atEnd = true;
     unawaited(saveProgress(ended: true));
-    unawaited(_prepareAutoplay());
+    if (autoplayTarget != null && _followsEnd) {
+      unawaited(playAutoplay());
+    } else if (_found != null) {
+      _offerFound();
+    } else {
+      unawaited(_prepareAutoplay());
+    }
   }
 
   /// The error line waiting for [_judgeError], which tells a failed video
@@ -501,7 +527,7 @@ class Playback extends ChangeNotifier {
   bool _muted = false;
 
   Future<void> resume() async {
-    cancelAutoplay();
+    userActed();
     if (autoplayMessage != null) dismissAutoplayMessage();
     if (frameStepping) {
       frameStepping = false;
@@ -515,7 +541,7 @@ class Playback extends ChangeNotifier {
       player.state.playing ? player.pause() : resume();
 
   Future<void> toggleMute() async {
-    cancelAutoplay();
+    userActed();
     final volume = player.state.volume;
     if (volume > 0) _lastAudibleVolume = volume;
     await player.setVolume(volume == 0 ? _lastAudibleVolume : 0);
@@ -523,14 +549,14 @@ class Playback extends ChangeNotifier {
 
   /// Adjusts volume by [delta] percent and returns the new value.
   Future<double> adjustVolume(double delta) async {
-    cancelAutoplay();
+    userActed();
     final next = (player.state.volume + delta).clamp(0.0, 100.0);
     await player.setVolume(next);
     return next;
   }
 
   void toggleDanmaku() {
-    cancelAutoplay();
+    userActed();
     final preferences = danmaku.preferences;
     preferences.update(() => preferences.enabled = !preferences.enabled);
   }
@@ -540,7 +566,7 @@ class Playback extends ChangeNotifier {
   Future<void> boost(bool on) async {
     if (on == _boosting) return;
     _boosting = on;
-    if (on) cancelAutoplay();
+    if (on) userActed();
     await _player?.setRate(on ? 3 : _savedRate);
   }
 
@@ -587,7 +613,8 @@ class Playback extends ChangeNotifier {
       ]);
       // The place resumes as the media's start: open() can return before a
       // native seek would take.
-      final resume = await resuming;
+      final (:start, :reached) = await resuming;
+      _resumedFrom = reached;
       _manifest = await manifest;
       if (Platform.environment['MELONBANG_MUTE_AUDIO'] == '1') {
         await player.setVolume(0);
@@ -596,7 +623,7 @@ class Playback extends ChangeNotifier {
         Media(
           _manifest?.uri ?? next.url,
           httpHeaders: next.headers,
-          start: Duration(milliseconds: ((resume ?? 0) * 1000).round()),
+          start: Duration(milliseconds: ((start ?? 0) * 1000).round()),
         ),
       );
       await _preferTracks(player.state.tracks);
@@ -630,7 +657,10 @@ class Playback extends ChangeNotifier {
       ..stop()
       ..reset();
     cancelAutoplay();
-    _completedSession = null;
+    _lookupSession = null;
+    _atEnd = false;
+    _played = _resumedFrom = 0;
+    _playedAt = null;
     autoplayEndEpisode = null;
     autoplayMessage = null;
     frameStepping = false;
@@ -698,7 +728,11 @@ class Playback extends ChangeNotifier {
         : null;
   }
 
-  Future<double?> _resumeAt(PlaybackSession next) async {
+  /// Where [next] starts: the place it was left, which earlier playing
+  /// `reached`, unless it opens at a chosen time.
+  Future<({double? start, double reached})> _resumeAt(
+    PlaybackSession next,
+  ) async {
     // An episode's place is read from the library, where [saveProgress]
     // keeps it; a progress key older builds left for it would be stale.
     double? resume;
@@ -712,8 +746,34 @@ class Playback extends ChangeNotifier {
       final key = progressFamily.of(next.progressKey);
       resume = preferences.isSet(key) ? preferences.get(key) : null;
     }
-    if (next.startSeconds != null) resume = next.startSeconds;
-    return resume;
+    return (start: next.startSeconds ?? resume, reached: resume ?? 0);
+  }
+
+  /// Seconds of the open episode played through since it opened, at any
+  /// speed; jumps do not count. Where it resumed from is [_resumedFrom].
+  double _played = 0;
+  double? _playedAt;
+  double _resumedFrom = 0;
+
+  void _countPlayed(Duration value) {
+    final position = value.inMilliseconds / 1000;
+    final previous = _playedAt;
+    _playedAt = position;
+    if (previous == null || opening) return;
+    // Longer steps are jumps: the arrow keys move five seconds.
+    final step = position - previous;
+    if (step > 0 && step < 3) _played += step;
+  }
+
+  /// Whether the open episode was watched to [mark], a share of its length,
+  /// rather than skipped there: of the way to it from where it resumed, at
+  /// least half played through.
+  bool watchedTo(double mark) {
+    final state = player.state;
+    final target = state.duration.inMilliseconds / 1000 * mark;
+    return target > 0 &&
+        state.position.inMilliseconds / 1000 >= target &&
+        _played >= (target - _resumedFrom) / 2;
   }
 
   (Object, Object?, double, double, bool)? _lastProgress;
@@ -1099,7 +1159,7 @@ class Playback extends ChangeNotifier {
   void _danmakuChanged() => notifyListeners();
 
   Future<void> selectSubtitle(SubtitleTrack track) async {
-    cancelAutoplay();
+    userActed();
     _manualSubtitle = true;
     await player.setSubtitleTrack(track);
   }
@@ -1280,7 +1340,7 @@ class Playback extends ChangeNotifier {
   }
 
   Future<Duration> _stepFrame(bool forward) async {
-    cancelAutoplay();
+    userActed();
     final platform = player.platform;
     if (platform is! NativePlayer) throw StateError('当前播放器不支持逐帧');
     frameStepping = true;
@@ -1312,10 +1372,87 @@ class Playback extends ChangeNotifier {
     );
   }
 
+  /// Seconds before the end at which autoplay looks for the next episode,
+  /// and at which it counts down to it over the credits, whose last seconds
+  /// usually hold a still picture. An episode shorter than [_endingFrom]
+  /// waits for its end.
+  static const _lookAhead = 60.0;
+  static const _creditsLead = 10.0;
+  static const _endingFrom = 180.0;
+
+  /// Looks for the next episode in the last minute and counts down to it
+  /// over the last seconds, so it plays as the episode ends. Going back
+  /// before that minute calls autoplay off, to start again on the way back.
+  void _approachEnd(Duration value) {
+    final current = session;
+    final duration = player.state.duration.inMilliseconds / 1000;
+    if (current == null || opening || duration < _endingFrom) return;
+    final left = duration - value.inMilliseconds / 1000;
+    if (left > _lookAhead) {
+      if (_lookupSession == current.id) _rearmAutoplay();
+      return;
+    }
+    if (_atEnd) return;
+    if (_autoplaysAfter(current)) {
+      unawaited(_prepareAutoplay());
+    } else if (_followsEnd && autoplayTarget != null) {
+      _followCredits(left);
+    } else {
+      _offerFound();
+    }
+  }
+
+  /// Keeps the countdown over the credits in real seconds; going back
+  /// before them puts it away until they come again.
+  void _followCredits(double left) {
+    if (left > _creditsLead) {
+      _found = (target: autoplayTarget);
+      autoplayTarget = null;
+      _followsEnd = false;
+      notifyListeners();
+      return;
+    }
+    autoplaySeconds = math.max(1, (left / player.state.rate).ceil());
+  }
+
+  /// Shows what the lookup found once the credits' last seconds or the end
+  /// come; that nothing plays next is told only at the end.
+  void _offerFound() {
+    final found = _found;
+    if (found == null) return;
+    if (_atEnd) {
+      _found = null;
+      _offerNext(found.target);
+      return;
+    }
+    final state = player.state;
+    final left = (state.duration - state.position).inMilliseconds / 1000;
+    final target = found.target;
+    if (target == null || left > _creditsLead) return;
+    _found = null;
+    if (target.unavailable) {
+      _offerNext(target);
+      return;
+    }
+    autoplayTarget = target;
+    _followsEnd = true;
+    autoplayLength = autoplaySeconds = math.max(1, (left / state.rate).ceil());
+    notifyListeners();
+  }
+
+  /// Calls autoplay off for the open episode, to start again when its end
+  /// nears once more.
+  void _rearmAutoplay() {
+    cancelAutoplay();
+    _lookupSession = null;
+    _atEnd = false;
+    if (autoplayMessage != null) dismissAutoplayMessage();
+  }
+
   Future<void> _prepareAutoplay() async {
     final current = session;
     if (current == null || !_autoplaysAfter(current)) return;
-    _completedSession = current.id;
+    _lookupSession = current.id;
     final ticket = ++_autoplayTicket;
     final lookup = _autoplayLookup = RequestCancellation();
     try {
@@ -1323,7 +1460,8 @@ class Playback extends ChangeNotifier {
       if (_closed || ticket != _autoplayTicket || session?.id != current.id) {
         return;
       }
-      _offerNext(target);
+      _found = (target: target);
+      _offerFound();
     } on Object catch (e) {
       // Another episode opening cancels the lookup; that is no failure.
       if (_closed ||
@@ -1345,10 +1483,10 @@ class Playback extends ChangeNotifier {
       current.subjectId != null &&
       current.episodeId != null &&
       !current.standalone &&
-      _completedSession != current.id &&
+      _lookupSession != current.id &&
       resolveNext != null;
 
-  /// Counts down to [target], or says why nothing plays next.
+  /// Counts down five seconds to [target], or says why nothing plays next.
   void _offerNext(AutoplayTarget? target) {
     if (target == null) {
       autoplayMessage = '播放已结束';
@@ -1364,7 +1502,7 @@ class Playback extends ChangeNotifier {
       return;
     }
     autoplayTarget = target;
-    autoplaySeconds = 5;
+    autoplayLength = autoplaySeconds = 5;
     notifyListeners();
     _autoplayTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       autoplaySeconds--;
@@ -1372,6 +1510,13 @@ class Playback extends ChangeNotifier {
         unawaited(playAutoplay());
       }
     });
+  }
+
+  /// The viewer did something with the player, which calls off a countdown
+  /// or lookup begun after the episode ended. One over the credits keeps
+  /// going: it follows the video.
+  void userActed() {
+    if (_atEnd) cancelAutoplay();
   }
 
   void cancelAutoplay({bool notify = true}) {
@@ -1383,6 +1528,8 @@ class Playback extends ChangeNotifier {
     _autoplayTimer = null;
     autoplayTarget = null;
     autoplaySeconds = 0;
+    _found = null;
+    _followsEnd = false;
     if (changed && notify) notifyListeners();
   }
 

@@ -274,7 +274,7 @@ SettingsSection playbackSection(PlaybackPreferences prefs) {
           '自动连播',
           () => prefs.autoplay,
           prefs.setAutoplay,
-          subtitle: '播完 5 秒后播放下一话，SP、OVA、番外按放送顺序一起连播',
+          subtitle: '片尾最后 10 秒开始倒数，播完接着放下一话；SP、OVA、番外按放送顺序一起连播',
         ),
         rows.toggle(
           '总集篇 特番 访谈 跳过 特别篇 下一集',
@@ -289,7 +289,8 @@ SettingsSection playbackSection(PlaybackPreferences prefs) {
           '自动标记为看过',
           () => prefs.autoMarkWatched,
           prefs.setAutoMarkWatched,
-          subtitle: '播放进度达到 80% 时将本话标为已看',
+          subtitle: '播到 80% 时将本话标为已看，直接拖到后面的不算',
+          help: '从开始播放的位置到 80% 之间，至少有一半是播过来的，倍速播放也算',
         ),
         rows.toggle(
           'op 片头 跳过',

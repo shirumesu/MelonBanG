@@ -26,27 +26,53 @@ class PlayerVideoView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      // Super-resolution renders at the shown size.
-      final ratio = MediaQuery.devicePixelRatioOf(context);
-      playback.showAt(
-        Size(constraints.maxWidth * ratio, constraints.maxHeight * ratio),
-      );
-      return Video(
-        controller: playback.video,
-        controls: null,
-        fit: playback.aspect == 'fill' ? BoxFit.fill : BoxFit.contain,
-        aspectRatio: switch (playback.aspect.split(':')) {
+    builder: (context, constraints) => ValueListenableBuilder<Rect?>(
+      valueListenable: playback.video.rect,
+      builder: (context, rect, _) {
+        final view = constraints.biggest;
+        final chosen = switch (playback.aspect.split(':')) {
           [final width, final height] =>
             double.parse(width) / double.parse(height),
           _ => null,
-        },
-        subtitleViewConfiguration: const SubtitleViewConfiguration(
-          visible: false,
-        ),
-      );
-    },
+        };
+        // Before the first frame the output is a 1 px placeholder.
+        final shape =
+            chosen ??
+            (rect != null && rect.height > 1 ? rect.width / rect.height : null);
+        final fit = playback.aspect == 'fill' ? BoxFit.fill : _fit(view, shape);
+        // Super-resolution renders at the shown size.
+        playback.showAt(
+          _shown(view, shape, fit) * MediaQuery.devicePixelRatioOf(context),
+        );
+        return Video(
+          controller: playback.video,
+          controls: null,
+          fit: fit,
+          aspectRatio: chosen,
+          subtitleViewConfiguration: const SubtitleViewConfiguration(
+            visible: false,
+          ),
+        );
+      },
+    ),
   );
+
+  /// Covers [view] when the picture's [shape], its width over height, is
+  /// within 3% of the view's: bars that thin read as a gap, and as little
+  /// is cut off the edges goes unnoticed. Otherwise fits inside it.
+  static BoxFit _fit(Size view, double? shape) {
+    if (shape == null || view.isEmpty) return BoxFit.contain;
+    final ratio = view.aspectRatio / shape;
+    return math.max(ratio, 1 / ratio) <= 1.03 ? BoxFit.cover : BoxFit.contain;
+  }
+
+  /// The picture's size on screen, larger than [view] where it covers it.
+  static Size _shown(Size view, double? shape, BoxFit fit) {
+    if (fit != BoxFit.cover || shape == null) return view;
+    return view.aspectRatio > shape
+        ? Size(view.width, view.width / shape)
+        : Size(view.height * shape, view.height);
+  }
 }
 
 /// The spinner while the video opens or buffers, with the download feeding
@@ -145,7 +171,6 @@ class PausedPlayButton extends StatelessWidget {
               padding: const EdgeInsets.all(Gap.md),
               color: overlayText,
               onPressed: () {
-                playback.cancelAutoplay();
                 unawaited(playback.resume());
               },
               icon: const Icon(Icons.play_arrow_rounded),
@@ -427,9 +452,12 @@ class AutoplayPrompt extends StatelessWidget {
               title: '即将播放${target.episode.label}',
               detail: target.sourceLabel,
               seconds: seconds,
-              // Five seconds tick one at a time; the ring
+              // The seconds tick one at a time; the ring
               // runs through each toward the next.
-              remaining: (seconds - 1) / 5,
+              remaining: ((seconds - 1) / playback.autoplayLength).clamp(
+                0.0,
+                1.0,
+              ),
               ease: 1000,
               confirm: '立即播放',
               onConfirm: () => unawaited(playback.playAutoplay()),

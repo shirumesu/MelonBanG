@@ -421,7 +421,7 @@ class PlayerPageState extends State<PlayerPage>
   };
 
   void toggleMenu() {
-    playback.cancelAutoplay();
+    playback.userActed();
     resourcesOpen = false;
     if (danmakuMenu) {
       closeMenu();
@@ -468,7 +468,7 @@ class PlayerPageState extends State<PlayerPage>
   /// Seeks to [seconds] and keeps showing that position until the player
   /// reports it, so a slow network seek never flashes the previous one.
   Future<void> seekTo(double seconds) async {
-    playback.cancelAutoplay();
+    playback.userActed();
     final ticket = ++seekTicket;
     final duration = player.state.duration.inMilliseconds / 1000;
     // Before the duration is known only the start bounds the seek.
@@ -514,7 +514,7 @@ class PlayerPageState extends State<PlayerPage>
   }
 
   Future<void> fullscreen() async {
-    playback.cancelAutoplay();
+    playback.userActed();
     await widget.onFullScreenChanged(!widget.fullScreen);
     if (mounted) {
       focus.requestFocus();
@@ -549,7 +549,7 @@ class PlayerPageState extends State<PlayerPage>
   }
 
   Future<void> windowFullscreen() async {
-    playback.cancelAutoplay();
+    playback.userActed();
     await widget.onWindowFullScreenChanged(!widget.windowFullScreen);
     if (mounted) {
       focus.requestFocus();
@@ -633,7 +633,7 @@ class PlayerPageState extends State<PlayerPage>
   };
 
   void togglePlay() {
-    playback.cancelAutoplay();
+    playback.userActed();
     unawaited(playback.playOrPause());
   }
 
@@ -724,7 +724,7 @@ class PlayerPageState extends State<PlayerPage>
   }
 
   Future<void> openMenu(Offset position) async {
-    playback.cancelAutoplay();
+    playback.userActed();
     if (danmakuMenu) closeMenu(refocus: false);
     final previous = previousEpisode;
     final next = nextEpisode;
@@ -1130,7 +1130,7 @@ class PlayerPageState extends State<PlayerPage>
   );
 
   void tapVideo() {
-    playback.cancelAutoplay();
+    playback.userActed();
     if (danmakuMenu) {
       closeMenu();
       return;
@@ -1243,7 +1243,7 @@ class PlayerPageState extends State<PlayerPage>
     onDanmakuMenu: toggleMenu,
     dragging: dragging,
     onDragStart: (value) {
-      playback.cancelAutoplay();
+      playback.userActed();
       seekTicket++;
       seekFrom = dragging.value ?? player.state.position.inMilliseconds / 1000;
       dragging.value = value;
