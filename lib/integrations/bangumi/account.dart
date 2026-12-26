@@ -410,6 +410,7 @@ class AccountRepository implements Account {
     String path, {
     String method = 'GET',
     Json? body,
+    bool idempotent = false,
   }) async {
     final user = userId;
     final generation = _signInGeneration;
@@ -423,6 +424,7 @@ class AccountRepository implements Account {
           Uri.parse('https://api.bgm.tv$path'),
           method: method,
           body: body,
+          idempotent: idempotent,
           headers: {'Authorization': 'Bearer $token'},
         );
         if (_closed || user != userId || generation != _signInGeneration) {

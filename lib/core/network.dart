@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'cancellation.dart';
 import 'error_message.dart';
 import 'json.dart';
+import 'retry.dart';
 import 'routed_client.dart';
 
 export 'cancellation.dart';
@@ -78,8 +79,9 @@ class _HostRequests {
 final _endsWithLatin = RegExp(r'[A-Za-z]$');
 final _containsCjk = RegExp('[一-鿿]');
 
-class ApiException implements UserFacingError {
+class ApiException implements UserFacingError, HttpFailure {
   const ApiException(this.status, this.host, {this.reason, this.code});
+  @override
   final int status;
   final String host;
   final String? reason;
@@ -125,23 +127,25 @@ String serviceName(String host) => switch (host) {
   _ => host,
 };
 
-/// What a request carries; repeatable as [RoutedRequest.repeatable] says.
 typedef _Content = ({
   String method,
   Object? body,
   Map<String, String> headers,
-  bool repeatable,
+  Repeat repeat,
 });
 
 _Content _get(Map<String, String> headers) =>
-    (method: 'GET', body: null, headers: headers, repeatable: true);
+    (method: 'GET', body: null, headers: headers, repeat: Repeat.freely);
 
 class ApiClient {
-  ApiClient({this.timeout = const Duration(seconds: 20)});
+  ApiClient({this.timeout = const Duration(seconds: 20), this.onRetry});
 
   /// A subject page reads six parts from Bangumi at once.
   static const maxRequestsPerHost = 6;
+
+  /// How long each try of a request may take; see [retryOnce].
   final Duration timeout;
+  final RetryListener? onRetry;
   final _active = <Completer<void>>{};
   final _hosts = <String, _HostRequests>{};
   bool _closed = false;
@@ -151,15 +155,15 @@ class ApiClient {
   // so opening a page after reading another would connect again. Bangumi's
   // and Melon API's servers (Cloudflare) close idle connections after 398 s.
   final client = RoutedClient(idleTimeout: const Duration(minutes: 5));
-  http.Request _request(Uri uri, Completer<void> abort, _Content content) {
+  http.Request _request(Uri uri, Future<void> abort, _Content content) {
     if (_closed) throw StateError('网络服务已关闭');
-    final (:method, :body, :headers, :repeatable) = content;
+    final (:method, :body, :headers, :repeat) = content;
     final request =
         RoutedRequest(
             method,
             uri,
-            abortTrigger: abort.future,
-            repeatable: repeatable,
+            abortTrigger: abort,
+            repeatable: repeat == Repeat.freely,
           )
           ..headers.addAll({
             'Accept': 'application/json',
@@ -174,11 +178,6 @@ class ApiClient {
       request.body = jsonEncode(body);
     }
     return request;
-  }
-
-  Never _timedOut(Uri uri, Completer<void> abort) {
-    if (!abort.isCompleted) abort.complete();
-    throw TimeoutException('连接 ${uri.host} 超时，请检查网络后重试', timeout);
   }
 
   void _checkResponse(http.Response response, Uri uri) {
@@ -225,47 +224,55 @@ class ApiClient {
     Map<String, String> headers = const {},
     Set<int> acceptedStatuses = const {},
     RequestCancellation? cancel,
-  }) => _exchange(
+  }) => _whole(
     uri,
-    content: (
-      method: method,
-      body: body,
-      headers: headers,
-      repeatable: method == 'GET' || method == 'HEAD',
-    ),
+    (method: method, body: body, headers: headers, repeat: _repeat(method)),
+    acceptedStatuses: acceptedStatuses,
     cancel: cancel,
-    read: (streamed) => _readWhole(streamed, uri, acceptedStatuses),
   );
 
+  /// HTTP has a PUT set something; other writes say so by [idempotent].
+  static Repeat _repeat(String method, {bool idempotent = false}) =>
+      switch (method) {
+        'GET' || 'HEAD' => Repeat.freely,
+        'PUT' => Repeat.inTurn,
+        _ => idempotent ? Repeat.inTurn : Repeat.never,
+      };
+
   /// POSTs [body] to something that only answers it, such as a search: unlike
-  /// a write it may try both ways to the site at once, and once more after a
-  /// failure.
+  /// a write it may try both ways to the site at once.
   Future<Json> ask(
     Uri uri,
     Json body, {
     Map<String, String> headers = const {},
     RequestCancellation? cancel,
   }) async {
-    final response = await _exchange(
-      uri,
-      content: (method: 'POST', body: body, headers: headers, repeatable: true),
-      cancel: cancel,
-      read: (streamed) => _readWhole(streamed, uri, const {}),
-    );
+    final response = await _whole(uri, (
+      method: 'POST',
+      body: body,
+      headers: headers,
+      repeat: Repeat.freely,
+    ), cancel: cancel);
     return object(await decodeJsonBytes(response.bodyBytes));
   }
 
-  Future<http.Response> _readWhole(
-    http.StreamedResponse streamed,
+  Future<http.Response> _whole(
     Uri uri,
-    Set<int> acceptedStatuses,
-  ) async {
-    final response = await http.Response.fromStream(streamed);
-    if (!acceptedStatuses.contains(response.statusCode)) {
-      _checkResponse(response, uri);
-    }
-    return response;
-  }
+    _Content content, {
+    Set<int> acceptedStatuses = const {},
+    RequestCancellation? cancel,
+  }) => _exchange(
+    uri,
+    content: content,
+    cancel: cancel,
+    read: (streamed) async {
+      final response = await http.Response.fromStream(streamed);
+      if (!acceptedStatuses.contains(response.statusCode)) {
+        _checkResponse(response, uri);
+      }
+      return response;
+    },
+  );
 
   /// [uri]'s body, read only up to [maxBytes]: a larger one stops
   /// downloading and fails with [tooLarge].
@@ -357,7 +364,7 @@ class ApiClient {
       final receiving = queue
           .run(() {
             started.complete();
-            return _sendRetrying(uri, abort, content, read);
+            return _send(uri, abort.future, content, read);
           })
           .whenComplete(() {
             if (queue.active == 0 && identical(_hosts[uri.host], queue)) {
@@ -371,8 +378,7 @@ class ApiClient {
       // Waiting behind the host's other requests is not the request taking
       // long: a search reading a dozen feeds of one site queues most of them.
       await Future.any([started.future, cancelled]);
-      final result = await Future.any([receiving, cancelled])
-          .timeout(timeout, onTimeout: () => _timedOut(uri, abort));
+      final result = await Future.any([receiving, cancelled]);
       cancel?.throwIfCancelled();
       return result;
     } catch (_) {
@@ -384,59 +390,60 @@ class ApiClient {
     }
   }
 
-  Future<T> _sendRetrying<T>(
+  Future<T> _send<T>(
     Uri uri,
-    Completer<void> abort,
+    Future<void> abort,
     _Content content,
     Future<T> Function(http.StreamedResponse) read,
-  ) async {
-    for (var attempt = 0; ; attempt++) {
-      if (abort.isCompleted) throw const RequestCancelled();
-      final request = _request(uri, abort, content);
-      try {
-        return await client.send(request).then(read);
-      } on HandshakeException {
-        // Some networks reset a few percent of new TLS connections
-        // (measured ~2% to api.bgm.tv); the request was never sent and
-        // a fresh connection succeeds.
-        if (attempt > 0) rethrow;
-      } catch (error) {
-        if (attempt > 0 ||
-            !_transient(error) ||
-            RoutedClient.bothRoutesFailed(error) ||
-            abort.isCompleted ||
-            !content.repeatable) {
-          rethrow;
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 600));
-      }
+  ) {
+    var aborted = false;
+    unawaited(abort.whenComplete(() => aborted = true));
+    Future<T> attempt(RoutedClient client) {
+      if (aborted) throw const RequestCancelled();
+      final silent = Completer<void>();
+      final request = _request(
+        uri,
+        Future.any([abort, silent.future]),
+        content,
+      );
+      return client
+          .send(request)
+          .then(read)
+          .timeout(
+            timeout,
+            onTimeout: () {
+              silent.complete();
+              throw TimeoutException('连接 ${uri.host} 超时，请检查网络后重试', timeout);
+            },
+          );
     }
+
+    return retryOnce(
+      uri,
+      client,
+      attempt,
+      repeat: content.repeat,
+      cancelled: abort,
+      onRetry: onRetry,
+    );
   }
 
-  /// A read dropped midway or a gateway briefly down usually answers a
-  /// second try; a site that takes no connection does not. Writes are never
-  /// repeated.
-  static bool _transient(Object error) => switch (error) {
-    SocketException() ||
-    http.ClientException() => !RoutedClient.neverSent(error),
-    ApiException(:final status) => const {502, 503, 504}.contains(status),
-    _ => false,
-  };
-
+  /// [idempotent] when a write only sets something, so that it may be sent
+  /// again after a failure.
   Future<dynamic> json(
     Uri uri, {
     String method = 'GET',
     Object? body,
+    bool idempotent = false,
     Map<String, String> headers = const {},
     RequestCancellation? cancel,
   }) async {
-    final response = await send(
-      uri,
+    final response = await _whole(uri, (
       method: method,
       body: body,
       headers: headers,
-      cancel: cancel,
-    );
+      repeat: _repeat(method, idempotent: idempotent),
+    ), cancel: cancel);
     return response.bodyBytes.isEmpty
         ? null
         : await decodeJsonBytes(response.bodyBytes);

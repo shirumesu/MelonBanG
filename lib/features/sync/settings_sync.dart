@@ -604,7 +604,8 @@ class SettingsSync extends ChangeNotifier {
     );
     if (response.statusCode == 412) {
       // Merged into this device already: the old cloud copy is now what
-      // both agree on, and the newer one merges against it.
+      // both agree on, and the newer one merges against it. That one may be
+      // this very upload, sent again after its answer was lost.
       await _remember(user, remote.rev, remote.data, held);
       return false;
     }

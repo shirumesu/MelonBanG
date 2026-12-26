@@ -1028,11 +1028,13 @@ abstract interface class Account {
   /// Reads the saved credentials, letting the keychain ask for access.
   Future<void> unlock();
 
-  /// An authorized API request; throws once the account changes.
+  /// An authorized API request; throws once the account changes. An
+  /// [idempotent] write may be sent again when the network fails it.
   Future<dynamic> request(
     String path, {
     String method = 'GET',
     Map<String, dynamic>? body,
+    bool idempotent = false,
   });
   Future<void> signIn();
   Future<void> cancelSignIn();

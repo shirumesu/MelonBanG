@@ -34,10 +34,15 @@ class RoutedClient extends http.BaseClient {
     Duration idleTimeout = const Duration(seconds: 15),
     this.race = true,
   }) : _proxy = NetworkProxy.installed {
-    HttpClient open(String Function(Uri) route) => HttpClient()
-      ..idleTimeout = idleTimeout
-      ..connectionTimeout = connectTimeout
-      ..findProxy = route;
+    HttpClient open(String Function(Uri) route) {
+      final sockets = HttpClient()
+        ..idleTimeout = idleTimeout
+        ..connectionTimeout = connectTimeout
+        ..findProxy = route;
+      _sockets.add(sockets);
+      return sockets;
+    }
+
     _direct = IOClient(open((_) => 'DIRECT'));
     // Asked only once a request is sent through the proxy; the setting can
     // drop it in between, and then the request goes direct.
@@ -55,17 +60,13 @@ class RoutedClient extends http.BaseClient {
   static const _patience = Duration(milliseconds: 1500);
   static const _firstPatience = Duration(milliseconds: 400);
 
-  static final _exhausted = Expando<bool>('routedExhausted');
-
-  /// Whether both direct and proxy routes already failed for [error].
-  static bool bothRoutesFailed(Object error) => _exhausted[error] == true;
-
   /// Whether both ways may run side by side; off where a second connection
   /// counts against a limit per link, and then only a failure tries the
   /// other way.
   final bool race;
 
   final NetworkProxy? _proxy;
+  final _sockets = <HttpClient>[];
   late final IOClient _direct;
   late final IOClient _proxied;
   final _failingOver = <String, Completer<void>>{};
@@ -291,6 +292,14 @@ class RoutedClient extends http.BaseClient {
     if (response != null) unawaited(response.stream.listen(null).cancel());
   }
 
+  /// Takes no more requests and closes as those under way end: the way that
+  /// lost a race still finds out whether it works.
+  void retire() {
+    for (final sockets in _sockets) {
+      sockets.close();
+    }
+  }
+
   @override
   void close() {
     _direct.close();
@@ -466,7 +475,6 @@ class _Race {
       }
     }
     final (error, stack) = (first.proxyDown ? second : first).error!;
-    RoutedClient._exhausted[error] = true;
     _fail(error, stack);
   }
 

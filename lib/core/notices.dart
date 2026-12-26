@@ -35,8 +35,8 @@ class Notice {
   /// adding a card, so a state that changes says so once.
   final Object? key;
 
-  /// Stays until closed or acted on, for a choice that waits, such as an
-  /// update to restart for.
+  /// Stays until closed, acted on or withdrawn, for a choice that waits,
+  /// such as an update to restart for, or something still under way.
   final bool sticky;
 
   /// Clicking the card itself, such as opening the show it is about.

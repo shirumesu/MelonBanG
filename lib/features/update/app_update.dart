@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../core/retry.dart';
 import '../../core/settings.dart';
 import '../../domain/app_version.dart';
 import '../../integrations/github/app_releases.dart';
@@ -314,7 +315,12 @@ class AppUpdate extends ChangeNotifier {
     (Object, StackTrace)? failure;
     for (final url in file.urls) {
       try {
-        await _download(file, url, target);
+        await retryOnce(
+          url,
+          api.client,
+          (client) => _download(client, file, url, target),
+          repeat: Repeat.freely,
+        );
         return;
       } on Object catch (e, stackTrace) {
         failure = (e, stackTrace);
@@ -325,9 +331,14 @@ class AppUpdate extends ChangeNotifier {
   }
 
   /// Downloads [file] from [url] into [target], checking its size and hash.
-  Future<void> _download(ReleaseFile file, Uri url, File target) async {
+  Future<void> _download(
+    RoutedClient client,
+    ReleaseFile file,
+    Uri url,
+    File target,
+  ) async {
     // A stalled connection fails, so the next address gets its turn.
-    final response = await api.client.sendAbortable(
+    final response = await client.sendAbortable(
       'GET',
       url,
       abort: Completer<void>(),

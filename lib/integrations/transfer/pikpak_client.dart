@@ -9,8 +9,9 @@ import '../../core/credentials.dart';
 import '../../core/hex.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../core/retry.dart';
 
-class PikPakException implements Exception {
+class PikPakException implements HttpFailure, Exception {
   const PikPakException(
     this.message, {
     this.code = 0,
@@ -19,6 +20,7 @@ class PikPakException implements Exception {
   });
   final String message;
   final int code;
+  @override
   final int status;
 
   /// The server's `error` identifier, such as `captcha_invalid`.
@@ -325,6 +327,7 @@ class PikPakClient {
     final response = await _send(
       'POST',
       Uri.https(_auth, '/v1/shield/captcha/init'),
+      idempotent: true,
       body: {
         'client_id': _clientId,
         'device_id': _deviceId,
@@ -636,12 +639,37 @@ class PikPakClient {
       (error.code == 9 && error.reason.startsWith('captcha')) ||
       error.code == 4002;
 
+  /// Sends a request, and once more when the network failed it; a POST not
+  /// [idempotent] only when it never left, as it may add a file or use up a
+  /// refresh token.
   Future<Json> _send(
     String method,
     Uri uri, {
     Json? body,
     String? token,
     String? captcha,
+    bool idempotent = false,
+  }) => retryOnce(
+    uri,
+    _http,
+    (client) => _sendBy(
+      client,
+      method,
+      uri,
+      body: body,
+      token: token,
+      captcha: captcha,
+    ),
+    repeat: method == 'POST' && !idempotent ? Repeat.never : Repeat.inTurn,
+  );
+
+  Future<Json> _sendBy(
+    RoutedClient client,
+    String method,
+    Uri uri, {
+    required Json? body,
+    required String? token,
+    required String? captcha,
   }) async {
     if (_closed) throw const PikPakException('PikPak 服务已关闭');
     final abort = Completer<void>();
@@ -662,7 +690,7 @@ class PikPakClient {
     _requests.add(abort);
     http.Response response;
     try {
-      response = await _http
+      response = await client
           .send(request)
           .then(http.Response.fromStream)
           .timeout(
@@ -680,7 +708,7 @@ class PikPakClient {
       result = object(await decodeJsonBytes(response.bodyBytes));
     } on FormatException catch (_, stackTrace) {
       Error.throwWithStackTrace(
-        const PikPakException('PikPak 返回的数据无法识别'),
+        PikPakException('PikPak 返回的数据无法识别', status: response.statusCode),
         stackTrace,
       );
     }

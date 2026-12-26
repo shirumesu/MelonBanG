@@ -223,7 +223,7 @@ class ConnectivityCheck extends ChangeNotifier {
         status: status,
       );
     } on TimeoutException {
-      return const ProbeResult(ProbeState.failed, error: '超时（10 秒）');
+      return const ProbeResult(ProbeState.failed, error: '两次都超时');
     } on Object catch (e) {
       return ProbeResult(ProbeState.failed, error: describeNetworkError(e));
     }

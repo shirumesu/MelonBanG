@@ -444,13 +444,14 @@ class TrackingRepository {
       ? 'Bangumi 没有接受这次修改'
       : errorMessage(error);
 
-  /// Sends one queued edit to Bangumi.
+  /// Sends one queued edit to Bangumi; each sets a state.
   Future<void> _send(Json input) async {
     if (input['kind'] == 'subject') {
       await account.request(
         '/v0/users/-/collections/${input['subjectId']}',
         method: 'POST',
         body: collectionMutationFields(input),
+        idempotent: true,
       );
     } else if (input['kind'] == 'episodes') {
       final status = EpisodeStatus.parse('${input['status'] ?? 'watched'}');
@@ -458,6 +459,7 @@ class TrackingRepository {
         '/v0/users/-/collections/${input['subjectId']}/episodes',
         method: 'PATCH',
         body: {'episode_id': input['episodeIds'], 'type': status.remoteValue},
+        idempotent: true,
       );
     } else {
       await account.request(

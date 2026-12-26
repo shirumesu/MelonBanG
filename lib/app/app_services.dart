@@ -55,6 +55,7 @@ import '../integrations/transfer/libtorrent.dart';
 import '../integrations/transfer/online.dart';
 import '../integrations/transfer/pikpak.dart';
 import '../integrations/transfer/pikpak_client.dart';
+import 'retry_notice.dart';
 
 /// The services the window uses: [start] builds them in dependency order,
 /// [close] closes them in reverse.
@@ -71,7 +72,16 @@ class AppServices {
 
   /// Every saved setting; see the catalog.
   final Settings settings;
-  final api = ApiClient();
+
+  /// For what the user waits on: a notice tells of a request sent again.
+  late final api = ApiClient(
+    onRetry: (uri, recovered) => unawaited(_retryNotice.watch(uri, recovered)),
+  );
+  late final _retryNotice = RetryNotice(notices);
+
+  /// For what runs unasked or shows its own progress, such as covers,
+  /// sources and syncing.
+  final quietApi = ApiClient();
 
   /// The cards in the window's corner; services post to it, the window
   /// shows it.
@@ -184,7 +194,7 @@ class AppServices {
     await Directory(dataDirectory!).create(recursive: true);
     store = await AppStore.open(p.join(dataDirectory!, 'melonbang.sqlite'));
     _dispose.add(store.close);
-    cache = ContentCache(api, store);
+    cache = ContentCache(quietApi, store);
     _dispose.add(cache.close);
     cache.initialize();
   }
@@ -251,7 +261,7 @@ class AppServices {
     final online = OnlineDownloads(
       store,
       mediaDirectory,
-      api,
+      quietApi,
       (ref) => sources.resolve(ref),
     );
     downloads = DownloadRepository([bt, pikpakTransfer, online]);
@@ -261,7 +271,7 @@ class AppServices {
 
   void _buildSources() {
     library = PlaybackLibrary(store, downloads, catalog);
-    update = AppUpdate(api, settings);
+    update = AppUpdate(quietApi, settings);
     danmaku = DanmakuController(
       DanmakuRepository(store, catalog, [
         MelonDanmaku(
@@ -269,11 +279,11 @@ class AppServices {
           token: account.accessToken,
           signedIn: () => account.profile != null,
         ),
-        DandanplayDanmaku(api, configuration),
-        BilibiliDanmaku(api, bilibili),
-        BahamutDanmaku(api),
-        TencentDanmaku(api),
-        IqiyiDanmaku(api),
+        DandanplayDanmaku(quietApi, configuration),
+        BilibiliDanmaku(quietApi, bilibili),
+        BahamutDanmaku(quietApi),
+        TencentDanmaku(quietApi),
+        IqiyiDanmaku(quietApi),
       ]),
       DanmakuPreferences(settings),
     );
@@ -283,10 +293,10 @@ class AppServices {
       return Future<void>.value();
     });
     sources = SourceRegistry(
-      api,
+      quietApi,
       settings,
-      SourceRulesClient(api),
-      sourceEngines(api, bilibili: bilibili),
+      SourceRulesClient(quietApi),
+      sourceEngines(quietApi, bilibili: bilibili),
     );
     _dispose.add(() async => sources.dispose());
     connectivity = ConnectivityCheck(sources, proxy);
@@ -331,7 +341,7 @@ class AppServices {
   }
 
   void _openSubscriptions() {
-    releases = ReleaseSearch(api, sources, downloads);
+    releases = ReleaseSearch(quietApi, sources, downloads);
     // Closed before the downloads it adds to.
     subscriptions = SubscriptionController(
       store: store,
@@ -408,7 +418,7 @@ class AppServices {
       playback: library,
     );
     sync = SettingsSync(
-      api: api,
+      api: quietApi,
       settings: settings,
       token: account.accessToken,
       // An expired login waits for a sign-in as a signed-out one does: the
@@ -456,6 +466,11 @@ class AppServices {
   /// [SettingsSync.flush], once sync is built.
   Future<void> Function(Duration limit)? _flushSync;
 
+  void _closeNetwork() {
+    api.close();
+    quietApi.close();
+  }
+
   /// Closes the services. With [upload], a synced change still waiting to
   /// go up first gets that long to: the place an episode was just left at
   /// goes up only after a pause in playing, so quitting right after
@@ -466,7 +481,7 @@ class AppServices {
       _closing ??= _close(upload);
   Future<void> _close(Duration upload) async {
     if (_starting == null) {
-      api.close();
+      _closeNetwork();
       await proxy.close();
       return;
     }
@@ -476,7 +491,7 @@ class AppServices {
       // The failed start already shows; what it did start still needs closing.
     }
     if (upload > Duration.zero) await _flushSync?.call(upload);
-    api.close();
+    _closeNetwork();
     try {
       await _restoringDownloads;
     } on Object catch (_) {
