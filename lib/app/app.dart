@@ -77,6 +77,7 @@ import 'app_sidebar.dart';
 import 'app_tray.dart';
 import 'cleanup_catalog.dart';
 import 'cover_colors.dart';
+import 'network_recovery.dart';
 import 'settings_catalog.dart';
 import 'theme_reveal.dart';
 import 'title_bar.dart';
@@ -171,6 +172,7 @@ class _MelonAppState extends State<MelonApp>
   /// The tray icon while there are subscriptions.
   AppTray? tray;
   AiringReminders? reminders;
+  NetworkRecovery? recovery;
   bool? keptAwake;
   CoverColors? covers;
 
@@ -228,6 +230,19 @@ class _MelonAppState extends State<MelonApp>
         'subject' => subjects.loading,
         'search' => discovery.searching,
         'resources' => resources.busy,
+        _ => false,
+      };
+
+  /// Whether the page lacks what it could not load.
+  bool get loadFailed =>
+      ready &&
+      switch (route) {
+        'subject' => switch (subjects.subject) {
+          final subject? => subject.pending?.isNotEmpty ?? !subject.detailed,
+          null => false,
+        },
+        'search' => discovery.search.error != null,
+        'resources' => resources.state.failed,
         _ => false,
       };
 
@@ -333,7 +348,7 @@ class _MelonAppState extends State<MelonApp>
     reminders = airingReminders()..start();
     service.subscriptions.addListener(syncTray);
     downloads.active.addListener(syncTray);
-    service.sync.addListener(syncConflicted);
+    service.sync.addListener(syncChanged);
     // A change stays here when the upload fails; say so, and the next
     // sync takes it up.
     service.sync.onFailed = (message) => service.notices.show(
@@ -344,6 +359,7 @@ class _MelonAppState extends State<MelonApp>
         key: 'sync-failed',
       ),
     );
+    recovery = NetworkRecovery(service, recoverHome: recoverHome);
     // Places left on other devices show in 继续观看 at once.
     service.librarySync.onPlacesArrived = availabilityChanged;
     subscriptions.add(
@@ -435,10 +451,14 @@ class _MelonAppState extends State<MelonApp>
   List<SettingConflict>? askedConflicts;
 
   /// Tells of settings changed on both devices, to pick a side when it suits
-  /// the user: a dialog would cover whatever they are doing.
-  void syncConflicted() {
+  /// the user: a dialog would cover whatever they are doing. A failure told
+  /// of is over once a sync goes through.
+  void syncChanged() {
     const key = 'sync-conflict';
     final sync = service.sync;
+    if (sync.error == null && sync.status != SettingsSyncStatus.syncing) {
+      service.notices.withdraw('sync-failed');
+    }
     final conflicts = sync.conflicts;
     if (conflicts.isEmpty) {
       askedConflicts = null;
@@ -476,6 +496,15 @@ class _MelonAppState extends State<MelonApp>
     return homeFeedback.run('刷新首页', () => discovery.loadHome(refresh: true));
   }
 
+  /// Refreshes the home page if it shows that a feed failed.
+  void recoverHome() {
+    if (homeFeedback.issue != null ||
+        discovery.trendingError != null ||
+        discovery.todayError != null) {
+      unawaited(refreshHome());
+    }
+  }
+
   /// Pulls the Bangumi collection, whose failure keeps the saved one and
   /// shows on the tracking page, then the episode progress of recently
   /// played subjects; the tracking changes refresh the pages.
@@ -494,7 +523,7 @@ class _MelonAppState extends State<MelonApp>
     query: search.text,
     search: route == 'search' ? discovery.search : null,
     resources: route == 'resources' ? resources.state : null,
-    pending: loading,
+    pending: loading || loadFailed,
   );
 
   void rememberLocation() {
@@ -642,8 +671,10 @@ class _MelonAppState extends State<MelonApp>
     final update = service.update;
     final previous = updatePhase;
     updatePhase = update.phase;
-    if (previous == update.phase || route == 'settings') return;
+    if (previous == update.phase) return;
     final notices = service.notices;
+    if (update.phase == UpdatePhase.downloading) notices.withdraw('update');
+    if (route == 'settings') return;
     switch (update.phase) {
       case UpdatePhase.ready:
         notices.show(
@@ -677,7 +708,12 @@ class _MelonAppState extends State<MelonApp>
             detail: update.error,
             tone: NoticeTone.failed,
             key: 'update',
-            actions: [NoticeAction('重试', () => unawaited(update.download()))],
+            actions: [
+              NoticeAction(
+                update.resumes ? '继续下载' : '重试',
+                () => unawaited(update.retry()),
+              ),
+            ],
           ),
         );
       case UpdatePhase.idle ||
@@ -1003,9 +1039,14 @@ class _MelonAppState extends State<MelonApp>
   }
 
   void loadHomePage() {
-    unawaited(discovery.loadHome());
+    if (homeFeedback.issue == null) {
+      unawaited(discovery.loadHome());
+      syncProgress();
+    } else {
+      // Also takes down the failure still on the page.
+      unawaited(refreshHome());
+    }
     refreshAvailability();
-    syncProgress();
     // Continue watching times the next episodes by the schedule.
     if (discovery.calendar.isEmpty) unawaited(discovery.loadCalendar());
   }
@@ -1445,7 +1486,7 @@ class _MelonAppState extends State<MelonApp>
       downloads.availability.removeListener(availabilityChanged);
       service.subscriptions.removeListener(syncTray);
       downloads.active.removeListener(syncTray);
-      service.sync.removeListener(syncConflicted);
+      service.sync.removeListener(syncChanged);
       service.update.removeListener(updateChanged);
     }
     unawaited(
@@ -1457,6 +1498,7 @@ class _MelonAppState extends State<MelonApp>
       unawaited(subscription.cancel());
     }
     reminders?.dispose();
+    unawaited(recovery?.close());
     homeFeedback.dispose();
     playerPanel.dispose();
     appearance.removeListener(servicesChanged);
@@ -2304,6 +2346,6 @@ class _PageLocation {
   final SearchResults? search;
   final ResourceSearchState? resources;
 
-  /// Still loading when left; loaded again on return.
+  /// Still loading when left, or failed to; loaded again on return.
   final bool pending;
 }

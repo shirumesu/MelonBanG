@@ -335,6 +335,7 @@ class AppServices {
     );
     _dispose.add(() async => sources.dispose());
     connectivity = ConnectivityCheck(sources, proxy);
+    _dispose.add(() async => connectivity.dispose());
   }
 
   void _bindSourceNames() {

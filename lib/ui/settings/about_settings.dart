@@ -219,9 +219,9 @@ class _AboutCard extends StatelessWidget {
         label: const Text('重启并更新'),
       ),
       UpdatePhase.failed when update.release != null => OutlinedButton.icon(
-        onPressed: () => unawaited(update.download()),
+        onPressed: () => unawaited(update.retry()),
         icon: const Icon(Icons.refresh, size: IconSize.control),
-        label: const Text('重试'),
+        label: Text(update.resumes ? '继续下载' : '重试'),
       ),
       _ => OutlinedButton.icon(
         onPressed:

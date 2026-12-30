@@ -48,6 +48,12 @@ class ConnectivityCheck extends ChangeNotifier {
   final NetworkProxy proxy;
   final results = <String, ProbeResult>{};
 
+  /// The targets a test just reached, by id: what failed at one of them
+  /// elsewhere can be tried again. Nothing comes back the other way, so the
+  /// results only ever say what the user's own tests found.
+  Stream<String> get reached => _reached.stream;
+  final _reached = StreamController<String>.broadcast();
+
   /// Whether a test of everything is under way.
   bool get running => _all != null;
   RequestCancellation? _all;
@@ -188,6 +194,7 @@ class ConnectivityCheck extends ChangeNotifier {
         if (cancel.isCancelled) return;
         results[target.id] = result;
         notifyListeners();
+        if (result.state == ProbeState.reachable) _reached.add(target.id);
       }
     }
 
@@ -196,6 +203,13 @@ class ConnectivityCheck extends ChangeNotifier {
     await Future.wait([for (var i = 0; i < 4; i++) worker()]);
     unlink();
     client.close();
+  }
+
+  @override
+  void dispose() {
+    stop();
+    unawaited(_reached.close());
+    super.dispose();
   }
 
   static final Set<int> _anyStatus = {

@@ -6,6 +6,7 @@ import '../../core/app_log.dart';
 import '../../core/deleted_files.dart';
 import '../../core/error_message.dart';
 import '../../core/json.dart';
+import '../../core/retry.dart';
 import '../../core/store.dart';
 import '../../domain/transfer.dart';
 import '../catalog.dart';
@@ -77,8 +78,16 @@ DownloadTask downloadTask(Json task, CacheMethod method) {
     cloudProgress: (task['cloudProgress'] as num?)?.toDouble(),
     source: task['source'] as String?,
     fingerprint: task['fingerprint'] as String?,
+    cutOffFrom: task['status'] == 'failed'
+        ? task['cutOffFrom'] as String?
+        : null,
   );
 }
+
+/// What to note as a task's `cutOffFrom` when [error] failed its reading from
+/// [service].
+String? cutOff(Object error, String service) =>
+    networkFailed(error) || error is HttpException ? service : null;
 
 /// Waits for [saving], how far a running task has come: one that fails is
 /// made up by the next a few seconds on.

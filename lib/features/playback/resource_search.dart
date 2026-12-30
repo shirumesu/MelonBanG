@@ -46,6 +46,12 @@ class ResourceSearchState {
   List<SourceProgress> get sites =>
       sources.where((e) => e.sourceId != 'pikpak').toList();
 
+  /// Whether nothing was found because no site answered.
+  bool get failed =>
+      candidates.isEmpty &&
+      sites.isNotEmpty &&
+      sites.every((site) => site.status == SearchStatus.error);
+
   /// PikPak's lookups of the torrents found, while it takes part.
   SourceProgress? get cloud =>
       sources.where((e) => e.sourceId == 'pikpak').firstOrNull;

@@ -218,15 +218,27 @@ class SourceRegistry extends ChangeNotifier {
     _notify();
   }
 
+  /// Sources being read again after they failed.
+  final rechecking = <String>{};
+
   /// Reads source [id] once, so a failure noted earlier clears once the site
-  /// works again. What failed may be one title or episode the site lacks, so
-  /// a title every site knows is searched instead.
-  Future<void> recheck(String id) {
+  /// works again; [errors] tells how it went. What failed may be one title or
+  /// episode the site lacks, so a title every site knows is searched instead.
+  Future<void> recheck(String id) async {
+    if (!rechecking.add(id)) return;
+    _notify();
     const title = '海贼王';
-    return switch (instance(id).kind) {
-      SourceKind.online => searchSubjects(id, const [title], refresh: true),
-      SourceKind.torrent => searchTorrents(id, title),
-    };
+    try {
+      await switch (instance(id).kind) {
+        SourceKind.online => searchSubjects(id, const [title], refresh: true),
+        SourceKind.torrent => searchTorrents(id, title),
+      };
+    } on Object catch (_) {
+      // Noted in [errors] by the search.
+    } finally {
+      rechecking.remove(id);
+      _notify();
+    }
   }
 
   void succeeded(String id) {

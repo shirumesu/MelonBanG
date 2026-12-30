@@ -70,8 +70,6 @@ class _SourcesPageState extends State<SourcesPage> {
   var _reading = _Step();
   var _resolve = _Step();
 
-  /// Sources being read again after they failed.
-  final _rechecking = <String>{};
   final _query = TextEditingController();
   String? _selected;
   bool _narrowDetail = false;
@@ -171,9 +169,47 @@ class _SourcesPageState extends State<SourcesPage> {
     _resolve.feedback,
   ]);
 
+  late StreamSubscription<String> _tests;
+
+  /// Does again what failed here once a network test reaches its site.
+  StreamSubscription<String> _watchTests() =>
+      widget.connectivity.reached.listen((target) {
+        final entry = _shownEntry;
+        if (target == 'melon-api' && _update.issue != null) _updateRules();
+        if (entry != null && target == entry.probe) _retryTrial(entry);
+      });
+
+  _Entry? get _shownEntry {
+    final all = entries;
+    return all
+        .where((entry) => entry.id == (_selected ?? all.first.id))
+        .firstOrNull;
+  }
+
+  void _updateRules() => unawaited(
+    _update.run('更新规则', () async {
+      await registry.refreshRules();
+      return null;
+    }),
+  );
+
+  /// Does the step of trying [entry] out that failed again, if one did.
+  void _retryTrial(_Entry entry) {
+    if (_resolve.feedback.issue != null) {
+      _resolveEpisode(_episode!);
+    } else if (_reading.feedback.issue != null) {
+      _loadEpisodes(entry.id, _subject!);
+    } else if (_search.feedback.issue != null) {
+      entry.kind == _Kind.torrent
+          ? _torrentSearch(entry.id)
+          : _manualSearch(entry.id);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _tests = _watchTests();
     // A failed refresh shows as the registry's updateIssue under the title.
     unawaited(
       registry.refreshRules().catchError((Object _) {
@@ -191,10 +227,15 @@ class _SourcesPageState extends State<SourcesPage> {
         widget.connectivity != oldWidget.connectivity) {
       _changes = _mergeChanges();
     }
+    if (widget.connectivity != oldWidget.connectivity) {
+      unawaited(_tests.cancel());
+      _tests = _watchTests();
+    }
   }
 
   @override
   void dispose() {
+    unawaited(_tests.cancel());
     _update.dispose();
     for (final step in [_search, _reading, _resolve]) {
       step.stop();
@@ -249,19 +290,6 @@ class _SourcesPageState extends State<SourcesPage> {
     _episode = episode;
     _resolved = null;
     _changes = _mergeChanges();
-  }
-
-  /// Reads source [id], which failed, once more. Its banner says how that
-  /// went: the registry notes it.
-  Future<void> _recheck(String id) async {
-    setState(() => _rechecking.add(id));
-    try {
-      await registry.recheck(id);
-    } on Object catch (_) {
-      // Reported by registry.errors.
-    } finally {
-      if (mounted) setState(() => _rechecking.remove(id));
-    }
   }
 
   /// Runs [read] of the keyword as the search, replacing one under way, and
@@ -329,9 +357,7 @@ class _SourcesPageState extends State<SourcesPage> {
     listenable: _changes,
     builder: (context) {
       final all = entries;
-      final selected = all
-          .where((entry) => entry.id == (_selected ?? all.first.id))
-          .firstOrNull;
+      final selected = _shownEntry;
       return LayoutBuilder(
         builder: (context, constraints) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -376,10 +402,7 @@ class _SourcesPageState extends State<SourcesPage> {
             runningLabel: '检查中',
             successLabel: '已更新',
             icon: Icons.refresh,
-            onPressed: () => _update.run('更新规则', () async {
-              await registry.refreshRules();
-              return null;
-            }),
+            onPressed: _updateRules,
           ),
         ],
       ),
@@ -393,10 +416,7 @@ class _SourcesPageState extends State<SourcesPage> {
       FeedbackIssue(
         feedback: _update,
         margin: IssueBanner.below,
-        onRetry: () => _update.run('更新规则', () async {
-          await registry.refreshRules();
-          return null;
-        }),
+        onRetry: _updateRules,
       ),
       if (registry.updateIssue != null && _update.issue == null)
         Padding(
@@ -799,7 +819,7 @@ class _SourcesPageState extends State<SourcesPage> {
       children: [
         if (narrow) _back(),
         SectionTitle(title: entry.name, top: 0, trailing: _badge(entry)),
-        if (_rechecking.contains(id))
+        if (registry.rechecking.contains(id))
           const IssueBanner(issue: '正在重试…', tone: NoticeTone.info)
         else
           IssueBanner(
@@ -810,7 +830,9 @@ class _SourcesPageState extends State<SourcesPage> {
                     _resolve.feedback.issue == null
                 ? registry.errors[id]
                 : null,
-            actions: [NoticeAction('重试', () => unawaited(_recheck(id)))],
+            actions: [
+              NoticeAction('重试', () => unawaited(registry.recheck(id))),
+            ],
           ),
         MelonPanel(
           padding: const EdgeInsets.symmetric(

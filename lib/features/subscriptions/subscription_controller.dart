@@ -25,6 +25,18 @@ import 'subscription_preferences.dart';
 export 'subscription.dart';
 export 'subscription_preferences.dart';
 
+/// What a subscription asks as it checks, each of which can fail it.
+enum SubscriptionNeed {
+  /// The show's episodes.
+  bangumi,
+
+  /// The sites its releases are searched on.
+  sites,
+
+  /// The drive its releases are cached through.
+  pikpak,
+}
+
 /// Main [episodes] in a few words: `第 1–4 话`, `第 1、3 话` or `7 话`.
 String episodeRange(List<Episode> episodes) {
   final numbers = [for (final episode in episodes) episode.number];
@@ -114,6 +126,9 @@ class SubscriptionController extends ChangeNotifier {
 
   /// Subscriptions to check at once, before their turn.
   final _soon = <int>{};
+
+  /// What the last check of each subscription that failed was asking.
+  final _failedAt = <int, SubscriptionNeed>{};
   DateTime? _scheduledAt;
   DateTime? _scheduleTriedAt;
   DateTime? _ticked;
@@ -188,6 +203,23 @@ class SubscriptionController extends ChangeNotifier {
   }
 
   bool checking(int id) => _checking.contains(id);
+
+  /// Checks at once those that failed for want of [need], which answers
+  /// again, rather than after their wait. One whose failure an earlier run
+  /// noted may have wanted any of them.
+  void recheckFailed(SubscriptionNeed need) {
+    for (final subscription in subscriptions.values) {
+      final id = subscription.subjectId;
+      if (subscription.finishedAt == null &&
+          !subscription.paused &&
+          (subscription.failures > 0 || subscription.issue != null) &&
+          (_failedAt[id] ?? need) == need &&
+          !_checking.contains(id)) {
+        _soon.add(id);
+      }
+    }
+    unawaited(_pump());
+  }
 
   /// Whether a check of every subscription the user asked for runs.
   bool get checkingAll => _roundLeft != null;
@@ -573,10 +605,12 @@ class SubscriptionController extends ChangeNotifier {
     if (subscription == null || !_checking.add(id)) return;
     notifyListeners();
     String? found;
+    var asking = SubscriptionNeed.bangumi;
     try {
       // Restored tasks tell which episodes are cached already.
       await downloads.ready;
       final subject = await detail(id);
+      asking = SubscriptionNeed.sites;
       final searches = await Future.wait<Object?>([
         _search(subject),
         if (subscription.filter.online) _searchOnline(subject),
@@ -614,6 +648,7 @@ class SubscriptionController extends ChangeNotifier {
       if (_closed) return;
       final reason = appLog.failed('检查「${subscription.title}」的更新', e);
       subscription.failures++;
+      _failedAt[id] = asking;
       // A site down for a while is common; three failures in a row show.
       if (subscription.failures >= 3) {
         subscription.issue = '检查更新失败：$reason';
@@ -805,10 +840,11 @@ class SubscriptionController extends ChangeNotifier {
     List<Episode> started,
   ) async {
     final previous = subscription.ledger[episode.id];
+    final method = preferences.method;
     try {
       final task = await releases.enqueue(
         judgement.candidate,
-        method: preferences.method,
+        method: method,
         episodeId: episode.id,
       );
       final title = judgement.candidate.release.title;
@@ -832,6 +868,9 @@ class SubscriptionController extends ChangeNotifier {
         kind: SubscriptionEventKind.started,
       );
     } on Object catch (e) {
+      _failedAt[subscription.subjectId] = method == CacheMethod.pikpak
+          ? SubscriptionNeed.pikpak
+          : SubscriptionNeed.sites;
       subscription.issue =
           '${episode.label}没能开始缓存：'
           '${appLog.failed('缓存「${subscription.title}」${episode.label}', e)}';
@@ -899,6 +938,7 @@ class SubscriptionController extends ChangeNotifier {
         kind: SubscriptionEventKind.started,
       );
     } on Object catch (e) {
+      _failedAt[subscription.subjectId] = SubscriptionNeed.sites;
       subscription.issue =
           '${episode.label}没能开始缓存：'
           '${appLog.failed('缓存「${subscription.title}」${episode.label}', e)}';

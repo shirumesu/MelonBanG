@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../../core/app_log.dart';
+import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../core/resumed_download.dart';
 import '../../core/retry.dart';
 import '../../core/settings.dart';
 import '../../domain/app_version.dart';
@@ -43,6 +47,9 @@ class AppUpdate extends ChangeNotifier {
 
   /// The version unpacked and waiting for the next exit.
   String? readyVersion;
+
+  /// How much of the package is here: what a failed download got stays for
+  /// the next one, also after a restart.
   double progress = 0;
   String? error;
   DateTime? checkedAt;
@@ -174,17 +181,36 @@ class AppUpdate extends ChangeNotifier {
       // Cleared below.
       appLog.ignored('读取已下载的更新', error);
     }
-    try {
-      // Left by a finished swap, an interrupted download or an older update;
-      // cleared before a check can start downloading into it again.
-      if (_pending.existsSync()) await _pending.delete(recursive: true);
-    } on FileSystemException catch (error) {
-      // A file held open, such as by an antivirus scan; the next start
-      // tries again, and a new download replaces the folder.
-      appLog.ignored('清理更新文件夹', error);
-    }
+    // Left by a finished swap or an older update; cleared before a check can
+    // start downloading into it again. Which release a package cut short is
+    // of shows only once that check is done.
+    await _tidy(keeps: (name) => name.endsWith(_partial));
     // Listing %TEMP% can take long; startup does not wait for it.
     unawaited(_sweepUpdaterCopies());
+  }
+
+  /// Clears [_pending] of what is not worth keeping any more.
+  Future<void> _tidy({bool Function(String name)? keeps}) async {
+    try {
+      await _clear(keeps: keeps);
+    } on FileSystemException catch (error) {
+      // A file held open, such as by an antivirus scan; the next start
+      // tries again, and so does a new download.
+      appLog.ignored('清理更新文件夹', error);
+    }
+  }
+
+  Future<void> _clear({bool Function(String name)? keeps}) async {
+    if (!_pending.existsSync()) return;
+    var kept = false;
+    for (final entry in await _pending.list().toList()) {
+      if (keeps != null && keeps(p.basename(entry.path))) {
+        kept = true;
+      } else {
+        await entry.delete(recursive: true);
+      }
+    }
+    if (!kept) await _pending.delete();
   }
 
   Future<void> _sweepUpdaterCopies() async {
@@ -226,6 +252,7 @@ class AppUpdate extends ChangeNotifier {
       );
       phase = release == null ? UpdatePhase.idle : UpdatePhase.available;
       checkedAt = DateTime.now();
+      if (release == null) await _tidy();
     } on Object catch (e) {
       phase = UpdatePhase.failed;
       error = '检查更新失败：${appLog.failed('检查更新', e)}';
@@ -242,6 +269,12 @@ class AppUpdate extends ChangeNotifier {
     if (phase == UpdatePhase.available && autoDownload) await download();
   }
 
+  /// Whether a download that failed goes on from what it got.
+  bool get resumes => phase == UpdatePhase.failed && progress > 0;
+
+  /// Does what failed again: the download, or else the check.
+  Future<void> retry() => release == null ? check() : download();
+
   Future<void> download() async {
     // A second click, or turning automatic downloads on meanwhile, must not
     // write the same files twice.
@@ -251,26 +284,28 @@ class AppUpdate extends ChangeNotifier {
         phase == UpdatePhase.ready) {
       return;
     }
+    final part = _partOf(release.package);
     phase = UpdatePhase.downloading;
-    progress = 0;
+    progress = _share(bytesKept(part), release.package);
     error = null;
     notifyListeners();
     var switched = false;
     try {
-      if (_pending.existsSync()) await _pending.delete(recursive: true);
+      await _clear(keeps: (name) => name == p.basename(part.path));
       await _pending.create();
       final staging = Directory(p.join(_pending.path, release.version));
       await staging.create();
       if (Platform.isLinux) {
         // The AppImage is the package itself.
-        final image = File(p.join(staging.path, _appImageName));
-        await _fetch(release.package, image);
+        await _fetch(release.package, part);
+        final image = await part.rename(p.join(staging.path, _appImageName));
         final executable = await Process.run('chmod', ['755', image.path]);
         if (executable.exitCode != 0) {
           throw StateError('无法让更新包运行，请到 GitHub 手动下载新版本');
         }
       } else {
-        await _unpack(release.package, staging);
+        await _fetch(release.package, part);
+        await _unpack(part, staging);
       }
       // Renamed into place so an interrupted write never leaves a marker
       // that the next start cannot read.
@@ -302,10 +337,8 @@ class AppUpdate extends ChangeNotifier {
     if (switched) await check();
   }
 
-  /// Downloads the archive of [package] and unpacks it into [staging].
-  Future<void> _unpack(ReleaseFile package, Directory staging) async {
-    final archive = File(p.join(_pending.path, 'update.zip'));
-    await _fetch(package, archive);
+  /// Unpacks [archive] into [staging], after which it is not needed.
+  Future<void> _unpack(File archive, Directory staging) async {
     // ditto keeps the bundle's symbolic links, which its signature covers.
     final unpacked = Platform.isMacOS
         ? await Process.run('/usr/bin/ditto', [
@@ -319,7 +352,7 @@ class AppUpdate extends ChangeNotifier {
             ['-xf', archive.path, '-C', staging.path],
           );
     if (unpacked.exitCode != 0) {
-      throw StateError('更新包解压失败，可能下载不完整，请重试');
+      throw StateError('更新包解压失败，请重试');
     }
     if (Platform.isMacOS &&
         !Directory(p.join(staging.path, _bundleName)).existsSync()) {
@@ -328,31 +361,69 @@ class AppUpdate extends ChangeNotifier {
     await archive.delete();
   }
 
-  Future<void> _fetch(ReleaseFile file, File target) async {
-    (Object, StackTrace)? failure;
-    for (final url in file.urls) {
-      try {
-        await retryOnce(
-          url,
-          api.client,
-          (client) => _download(client, file, url, target),
-          repeat: Repeat.freely,
-        );
-        return;
-      } on Object catch (e, stackTrace) {
-        failure = (e, stackTrace);
+  /// Where [package] arrives. Its digest names it, so that whatever is here
+  /// is of that very file.
+  File _partOf(ReleaseFile package) =>
+      File(p.join(_pending.path, '${package.sha256}$_partial'));
+
+  static double _share(int bytes, ReleaseFile package) =>
+      package.size == 0 ? 0 : bytes / package.size;
+
+  /// Downloads [package] into [part], from each of its addresses in turn and
+  /// going on where the last try stopped, for as long as more of it arrives.
+  Future<void> _fetch(ReleaseFile package, File part) async {
+    var furthest = bytesKept(part);
+    while (true) {
+      (Object, StackTrace)? failure;
+      for (final url in package.urls) {
+        try {
+          await retryOnce(
+            url,
+            api.client,
+            (client) => _download(client, package, url, part),
+            repeat: Repeat.freely,
+          );
+          await _verify(package, part);
+          return;
+        } on FileSystemException {
+          rethrow;
+        } on Object catch (e, stackTrace) {
+          failure = (e, stackTrace);
+        }
       }
+      final reached = bytesKept(part);
+      if (reached <= furthest) {
+        final (error, stackTrace) = failure!;
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      furthest = reached;
+      await Future<void>.delayed(const Duration(seconds: 1));
     }
-    final (error, stackTrace) = failure!;
-    Error.throwWithStackTrace(error, stackTrace);
   }
 
-  /// Downloads [file] from [url] into [target], checking its size and hash.
   Future<void> _download(
     RoutedClient client,
-    ReleaseFile file,
+    ReleaseFile package,
     Uri url,
-    File target,
+    File part,
+  ) =>
+      resumeDownload(
+        part,
+        request: (headers) => _request(client, url, headers),
+        size: package.size,
+        idle: _idle,
+        source: beforeChinese(serviceName(url.host)),
+      ).forEach((step) {
+        final share = _share(step.received, package);
+        if ((share * 100).round() == (progress * 100).round()) return;
+        progress = share;
+        notifyListeners();
+      });
+
+  Future<http.StreamedResponse> _request(
+    RoutedClient client,
+    Uri url,
+    Map<String, String> headers,
   ) async {
     // A stalled connection fails, so the next address gets its turn.
     final response = await client.sendAbortable(
@@ -361,34 +432,31 @@ class AppUpdate extends ChangeNotifier {
       abort: Completer<void>(),
       timeout: _idle,
       message: '下载更新超时',
+      headers: headers,
     );
-    if (response.statusCode != 200) {
-      await response.stream.listen(null).cancel();
-      throw ApiException(response.statusCode, url.host);
+    if (const {200, 206}.contains(response.statusCode) ||
+        pastEnd(response, headers)) {
+      return response;
     }
-    final digest = _DigestSink();
-    final hashing = sha256.startChunkedConversion(digest);
-    final output = await target.open(mode: FileMode.write);
-    var received = 0;
-    try {
-      await for (final chunk in response.stream.timeout(_idle)) {
-        await output.writeFrom(chunk);
-        hashing.add(chunk);
-        received += chunk.length;
-        final percent = file.size == 0 ? 0 : received * 100 ~/ file.size;
-        if (percent != (progress * 100).round()) {
-          progress = percent / 100;
-          notifyListeners();
-        }
-      }
-    } finally {
-      await output.close();
-    }
-    hashing.close();
-    if (received != file.size || '${digest.value}' != file.sha256) {
-      throw StateError('下载到的更新包与发布的不一致，请重试');
-    }
+    await response.stream.listen(null).cancel();
+    throw ApiException(response.statusCode, url.host);
   }
+
+  /// Checks the whole [part] against what the signed manifest says of
+  /// [package]; one that differs is dropped, to be downloaded anew.
+  Future<void> _verify(ReleaseFile package, File part) async {
+    if (await part.length() == package.size &&
+        await _digestOf(part.path) == package.sha256) {
+      return;
+    }
+    await part.delete();
+    progress = 0;
+    throw StateError('下载到的更新包与发布的不一致，请重试');
+  }
+
+  static Future<String> _digestOf(String path) => Isolate.run(
+    () async => '${await sha256.bind(File(path).openRead()).single}',
+  );
 
   /// Starts the updater for an unpacked update; the caller exits right after.
   Future<void> applyOnExit({required bool restart}) async {
@@ -489,6 +557,9 @@ const _bundleName = 'MelonBanG.app';
 /// The staged Linux package.
 const _appImageName = 'MelonBanG.AppImage';
 
+/// Ends the name of a package not whole yet.
+const _partial = '.part';
+
 /// How long a download may wait for its next bytes.
 const _idle = Duration(seconds: 30);
 
@@ -519,14 +590,3 @@ while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
 if mv -f "$3" "$2"; then rm -rf "$4"; fi
 if [ -n "$5" ]; then "$2" >/dev/null 2>&1 & fi
 ''';
-
-class _DigestSink implements Sink<Digest> {
-  Digest? value;
-  @override
-  void add(Digest data) => value = data;
-  @override
-  void close() {
-    // Final digest is captured in [add]; no resources to release.
-    return;
-  }
-}

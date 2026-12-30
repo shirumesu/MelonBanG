@@ -48,6 +48,13 @@ class ContentCache {
   /// can show them without waiting for their own retry.
   Stream<String> get available => _available.stream;
 
+  /// Hosts whose failed images can be asked for again.
+  Stream<String> get retries => _retries.stream;
+  final _retries = StreamController<String>.broadcast();
+
+  /// Has the views whose image from [host] failed ask for it again.
+  void retryFailed(String host) => _retries.add(host);
+
   void initialize() {
     // Prune after startup settles rather than blocking the first screen.
     _initialPrune = Timer(
@@ -386,6 +393,7 @@ class ContentCache {
     );
     await _flushTouched();
     await _available.close();
+    await _retries.close();
   }
 }
 

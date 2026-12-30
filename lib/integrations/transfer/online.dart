@@ -13,6 +13,7 @@ import '../../core/hex.dart';
 import '../../core/hls_playlist.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../core/resumed_download.dart';
 import '../../core/store.dart';
 import '../../domain/sources.dart';
 import '../../domain/transfer.dart';
@@ -150,6 +151,7 @@ class OnlineDownloads extends QueuedTransfer implements OnlineTransfer {
       if (!runs(task, halt)) return;
       task['status'] = 'failed';
       task['errorMessage'] = appLog.failed('缓存「${task['title']}」', error);
+      task['cutOffFrom'] = cutOff(error, _ref(task).sourceId);
       task['downloadSpeedBytesPerSecond'] = 0;
       await persist(task);
     } finally {
@@ -396,7 +398,7 @@ class _Job {
       await response.stream.listen(null).cancel();
       throw const _Expired();
     }
-    if (response.statusCode >= 300) {
+    if (response.statusCode >= 300 && !pastEnd(response, headers)) {
       _aborts.remove(abort);
       await response.stream.listen(null).cancel();
       throw HttpException('视频源下载失败（HTTP ${response.statusCode}）');
@@ -432,8 +434,6 @@ class _Job {
   }
 
   static final _invalidFileChars = RegExp(r'[<>:"/\\|?*\x00-\x1f]');
-  static final _contentRangeTotal = RegExp(r'/(\d+)$');
-  static final _contentRangeFull = RegExp(r'^bytes\s+(\d+)-\d+/(\d+|\*)$');
 
   String _name(String extension) {
     final base = '${task['title']}'.replaceAll(_invalidFileChars, '_').trim();
@@ -673,72 +673,25 @@ class _Job {
 
   Future<void> _fetchFile(Json file, String url) async {
     final part = File('${file['path']}.part');
-    var offset = part.existsSync() ? await part.length() : 0;
-    final known = number(file['size']).toInt();
-    // A part file holding the whole file, as when renaming it failed, is
-    // only renamed: a range past its end would be refused.
-    if (known == 0 || offset != known) {
-      var response = await _get(
-        Uri.parse(url),
-        headers: {if (offset > 0) 'Range': 'bytes=$offset-'},
-      );
-      if (offset > 0 &&
-          response.statusCode == HttpStatus.partialContent &&
-          !_continues(response, offset, known)) {
-        // The source now serves another version of the file, such as
-        // another quality, or answered another range: appending would join
-        // two files, so it is fetched whole.
-        await response.stream.listen(null).cancel();
-        offset = 0;
-        response = await _get(Uri.parse(url));
-      }
-      if (response.statusCode != HttpStatus.partialContent) offset = 0;
-      final total = switch (_contentRangeTotal.firstMatch(
-        response.headers['content-range'] ?? '',
-      )) {
-        final match? => int.parse(match[1]!),
-        null => offset + (response.contentLength ?? 0),
-      };
-      file['size'] = total;
-      final output = await part.open(
-        mode: offset == 0 ? FileMode.write : FileMode.append,
-      );
-      try {
-        await for (final chunk in response.stream.timeout(
-          OnlineDownloads._idle,
-        )) {
-          await output.writeFrom(chunk);
-          offset += chunk.length;
-          file['downloadedBytes'] = offset;
-          transfer.count(task, chunk.length);
-          if (!active) return;
-        }
-      } finally {
-        await output.close();
-      }
-      if (total > 0 && offset < total) {
-        throw const HttpException('视频源连接提前结束');
-      }
+    int? before;
+    await for (final (:received, :total) in resumeDownload(
+      part,
+      request: (headers) => _get(Uri.parse(url), headers: headers),
+      size: number(file['size']).toInt(),
+      idle: OnlineDownloads._idle,
+      source: '视频源',
+    )) {
+      file
+        ..['size'] = total
+        ..['downloadedBytes'] = received;
+      if (before != null) transfer.count(task, received - before);
+      before = received;
+      if (!active) return;
     }
     await part.rename('${file['path']}');
     file
-      ..['size'] = offset
+      ..['size'] = before
       ..['complete'] = true;
-  }
-
-  /// Whether a 206 [response] to a range from [offset] continues the file
-  /// the part holds: it starts there, and the file is [known] bytes long
-  /// when that was read before.
-  static bool _continues(
-    http.StreamedResponse response,
-    int offset,
-    int known,
-  ) {
-    final range = _contentRangeFull.firstMatch(
-      (response.headers['content-range'] ?? '').trim(),
-    );
-    if (range == null || int.parse(range[1]!) != offset) return false;
-    return known == 0 || range[2] == '*' || int.parse(range[2]!) == known;
   }
 }
 

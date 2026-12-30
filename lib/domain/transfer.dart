@@ -95,6 +95,7 @@ class DownloadTask {
     this.cloudProgress,
     this.source,
     this.fingerprint,
+    this.cutOffFrom,
   });
   final String id;
   final String title;
@@ -133,6 +134,10 @@ class DownloadTask {
 
   /// The info hash for BT and PikPak, the source and entry for online tasks.
   final String? fingerprint;
+
+  /// The source, or `pikpak`, that the network kept a failed task from; null
+  /// for one that failed otherwise. It goes on once that is reached again.
+  final String? cutOffFrom;
 
   bool get complete => progress >= 1;
   bool get cloud => method == CacheMethod.pikpak;

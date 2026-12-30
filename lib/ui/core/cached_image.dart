@@ -51,9 +51,9 @@ ImageProvider cachedImageProvider(
 );
 
 /// An [Image] backed by [ContentCache]. A failed load is retried once, and
-/// again as soon as any other view reads the same address; otherwise it
-/// shows [errorBuilder] until it is built anew, since failures are never
-/// cached. [MissingImage] failures are reported through [onMissing] instead.
+/// again as soon as any other view reads the same address or its host is
+/// known to answer again; otherwise it shows [errorBuilder] until it is built
+/// anew, since failures are never cached. [MissingImage] failures are reported through [onMissing] instead.
 class CachedImage extends StatefulWidget {
   const CachedImage({
     super.key,
@@ -84,7 +84,7 @@ class CachedImage extends StatefulWidget {
 
 class _CachedImageState extends State<CachedImage> {
   ContentCache? _cache;
-  StreamSubscription<String>? _available;
+  List<StreamSubscription<String>> _recovery = const [];
   Timer? _retry;
   int _attempt = 0;
   bool _failed = false;
@@ -95,9 +95,9 @@ class _CachedImageState extends State<CachedImage> {
     super.didChangeDependencies();
     final cache = ContentCacheScope.of(context);
     if (cache == _cache) return;
-    _unwatchAvailable();
+    _unwatchRecovery();
     _cache = cache;
-    if (_failed && !_missing) _watchAvailable();
+    if (_failed && !_missing) _watchRecovery();
     cache.prioritize(widget.url);
   }
 
@@ -106,7 +106,7 @@ class _CachedImageState extends State<CachedImage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url == widget.url) return;
     _retry?.cancel();
-    _unwatchAvailable();
+    _unwatchRecovery();
     _attempt = 0;
     _failed = _missing = false;
     _cache?.prioritize(widget.url);
@@ -115,22 +115,29 @@ class _CachedImageState extends State<CachedImage> {
   @override
   void dispose() {
     _retry?.cancel();
-    unawaited(_available?.cancel());
-    _available = null;
+    _unwatchRecovery();
     super.dispose();
   }
 
-  void _watchAvailable() {
-    if (_available != null || _cache == null) return;
-    _available = _cache!.available.listen((url) {
-      if (url == widget.url) _reload();
-    });
+  void _watchRecovery() {
+    final cache = _cache;
+    if (_recovery.isNotEmpty || cache == null) return;
+    final host = Uri.tryParse(widget.url)?.host;
+    _recovery = [
+      cache.available.listen((url) {
+        if (url == widget.url) _reload();
+      }),
+      cache.retries.listen((recovered) {
+        if (recovered == host) _reload();
+      }),
+    ];
   }
 
-  void _unwatchAvailable() {
-    final subscription = _available;
-    _available = null;
-    if (subscription != null) unawaited(subscription.cancel());
+  void _unwatchRecovery() {
+    for (final subscription in _recovery) {
+      unawaited(subscription.cancel());
+    }
+    _recovery = const [];
   }
 
   void _failure(Object error) {
@@ -143,14 +150,14 @@ class _CachedImageState extends State<CachedImage> {
         if (mounted && url == widget.url) widget.onMissing?.call(url);
       });
     } else {
-      _watchAvailable();
+      _watchRecovery();
       if (_attempt == 0) _retry = Timer(const Duration(seconds: 2), _reload);
     }
   }
 
   void _reload() {
     _retry?.cancel();
-    _unwatchAvailable();
+    _unwatchRecovery();
     if (!mounted || !_failed || _missing) return;
     setState(() {
       _attempt++;

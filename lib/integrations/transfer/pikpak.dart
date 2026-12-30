@@ -421,6 +421,7 @@ class PikPakTransfer extends QueuedTransfer
       if (error is PikPakException && error.notFound) _releaseDriveCopy(task);
       task['status'] = 'failed';
       task['errorMessage'] = appLog.failed('缓存「${task['title']}」', error);
+      task['cutOffFrom'] = cutOff(error, 'pikpak');
       task['downloadSpeedBytesPerSecond'] = 0;
       await persist(task);
     } finally {
