@@ -13,6 +13,7 @@ double _capOf(SkinRole role) => switch (role) {
   SkinRole.poster => 6,
   SkinRole.button => 5,
   SkinRole.cell => 3,
+  SkinRole.floating => 0,
 };
 
 /// The upper edge of one surface of the interface, with the snow on it.
@@ -29,6 +30,7 @@ class Ledge {
 
   /// Whether [surface] is one snow can lie on at the size of [rect].
   static bool holds(RenderSkinSurface surface, Rect rect) =>
+      surface.role != SkinRole.floating &&
       rect.height >= 14 &&
       rect.width >= (surface.role == SkinRole.poster ? 90 : 26);
 

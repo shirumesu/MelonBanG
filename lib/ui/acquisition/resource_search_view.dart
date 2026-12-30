@@ -20,6 +20,7 @@ import '../../features/acquisition/title_matching.dart';
 import '../../features/playback/play_ranking.dart';
 import '../../features/playback/resource_search.dart';
 import '../core/action_feedback.dart';
+import '../core/back_to_top.dart';
 import '../core/byte_units.dart';
 import '../core/external_link.dart';
 import '../core/motion.dart';
@@ -631,55 +632,57 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     };
     final arriving = _arrivals(entries);
     final scheme = Theme.of(context).colorScheme;
-    return CustomScrollView(
-      key: const PageStorageKey('page-scroll'),
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            pageGutter,
-            Gap.lg,
-            pageGutter,
-            Gap.md,
+    return BackToTop(
+      child: CustomScrollView(
+        key: const PageStorageKey('page-scroll'),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              pageGutter,
+              Gap.lg,
+              pageGutter,
+              Gap.md,
+            ),
+            sliver: SliverToBoxAdapter(child: _form()),
           ),
-          sliver: SliverToBoxAdapter(child: _form()),
-        ),
-        SliverPersistentHeader(
-          pinned: true,
-          delegate: _PinnedBar(
-            height: 104,
-            child: _filterBar(context, results),
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _PinnedBar(
+              height: 104,
+              child: _filterBar(context, results),
+            ),
           ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            pageGutter,
-            0,
-            pageGutter,
-            pageFoot,
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              pageGutter,
+              0,
+              pageGutter,
+              pageFoot,
+            ),
+            sliver: SliverList.builder(
+              itemCount: entries.length + 2,
+              // Rows keep their state when new results reorder the list.
+              findChildIndexCallback: (key) => entryIndexByKey[key],
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return results.visible.isEmpty
+                      ? const SizedBox.shrink()
+                      : _tableHeader(context);
+                }
+                if (index == entries.length + 1) {
+                  return _emptyResults(results);
+                }
+                return _entryTile(
+                  results,
+                  index - 1,
+                  arriving: arriving,
+                  scheme: scheme,
+                );
+              },
+            ),
           ),
-          sliver: SliverList.builder(
-            itemCount: entries.length + 2,
-            // Rows keep their state when new results reorder the list.
-            findChildIndexCallback: (key) => entryIndexByKey[key],
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return results.visible.isEmpty
-                    ? const SizedBox.shrink()
-                    : _tableHeader(context);
-              }
-              if (index == entries.length + 1) {
-                return _emptyResults(results);
-              }
-              return _entryTile(
-                results,
-                index - 1,
-                arriving: arriving,
-                scheme: scheme,
-              );
-            },
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

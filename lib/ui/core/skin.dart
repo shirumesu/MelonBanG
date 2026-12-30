@@ -18,6 +18,10 @@ enum SkinRole {
 
   /// One of many small cells side by side, such as an episode.
   cell,
+
+  /// Something that floats over the page, such as a bar along its foot: what
+  /// lies on the page stays under it.
+  floating,
 }
 
 /// A place where a skin may put something of its own; see [SkinSlot].
@@ -53,6 +57,9 @@ enum SkinSpot {
 
   /// The card counting down to the next episode.
   nextEpisode,
+
+  /// The round button that goes back to a page's top.
+  backToTop,
 }
 
 /// What kind of place a [SkinStage] is.

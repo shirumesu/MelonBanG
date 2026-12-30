@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'back_to_top.dart';
 import 'motion.dart';
 import 'panel.dart';
 import 'press.dart';
@@ -162,9 +163,18 @@ class _ShownClockState extends State<ShownClock> {
 }
 
 class PageScroll extends StatelessWidget {
-  const PageScroll({super.key, required this.children, this.controller});
+  const PageScroll({
+    super.key,
+    required this.children,
+    this.controller,
+    this.lift = 0,
+  });
   final List<Widget> children;
   final ScrollController? controller;
+
+  /// [BackToTop.lift].
+  final double lift;
+
   @override
   Widget build(BuildContext context) {
     final slivers = <Widget>[];
@@ -184,20 +194,23 @@ class PageScroll extends StatelessWidget {
       }
     }
     flush();
-    return CustomScrollView(
-      key: const PageStorageKey('page-scroll'),
-      controller: controller,
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(
-            pageGutter,
-            Gap.lg,
-            pageGutter,
-            pageFoot,
+    return BackToTop(
+      lift: lift,
+      child: CustomScrollView(
+        key: const PageStorageKey('page-scroll'),
+        controller: controller,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              pageGutter,
+              Gap.lg,
+              pageGutter,
+              pageFoot,
+            ),
+            sliver: SliverMainAxisGroup(slivers: slivers),
           ),
-          sliver: SliverMainAxisGroup(slivers: slivers),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

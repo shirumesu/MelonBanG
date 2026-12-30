@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/back_to_top.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/sidebar_tile.dart';
@@ -195,26 +196,28 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           Expanded(
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onScroll,
-              child: LayoutBuilder(
-                key: viewport,
-                builder: (context, viewportSize) => SingleChildScrollView(
-                  key: const PageStorageKey('settings-scroll'),
-                  controller: scroll,
-                  padding: const EdgeInsets.fromLTRB(
-                    pageGutter,
-                    0,
-                    pageGutter,
-                    0,
-                  ),
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 880),
-                      child: SettingsSearchQuery(
-                        text: query.text.trim(),
-                        child: _sectionList(sections, viewportSize.maxHeight),
+            child: BackToTop(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onScroll,
+                child: LayoutBuilder(
+                  key: viewport,
+                  builder: (context, viewportSize) => SingleChildScrollView(
+                    key: const PageStorageKey('settings-scroll'),
+                    controller: scroll,
+                    padding: const EdgeInsets.fromLTRB(
+                      pageGutter,
+                      0,
+                      pageGutter,
+                      0,
+                    ),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 880),
+                        child: SettingsSearchQuery(
+                          text: query.text.trim(),
+                          child: _sectionList(sections, viewportSize.maxHeight),
+                        ),
                       ),
                     ),
                   ),

@@ -13,6 +13,7 @@ import '../../integrations/sources/bilibili_account.dart';
 import '../../integrations/transfer/pikpak.dart';
 import '../acquisition/resource_labels.dart' show resourceDateLabel;
 import '../core/action_feedback.dart';
+import '../core/back_to_top.dart';
 import '../core/external_link.dart';
 import '../core/help_hint.dart';
 import '../core/melon_switch.dart';
@@ -484,17 +485,19 @@ class _SourcesPageState extends State<SourcesPage> {
                   padding: EdgeInsets.symmetric(horizontal: pageGutter),
                   child: EmptyState.compact(text: '没有匹配的数据源', center: false),
                 )
-              : ListView(
-                  // Each scrolling area keeps its own offset; without keys
-                  // the list and the details would share one.
-                  key: const PageStorageKey('data-source-list'),
-                  padding: EdgeInsets.fromLTRB(
-                    pageGutter - Gap.xs,
-                    0,
-                    right,
-                    Gap.lg,
+              : BackToTop(
+                  child: ListView(
+                    // Each scrolling area keeps its own offset; without keys
+                    // the list and the details would share one.
+                    key: const PageStorageKey('data-source-list'),
+                    padding: EdgeInsets.fromLTRB(
+                      pageGutter - Gap.xs,
+                      0,
+                      right,
+                      Gap.lg,
+                    ),
+                    children: rows,
                   ),
-                  children: rows,
                 ),
         ),
       ],

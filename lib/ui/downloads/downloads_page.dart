@@ -577,6 +577,10 @@ class _DownloadsPageState extends State<DownloadsPage> {
     ].where((group) => group.$2.isNotEmpty || group.$3.isNotEmpty).toList();
     final arriving = _arrivals(active: active, cached: cached);
     return PageScroll(
+      // Clear of the selection bar.
+      lift: CacheSelectionBar.shows(selection.length)
+          ? ControlHeight.regular + Gap.md
+          : 0,
       children: [
         const SectionTitle.page(title: '缓存'),
         _filters(context, tasks),

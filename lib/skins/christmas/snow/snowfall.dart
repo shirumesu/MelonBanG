@@ -32,6 +32,9 @@ class Snowfall extends ChangeNotifier implements Moving {
   final _ledges = <RenderSkinSurface, Ledge>{};
   final _flakes = <Flake>[];
   final _clumps = <_Clump>[];
+
+  /// What floats over the page, and so over its snow, where it was last seen.
+  List<RRect> _floating = const [];
   Size _size = Size.zero;
 
   /// 1 while it snows in full; it stops for a window not in use.
@@ -80,6 +83,11 @@ class Snowfall extends ChangeNotifier implements Moving {
     if (!_options.piles) return;
     _following = false;
     final surfaces = stage.surfaces;
+    final floating = _floatingNow;
+    if (!listEquals(floating, _floating)) {
+      _floating = floating;
+      _following = true;
+    }
     _ledges.removeWhere((surface, ledge) {
       if (surfaces.contains(surface)) return false;
       ledge.dispose();
@@ -105,6 +113,13 @@ class Snowfall extends ChangeNotifier implements Moving {
     }
   }
 
+  List<RRect> get _floatingNow => [
+    for (final surface in stage.surfaces)
+      if (surface.role == SkinRole.floating)
+        if (surface.place case (:final rect, clip: _))
+          surface.radius.toRRect(rect),
+  ];
+
   /// The page is about to be drawn elsewhere.
   void scrolled() {
     if (_options.piles) notifyListeners();
@@ -121,6 +136,7 @@ class Snowfall extends ChangeNotifier implements Moving {
   }
 
   bool get _strayed {
+    if (!listEquals(_floatingNow, _floating)) return true;
     var count = 0;
     for (final surface in stage.surfaces) {
       final place = surface.place;
@@ -142,6 +158,7 @@ class Snowfall extends ChangeNotifier implements Moving {
       ledge.dispose();
     }
     _ledges.clear();
+    _floating = const [];
   }
 
   // --- movement
@@ -374,6 +391,13 @@ class Snowfall extends ChangeNotifier implements Moving {
   }) {
     _populate(size);
     _look();
+    if (_floating.isNotEmpty) {
+      final around = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(Offset.zero & size);
+      _floating.forEach(around.addRRect);
+      canvas.clipPath(around);
+    }
     if (_seat case final seat?) under(seat);
     for (final ledge in _ledges.values) {
       ledge.paint(canvas, colors, sprites.ratio, still: _still);

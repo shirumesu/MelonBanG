@@ -4,6 +4,7 @@ import '../../core/settings.dart';
 import '../../ui/core/skin.dart';
 import 'art.dart';
 import 'baked.dart';
+import 'bauble.dart';
 import 'clock.dart';
 import 'colors.dart';
 import 'gift.dart';
@@ -169,6 +170,7 @@ class ChristmasSkin implements Skin {
         turn: -.38,
         child: child,
       ),
+      SkinSpot.backToTop => Bauble(onPress: _lights.cheer, child: child),
     };
   }
 

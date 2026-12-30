@@ -113,6 +113,10 @@ enum ChristmasColors {
   ];
   static const cane = Color(0xffc7283f);
 
+  /// Of a bauble, and the cap it hangs by.
+  static const glass = Color(0xff1f8f68);
+  static const gold = Color(0xffe0ae4a);
+
   /// The crystal on a white knob, whatever the theme.
   static const engraving = Color(0xff4a9db5);
 }

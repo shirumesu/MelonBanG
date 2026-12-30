@@ -10,6 +10,7 @@ import '../../features/discovery/schedule_filter.dart';
 import '../../features/playback/resume_controller.dart';
 import '../../features/tracking/tracking_controller.dart';
 import '../core/action_feedback.dart';
+import '../core/back_to_top.dart';
 import '../core/motion.dart';
 import '../core/page_widgets.dart';
 import '../core/theme.dart';
@@ -123,52 +124,54 @@ class _HomePageState extends State<HomePage> {
     }
     Widget arrive(int order, Widget child) =>
         _Arrival(order: order, play: arriving, child: child);
-    return ListView(
-      key: const PageStorageKey('page-scroll'),
-      padding: const EdgeInsets.fromLTRB(
-        pageGutter,
-        Gap.lg,
-        pageGutter,
-        Gap.xl,
-      ),
-      children: [
-        FeedbackIssue(feedback: widget.feedback, onRetry: widget.onRefresh),
-        if (!wide)
-          SectionTitle(
-            title: '本季热度',
-            icon: Icons.local_fire_department_outlined,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            top: 0,
-          ),
-        arrive(0, showcase),
-        const SizedBox(height: Gap.xxl),
-        if (wide)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: arrive(
-                  1,
-                  SizedBox(height: lowerHeight, child: continuation),
-                ),
-              ),
-              const SizedBox(width: Gap.lg),
-              arrive(
-                2,
-                SizedBox(
-                  width: homeSideColumnWidth,
-                  height: lowerHeight,
-                  child: timeline,
-                ),
-              ),
-            ],
-          )
-        else ...[
-          arrive(1, SizedBox(height: 420, child: continuation)),
+    return BackToTop(
+      child: ListView(
+        key: const PageStorageKey('page-scroll'),
+        padding: const EdgeInsets.fromLTRB(
+          pageGutter,
+          Gap.lg,
+          pageGutter,
+          Gap.xl,
+        ),
+        children: [
+          FeedbackIssue(feedback: widget.feedback, onRetry: widget.onRefresh),
+          if (!wide)
+            SectionTitle(
+              title: '本季热度',
+              icon: Icons.local_fire_department_outlined,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              top: 0,
+            ),
+          arrive(0, showcase),
           const SizedBox(height: Gap.xxl),
-          arrive(2, SizedBox(height: 460, child: timeline)),
+          if (wide)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: arrive(
+                    1,
+                    SizedBox(height: lowerHeight, child: continuation),
+                  ),
+                ),
+                const SizedBox(width: Gap.lg),
+                arrive(
+                  2,
+                  SizedBox(
+                    width: homeSideColumnWidth,
+                    height: lowerHeight,
+                    child: timeline,
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            arrive(1, SizedBox(height: 420, child: continuation)),
+            const SizedBox(height: Gap.xxl),
+            arrive(2, SizedBox(height: 460, child: timeline)),
+          ],
         ],
-      ],
+      ),
     );
   }
 

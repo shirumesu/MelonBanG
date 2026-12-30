@@ -5,6 +5,7 @@ import '../core/byte_units.dart';
 import '../core/floating_surface.dart';
 import '../core/motion.dart';
 import '../core/rolling_text.dart';
+import '../core/skin.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 
@@ -104,47 +105,51 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
     double buttonsSlide,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    return FloatingSurface(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.xs, Gap.xs, Gap.xs),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            RollingText('已选 $_count 项', style: TextRole.body),
-            if (_bytes > 0) ...[
-              const SizedBox(width: Gap.sm),
-              RollingText(
-                ByteUnitsScope.of(context).format(_bytes),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-            const SizedBox(width: Gap.lg),
-            Opacity(
-              opacity: buttonsOpacity,
-              child: Transform.translate(
-                offset: Offset(buttonsSlide, 0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton(
-                      onPressed: widget.onClear,
-                      child: const Text('取消选择'),
-                    ),
-                    const SizedBox(width: Gap.xs),
-                    FilledButton.icon(
-                      style: toneButtonStyle(scheme, NoticeTone.failed),
-                      onPressed: widget.onDelete,
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        size: IconSize.control,
+    return SkinSurface(
+      role: SkinRole.floating,
+      radius: panelBorderRadius,
+      child: FloatingSurface(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.xs, Gap.xs, Gap.xs),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RollingText('已选 $_count 项', style: TextRole.body),
+              if (_bytes > 0) ...[
+                const SizedBox(width: Gap.sm),
+                RollingText(
+                  ByteUnitsScope.of(context).format(_bytes),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+              const SizedBox(width: Gap.lg),
+              Opacity(
+                opacity: buttonsOpacity,
+                child: Transform.translate(
+                  offset: Offset(buttonsSlide, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        onPressed: widget.onClear,
+                        child: const Text('取消选择'),
                       ),
-                      label: const Text('删除'),
-                    ),
-                  ],
+                      const SizedBox(width: Gap.xs),
+                      FilledButton.icon(
+                        style: toneButtonStyle(scheme, NoticeTone.failed),
+                        onPressed: widget.onDelete,
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          size: IconSize.control,
+                        ),
+                        label: const Text('删除'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
