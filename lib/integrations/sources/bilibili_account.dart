@@ -208,8 +208,16 @@ class BilibiliAccount extends ChangeNotifier {
     _clear();
     lapsed = null;
     notifyListeners();
-    await credentials.write(_key, null);
-    if (cookie == null || csrf == null) return;
+    try {
+      await credentials.write(_key, null);
+    } finally {
+      // Also when the keychain keeps the cookies, or the next start would be
+      // signed in with them.
+      if (cookie != null && csrf != null) await _endSession(cookie, csrf);
+    }
+  }
+
+  Future<void> _endSession(String cookie, String csrf) async {
     try {
       await api.send(
         Uri.https('passport.bilibili.com', '/login/exit/v2'),
