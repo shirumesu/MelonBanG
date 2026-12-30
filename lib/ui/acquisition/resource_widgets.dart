@@ -919,7 +919,10 @@ class ResourceVersionPicker extends StatelessWidget {
 /// The episodes of an expanded series, inset under its title on a tinted
 /// panel whose rows keep the table's columns.
 class ResourceEpisodePanel extends StatelessWidget {
-  const ResourceEpisodePanel({super.key, required this.rows});
+  const ResourceEpisodePanel({super.key, this.versions, required this.rows});
+
+  /// Above the rows, for a series in several versions.
+  final ResourceVersionPicker? versions;
 
   /// The rows, given whether the table is wide.
   final List<Widget> Function(bool wide) rows;
@@ -941,7 +944,19 @@ class ResourceEpisodePanel extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: Gap.xs),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: rows(constraints.maxWidth >= resourceTableWidth),
+            children: [
+              if (versions case final versions?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    resourceDetailInset,
+                    Gap.sm,
+                    Gap.sm,
+                    Gap.xs,
+                  ),
+                  child: versions,
+                ),
+              ...rows(constraints.maxWidth >= resourceTableWidth),
+            ],
           ),
         ),
       ),

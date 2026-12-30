@@ -1517,21 +1517,14 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           childBuilder: (_) {
             final members = results.inEpisodeOrder(shown);
             return ResourceEpisodePanel(
-              rows: (wide) => [
-                if (several)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      resourceDetailInset,
-                      Gap.sm,
-                      Gap.sm,
-                      Gap.xs,
-                    ),
-                    child: ResourceVersionPicker(
+              versions: several
+                  ? ResourceVersionPicker(
                       versions: versions.keys,
                       value: version,
                       onChanged: choose,
-                    ),
-                  ),
+                    )
+                  : null,
+              rows: (wide) => [
                 for (final member in members) _memberRow(member, wide),
               ],
             );
