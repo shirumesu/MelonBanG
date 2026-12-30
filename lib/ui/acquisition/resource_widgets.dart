@@ -12,6 +12,7 @@ import '../core/external_link.dart';
 import '../core/motion.dart';
 import '../core/press.dart';
 import '../core/progress_line.dart';
+import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 import '../downloads/download_labels.dart';
@@ -881,6 +882,37 @@ class ResourceSeriesRow extends StatelessWidget {
     date: date,
     source: candidate.providerLabel ?? candidate.provider,
     actions: (wide) => action?.call(wide),
+  );
+}
+
+/// Switches between the versions of a series, such as 1080p and 4K.
+class ResourceVersionPicker extends StatelessWidget {
+  const ResourceVersionPicker({
+    super.key,
+    required this.versions,
+    required this.value,
+    required this.onChanged,
+  });
+  final Iterable<String> versions;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Text('版本', style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(width: Gap.md),
+      Flexible(
+        child: SizedBox(
+          width: 116.0 * versions.length,
+          child: MelonSegmentedControl<String>(
+            options: {for (final name in versions) name: name},
+            value: value,
+            onChanged: onChanged,
+          ),
+        ),
+      ),
+    ],
   );
 }
 

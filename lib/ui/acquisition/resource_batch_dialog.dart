@@ -10,8 +10,8 @@ import '../core/help_hint.dart';
 import '../core/motion.dart';
 import '../core/rolling_text.dart';
 import '../core/scroll_edge_fade.dart';
-import '../core/selection_controls.dart';
 import '../core/theme.dart';
+import 'resource_widgets.dart';
 
 /// One version of a resource, such as its 简日 subtitles or Baha rip: the
 /// episodes it holds and those already added from it.
@@ -270,21 +270,10 @@ class _BatchDialogState extends State<_BatchDialog> {
     Text(batch.source, style: small),
     if (batch.versions.length > 1) ...[
       const SizedBox(height: Gap.md),
-      Row(
-        children: [
-          Text('版本', style: small),
-          const SizedBox(width: Gap.md),
-          Flexible(
-            child: SizedBox(
-              width: 116.0 * batch.versions.length,
-              child: MelonSegmentedControl<String>(
-                options: {for (final name in batch.versions.keys) name: name},
-                value: version,
-                onChanged: choose,
-              ),
-            ),
-          ),
-        ],
+      ResourceVersionPicker(
+        versions: batch.versions.keys,
+        value: version,
+        onChanged: choose,
       ),
     ],
   ];

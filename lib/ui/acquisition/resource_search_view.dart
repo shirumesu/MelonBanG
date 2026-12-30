@@ -1519,10 +1519,18 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             return ResourceEpisodePanel(
               rows: (wide) => [
                 if (several)
-                  _VersionPicker(
-                    versions: versions.keys,
-                    value: version,
-                    onChanged: choose,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      resourceDetailInset,
+                      Gap.sm,
+                      Gap.sm,
+                      Gap.xs,
+                    ),
+                    child: ResourceVersionPicker(
+                      versions: versions.keys,
+                      value: version,
+                      onChanged: choose,
+                    ),
                   ),
                 for (final member in members) _memberRow(member, wide),
               ],
@@ -1845,44 +1853,6 @@ class _SubjectHeading extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Switches the version of a series shown.
-class _VersionPicker extends StatelessWidget {
-  const _VersionPicker({
-    required this.versions,
-    required this.value,
-    required this.onChanged,
-  });
-  final Iterable<String> versions;
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(
-      resourceDetailInset,
-      Gap.sm,
-      Gap.sm,
-      Gap.xs,
-    ),
-    child: Row(
-      children: [
-        Text('版本', style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(width: Gap.md),
-        Flexible(
-          child: SizedBox(
-            width: 116.0 * versions.length,
-            child: MelonSegmentedControl<String>(
-              options: {for (final name in versions) name: name},
-              value: value,
-              onChanged: onChanged,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 class _PinnedBar extends SliverPersistentHeaderDelegate {
