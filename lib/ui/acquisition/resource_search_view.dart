@@ -513,7 +513,10 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       final failure = await download(
         candidate,
         subject,
-        episode: annotate(candidate).batch ? null : held.single,
+        // An online entry is one episode, whatever range its title names.
+        episode: candidate.target is ReleaseTarget && annotate(candidate).batch
+            ? null
+            : held.single,
       );
       if (failure == null) {
         added += held.length;
