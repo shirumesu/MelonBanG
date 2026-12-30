@@ -593,10 +593,15 @@ class PikPakTransfer extends QueuedTransfer
   }
 
   /// Deletes the drive copy of cloud task [id]. One left behind keeps using
-  /// the drive's quota and nothing else removes it, so a failure says so.
+  /// the drive's quota and nothing else removes it, so a failure says so,
+  /// unless the copy was gone already.
   void _dropDriveCopy(String id) {
     unawaited(
       client.deleteOffline(id).catchError((Object error) {
+        if (error is PikPakException && error.notFound) {
+          appLog.ignored('删除 PikPak 网盘里的副本', error);
+          return;
+        }
         notices.show(
           Notice(
             'PikPak 网盘里的副本没能删除',
