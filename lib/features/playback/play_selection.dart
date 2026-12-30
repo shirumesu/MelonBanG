@@ -245,13 +245,15 @@ class PlaySelectionRepository {
   /// metadata names the files; that takes as long as the swarm takes, so wait
   /// for it rather than for a fixed time. A swarm that never answers sends no
   /// change, so cancelling must end the wait by itself: playback queues
-  /// behind it.
+  /// behind it. A task paused before its files were known goes on, as playing
+  /// a paused one does; paused again meanwhile, it stays so.
   Future<void> _awaitFiles(String id, RequestCancellation? cancel) async {
     final changes = StreamIterator(downloads.changes.stream);
     final cancelled = Completer<bool>();
     final unlink = cancel?.listen(() {
       if (!cancelled.isCompleted) cancelled.complete(true);
     });
+    var resumed = false;
     try {
       while (true) {
         cancel?.throwIfCancelled();
@@ -260,7 +262,13 @@ class PlaySelectionRepository {
           return;
         } on Object catch (e) {
           if (e is! StateError || e is MultipleVideos) rethrow;
-          if (!_filesPending(downloads.snapshot().task(id))) rethrow;
+          final task = downloads.snapshot().task(id);
+          if (!_filesPending(task)) rethrow;
+          if (!resumed && task!.status == DownloadStatus.paused) {
+            resumed = true;
+            await downloads.resume(id);
+            continue;
+          }
         }
         if (!await Future.any([changes.moveNext(), cancelled.future])) {
           throw StateError('下载已停止');
