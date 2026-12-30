@@ -61,9 +61,9 @@ class Uninstaller {
   /// entry is only removed with the program files.
   Future<List<String>> uninstall({
     required bool wipe,
-    required void Function(double progress, String task) onProgress,
+    void Function(double progress, String task)? onProgress,
   }) async {
-    onProgress(0, '移除快捷方式');
+    onProgress?.call(0, '移除快捷方式');
     final strays = await _removeShortcuts();
 
     final media = mediaIn(await _storage);
@@ -81,7 +81,7 @@ class Uninstaller {
       strays.add(p.dirname(support));
     }
     if (!left.contains(location)) {
-      onProgress(1, '清理安装记录');
+      onProgress?.call(1, '清理安装记录');
       await channel.invokeMethod('unregister');
     }
     return [
@@ -93,10 +93,9 @@ class Uninstaller {
 
   /// The shortcuts that could not be removed.
   Future<List<String>> _removeShortcuts() async {
-    final places = await folders();
+    final (:desktop, :startMenu) = await shortcuts();
     final left = <String>[];
-    for (final folder in [places['desktop']!, places['programs']!]) {
-      final link = File(p.join(folder, 'MelonBanG.lnk'));
+    for (final link in [desktop, startMenu]) {
       try {
         if (link.existsSync()) await link.delete();
       } on FileSystemException {
@@ -123,7 +122,7 @@ class Uninstaller {
     List<String> roots, {
     required String? kept,
     required String media,
-    required void Function(double progress, String task) onProgress,
+    required void Function(double progress, String task)? onProgress,
   }) async {
     // Links are removed with the folder holding them, never followed.
     final files = [
@@ -136,7 +135,7 @@ class Uninstaller {
     ];
     final left = <String>{};
     for (final (index, (root, file)) in files.indexed) {
-      onProgress(
+      onProgress?.call(
         (index + 1) / (files.length + 1),
         p.isWithin(media, file.path)
             ? '删除已下载的番剧'

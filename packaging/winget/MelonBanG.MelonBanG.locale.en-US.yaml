@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.28.0.schema.json
+
+PackageIdentifier: MelonBanG.MelonBanG
+PackageVersion: @VERSION@
+PackageLocale: en-US
+ShortDescription: Desktop anime tracker and player with danmaku, based on Bangumi. The interface is in Chinese.
+ManifestType: locale
+ManifestVersion: 1.28.0

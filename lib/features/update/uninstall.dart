@@ -2,11 +2,15 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../core/windows_registry.dart';
 import 'app_update.dart';
 
 enum UninstallKind {
   /// The installer's `uninstall.exe`, which asks whether to keep the data.
   windowsInstaller,
+
+  /// A copy Scoop installed, which only Scoop removes completely.
+  scoop,
 
   /// The app bundle goes to the Trash once the app has quit.
   macOSBundle,
@@ -42,11 +46,23 @@ class AppUninstall {
   static String? get appImage =>
       Platform.isLinux ? Platform.environment['APPIMAGE'] : null;
 
+  /// Whether the Windows installer put this copy here. The portable copy has
+  /// an `uninstall.exe` as well, which refuses to remove it.
+  static bool get _installed {
+    final location = WindowsRegistry.string(
+      r'Software\Microsoft\Windows\CurrentVersion\Uninstall\MelonBanG',
+      'InstallLocation',
+    );
+    return location != null && p.equals(location, installation);
+  }
+
   UninstallKind get kind {
     if (AppUpdate.version.isEmpty) return UninstallKind.unavailable;
     if (Platform.isWindows) {
-      return File(p.join(installation, 'uninstall.exe')).existsSync()
-          ? UninstallKind.windowsInstaller
+      if (_installed) return UninstallKind.windowsInstaller;
+      // Scoop's own record of the installation, beside the program.
+      return File(p.join(installation, 'scoop-install.json')).existsSync()
+          ? UninstallKind.scoop
           : UninstallKind.portable;
     }
     if (appImage != null) return UninstallKind.portable;
@@ -82,7 +98,9 @@ class AppUninstall {
           keychainService ?? '',
           ...dataFolders,
         ], mode: ProcessStartMode.detached);
-      case UninstallKind.portable || UninstallKind.unavailable:
+      case UninstallKind.scoop ||
+          UninstallKind.portable ||
+          UninstallKind.unavailable:
         throw StateError('这个副本不能在应用内卸载');
     }
   }

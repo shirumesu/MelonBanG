@@ -1,0 +1,95 @@
+name: Package managers
+
+# Publishing a stable release, which release.yml leaves as a draft, updates
+# the Homebrew tap and the Scoop bucket and opens the winget pull request,
+# all from the files in packaging/. A manual run does the same again for the
+# latest release, with these files as they are on the chosen branch.
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.fill.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Fill in the latest release
+        id: fill
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED: ${{ github.event.release.tag_name }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          # A patch of an older version is published without becoming the
+          # latest release, and has nothing to change here.
+          if [[ -n "$PUBLISHED" && "$PUBLISHED" != "$latest" ]]; then
+            echo "Package managers only carry the latest release, $latest, not $PUBLISHED." >&2
+            exit 1
+          fi
+          scripts/channels.sh "$latest" "$RUNNER_TEMP/channels"
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: channels
+          path: ${{ runner.temp }}/channels
+          if-no-files-found: error
+
+  # MELONBANG_CHANNELS_TOKEN is a classic token with the public_repo scope,
+  # the only kind wingetcreate accepts.
+  repository:
+    needs: render
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [homebrew-tap, scoop-bucket]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ github.repository_owner }}/${{ matrix.name }}
+          token: ${{ secrets.MELONBANG_CHANNELS_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: channels
+          path: ${{ runner.temp }}/channels
+      - name: Push the new version
+        env:
+          NAME: ${{ matrix.name }}
+          TAG: ${{ needs.render.outputs.tag }}
+        run: |
+          cp -R "$RUNNER_TEMP/channels/$NAME/." .
+          git add --all
+          if git diff --cached --quiet; then
+            echo "$NAME already has $TAG."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "MelonBanG ${TAG#v}"
+          git push
+
+  winget:
+    needs: render
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: channels
+          path: channels
+      - name: Open the winget-pkgs pull request
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.MELONBANG_CHANNELS_TOKEN }}
+        run: |
+          # Without a token wingetcreate waits for someone to sign in.
+          if ([string]::IsNullOrWhiteSpace($env:WINGET_CREATE_GITHUB_TOKEN)) {
+            throw 'Set the MELONBANG_CHANNELS_TOKEN repository secret.'
+          }
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe submit --no-open channels/winget

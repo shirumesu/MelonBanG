@@ -125,7 +125,8 @@ SwapResult Swap(const Options& options, const std::wstring& backup,
 }
 
 // Updates the installed apps entry when it belongs to [app_dir]; a portable
-// copy updated beside an installed one leaves that entry alone.
+// copy updated beside an installed one leaves that entry alone. Installers
+// up to 0.4.3 recorded a quiet uninstall that still opened the window.
 void RecordVersion(const std::wstring& app_dir, const std::wstring& version) {
   wchar_t location[MAX_PATH];
   DWORD size = sizeof(location);
@@ -140,9 +141,14 @@ void RecordVersion(const std::wstring& app_dir, const std::wstring& version) {
                     &key) != ERROR_SUCCESS) {
     return;
   }
-  RegSetValueExW(key, L"DisplayVersion", 0, REG_SZ,
-                 reinterpret_cast<const BYTE*>(version.c_str()),
-                 static_cast<DWORD>((version.size() + 1) * sizeof(wchar_t)));
+  const auto text = [&](const wchar_t* name, const std::wstring& value) {
+    RegSetValueExW(key, name, 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(value.c_str()),
+                   static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+  };
+  text(L"DisplayVersion", version);
+  text(L"QuietUninstallString",
+       L"\"" + Join(app_dir, L"uninstall.exe") + L"\" /S");
   RegCloseKey(key);
 }
 

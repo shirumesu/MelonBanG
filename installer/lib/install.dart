@@ -23,6 +23,13 @@ Future<void> closeWindow() => channel.invokeMethod('close');
 Future<Map<String, String>> folders() async =>
     (await channel.invokeMapMethod<String, String>('folders'))!;
 
+/// The shortcuts an installation has, whether or not they exist.
+Future<({File desktop, File startMenu})> shortcuts() async {
+  final places = await folders();
+  File link(String folder) => File(p.join(places[folder]!, 'MelonBanG.lnk'));
+  return (desktop: link('desktop'), startMenu: link('programs'));
+}
+
 Future<bool> isRunning(String directory) async =>
     (await channel.invokeMethod<bool>('isRunning', {'directory': directory}))!;
 
@@ -72,15 +79,29 @@ class InstallError implements Exception {
   String toString() => message;
 }
 
+/// MelonBanG runs from the folder an install or uninstall would change.
+class AppRunningError extends InstallError {
+  const AppRunningError() : super('MelonBanG 正在运行，请先关闭它再继续');
+}
+
 /// Installs the program archive the bootstrapper extracted next to this UI.
 class Installer {
-  Installer(this.payload);
+  Installer(this.payload, {this.requested});
 
-  /// Started by the bootstrapper as `melonbang_setup.exe --payload <zip>`.
-  factory Installer.fromArguments(List<String> arguments) =>
-      Installer(arguments[arguments.indexOf('--payload') + 1]);
+  /// Started by the bootstrapper as `melonbang_setup.exe --payload <zip>`,
+  /// with `--location <dir>` when it was given one.
+  factory Installer.fromArguments(List<String> arguments) {
+    final location = arguments.indexOf('--location');
+    return Installer(
+      arguments[arguments.indexOf('--payload') + 1],
+      requested: location < 0 ? null : p.normalize(arguments[location + 1]),
+    );
+  }
 
   final String payload;
+
+  /// The install location asked for on the command line.
+  final String? requested;
 
   /// Unpacks the program's fonts beside the archive, in the bootstrapper's
   /// temporary directory, and returns their folder.
@@ -111,8 +132,10 @@ class Installer {
     );
   }();
 
-  /// The current installation, or the per-user programs folder.
+  /// The [requested] location, the current installation, or the per-user
+  /// programs folder.
   Future<String> defaultLocation() async =>
+      requested ??
       await channel.invokeMethod<String>('installedLocation') ??
       p.join((await folders())['localAppData']!, 'Programs', 'MelonBanG');
 
@@ -198,12 +221,12 @@ class Installer {
     String location, {
     required bool desktop,
     required bool startMenu,
-    required void Function(double progress, String file) onProgress,
     String? media,
+    void Function(double progress, String file)? onProgress,
   }) async {
     final executable = p.join(location, 'melonbang.exe');
     if (await isRunning(location)) {
-      throw const InstallError('MelonBanG 正在运行，请先关闭它再安装');
+      throw const AppRunningError();
     }
     try {
       await Directory(location).create(recursive: true);
@@ -236,27 +259,26 @@ class Installer {
             .transform(const LineSplitter())) {
       // bsdtar reports each extracted entry as "x <path>".
       if (!line.startsWith('x ')) continue;
-      onProgress(++done / entries, line.substring(2));
+      onProgress?.call(++done / entries, line.substring(2));
     }
     await output;
     if (await extracting.exitCode != 0) {
       throw const InstallError('解压程序文件失败，请重新运行安装程序');
     }
 
-    final places = await folders();
-    for (final (wanted, folder) in [
-      (desktop, places['desktop']!),
-      (startMenu, places['programs']!),
+    final links = await shortcuts();
+    for (final (wanted, link) in [
+      (desktop, links.desktop),
+      (startMenu, links.startMenu),
     ]) {
-      final link = p.join(folder, 'MelonBanG.lnk');
       if (wanted) {
         await channel.invokeMethod('createShortcut', {
-          'link': link,
+          'link': link.path,
           'target': executable,
           'directory': location,
         });
-      } else if (File(link).existsSync()) {
-        await File(link).delete();
+      } else if (link.existsSync()) {
+        await link.delete();
       }
     }
     await channel.invokeMethod('register', {

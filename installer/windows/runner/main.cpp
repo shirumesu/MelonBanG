@@ -1,4 +1,5 @@
 #include <flutter/dart_project.h>
+#include <flutter/flutter_engine.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 #include <shellapi.h>
@@ -7,12 +8,15 @@
 #include <string>
 
 #include "flutter_window.h"
+#include "installation.h"
+#include "setup_channel.h"
 #include "utils.h"
 
 namespace {
 
-constexpr wchar_t kUninstallKey[] =
-    L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MelonBanG";
+// The exit code of a silent run that found MelonBanG open; `appRunning` in
+// lib/silent.dart and the winget manifest name the same one.
+constexpr int kAppRunning = 10;
 
 std::wstring ModuleDirectory() {
   wchar_t path[MAX_PATH];
@@ -21,21 +25,11 @@ std::wstring ModuleDirectory() {
   return directory.substr(0, directory.find_last_of(L'\\'));
 }
 
-// The install location recorded by the installer; empty for a portable copy.
-std::wstring InstalledDirectory() {
-  wchar_t value[MAX_PATH];
-  DWORD size = sizeof(value);
-  if (RegGetValueW(HKEY_CURRENT_USER, kUninstallKey, L"InstallLocation",
-                   RRF_RT_REG_SZ, nullptr, value, &size) != ERROR_SUCCESS) {
-    return L"";
-  }
-  return value;
-}
-
 // Copies this program, with the engine and C runtime of the app beside it
 // and its own Dart files in "setup", to a temporary directory, and runs the
-// copy there on [app_dir] so that the install directory can be deleted.
-int RelaunchFromTemp(const std::wstring& app_dir) {
+// copy there on [app_dir] so that the install directory can be deleted once
+// this process has exited.
+int RelaunchFromTemp(const std::wstring& app_dir, bool silent) {
   wchar_t temp[MAX_PATH], self[MAX_PATH];
   GetTempPathW(MAX_PATH, temp);
   GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -63,7 +57,9 @@ int RelaunchFromTemp(const std::wstring& app_dir) {
   if (SHFileOperationW(&operation) != 0) return 1;
 
   std::wstring command =
-      L"\"" + copy + L"\\uninstall.exe\" --uninstall \"" + app_dir + L"\"";
+      L"\"" + copy + L"\\uninstall.exe\" --uninstall \"" + app_dir +
+      L"\" --pid " + std::to_wstring(GetCurrentProcessId()) +
+      (silent ? L" /S" : L"");
   STARTUPINFOW startup{sizeof(startup)};
   PROCESS_INFORMATION process{};
   if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0,
@@ -93,12 +89,61 @@ void RemoveLater(const std::wstring& directory) {
   }
 }
 
+// Waits for the uninstall.exe that started this copy to exit: until then it
+// holds files of the install directory and counts as running there.
+void WaitForExit(const std::string& pid) {
+  if (HANDLE process =
+          OpenProcess(SYNCHRONIZE, FALSE, std::stoul(pid))) {
+    WaitForSingleObject(process, 60000);
+    CloseHandle(process);
+  }
+}
+
+// Runs until the window closes or a silent run finishes, and returns the
+// exit code either gives.
+int RunMessageLoop() {
+  ::MSG msg;
+  while (::GetMessage(&msg, nullptr, 0, 0)) {
+    ::TranslateMessage(&msg);
+    ::DispatchMessage(&msg);
+  }
+  return static_cast<int>(msg.wParam);
+}
+
+int RunSilently(const flutter::DartProject& project) {
+  flutter::FlutterEngine engine(project);
+  RegisterSetupChannel(engine.messenger(), nullptr);
+  return engine.Run() ? RunMessageLoop() : EXIT_FAILURE;
+}
+
+int RunInWindow(const flutter::DartProject& project, const wchar_t* title) {
+  FlutterWindow window(project);
+  // Centered on the primary work area; sizes are in logical pixels.
+  RECT work;
+  SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+  const double scale = GetDpiForSystem() / 96.0;
+  Win32Window::Size size(760, 480);
+  Win32Window::Point origin(
+      static_cast<unsigned int>(
+          (work.left + (work.right - work.left) / 2) / scale - size.width / 2),
+      static_cast<unsigned int>(
+          (work.top + (work.bottom - work.top) / 2) / scale - size.height / 2));
+  if (!window.Create(title, origin, size)) return EXIT_FAILURE;
+  window.SetQuitOnClose(true);
+  return RunMessageLoop();
+}
+
 }  // namespace
 
 // The same program installs and uninstalls:
-//   melonbang_setup.exe --payload <zip>   from the bootstrapper
-//   uninstall.exe                         in an install directory
-//   uninstall.exe --uninstall <dir>       the temporary copy that removes it
+//   melonbang_setup.exe --payload <zip> [--location <dir>]
+//                                    from the bootstrapper
+//   uninstall.exe                    in an install directory
+//   uninstall.exe --uninstall <dir> --pid <pid>
+//                                    the temporary copy that removes it once
+//                                    that process has exited
+// With /S each runs without a window. The exit code gives the result, except
+// that uninstall.exe returns once the temporary copy has taken over.
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // Attach to console when present (e.g., 'flutter run') or create a
@@ -114,19 +159,30 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                      command_line_arguments.end(),
                      name) != command_line_arguments.end();
   };
+  const bool silent = has("/S");
   const bool uninstalling = has("--uninstall");
   if (!uninstalling && !has("--payload")) {
     const std::wstring here = ModuleDirectory();
     // Only a directory the installer created is deleted as a whole; a
     // portable copy may share its folder with unrelated files.
-    if (CompareStringOrdinal(InstalledDirectory().c_str(), -1, here.c_str(),
+    if (CompareStringOrdinal(InstalledLocation().c_str(), -1, here.c_str(),
                              -1, TRUE) != CSTR_EQUAL) {
+      if (silent) return EXIT_FAILURE;
       MessageBoxW(nullptr,
                   L"这是便携版 MelonBanG，不需要卸载，直接删除文件夹即可。",
                   L"卸载 MelonBanG", MB_ICONINFORMATION);
       return EXIT_SUCCESS;
     }
-    return RelaunchFromTemp(here);
+    // Whoever started a silent run only sees this process, which must be gone
+    // before its own files can be deleted, so an open app is reported before
+    // handing over.
+    if (silent && RunningIn(here)) return kAppRunning;
+    return RelaunchFromTemp(here, silent);
+  }
+  if (uninstalling) {
+    WaitForExit(*(std::find(command_line_arguments.begin(),
+                            command_line_arguments.end(), "--pid") +
+                  1));
   }
 
   // Initialize COM, so that it is available for use in the library and/or
@@ -139,30 +195,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
-  // Centered on the primary work area; sizes are in logical pixels.
-  RECT work;
-  SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-  const double scale = GetDpiForSystem() / 96.0;
-  Win32Window::Size size(760, 480);
-  Win32Window::Point origin(
-      static_cast<unsigned int>(
-          (work.left + (work.right - work.left) / 2) / scale - size.width / 2),
-      static_cast<unsigned int>(
-          (work.top + (work.bottom - work.top) / 2) / scale - size.height / 2));
-  if (!window.Create(uninstalling ? L"卸载 MelonBanG" : L"安装 MelonBanG",
-                     origin, size)) {
-    return EXIT_FAILURE;
-  }
-  window.SetQuitOnClose(true);
-
-  ::MSG msg;
-  while (::GetMessage(&msg, nullptr, 0, 0)) {
-    ::TranslateMessage(&msg);
-    ::DispatchMessage(&msg);
-  }
+  const int exit_code =
+      silent ? RunSilently(project)
+             : RunInWindow(project, uninstalling ? L"卸载 MelonBanG"
+                                                 : L"安装 MelonBanG");
 
   ::CoUninitialize();
   if (uninstalling) RemoveLater(ModuleDirectory());
-  return EXIT_SUCCESS;
+  return exit_code;
 }

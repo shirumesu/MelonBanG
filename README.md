@@ -68,6 +68,17 @@
 | macOS | macOS 13 及以上，Apple 芯片 | `dmg` |
 | Linux | x64，glibc 2.35 及以上 | `AppImage` |
 
+也可以用包管理器安装：
+
+```sh
+# macOS，Homebrew
+brew install --cask shirumesu/tap/melonbang
+
+# Windows，Scoop（便携版）
+scoop bucket add melonbang https://github.com/shirumesu/scoop-bucket
+scoop install melonbang/melonbang
+```
+
 > [!NOTE]
 > 目前处于早期阶段，可能会遇到各种问题，欢迎在 [Issues](https://github.com/shirumesu/MelonBanG/issues) 反馈。
 
@@ -155,7 +166,9 @@ MelonBanG 本身不存储、不提供任何视频。资源来自公开的 BT 网
 <details>
 <summary><b>怎么卸载？</b></summary>
 
-Windows 和 macOS 在 **设置 → 更新与关于** 里卸载，可以选择是否保留数据和缓存；Linux 的 AppImage 直接删除文件即可。
+- **Windows 安装版和 macOS**：在 **设置 → 更新与关于** 里卸载，可以选择是否保留数据和缓存。
+- **Windows 便携版和 Linux 的 AppImage**：退出后直接删除文件夹或文件即可。追番记录和设置会留在电脑上；下载位置设在程序文件夹里的，番剧会一起删除。
+- **用包管理器安装的**：运行 `brew uninstall --cask melonbang` 或 `scoop uninstall melonbang`，数据会留在电脑上。
 
 </details>
 

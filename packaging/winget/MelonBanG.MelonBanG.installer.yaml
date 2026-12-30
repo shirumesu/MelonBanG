@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: MelonBanG.MelonBanG
+PackageVersion: @VERSION@
+Platform:
+- Windows.Desktop
+# The first release with the tar.exe that the installer unpacks with.
+MinimumOSVersion: 10.0.17134.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+# appRunning in installer/lib/silent.dart.
+ExpectedReturnCodes:
+- InstallerReturnCode: 10
+  ReturnResponse: packageInUse
+ProductCode: MelonBanG
+ReleaseDate: @RELEASE_DATE@
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/shirumesu/MelonBanG/releases/download/v@VERSION@/MelonBanG-@VERSION@-windows-x64-setup.exe
+  InstallerSha256: @WINDOWS_SETUP_SHA256@
+ManifestType: installer
+ManifestVersion: 1.28.0

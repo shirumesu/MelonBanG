@@ -13,6 +13,7 @@ import '../../features/update/app_update.dart';
 import '../../features/update/uninstall.dart';
 import '../../integrations/github/app_releases.dart';
 import '../core/action_feedback.dart';
+import '../core/copy_button.dart';
 import '../core/dialogs.dart';
 import '../core/external_link.dart';
 import '../core/markdown_text.dart';
@@ -414,6 +415,11 @@ class _UninstallRow extends StatelessWidget {
         icon: const Icon(Icons.delete_outline, size: IconSize.control),
         label: const Text('卸载…'),
       ),
+    ),
+    UninstallKind.scoop => SettingRow(
+      title: '卸载 MelonBanG',
+      subtitle: '由 Scoop 安装：退出后在终端运行 scoop uninstall melonbang',
+      trailing: CopyButton(text: () => 'scoop uninstall melonbang'),
     ),
     UninstallKind.macOSBundle => SettingRow(
       title: '卸载 MelonBanG',

@@ -5,21 +5,18 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
-#include <tlhelp32.h>
 
 #include <memory>
 #include <optional>
 #include <string>
 
+#include "installation.h"
 #include "utils.h"
 
 namespace {
 
 using flutter::EncodableMap;
 using flutter::EncodableValue;
-
-constexpr wchar_t kUninstallKey[] =
-    L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MelonBanG";
 
 // Where the app's 开机自启 puts itself, and where Task Manager records it
 // being switched off.
@@ -54,16 +51,6 @@ std::string KnownFolder(REFKNOWNFOLDERID id) {
   return result;
 }
 
-std::optional<std::string> InstalledLocation() {
-  wchar_t value[MAX_PATH];
-  DWORD size = sizeof(value);
-  if (RegGetValueW(HKEY_CURRENT_USER, kUninstallKey, L"InstallLocation",
-                   RRF_RT_REG_SZ, nullptr, value, &size) != ERROR_SUCCESS) {
-    return std::nullopt;
-  }
-  return Narrow(value);
-}
-
 std::optional<std::string> PickFolder(HWND owner, const std::wstring& initial) {
   IFileOpenDialog* dialog = nullptr;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL,
@@ -92,34 +79,6 @@ std::optional<std::string> PickFolder(HWND owner, const std::wstring& initial) {
   }
   dialog->Release();
   return result;
-}
-
-// Whether any process runs an executable from inside [directory]: the app,
-// or anything it started from there. A running image can still be opened for
-// reading, so the process list is the reliable check.
-bool RunningIn(std::wstring directory) {
-  while (!directory.empty() && directory.back() == L'\\') directory.pop_back();
-  const std::wstring prefix = directory + L"\\";
-  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  PROCESSENTRY32W entry{sizeof(entry)};
-  bool found = false;
-  for (BOOL more = Process32FirstW(snapshot, &entry); more && !found;
-       more = Process32NextW(snapshot, &entry)) {
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
-                                 entry.th32ProcessID);
-    if (!process) continue;
-    wchar_t path[MAX_PATH];
-    DWORD size = MAX_PATH;
-    found = QueryFullProcessImageNameW(process, 0, path, &size) &&
-            size > prefix.size() &&
-            CompareStringOrdinal(path, static_cast<int>(prefix.size()),
-                                 prefix.c_str(),
-                                 static_cast<int>(prefix.size()),
-                                 TRUE) == CSTR_EQUAL;
-    CloseHandle(process);
-  }
-  CloseHandle(snapshot);
-  return found;
 }
 
 HRESULT CreateShortcut(const std::wstring& link, const std::wstring& target,
@@ -166,7 +125,7 @@ LSTATUS Register(const std::wstring& location, const std::wstring& version,
   text(L"InstallLocation", location);
   text(L"DisplayIcon", location + L"\\melonbang.exe");
   text(L"UninstallString", uninstall);
-  text(L"QuietUninstallString", uninstall);
+  text(L"QuietUninstallString", uninstall + L" /S");
   number(L"EstimatedSize", size_kb);
   number(L"NoModify", 1);
   number(L"NoRepair", 1);
@@ -195,8 +154,10 @@ void RegisterSetupChannel(flutter::BinaryMessenger* messenger, HWND window) {
            EncodableValue(KnownFolder(FOLDERID_Programs))},
       });
     } else if (method == "installedLocation") {
-      const auto location = InstalledLocation();
-      result->Success(location ? EncodableValue(*location) : EncodableValue());
+      const std::wstring location = InstalledLocation();
+      result->Success(location.empty()
+                          ? EncodableValue()
+                          : EncodableValue(Narrow(location.c_str())));
     } else if (method == "pickFolder") {
       const auto folder =
           PickFolder(window, Wide(Argument(*arguments, "initial")));
@@ -245,6 +206,9 @@ void RegisterSetupChannel(flutter::BinaryMessenger* messenger, HWND window) {
       result->Success();
     } else if (method == "close") {
       PostMessage(window, WM_CLOSE, 0, 0);
+      result->Success();
+    } else if (method == "finish") {
+      PostQuitMessage(std::get<int>(arguments->at(EncodableValue("code"))));
       result->Success();
     } else {
       result->NotImplemented();
