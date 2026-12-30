@@ -37,7 +37,7 @@ class AppLogView extends StatefulWidget {
 }
 
 class _AppLogViewState extends State<AppLogView> {
-  final Future<List<LogEntry>> _entries = appLog.read();
+  final Future<List<LogEntry>> _entries = Future(appLog.read);
 
   /// The one level listed, null for all.
   LogLevel? _level;

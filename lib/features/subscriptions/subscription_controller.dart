@@ -1266,6 +1266,16 @@ class SubscriptionController extends ChangeNotifier {
     if (edit) edits.add(null);
   }
 
+  /// What the subscriptions take in the database.
+  Future<({int count, int bytes})> usage() => store.usage(const [_scope]);
+
+  /// [unsubscribe] for all of them.
+  Future<void> unsubscribeAll() async {
+    for (final id in subscriptions.keys.toList()) {
+      await unsubscribe(id);
+    }
+  }
+
   /// Every release the BT sites list for [subject], as a check would find
   /// them, for choosing a filter.
   Future<ReleaseSearchResult> browse(

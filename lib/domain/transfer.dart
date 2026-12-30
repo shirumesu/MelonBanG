@@ -77,6 +77,7 @@ class DownloadTask {
     required this.title,
     required this.status,
     required this.progress,
+    required this.createdAt,
     this.subjectId,
     this.episodeId,
     this.coverUrl,
@@ -102,6 +103,9 @@ class DownloadTask {
   final CacheMethod method;
   final DownloadStatus status;
   final double progress;
+
+  /// When it was added.
+  final DateTime createdAt;
   final double seedSeconds;
   final int? subjectId;
   final int? episodeId;

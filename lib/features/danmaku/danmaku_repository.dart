@@ -46,11 +46,10 @@ class DanmakuRepository {
       matchers.firstWhere((provider) => provider.id == id);
 
   Future<String?> savedLocator(String key, String provider) async =>
-      (await store.get('danmaku_matches', '$key:$provider'))?['locator']
-          as String?;
+      (await store.get(_matchScope, '$key:$provider'))?['locator'] as String?;
 
   Future<void> saveLocator(String key, String provider, String locator) =>
-      store.put('danmaku_matches', '$key:$provider', {'locator': locator});
+      store.put(_matchScope, '$key:$provider', {'locator': locator});
 
   /// The episode last picked by hand for the subject, as (locator, episode
   /// number), which its other episodes follow.
@@ -76,7 +75,15 @@ class DanmakuRepository {
     followChanges.add(null);
   }
 
+  /// Forgets the matches picked by hand, or those picked before [before].
+  Future<void> forgetPicks({DateTime? before}) async {
+    await store.clear(pickScopes, before: before);
+    followChanges.add(null);
+  }
+
   static const followScope = 'danmaku_follow';
+  static const _matchScope = 'danmaku_matches';
+  static const List<String> pickScopes = [followScope, _matchScope];
 
   /// Fires when a show's hand-picked danmaku match changes here.
   final followChanges = StreamController<void>.broadcast(sync: true);

@@ -75,6 +75,7 @@ import '../ui/tracking/tracking_page.dart';
 import 'app_services.dart';
 import 'app_sidebar.dart';
 import 'app_tray.dart';
+import 'cleanup_catalog.dart';
 import 'cover_colors.dart';
 import 'settings_catalog.dart';
 import 'theme_reveal.dart';
@@ -1765,12 +1766,7 @@ class _MelonAppState extends State<MelonApp>
     ),
     networkSection(proxy: service.proxy, connectivity: service.connectivity),
     storageSection(
-      readCacheSize: service.cache.size,
-      onClearCache: () async {
-        await service.cache.clear();
-        PaintingBinding.instance.imageCache.clear();
-        PaintingBinding.instance.imageCache.clearLiveImages();
-      },
+      cleanup: () => cleanupOf(service),
       onRelaunch: relaunch,
       storage: service.storage,
       folders: (data: service.dataDirectory!, media: service.bt.directory),

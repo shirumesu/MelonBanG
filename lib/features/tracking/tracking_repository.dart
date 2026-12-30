@@ -50,6 +50,24 @@ class TrackingRepository {
 
   String _collection(String user) => 'collection:$user';
   String _episodes(String user) => 'episodes:$user';
+
+  /// The collections and progress of every account that used this device.
+  static const _allScopes = ['collection:*', 'episodes:*'];
+
+  /// What the collection and progress saved here take.
+  Future<({int count, int bytes})> usage() => store.usage(_allScopes);
+
+  /// Forgets the collection and progress saved here, with the edits not
+  /// uploaded yet. Bangumi keeps its own, which the next [refresh] reads.
+  Future<void> clear() async {
+    await Future.wait(_subjectQueues.values.toList());
+    await store.clear(_allScopes);
+    await store.clearQueue();
+    _entryRefreshedAt.clear();
+    _heldScores.clear();
+    _changed();
+  }
+
   Future<List<Subject>> collection() async {
     final user = account.userId;
     final items = await store.list(_collection(user));

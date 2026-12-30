@@ -66,6 +66,13 @@ class PlaySelectionRepository {
     rememberedChanges.add(null);
   }
 
+  /// [forget] for every subject, or those last played before [before].
+  Future<void> forgetAll({DateTime? before}) async {
+    _remembered.clear();
+    await store.clear(const [rememberedScope], before: before);
+    rememberedChanges.add(null);
+  }
+
   static const rememberedScope = 'source_preferences';
 
   /// Fires when the source remembered for a show changes here.

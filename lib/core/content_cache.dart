@@ -263,17 +263,56 @@ class ContentCache {
     await batch.commit(noResult: true);
   }
 
-  Future<void> prune() => _clean(expiredOnly: true);
+  /// Removes what [retention] and [maxImageBytes] leave no room for.
+  Future<void> prune() => _inTurn(_removeExpired);
 
-  Future<int> size() async =>
-      (await store.database.rawQuery(
-            'SELECT COALESCE((SELECT SUM(size) FROM cached_image_access),0) '
-            '+ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM documents WHERE scope=?),0) AS bytes',
-            ['catalog'],
-          )).single['bytes']!
-          as int;
+  /// What the images take, or those last shown before [before].
+  Future<int> imageUsage({DateTime? before}) async {
+    await _flushTouched();
+    return (await store.database.rawQuery(
+          'SELECT COALESCE(SUM(size),0) AS bytes FROM cached_image_access'
+          '${before == null ? '' : ' WHERE accessed<?'}',
+          [?before?.millisecondsSinceEpoch],
+        )).single['bytes']!
+        as int;
+  }
 
-  Future<int> _trimImages(DatabaseExecutor tx) async {
+  /// Removes what [imageUsage] counts.
+  Future<void> clearImages({DateTime? before}) async {
+    if (before == null) {
+      // An image on its way is shown but not saved.
+      _generation++;
+      _missing.clear();
+      _touched.clear();
+      _verified.clear();
+      _touchedSession.clear();
+    } else {
+      await _flushTouched();
+    }
+    await _inTurn(
+      () => store.database.transaction((tx) async {
+        if (before == null) {
+          await tx.delete('cached_images');
+          await tx.delete('cached_image_access');
+        } else {
+          final cutoff = before.millisecondsSinceEpoch;
+          await tx.rawDelete(
+            'DELETE FROM cached_images WHERE url IN '
+            '(SELECT url FROM cached_image_access WHERE accessed<?)',
+            [cutoff],
+          );
+          await tx.delete(
+            'cached_image_access',
+            where: 'accessed<?',
+            whereArgs: [cutoff],
+          );
+        }
+      }),
+    );
+    _imageBytes = null;
+  }
+
+  Future<void> _trimImages(DatabaseExecutor tx) async {
     final evicted = [
       for (final row in await tx.rawQuery(
         'SELECT url FROM ( '
@@ -283,7 +322,6 @@ class ContentCache {
       ))
         row['url']! as String,
     ];
-    if (evicted.isEmpty) return 0;
     const chunk = 400;
     for (var start = 0; start < evicted.length; start += chunk) {
       final slice = evicted.sublist(
@@ -302,44 +340,22 @@ class ContentCache {
         whereArgs: slice,
       );
     }
-    return evicted.length;
   }
 
-  Future<void> clear() {
-    _generation++;
-    _missing.clear();
-    _touched.clear();
-    _verified.clear();
-    _touchedSession.clear();
-    return _clean(expiredOnly: false);
-  }
-
-  Future<void> _clean({required bool expiredOnly}) {
-    final operation = (_cleaning ?? Future<void>.value()).then(
-      (_) => _remove(expiredOnly: expiredOnly),
-    );
+  Future<void> _inTurn(Future<void> Function() action) {
+    final operation = (_cleaning ?? Future<void>.value()).then((_) => action());
     _cleaning = operation;
     return operation.whenComplete(() {
       if (identical(_cleaning, operation)) _cleaning = null;
     });
   }
 
-  Future<void> _remove({required bool expiredOnly}) async {
+  Future<void> _removeExpired() async {
     final now = DateTime.now();
     _missing.removeWhere((_, until) => !until.isAfter(now));
-    if (expiredOnly) _touchedSession.clear();
+    _touchedSession.clear();
     final cutoff = now.subtract(retention).millisecondsSinceEpoch;
-    final removed = await store.database.transaction((tx) async {
-      if (!expiredOnly) {
-        final images = await tx.delete('cached_images');
-        await tx.delete('cached_image_access');
-        final catalog = await tx.delete(
-          'documents',
-          where: 'scope=?',
-          whereArgs: ['catalog'],
-        );
-        return images + catalog;
-      }
+    await store.database.transaction((tx) async {
       final images = await tx.delete(
         'cached_images',
         where: 'saved<=?',
@@ -351,25 +367,22 @@ class ContentCache {
           'WHERE url NOT IN (SELECT url FROM cached_images)',
         );
       }
-      final catalog = await tx.delete(
+      await tx.delete(
         'documents',
         where: 'scope=? AND updated<=?',
         whereArgs: ['catalog', cutoff],
       );
       final yesterday = now.subtract(const Duration(days: 1));
-      var daily = 0;
       for (final prefix in _daily) {
-        daily += await tx.delete(
+        await tx.delete(
           'documents',
           where: 'scope=? AND id LIKE ? AND updated<=?',
           whereArgs: ['catalog', '$prefix%', yesterday.millisecondsSinceEpoch],
         );
       }
-      return images + catalog + daily + await _trimImages(tx);
+      await _trimImages(tx);
     });
-    // Full VACUUM rewrites the entire DB file; run only on explicit clear().
-    if (!expiredOnly && removed > 0) await store.database.execute('VACUUM');
-    _imageBytes = expiredOnly ? null : 0;
+    _imageBytes = null;
   }
 
   Future<void> close() async {

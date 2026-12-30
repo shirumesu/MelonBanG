@@ -42,6 +42,9 @@ DownloadTask downloadTask(Json task, CacheMethod method) {
     title: task['title'] as String,
     status: DownloadStatus.values.byName(task['status'] as String),
     progress: number(task['progress']),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      number(task['createdAt']).toInt(),
+    ),
     subjectId: task['subjectId'] as int?,
     episodeId: task['episodeId'] as int?,
     coverUrl: task['coverUrl'] as String?,

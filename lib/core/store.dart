@@ -257,6 +257,45 @@ class AppStore {
     );
   }
 
+  /// How many documents [scopes] hold and what they take, a scope ending in
+  /// `*` standing for all that start with it; only those last changed before
+  /// [before], when given.
+  Future<({int count, int bytes})> usage(
+    Iterable<String> scopes, {
+    DateTime? before,
+  }) async {
+    final (where, arguments) = _within(scopes, before);
+    final row = (await database.rawQuery(
+      'SELECT COUNT(*) AS count, '
+      'COALESCE(SUM(length(CAST(body AS BLOB))),0) AS bytes '
+      'FROM documents WHERE $where',
+      arguments,
+    )).single;
+    return (count: row['count']! as int, bytes: row['bytes']! as int);
+  }
+
+  /// Removes what [usage] counts.
+  Future<void> clear(Iterable<String> scopes, {DateTime? before}) async {
+    final (where, arguments) = _within(scopes, before);
+    await database.delete('documents', where: where, whereArgs: arguments);
+  }
+
+  static (String, List<Object?>) _within(
+    Iterable<String> scopes,
+    DateTime? before,
+  ) => (
+    '(${scopes.map((_) => 'scope GLOB ?').join(' OR ')})'
+        '${before == null ? '' : ' AND updated<?'}',
+    [...scopes, ?before?.millisecondsSinceEpoch],
+  );
+
+  /// Removes every edit queued to sync, of all accounts.
+  Future<void> clearQueue() => database.delete('mutations');
+
+  /// Gives the space of what was removed back to the disk; it rewrites the
+  /// whole file.
+  Future<void> compact() => database.execute('VACUUM');
+
   Future<void> enqueue(String account, String entity, Json body) async {
     await database.insert('mutations', {
       'account': account,

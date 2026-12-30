@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/files.dart';
 import '../core/settings_file.dart';
 
 /// Moves what versions up to 0.4.3 kept outside the data folder into it: the
@@ -18,6 +17,5 @@ Future<void> adoptEarlierFiles(SettingsFile settings) async {
     await preferences.clear();
   }
   final support = (await getApplicationSupportDirectory()).path;
-  final shaders = Directory(p.join(support, 'shaders'));
-  if (shaders.existsSync()) await shaders.delete(recursive: true);
+  await deleteFolder(p.join(support, 'shaders'));
 }

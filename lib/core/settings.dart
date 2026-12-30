@@ -425,6 +425,21 @@ class Settings extends ChangeNotifier {
     await saving;
   }
 
+  /// The keys saved on this device that [where] accepts.
+  List<String> savedWhere(bool Function(String key) where) => [
+    for (final key in storage.keys)
+      if (declaration(key) != null && where(key)) key,
+  ];
+
+  /// Forgets every saved setting [where] accepts, as [remove] does for one.
+  Future<void> removeWhere(bool Function(String key) where) async {
+    final keys = savedWhere(where).toSet();
+    if (keys.isEmpty) return;
+    final saving = storage.putAll({for (final key in keys) key: null});
+    _notify(keys, bySync: false);
+    await saving;
+  }
+
   bool _synced(String key) =>
       (familyOf(key)?.sync ?? _settings[key]?.sync) == SettingSync.synced;
 

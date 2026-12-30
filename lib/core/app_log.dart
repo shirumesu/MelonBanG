@@ -206,17 +206,48 @@ class AppLog {
   }
 
   /// Every entry there is, the latest first.
-  Future<List<LogEntry>> read() async {
+  List<LogEntry> read() {
     final text = StringBuffer();
-    if (_folder case final folder?) {
-      for (final name in const [_olderName, _name]) {
-        final file = File(p.join(folder, name));
-        if (!file.existsSync()) continue;
-        text.write(utf8.decode(await file.readAsBytes(), allowMalformed: true));
-      }
+    for (final file in _files) {
+      if (!file.existsSync()) continue;
+      text.write(utf8.decode(file.readAsBytesSync(), allowMalformed: true));
     }
     return [...LogEntry.parse('$text'), ..._unsaved].reversed.toList();
   }
+
+  /// What the entries take, or those before [before].
+  int usage({DateTime? before}) {
+    var bytes = 0;
+    for (final entry in read()) {
+      if (before == null || entry.time.isBefore(before)) {
+        bytes += utf8.encode('$entry\n').length;
+      }
+    }
+    return bytes;
+  }
+
+  /// Removes what [usage] counts.
+  void clear({DateTime? before}) {
+    final kept = [
+      if (before != null)
+        for (final entry in read().reversed)
+          if (!entry.time.isBefore(before)) entry,
+    ];
+    for (final file in _files) {
+      if (file.existsSync()) file.deleteSync();
+    }
+    _recent.clear();
+    _unsaved
+      ..clear()
+      ..addAll(kept);
+    _save();
+  }
+
+  /// The older file first.
+  List<File> get _files => [
+    if (_folder case final folder?)
+      for (final name in const [_olderName, _name]) File(p.join(folder, name)),
+  ];
 
   static String _describe(Object error, String? more, StackTrace? stack) {
     if (error is String) return more ?? '';

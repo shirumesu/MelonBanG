@@ -10,6 +10,7 @@ import '../../core/notices.dart';
 import '../../core/storage_locations.dart';
 import '../../core/storage_usage.dart';
 import '../../domain/transfer.dart';
+import '../../features/cleanup/cleanup.dart';
 import '../../features/update/uninstall.dart';
 import '../core/action_feedback.dart';
 import '../core/byte_units.dart';
@@ -17,6 +18,7 @@ import '../core/dialogs.dart';
 import '../core/page_widgets.dart';
 import '../core/progress_line.dart';
 import '../core/theme.dart';
+import 'cleanup_dialog.dart';
 import 'setting_rows.dart';
 
 /// Where the data and the media are now.
@@ -26,8 +28,7 @@ SettingsSection storageSection({
   required StorageLocations? storage,
   required StorageFolders folders,
   required List<DownloadTask> Function() readTasks,
-  required Future<void> Function() onClearCache,
-  required Future<int> Function() readCacheSize,
+  required Cleanup Function() cleanup,
   required VoidCallback onRelaunch,
 }) => SettingsSection(
   id: 'storage',
@@ -36,10 +37,9 @@ SettingsSection storageSection({
   groups: [
     SettingsGroup([
       SettingsItem(
-        '存储 缓存 应用缓存 图片 资料 清理 应用数据 媒体缓存 下载位置 迁移 空间 文件夹',
+        '存储 缓存 应用缓存 图片 资料 清理 清除 重置 恢复默认 退出登录 应用数据 媒体缓存 下载位置 迁移 空间 文件夹',
         _StorageSettings(
-          readCacheSize: readCacheSize,
-          onClearCache: onClearCache,
+          cleanup: cleanup,
           onRelaunch: onRelaunch,
           storage: storage,
           folders: folders,
@@ -93,8 +93,7 @@ class _StorageSettings extends StatefulWidget {
     required this.storage,
     required this.folders,
     required this.readTasks,
-    required this.onClearCache,
-    required this.readCacheSize,
+    required this.cleanup,
     required this.onRelaunch,
   });
   final StorageLocations? storage;
@@ -103,8 +102,9 @@ class _StorageSettings extends StatefulWidget {
 
   /// The caches there are, for what an episode takes.
   final List<DownloadTask> Function() readTasks;
-  final Future<void> Function() onClearCache;
-  final Future<int> Function() readCacheSize;
+
+  /// All there is to clean, anew for each window.
+  final Cleanup Function() cleanup;
   @override
   State<_StorageSettings> createState() => _StorageSettingsState();
 }
@@ -120,19 +120,15 @@ class _StorageSettingsState extends State<_StorageSettings> {
   String? cacheIssue;
   bool measuring = false;
   int measurement = 0;
-  final cleanup = ActionFeedback();
 
-  @override
-  void dispose() {
-    cleanup.dispose();
-    super.dispose();
-  }
-
-  Future<void> clearCache() => cleanup.run(() async {
-    await widget.onClearCache();
+  Future<void> _clean() async {
+    await showCleanup(
+      context,
+      cleanup: widget.cleanup(),
+      onRelaunch: widget.onRelaunch,
+    );
     if (mounted) await refreshUsage();
-    return null;
-  });
+  }
 
   @override
   void initState() {
@@ -167,7 +163,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
       _measure(
         () => StorageUsage.measure(widget.folders.data, widget.folders.media),
       ),
-      _measure(widget.readCacheSize),
+      _measure(() => widget.cleanup().cacheBytes()),
       _measure(() => DiskSpace.of(widget.folders.media)),
     ).wait;
     if (!mounted || request != measurement) return;
@@ -432,22 +428,16 @@ class _StorageSettingsState extends State<_StorageSettings> {
           title: '应用缓存',
           subtitle: usageLabel(cacheBytes, cacheIssue),
           help:
-              '图片与番剧资料，超过 120 天自动清理，图片最多 100 MiB\n'
-              '清理不影响已下载的视频、追番、订阅和观看进度',
-          trailing: FeedbackButton(
-            feedback: cleanup,
-            label: '清理缓存',
-            runningLabel: '清理中',
-            successLabel: '已清理',
-            icon: Icons.cleaning_services_outlined,
-            onPressed: () => unawaited(clearCache()),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: panelInset),
-          child: FeedbackIssue(
-            feedback: cleanup,
-            onRetry: () => unawaited(clearCache()),
+              '不手动清理也行，每天会自动清理一次\n'
+              '超过 120 天的图片和番剧资料会删掉\n'
+              '图片超过 100 MiB 时，先删最久没看过的',
+          trailing: OutlinedButton.icon(
+            onPressed: () => unawaited(_clean()),
+            icon: const Icon(
+              Icons.cleaning_services_outlined,
+              size: IconSize.control,
+            ),
+            label: const Text('清理'),
           ),
         ),
         divider,

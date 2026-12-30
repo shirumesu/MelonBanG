@@ -6,6 +6,23 @@ import 'dart:io';
 Future<void> replaceFile(String path, String text) =>
     replaceFileBytes(path, utf8.encode(text));
 
+/// What the files in [folder] take, 0 when there is none.
+Future<int> folderSize(String folder) async {
+  final directory = Directory(folder);
+  if (!directory.existsSync()) return 0;
+  var bytes = 0;
+  await for (final entry in directory.list(recursive: true)) {
+    if (entry is File) bytes += await entry.length();
+  }
+  return bytes;
+}
+
+/// Deletes [folder] with all it holds, if it is there.
+Future<void> deleteFolder(String folder) async {
+  final directory = Directory(folder);
+  if (directory.existsSync()) await directory.delete(recursive: true);
+}
+
 /// [replaceFile] for [bytes].
 Future<void> replaceFileBytes(String path, List<int> bytes) async {
   await File(path).parent.create(recursive: true);

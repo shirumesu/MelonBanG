@@ -151,6 +151,13 @@ class PlaybackLibrary {
     return saved == null ? null : _progress(saved);
   }
 
+  /// Forgets where every episode was left, or those last played before
+  /// [before].
+  Future<void> clearProgress({DateTime? before}) async {
+    await store.clear(const [progressScope], before: before);
+    progressChanges.add(null);
+  }
+
   static EpisodeProgress _progress(Json row) => (
     position: number(row['positionSeconds']),
     duration: number(row['durationSeconds']),
