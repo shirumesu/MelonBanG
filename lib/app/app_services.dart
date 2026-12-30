@@ -40,7 +40,9 @@ import '../features/tracking/tracking_repository.dart';
 import '../features/update/app_update.dart';
 import '../features/update/uninstall.dart';
 import '../integrations/bangumi/account.dart';
+import '../integrations/bangumi/collection.dart';
 import '../integrations/bangumi/community.dart';
+import '../integrations/bangumi/servers.dart';
 import '../integrations/catalog.dart';
 import '../integrations/danmaku/bahamut.dart';
 import '../integrations/danmaku/bilibili.dart';
@@ -208,8 +210,10 @@ class AppServices {
     credentials = platformCredentials(
       Platform.isWindows ? credentialFolder : credentialIdentity,
     );
+    final servers = BangumiServers();
     account = AccountRepository(
       api,
+      servers,
       credentials,
       store: store,
       configuration: configuration,
@@ -219,11 +223,17 @@ class AppServices {
       api,
       store,
       cache,
+      servers,
       isSignedIn: _bangumiSignedIn,
       authToken: _bangumiToken,
     );
     _dispose.add(catalog.close);
-    tracking = TrackingRepository(store, account, catalog);
+    tracking = TrackingRepository(
+      store,
+      account,
+      BangumiCollection(account),
+      catalog,
+    );
     community = BangumiPrivateClient(account);
     _dispose.add(tracking.close);
     bilibili = BilibiliAccount(api, credentials);

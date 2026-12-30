@@ -14,6 +14,7 @@ import 'retry.dart';
 import 'routed_client.dart';
 
 export 'cancellation.dart';
+export 'retry.dart' show Repeat;
 export 'routed_client.dart' show RoutedClient;
 
 Future<dynamic> decodeJsonBytes(List<int> bytes) async {
@@ -226,18 +227,17 @@ class ApiClient {
     RequestCancellation? cancel,
   }) => _whole(
     uri,
-    (method: method, body: body, headers: headers, repeat: _repeat(method)),
+    (method: method, body: body, headers: headers, repeat: _repeatOf(method)),
     acceptedStatuses: acceptedStatuses,
     cancel: cancel,
   );
 
-  /// HTTP has a PUT set something; other writes say so by [idempotent].
-  static Repeat _repeat(String method, {bool idempotent = false}) =>
-      switch (method) {
-        'GET' || 'HEAD' => Repeat.freely,
-        'PUT' => Repeat.inTurn,
-        _ => idempotent ? Repeat.inTurn : Repeat.never,
-      };
+  /// HTTP has a PUT set something; what other writes do is not known.
+  static Repeat _repeatOf(String method) => switch (method) {
+    'GET' || 'HEAD' => Repeat.freely,
+    'PUT' => Repeat.inTurn,
+    _ => Repeat.never,
+  };
 
   /// POSTs [body] to something that only answers it, such as a search: unlike
   /// a write it may try both ways to the site at once.
@@ -378,6 +378,7 @@ class ApiClient {
       // Waiting behind the host's other requests is not the request taking
       // long: a search reading a dozen feeds of one site queues most of them.
       await Future.any([started.future, cancelled]);
+      cancel?.onStarted?.call();
       final result = await Future.any([receiving, cancelled]);
       cancel?.throwIfCancelled();
       return result;
@@ -428,13 +429,13 @@ class ApiClient {
     );
   }
 
-  /// [idempotent] when a write only sets something, so that it may be sent
-  /// again after a failure.
+  /// [repeat] for what the [method] does not say, such as a POST that only
+  /// sets something.
   Future<dynamic> json(
     Uri uri, {
     String method = 'GET',
     Object? body,
-    bool idempotent = false,
+    Repeat? repeat,
     Map<String, String> headers = const {},
     RequestCancellation? cancel,
   }) async {
@@ -442,7 +443,7 @@ class ApiClient {
       method: method,
       body: body,
       headers: headers,
-      repeat: _repeat(method, idempotent: idempotent),
+      repeat: repeat ?? _repeatOf(method),
     ), cancel: cancel);
     return response.bodyBytes.isEmpty
         ? null

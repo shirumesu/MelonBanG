@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import '../../core/error_message.dart';
 import '../../core/json.dart';
@@ -7,6 +6,7 @@ import '../../core/network.dart';
 import '../../core/store.dart';
 import '../../domain/catalog.dart';
 import '../../domain/collection_edit.dart';
+import '../../domain/remote_collection.dart';
 
 /// A collection or progress edit Bangumi did not take; the local rows are
 /// back to how they were. [userMessage] is only the reason: the caller says
@@ -22,9 +22,10 @@ class SyncFailure implements UserFacingError {
 }
 
 class TrackingRepository {
-  TrackingRepository(this.store, this.account, this.catalog);
+  TrackingRepository(this.store, this.account, this.remote, this.catalog);
   final AppStore store;
   final Account account;
+  final RemoteCollection remote;
   final Catalog catalog;
   bool _closed = false;
 
@@ -445,29 +446,17 @@ class TrackingRepository {
       : errorMessage(error);
 
   /// Sends one queued edit to Bangumi; each sets a state.
-  Future<void> _send(Json input) async {
-    if (input['kind'] == 'subject') {
-      await account.request(
-        '/v0/users/-/collections/${input['subjectId']}',
-        method: 'POST',
-        body: collectionMutationFields(input),
-        idempotent: true,
-      );
-    } else if (input['kind'] == 'episodes') {
-      final status = EpisodeStatus.parse('${input['status'] ?? 'watched'}');
-      await account.request(
-        '/v0/users/-/collections/${input['subjectId']}/episodes',
-        method: 'PATCH',
-        body: {'episode_id': input['episodeIds'], 'type': status.remoteValue},
-        idempotent: true,
-      );
-    } else {
-      await account.request(
-        '/v0/users/-/collections/-/episodes/${input['episodeId']}',
-        method: 'PUT',
-        body: {'type': EpisodeStatus.parse('${input['status']}').remoteValue},
-      );
-    }
+  Future<void> _send(Json input) {
+    final subjectId = number(input['subjectId']).toInt();
+    return switch (input['kind']) {
+      'subject' => remote.save(subjectId, collectionMutationFields(input)),
+      'episodes' => remote.mark(subjectId, [
+        for (final id in input['episodeIds'] as List) number(id).toInt(),
+      ], EpisodeStatus.parse('${input['status'] ?? 'watched'}')),
+      _ => remote.mark(subjectId, [
+        number(input['episodeId']).toInt(),
+      ], EpisodeStatus.parse('${input['status']}')),
+    };
   }
 
   /// Sends the queued edits of [subjectId], left by a run that closed or
@@ -526,37 +515,10 @@ class TrackingRepository {
     });
   }
 
-  /// A Bangumi collection entry in the shape the collection is stored.
-  static Json _remoteRow(Json row) {
-    final s = object(row['subject']);
-    return {
-      'subjectId': row['subject_id'],
-      'name': s['name'],
-      'nameCn': s['name_cn'],
-      'summary': s['short_summary'],
-      'coverUrl': [
-        for (final size in ['common', 'large', 'medium', 'small'])
-          coverAddress(object(s['images'])[size]),
-      ].whereType<String>().firstOrNull,
-      'episodeTotal': s['eps'] ?? s['total_episodes'],
-      'score': s['score'],
-      'airDate': s['date'],
-      'collectionTotal': s['collection_total'],
-      'collectedAt': row['updated_at'],
-      'status': CollectionStatus.fromRemote(number(row['type']).toInt()).key,
-      'userScore': row['rate'],
-      'collectionTags': row['tags'] is List ? row['tags'] : const <String>[],
-      'comment': row['comment'] ?? '',
-      'watchedEpisodes': row['ep_status'],
-    };
-  }
-
   Future<void> _refreshCollection() async {
     if (account.profile == null) return;
     final requestedAt = DateTime.now().millisecondsSinceEpoch;
     final user = account.userId;
-    final username = Uri.encodeComponent('${account.profile!.username}');
-    final remote = <String, Json>{};
     // Keep pending episode counts even if the outbox finishes during the pull.
     final requestMutations = await store.pending(user);
     final pendingFields = <String, Set<String>>{};
@@ -575,47 +537,16 @@ class TrackingRepository {
         )
         .map((body) => '${body['subjectId']}')
         .toSet();
-    // The pull replaces the saved collection, so it must hold every entry:
-    // a page cut short, or a collection that changed between pages and
-    // shifted entries past one, would drop shows until the next pull.
-    final seen = <Object?>{};
-    const pageSize = 50;
-    Future<Json> fetchPage(int offset) async => object(
-      await account.request(
-        '/v0/users/$username/collections?subject_type=2&limit=$pageSize&offset=$offset',
-      ),
-    );
     if (user != account.userId || _closed) return;
-    final first = await fetchPage(0);
-    final total = first['total'];
-    if (total is! int || total < 0) {
-      throw const FormatException('收藏列表未完整接收，请稍后再试');
-    }
-    final pages = [first, ...await _laterPages(total, pageSize, fetchPage)];
-    if (user != account.userId || _closed) return;
-    var received = 0;
-    for (final response in pages) {
-      if (response['total'] != total) {
-        throw const FormatException('收藏列表未完整接收，请稍后再试');
-      }
-      final rows = objects(response['data']);
-      for (final row in rows) {
-        seen.add(row['subject_id']);
-        if (number(row['type']) == 0) continue;
-        remote['${row['subject_id']}'] = _remoteRow(row);
-      }
-      received += rows.length;
-    }
-    if (received != total || seen.length != total) {
-      throw const FormatException('收藏列表未完整接收，请稍后再试');
-    }
+    final (:entries, :complete) = await remote.entries();
     if (user != account.userId || _closed) return;
     _entryRefreshedAt.removeWhere((k, _) => !k.startsWith('$user:'));
     final changed = await store.mergeRemoteSubjects(
       _collection(user),
-      remote,
+      entries,
       (account: user, requestedAt: requestedAt),
-      replace: true,
+      // An entry that is only missing here is not known to be gone.
+      replace: complete,
       preserveEpisodeCounts: pendingEpisodeSubjects,
       preserveFields: pendingFields,
     );
@@ -708,17 +639,9 @@ class TrackingRepository {
   /// Pulls whether and how [subjectId] is collected.
   Future<void> _refreshCollected(int subjectId, String user) async {
     final requestedAt = DateTime.now().millisecondsSinceEpoch;
-    final username = Uri.encodeComponent('${account.profile!.username}');
-    Json? row;
-    try {
-      row = object(
-        await account.request('/v0/users/$username/collections/$subjectId'),
-      );
-    } on ApiException catch (e) {
-      if (e.status != 404) rethrow;
-    }
+    final entry = await remote.entry(subjectId);
     if (user != account.userId || _closed) return;
-    if (row == null || number(row['type']) == 0) {
+    if (entry == null) {
       if (await store.get(_collection(user), '$subjectId') == null) return;
       await store.removeUnchanged(
         _collection(user),
@@ -729,7 +652,7 @@ class TrackingRepository {
       );
     } else if (!await store.mergeRemoteSubjects(
       _collection(user),
-      {'$subjectId': _remoteRow(row)},
+      {'$subjectId': entry},
       (account: user, requestedAt: requestedAt),
     )) {
       return;
@@ -740,24 +663,18 @@ class TrackingRepository {
   Future<void> _refreshEpisodes(int subjectId, String user) async {
     final requestedAt = DateTime.now().millisecondsSinceEpoch;
     final preserveEntities = await _pendingEpisodeEntities(user, subjectId);
-    const pageSize = 100;
-    Future<Json> fetchPage(int offset) async => object(
-      await account.request(
-        '/v0/users/-/collections/$subjectId/episodes?limit=$pageSize&offset=$offset',
-      ),
-    );
-    final first = await fetchPage(0);
+    final progress = await remote.progress(subjectId);
     if (user != account.userId || _closed) return;
-    final total = first['total'];
-    if (total is! int || total < 0) {
-      throw const FormatException('章节列表未完整接收，请稍后再试');
-    }
-    final pages = [first, ...await _laterPages(total, pageSize, fetchPage)];
-    if (user != account.userId || _closed) return;
-    final remote = _parseEpisodePages(subjectId, pages, total);
     final changed = await store.mergeRemoteEpisodes(
       _episodes(user),
-      remote,
+      {
+        for (final MapEntry(key: id, value: status) in progress.entries)
+          '$id': {
+            'subjectId': subjectId,
+            'episodeId': id,
+            'status': status.key,
+          },
+      },
       (account: user, requestedAt: requestedAt),
       collectionScope: _collection(user),
       subjectId: subjectId,
@@ -783,72 +700,6 @@ class TrackingRepository {
       }
     }
     return preserveEntities;
-  }
-
-  static Map<String, Json> _parseEpisodePages(
-    int subjectId,
-    List<Json> pages,
-    int total,
-  ) {
-    final remote = <String, Json>{};
-    var received = 0;
-    for (final response in pages) {
-      if (response['total'] != total) {
-        throw const FormatException('章节列表未完整接收，请稍后再试');
-      }
-      final rows = objects(response['data']);
-      for (final row in rows) {
-        final id = object(row['episode'])['id'];
-        final value = number(row['type']).toInt();
-        final status =
-            EpisodeStatus.values
-                .where((s) => s.remoteValue == value)
-                .firstOrNull ??
-            EpisodeStatus.unwatched;
-        remote['$id'] = {
-          'subjectId': subjectId,
-          'episodeId': id,
-          'status': status.key,
-        };
-      }
-      received += rows.length;
-    }
-    if (received != total || remote.length != total) {
-      throw const FormatException('章节列表未完整接收，请稍后再试');
-    }
-    return remote;
-  }
-
-  /// The pages after the first, in order, a few at a time: Bangumi limits
-  /// how fast an account may ask.
-  static Future<List<Json>> _laterPages(
-    int total,
-    int pageSize,
-    Future<Json> Function(int offset) fetch,
-  ) async {
-    final offsets = [
-      for (var offset = pageSize; offset < total; offset += pageSize) offset,
-    ];
-    final pages = List<Json?>.filled(offsets.length, null);
-    var next = 0;
-    // One page failing fails the whole list: the others ask for no more.
-    var failed = false;
-    Future<void> worker() async {
-      while (!failed && next < offsets.length) {
-        final index = next++;
-        try {
-          pages[index] = await fetch(offsets[index]);
-        } on Object {
-          failed = true;
-          rethrow;
-        }
-      }
-    }
-
-    await Future.wait([
-      for (var i = 0; i < min(4, offsets.length); i++) worker(),
-    ]);
-    return [for (final page in pages) page!];
   }
 
   void _changed() {

@@ -12,7 +12,7 @@ abstract interface class HttpFailure {
 
 /// How a request may arrive more than once.
 enum Repeat {
-  /// It adds something, such as a comment.
+  /// It adds something, such as a comment, or its second try goes elsewhere.
   never,
 
   /// It sets something, the same twice as once.
@@ -66,13 +66,13 @@ Future<T> retryOnce<T>(
 }
 
 bool _mayRepeat(Object error, Repeat repeat) =>
-    _networkFailed(error) &&
+    networkFailed(error) &&
     (repeat != Repeat.never || RoutedClient.neverSent(error));
 
 /// Whether [error] is the network's doing, or a gateway's that did not reach
 /// the site behind it, so that a second try may go through. What the site
 /// answered stands, and so does a certificate that fails its check.
-bool _networkFailed(Object error) => switch (error) {
+bool networkFailed(Object error) => switch (error) {
   http.RequestAbortedException() || CertificateException() => false,
   HandshakeException(:final osError) =>
     osError?.message.contains('CERTIFICATE_VERIFY_FAILED') != true,

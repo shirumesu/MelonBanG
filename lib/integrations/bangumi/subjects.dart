@@ -1,20 +1,33 @@
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/catalog.dart';
+import 'next_shapes.dart';
+import 'paging.dart';
+import 'servers.dart';
 
-/// Public Bangumi v0 subject reads, mapped to the stored catalogue shapes
-/// that `Subject.fromJson` and saved detail documents use.
+/// Public Bangumi subject reads, mapped to the stored catalogue shapes that
+/// `Subject.fromJson` and saved detail documents use.
 class BangumiSubjects {
-  BangumiSubjects(this.api, {this.authToken});
+  BangumiSubjects(this.api, this.servers, {this.authToken});
   final ApiClient api;
+  final BangumiServers servers;
   final Future<String?> Function()? authToken;
-  static const _origin = 'https://api.bgm.tv';
   static const _episodePage = 200;
 
-  Future<dynamic> _get(String path) => api.json(Uri.parse('$_origin$path'));
+  Future<dynamic> _get(BangumiCall call, String path) =>
+      call.send(path, (uri, cancel) => api.json(uri, cancel: cancel));
 
-  Future<Json> subject(int id) async =>
-      _subject(object(await _get('/v0/subjects/$id')));
+  /// Every row of a list next.bgm.tv pages; [path] ends in its query.
+  Future<List<Json>> _all(BangumiCall call, String path) =>
+      everyRow(100, (offset) => _get(call, '${path}limit=100&offset=$offset'));
+
+  Future<Json> subject(int id) async => _subject(
+    await servers.read(
+      api: (call) async => object(await _get(call, '/v0/subjects/$id')),
+      next: (call) async =>
+          subjectFromNext(object(await _get(call, '/p1/subjects/$id'))),
+    ),
+  );
 
   /// One page of anime matching [query], as `data/total/offset/hasMore`.
   /// Kind, source, region and genres are Bangumi's public tags (`meta_tags`);
@@ -30,36 +43,55 @@ class BangumiSubjects {
       ?query.region,
       ...query.genres,
     ];
-    final uri = Uri.parse(
-      '$_origin/v0/search/subjects?limit=$limit&offset=$offset',
-    );
-    final body = {
-      'keyword': query.keyword,
-      'sort': query.order.name,
-      'filter': {
-        'type': [2],
-        'nsfw': true,
+    final token = await authToken?.call();
+    Future<Json> ask(BangumiCall call, String version, Json filter) async {
+      Future<Json> send(Map<String, String> headers) => call.send(
+        '/$version/search/subjects?limit=$limit&offset=$offset',
+        (uri, cancel) => api.ask(
+          uri,
+          {
+            'keyword': query.keyword,
+            'sort': query.order.name,
+            'filter': {
+              'type': [2],
+              'nsfw': true,
+              // Unranked subjects would otherwise lead the ranking.
+              if (query.order == SubjectSort.rank) 'rank': ['>0'],
+              ...filter,
+            },
+          },
+          headers: headers,
+          cancel: cancel,
+        ),
+      );
+      if (token != null && token.isNotEmpty) {
+        try {
+          return await send({'Authorization': 'Bearer $token'});
+        } on ApiException catch (e) {
+          if (e.status != 401 && e.status != 403) rethrow;
+        }
+      }
+      return await send(const {});
+    }
+
+    final response = await servers.read(
+      api: (call) => ask(call, 'v0', {
         if (query.tag case final tag?) 'tag': [tag],
         if (metaTags.isNotEmpty) 'meta_tags': metaTags,
         if (query.airDates.isNotEmpty) 'air_date': query.airDates,
-        // Unranked subjects would otherwise lead the ranking.
-        if (query.order == SubjectSort.rank) 'rank': ['>0'],
+      }),
+      next: (call) async {
+        final found = await ask(call, 'p1', {
+          if (query.tag case final tag?) 'tags': [tag],
+          if (metaTags.isNotEmpty) 'metaTags': metaTags,
+          if (query.airDates.isNotEmpty) 'date': query.airDates,
+        });
+        return {
+          ...found,
+          'data': objects(found['data']).map(subjectFromNext).toList(),
+        };
       },
-    };
-    final token = await authToken?.call();
-    Json? authed;
-    if (token != null && token.isNotEmpty) {
-      try {
-        authed = await api.ask(
-          uri,
-          body,
-          headers: {'Authorization': 'Bearer $token'},
-        );
-      } on ApiException catch (e) {
-        if (e.status != 401 && e.status != 403) rethrow;
-      }
-    }
-    final response = authed ?? await api.ask(uri, body);
+    );
     final data = objects(response['data']).map(_subject).toList();
     final total = number(response['total']).toInt();
     return {
@@ -84,17 +116,46 @@ class BangumiSubjects {
   }
 
   Stream<List<Json>> _episodePages(int id, int type) async* {
-    String page(int offset) =>
-        '/v0/episodes?subject_id=$id&type=$type&limit=$_episodePage&offset=$offset';
-    final first = object(await _get(page(0)));
+    // The number of the first main episode, which api.bgm.tv counts from.
+    double? start;
+    Future<Json> page(int offset) => servers.read(
+      api: (call) async => object(
+        await _get(
+          call,
+          '/v0/episodes?subject_id=$id&type=$type&limit=$_episodePage&offset=$offset',
+        ),
+      ),
+      next: (call) async {
+        final found = object(
+          await _get(
+            call,
+            '/p1/subjects/$id/episodes?type=$type&limit=$_episodePage&offset=$offset',
+          ),
+        );
+        // It takes type 0 for every type: the main ones come first, and
+        // what follows them is left out here.
+        final rows = objects(found['data'])
+            .where((episode) => number(episode['type']) == type)
+            .toList();
+        final first = start ?? number(rows.firstOrNull?['sort']);
+        return {
+          'total': found['total'],
+          'data': [for (final row in rows) episodeFromNext(row, first: first)],
+        };
+      },
+    );
+    final first = await page(0);
+    if (objects(first['data']).firstOrNull case final episode?) {
+      start = number(episode['sort']) - number(episode['ep']) + 1;
+    }
     yield _episodes(first, id);
     final total = number(first['total']).toInt();
     final rest = await Future.wait([
       for (var offset = _episodePage; offset < total; offset += _episodePage)
-        _get(page(offset)),
+        page(offset),
     ]);
     for (final response in rest) {
-      yield _episodes(object(response), id);
+      yield _episodes(response, id);
     }
   }
 
@@ -126,7 +187,14 @@ class BangumiSubjects {
   }
 
   Future<List<Json>> characters(int id) async => [
-    for (final character in objects(await _get('/v0/subjects/$id/characters')))
+    for (final character in await servers.read(
+      api: (call) async =>
+          objects(await _get(call, '/v0/subjects/$id/characters')),
+      next: (call) async => byId([
+        for (final row in await _all(call, '/p1/subjects/$id/characters?'))
+          characterFromNext(row),
+      ]),
+    ))
       {
         'characterId': character['id'],
         'name': character['name'],
@@ -136,20 +204,37 @@ class BangumiSubjects {
       },
   ];
 
-  Future<List<Json>> persons(int id) async =>
-      objects(await _get('/v0/subjects/$id/persons')).map(_person).toList();
+  Future<List<Json>> persons(int id) async => [
+    for (final person in await servers.read(
+      api: (call) async =>
+          objects(await _get(call, '/v0/subjects/$id/persons')),
+      // By position: its pages of persons repeat some and leave out others.
+      next: (call) async => [
+        for (final row in await _all(
+          call,
+          '/p1/subjects/$id/staffs/positions?',
+        ))
+          ...staffFromNext(row),
+      ],
+    ))
+      _person(person),
+  ];
 
   /// A character's or person's page. Bangumi lists every kind of subject;
   /// only anime are kept.
   Future<CreditProfile> credit(int id, {required bool character}) async {
     final kind = character ? 'characters' : 'persons';
-    final (profile, subjects, parts) = await (
-      _get('/v0/$kind/$id'),
-      _get('/v0/$kind/$id/subjects'),
-      _get(
-        character ? '/v0/characters/$id/persons' : '/v0/persons/$id/characters',
-      ),
-    ).wait;
+    final [profile, subjects, parts] = await servers.read(
+      api: (call) => Future.wait([
+        for (final part in [
+          '',
+          '/subjects',
+          if (character) '/persons' else '/characters',
+        ])
+          _get(call, '/v0/$kind/$id$part'),
+      ]),
+      next: (call) => _creditOnNext(call, id, character: character),
+    );
     final value = object(profile);
     final facts = [
       for (final row in objects(value['infobox']))
@@ -204,6 +289,36 @@ class BangumiSubjects {
             ),
       ],
     );
+  }
+
+  /// [credit]'s three answers from next.bgm.tv.
+  Future<List<Object?>> _creditOnNext(
+    BangumiCall call,
+    int id, {
+    required bool character,
+  }) async {
+    final path = '/p1/${character ? 'characters' : 'persons'}/$id';
+    final [profile, casts, works] = await Future.wait([
+      _get(call, path),
+      _all(call, '$path/casts?subjectType=2&'),
+      if (character)
+        Future<List<Json>>.value(const [])
+      else
+        _all(call, '$path/works?subjectType=2&'),
+    ]);
+    final rows = objects(casts);
+    return [
+      creditFromNext(object(profile)),
+      // A character's casts name both its subjects and who played it there.
+      [
+        for (final row in character ? rows : objects(works))
+          ...workFromNext(row),
+      ],
+      [
+        for (final row in rows)
+          if (character) ...actorsFromNext(row) else ...partFromNext(row),
+      ],
+    ];
   }
 
   Json _person(Json person) => {

@@ -6,6 +6,7 @@ import '../core/network.dart';
 import '../core/store.dart';
 import '../domain/catalog.dart';
 import '../domain/episode_release.dart';
+import 'bangumi/servers.dart';
 import 'bangumi/subjects.dart';
 import 'melon_api/source_rules.dart' show melonApiOrigin;
 
@@ -32,10 +33,11 @@ class CatalogRepository implements Catalog {
   CatalogRepository(
     this.api,
     this.store,
-    this.cache, {
+    this.cache,
+    BangumiServers servers, {
     Future<String?> Function()? authToken,
     this.isSignedIn,
-  }) : bangumi = BangumiSubjects(api, authToken: authToken);
+  }) : bangumi = BangumiSubjects(api, servers, authToken: authToken);
   final ApiClient api;
   final AppStore store;
   final ContentCache cache;

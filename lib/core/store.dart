@@ -434,6 +434,7 @@ class AppStore {
                   episode['status'] == 'watched',
             )
             .length,
+        edited: false,
       );
       return written || recounted;
     });
@@ -517,13 +518,15 @@ class AppStore {
 
   /// Sets the collection row of [subjectId] to [count] watched episodes,
   /// given its current body, when the subject is collected; returns whether
-  /// that changed it.
+  /// that changed it. Only a count [edited] here keeps the row from
+  /// [removeUnchanged].
   static Future<bool> _updateWatchedCount(
     Transaction tx,
     String collectionScope,
     Object? subjectId,
-    Future<int> Function(Json body) count,
-  ) async {
+    Future<int> Function(Json body) count, {
+    bool edited = true,
+  }) async {
     const where = 'scope=? AND id=?';
     final args = [collectionScope, '$subjectId'];
     final collection = await tx.query(
@@ -539,7 +542,7 @@ class AppStore {
     body['_episodeCountUpdated'] = now;
     await tx.update(
       'documents',
-      {'body': jsonEncode(body), 'updated': now},
+      {'body': jsonEncode(body), if (edited) 'updated': now},
       where: where,
       whereArgs: args,
     );

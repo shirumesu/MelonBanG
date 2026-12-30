@@ -7,6 +7,10 @@ class RequestCancelled implements Exception {
 }
 
 class RequestCancellation {
+  RequestCancellation({this.onStarted});
+
+  /// Hears that a request under this one leaves the queue of its host.
+  final void Function()? onStarted;
   bool _cancelled = false;
   final _listeners = <void Function()>{};
   bool get isCancelled => _cancelled;

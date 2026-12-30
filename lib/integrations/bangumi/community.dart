@@ -5,6 +5,7 @@ import '../../core/network.dart';
 import '../../domain/catalog.dart';
 import '../../domain/community.dart';
 import 'account.dart';
+import 'servers.dart';
 
 class BangumiPrivateClient implements SubjectCommunitySource {
   BangumiPrivateClient(this.account);
@@ -51,7 +52,18 @@ class BangumiPrivateClient implements SubjectCommunitySource {
     }
   }
 
-  Future<Object?> _request(String path) async {
+  /// Asks next.bgm.tv, in [call] when api.bgm.tv can answer it too.
+  Future<Object?> _request(String path, [BangumiCall? call]) async {
+    Future<dynamic> send(Map<String, String> headers) => call == null
+        ? account.api.json(
+            Uri.parse('https://${BangumiServer.next.host}$path'),
+            headers: headers,
+          )
+        : call.send(
+            path,
+            (uri, cancel) =>
+                account.api.json(uri, headers: headers, cancel: cancel),
+          );
     final user = account.userId;
     final headers = <String, String>{};
     if (account.session != null && !account.needsAuthorization) {
@@ -64,15 +76,12 @@ class BangumiPrivateClient implements SubjectCommunitySource {
     }
     Object? result;
     try {
-      result = await account.api.json(
-        Uri.parse('https://next.bgm.tv$path'),
-        headers: headers,
-      );
+      result = await send(headers);
     } on ApiException catch (error) {
       if (headers.isEmpty || (error.status != 401 && error.status != 403)) {
         rethrow;
       }
-      result = await account.api.json(Uri.parse('https://next.bgm.tv$path'));
+      result = await send(const {});
     }
     if (user != account.userId) throw StateError('账号已经切换');
     return result;
@@ -133,6 +142,7 @@ class BangumiPrivateClient implements SubjectCommunitySource {
     String segment, {
     int offset = 0,
     bool refresh = false,
+    BangumiCall? call,
   }) async {
     final prefix = '${account.userId}:$subjectId:$segment:';
     final key = '$prefix$offset';
@@ -149,6 +159,7 @@ class BangumiPrivateClient implements SubjectCommunitySource {
       final response = object(
         await _request(
           '/p1/subjects/$subjectId/$segment?limit=20&offset=$offset',
+          call,
         ),
       );
       final data = objects(response['data']);
@@ -280,28 +291,40 @@ class BangumiPrivateClient implements SubjectCommunitySource {
 
   @override
   Future<List<Subject>> relations(int subjectId, {bool refresh = false}) async {
-    final values = <Json>[];
-    try {
-      final first = await _page(subjectId, 'relations', refresh: refresh);
-      values.addAll(first.rows.map((row) => _relation(row, private: true)));
-      final step = first.rows.length;
-      if (step > 0 && step < first.total) {
+    Future<({List<Json> rows, int total})> page(BangumiCall call, int offset) =>
+        _page(
+          subjectId,
+          'relations',
+          offset: offset,
+          refresh: refresh,
+          call: call,
+        );
+    final values = await account.servers.read(
+      // It tells the year and score of each as well.
+      first: BangumiServer.next,
+      next: (call) async {
+        final first = await page(call, 0);
+        final step = first.rows.length;
         final rest = await Future.wait([
-          for (var offset = step; offset < first.total; offset += step)
-            _page(subjectId, 'relations', offset: offset, refresh: refresh),
+          if (step > 0)
+            for (var offset = step; offset < first.total; offset += step)
+              page(call, offset),
         ]);
-        for (final page in rest) {
-          values.addAll(page.rows.map((row) => _relation(row, private: true)));
-        }
-      }
-    } on Object catch (_) {
-      final data = await account.api.json(
-        Uri.https('api.bgm.tv', '/v0/subjects/$subjectId/subjects'),
-      );
-      values
-        ..clear()
-        ..addAll(objects(data).map((row) => _relation(row, private: false)));
-    }
+        return [
+          for (final page in [first, ...rest])
+            for (final row in page.rows) _relation(row, private: true),
+        ];
+      },
+      api: (call) async => [
+        for (final row in objects(
+          await call.send(
+            '/v0/subjects/$subjectId/subjects',
+            (uri, cancel) => account.api.json(uri, cancel: cancel),
+          ),
+        ))
+          _relation(row, private: false),
+      ],
+    );
     return values
         .where((row) => number(row['subjectId']) > 0)
         .map(Subject.fromJson)

@@ -11,15 +11,18 @@ import '../../core/service_configuration.dart';
 import '../../core/store.dart';
 import '../../domain/catalog.dart';
 import '../melon_api/bangumi_token.dart';
+import 'servers.dart';
 
 class AccountRepository implements Account {
   AccountRepository(
     this.api,
+    this.servers,
     this.credentials, {
     required this.store,
     required this.configuration,
   });
   final ApiClient api;
+  final BangumiServers servers;
   final Credentials credentials;
   final AppStore store;
   final ServiceConfiguration configuration;
@@ -235,9 +238,19 @@ class AccountRepository implements Account {
     if (_closed || _authorization != authorization) {
       throw const RequestCancelled();
     }
-    final me = await api.map(
-      Uri.https('api.bgm.tv', '/v0/me'),
-      headers: {'Authorization': 'Bearer ${token['access_token']}'},
+    Future<Json> me(BangumiCall call, String path) => call.send(
+      path,
+      (uri, cancel) async => object(
+        await api.json(
+          uri,
+          headers: {'Authorization': 'Bearer ${token['access_token']}'},
+          cancel: cancel,
+        ),
+      ),
+    );
+    final user = await servers.read(
+      api: (call) => me(call, '/v0/me'),
+      next: (call) => me(call, '/p1/me'),
     );
     if (_closed || _authorization != authorization) {
       throw const RequestCancelled();
@@ -245,10 +258,10 @@ class AccountRepository implements Account {
     return <String, dynamic>{
       ...token,
       'user': {
-        'userId': '${me['id']}',
-        'username': me['username'],
-        'nickname': me['nickname'],
-        'avatarUrl': object(me['avatar'])['medium'],
+        'userId': '${user['id']}',
+        'username': user['username'],
+        'nickname': user['nickname'],
+        'avatarUrl': object(user['avatar'])['medium'],
       },
     };
   }
@@ -405,12 +418,14 @@ class AccountRepository implements Account {
     return '${token['access_token']}';
   }
 
-  @override
+  /// An authorized request to one of Bangumi's servers; throws once the
+  /// account changes. The rest is as [ApiClient.json] has it.
   Future<dynamic> request(
-    String path, {
+    Uri uri, {
     String method = 'GET',
     Json? body,
-    bool idempotent = false,
+    Repeat? repeat,
+    RequestCancellation? cancel,
   }) async {
     final user = userId;
     final generation = _signInGeneration;
@@ -421,11 +436,12 @@ class AccountRepository implements Account {
       }
       try {
         final result = await api.json(
-          Uri.parse('https://api.bgm.tv$path'),
+          uri,
           method: method,
           body: body,
-          idempotent: idempotent,
+          repeat: repeat,
           headers: {'Authorization': 'Bearer $token'},
+          cancel: cancel,
         );
         if (_closed || user != userId || generation != _signInGeneration) {
           throw StateError('账号已经切换');
