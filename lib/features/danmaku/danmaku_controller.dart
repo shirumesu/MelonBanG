@@ -579,7 +579,7 @@ class DanmakuController extends ChangeNotifier {
     source.count++;
     if (source.enabled) {
       comments = _insertSorted(comments, comment);
-      if (!preferences.modeHidden(comment)) {
+      if (!preferences.visibilityConfig().modeHidden(comment)) {
         visible = _insertSorted(visible, comment);
       }
     }

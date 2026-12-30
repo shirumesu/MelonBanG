@@ -319,12 +319,6 @@ class DanmakuPreferences extends ChangeNotifier {
     });
   }
 
-  /// Whether [item]'s display mode is currently turned off.
-  bool modeHidden(DanmakuComment item) =>
-      (item.mode == DanmakuMode.scroll && !scroll) ||
-      (item.mode == DanmakuMode.top && !top) ||
-      (item.mode == DanmakuMode.bottom && !bottom);
-
   /// Comments that pass mode/colour/filter rules, in time order, and how
   /// many [limit] left out. With [merge], a comment repeating one shown in
   /// the last [mergeWindow] seconds, from any source, is folded into it and
@@ -356,6 +350,7 @@ class DanmakuVisibilityConfig {
   final int limit;
   final List<({String pattern, bool isRegex})> rules;
 
+  /// Whether [item]'s display mode is turned off.
   bool modeHidden(DanmakuComment item) =>
       (item.mode == DanmakuMode.scroll && !scroll) ||
       (item.mode == DanmakuMode.top && !top) ||
