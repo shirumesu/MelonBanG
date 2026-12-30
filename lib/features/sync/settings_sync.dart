@@ -544,7 +544,6 @@ class SettingsSync extends ChangeNotifier {
     Map<String, Object?> agreed,
   ) async {
     final (:user, :attempt) = run;
-    attempt.throwIfCancelled();
     final merged = merge.merged;
     final changes = {
       for (final key in {...local.keys, ...merged.keys})
@@ -558,6 +557,7 @@ class SettingsSync extends ChangeNotifier {
           if (part.owns(key)) key: value,
       };
       if (own.isNotEmpty) {
+        attempt.throwIfCancelled();
         await part.apply(own);
         applied = true;
       }

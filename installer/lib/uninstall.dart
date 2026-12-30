@@ -63,13 +63,13 @@ class Uninstaller {
     required bool wipe,
     void Function(double progress, String task)? onProgress,
   }) async {
-    onProgress?.call(0, '移除快捷方式');
-    final strays = await _removeShortcuts();
-
     final media = mediaIn(await _storage);
     // Media is kept beside the program by default; keeping data keeps it.
     final kept = !wipe && p.isWithin(location, media) ? media : null;
     final roots = await _roots(wipe: wipe);
+
+    onProgress?.call(0, '移除快捷方式');
+    final strays = await _removeShortcuts();
     final left = await _deleteFiles(
       roots,
       kept: kept,
@@ -117,23 +117,30 @@ class Uninstaller {
   ];
 
   /// Deletes every file under [roots] except those in [kept], and returns
-  /// the roots where a file could not be deleted.
+  /// the roots where a file could not be deleted or a folder not be read.
   Future<Set<String>> _deleteFiles(
     List<String> roots, {
     required String? kept,
     required String media,
     required void Function(double progress, String task)? onProgress,
   }) async {
-    // Links are removed with the folder holding them, never followed.
-    final files = [
-      for (final root in roots)
+    final files = <(String, File)>[];
+    final left = <String>{};
+    for (final root in roots) {
+      try {
+        // Links are removed with the folder holding them, never followed.
         await for (final entry in Directory(
           root,
-        ).list(recursive: true, followLinks: false))
-          if (entry is File && (kept == null || !p.isWithin(kept, entry.path)))
-            (root, entry),
-    ];
-    final left = <String>{};
+        ).list(recursive: true, followLinks: false)) {
+          if (entry is File &&
+              (kept == null || !p.isWithin(kept, entry.path))) {
+            files.add((root, entry));
+          }
+        }
+      } on FileSystemException {
+        left.add(root);
+      }
+    }
     for (final (index, (root, file)) in files.indexed) {
       onProgress?.call(
         (index + 1) / (files.length + 1),

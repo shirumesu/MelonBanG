@@ -4,7 +4,9 @@ import 'dart:io';
 import 'json.dart';
 
 /// Writes [text] to [path] by way of a file beside it, so that one cut short
-/// by a crash or a full disk leaves the earlier version whole.
+/// by a crash or a full disk leaves the earlier version whole. That file has
+/// one name, which the next write takes over from an interrupted one: writes to
+/// the same [path] must not overlap.
 Future<void> replaceFile(String path, String text) =>
     replaceFileBytes(path, utf8.encode(text));
 

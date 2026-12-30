@@ -16,12 +16,13 @@
 # match them; the bundled copies are only used where the system has none.
 set -euo pipefail
 
-configuration=.env.service.json
+project=$(cd "$(dirname "$0")/.." && pwd)
+configuration=$project/.env.service.json
 signing_key=
 while getopts 'c:k:' option; do
   case $option in
-    c) configuration=$OPTARG ;;
-    k) signing_key=$OPTARG ;;
+    c) configuration=$(realpath "$OPTARG") ;;
+    k) signing_key=$(realpath "$OPTARG") ;;
     *) exit 2 ;;
   esac
 done
@@ -31,11 +32,9 @@ fail() {
   exit 1
 }
 
-project=$(cd "$(dirname "$0")/.." && pwd)
 cd "$project"
 [[ -f $configuration ]] ||
   fail 'Copy .env.service.example.json to .env.service.json and fill the service registrations, or pass -c.'
-configuration=$(cd "$(dirname "$configuration")" && pwd)/$(basename "$configuration")
 jq -e 'type == "object"' "$configuration" >/dev/null 2>&1 ||
   fail 'Service configuration must be a valid JSON object; use .env.service.example.json as the template.'
 for key in BANGUMI_CLIENT_ID DANDANPLAY_APP_ID DANDANPLAY_APP_SECRET; do

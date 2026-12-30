@@ -3,7 +3,8 @@
 #   MelonBanG-<version>-windows-x64-setup.exe  installer
 #   manifest.json (+ manifest.json.sig)        what the in-app updater trusts
 param(
-  [string]$ConfigurationFile = '.env.service.json',
+  # .env.service.json of the project when not given.
+  [string]$ConfigurationFile,
   # PEM private key for the manifest signature; without it the release cannot
   # be offered to the in-app updater.
   [string]$SigningKey,
@@ -15,9 +16,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectDirectory = Split-Path $PSScriptRoot
 $flutterCommand = if ($env:FLUTTER_ROOT) { Join-Path $env:FLUTTER_ROOT 'bin/flutter.bat' } else { 'flutter' }
+if ($SigningKey) {
+  # Relative to the caller's folder, which the build leaves.
+  $SigningKey = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SigningKey)
+}
+& (Join-Path $PSScriptRoot 'build.ps1') -ConfigurationFile $ConfigurationFile
 Push-Location $projectDirectory
 try {
-  & (Join-Path $PSScriptRoot 'build.ps1') -ConfigurationFile $ConfigurationFile
   $version = (Select-String -LiteralPath 'pubspec.yaml' -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value
   $releaseDirectory = Join-Path $projectDirectory 'build/windows/x64/runner/Release'
 

@@ -48,12 +48,46 @@ Section
   ${EndIf}
   ; NSIS takes /D off its own copy of the command line and leaves $INSTDIR
   ; empty when the drive is missing, which would install to the default place
-  ; as if nothing had been asked for. The "\." keeps a trailing backslash from
-  ; escaping the quote.
+  ; as if nothing had been asked for. ${GetOptions} would end the path at a "/"
+  ; and miss an argument quoted as a whole, as PowerShell passes one with
+  ; spaces.
   System::Call 'kernel32::GetCommandLine() t.r2'
-  ClearErrors
-  ${GetOptions} $2 "/D=" $3
-  ${IfNot} ${Errors}
+  StrCpy $4 0
+  ${Do}
+    StrCpy $3 $2 4 $4
+    ${If} $3 == ""
+    ${OrIf} $3 == ' /D='
+    ${OrIf} $3 == '"/D='
+      ${ExitDo}
+    ${EndIf}
+    IntOp $4 $4 + 1
+  ${Loop}
+  ${If} $3 != ""
+    ; The path runs to the next quote, which it cannot contain, or the end.
+    IntOp $4 $4 + 4
+    StrCpy $5 $2 1 $4
+    ${If} $5 == '"'
+      IntOp $4 $4 + 1
+    ${EndIf}
+    StrCpy $3 ""
+    ${Do}
+      StrCpy $5 $2 1 $4
+      ${If} $5 == ""
+      ${OrIf} $5 == '"'
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $3 '$3$5'
+      IntOp $4 $4 + 1
+    ${Loop}
+    ${Do}
+      StrCpy $5 $3 1 -1
+      ${If} $5 != ' '
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $3 $3 -1
+    ${Loop}
+    ; The "\." keeps a trailing backslash from escaping the quote, and turns
+    ; an empty path into one that the installer refuses.
     StrCpy $1 '$1 --location "$3\."'
   ${EndIf}
 

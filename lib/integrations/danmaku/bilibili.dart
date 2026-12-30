@@ -17,8 +17,11 @@ import '../sources/bilibili.dart';
 import '../sources/bilibili_account.dart';
 import 'matching.dart';
 
-final _biliEp = RegExp(r'ep(\d+)');
-final _biliBv = RegExp('BV[a-zA-Z0-9]+');
+/// The episode (`ep…`) or video (`BV…`) a [locator] names.
+String _playable(String locator) => switch (bilibiliId(locator)) {
+  final id? when !id.startsWith('ss') => id,
+  _ => throw const FormatException('请输入 BV 号、EP 号或播放链接'),
+};
 
 /// Bilibili: automatic matching takes official `media_bangumi` matches
 /// only; manual search is the resource search's, over official seasons and
@@ -229,11 +232,11 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
     RequestCancellation? cancel,
   }) async {
     await _engine.guest(cancel);
-    final episode = _biliEp.firstMatch(locator);
+    final id = _playable(locator);
     final List<({String name, String label, String locator, num seconds})> rows;
-    if (episode != null) {
+    if (id.startsWith('ep')) {
       final value = await _engine.request('/pgc/view/web/season', {
-        'ep_id': episode[1]!,
+        'ep_id': id.substring(2),
       }, cancel: cancel);
       rows = [
         for (final item in objects(object(value['result'])['episodes']))
@@ -245,9 +248,8 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
           ),
       ];
     } else {
-      final bvid = _biliBv.firstMatch(locator)![0]!;
       final value = await _engine.request('/x/web-interface/view', {
-        'bvid': bvid,
+        'bvid': id,
       }, cancel: cancel);
       final data = object(value['data']);
       final pages = objects(data['pages']);
@@ -259,7 +261,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
                 (
                   name: '${page['part']}',
                   label: 'P${page['page']} ${page['part']}',
-                  locator: '$bvid?p=${page['page']}',
+                  locator: '$id?p=${page['page']}',
                   seconds: number(page['duration']),
                 ),
             ]
@@ -302,11 +304,13 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
       _metaCache[locator] = cached;
       return cached;
     }
-    final episode = _biliEp.firstMatch(locator);
-    late Json video;
-    if (episode != null) {
+    final id = _playable(locator);
+    final episode = id.startsWith('ep');
+    final Json video;
+    if (episode) {
+      final epId = id.substring(2);
       final response = await _engine.request('/pgc/view/web/season', {
-        'ep_id': episode[1]!,
+        'ep_id': epId,
       }, cancel: cancel);
       final data = object(response['result']);
       final episodes = [
@@ -314,14 +318,12 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
         ...objects(data['section']).expand((s) => objects(s['episodes'])),
       ];
       video = episodes.firstWhere(
-        (e) => '${e['id']}' == episode[1],
+        (e) => '${e['id']}' == epId,
         orElse: () => throw StateError('未找到 Bilibili 章节'),
       );
     } else {
-      final bv = _biliBv.firstMatch(locator)?[0];
-      if (bv == null) throw const FormatException('请输入 BV 号、EP 号或播放链接');
       final response = await _engine.request('/x/web-interface/view', {
-        'bvid': bv,
+        'bvid': id,
       }, cancel: cancel);
       final pages = objects(object(response['data'])['pages']);
       final page =
@@ -333,7 +335,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
     }
     final cid = number(video['cid']).toInt();
     if (cid <= 0) throw StateError('B 站没有给出这一话的弹幕');
-    final duration = number(video['duration']) / (episode == null ? 1 : 1000);
+    final duration = number(video['duration']) / (episode ? 1000 : 1);
     final meta = _BiliMeta(cid: cid, duration: duration, at: now);
     _metaCache[locator] = meta;
     while (_metaCache.length > _maxMetaCache) {
@@ -480,7 +482,9 @@ List<DanmakuComment?> _decodeXml((List<int>, bool) payload) {
       bytes = ZLibDecoder(raw: true).convert(bytes);
     }
   }
-  return XmlDocument.parse(utf8.decode(bytes)).findAllElements('d').map((d) {
+  // A few stray bytes outside UTF-8 must not cost every comment.
+  final document = XmlDocument.parse(utf8.decode(bytes, allowMalformed: true));
+  return document.findAllElements('d').map((d) {
     final fields = (d.getAttribute('p') ?? '').split(',');
     return DanmakuComment.parse(
       source: 'bilibili',

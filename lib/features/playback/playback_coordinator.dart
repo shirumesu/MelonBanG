@@ -145,29 +145,7 @@ class PlaybackCoordinator extends ChangeNotifier {
             _activeCandidate?.kind == PlayKind.online &&
             !playback.opening &&
             shell.showingPlayer) {
-          _bufferDeadline = Timer(const Duration(seconds: 15), () {
-            final now = DateTime.now();
-            if (_lastLongBuffer == null ||
-                now.difference(_lastLongBuffer!) > const Duration(minutes: 2)) {
-              _longBufferCount = 0;
-            }
-            _lastLongBuffer = now;
-            if (++_longBufferCount < 2) return;
-            // A fresh address often ends the stall; past that the stream
-            // keeps going and the choice of another source stays the user's.
-            if (_onlineRefreshed) {
-              playback.notices.show(
-                const Notice(
-                  '一直在缓冲',
-                  detail: '可以在侧栏换个资源',
-                  tone: NoticeTone.warning,
-                  key: 'playback-buffering',
-                ),
-              );
-            } else {
-              unawaited(_recover('播放反复长时间缓冲'));
-            }
-          });
+          _watchBuffering();
         }
       }),
     );
@@ -234,6 +212,35 @@ class PlaybackCoordinator extends ChangeNotifier {
 
   int _longBufferCount = 0;
   DateTime? _lastLongBuffer;
+
+  /// Acts on the second long stall within two minutes.
+  void _watchBuffering() {
+    _bufferDeadline = Timer(const Duration(seconds: 15), () {
+      // Reconnecting plays on, which a video the user paused must not.
+      if (!playback.playing) return _watchBuffering();
+      final now = DateTime.now();
+      if (_lastLongBuffer == null ||
+          now.difference(_lastLongBuffer!) > const Duration(minutes: 2)) {
+        _longBufferCount = 0;
+      }
+      _lastLongBuffer = now;
+      if (++_longBufferCount < 2) return;
+      // A fresh address often ends the stall; past that the stream keeps
+      // going and the choice of another source stays the user's.
+      if (_onlineRefreshed) {
+        playback.notices.show(
+          const Notice(
+            '一直在缓冲',
+            detail: '可以在侧栏换个资源',
+            tone: NoticeTone.warning,
+            key: 'playback-buffering',
+          ),
+        );
+      } else {
+        unawaited(_recover('播放反复长时间缓冲'));
+      }
+    });
+  }
 
   /// The source last chosen for playback, shown beside the video.
   PlayCandidate? get activeCandidate => _activeCandidate;
@@ -324,18 +331,25 @@ class PlaybackCoordinator extends ChangeNotifier {
     final ended = Completer<void>();
     _marking = ended.future;
     await earlier;
-    final before = _subject?.episode(episodeId)?.status;
     try {
       await _saveEpisode(subjectId, episodeId, status);
     } on Object {
-      // The subject may have been read again while the mark was written.
-      if (before != null) _record(episodeId, before);
+      await _readProgress(subjectId);
       rethrow;
     } finally {
       _marks.remove(mark);
       ended.complete();
       if (!_closed) notifyListeners();
     }
+  }
+
+  /// Shows the progress saved for [subjectId] again: the subject may have
+  /// been read while a mark that then failed was written.
+  Future<void> _readProgress(int subjectId) async {
+    final shown = _subject;
+    if (shown == null || shown.id != subjectId) return;
+    final saved = await tracking.withProgress(shown);
+    if (identical(_subject, shown)) _subject = saved;
   }
 
   /// Bangumi rejects episode progress for subjects outside the collection,
@@ -792,10 +806,17 @@ class PlaybackCoordinator extends ChangeNotifier {
     final cancellation = _selectionCancel;
     if (!recovery) _beginCandidate(item, episode);
     _cancelDeadlines();
+    // Waiting in the queue, or for what cannot be cancelled, a replaced
+    // request finds the player preparing something else.
+    void step({String? status, String? downloadId}) {
+      if (request != _selectionRequest) return;
+      _preparingStep(status: status, downloadId: downloadId);
+    }
+
     try {
       await _queue(() async {
         try {
-          _preparingStep(
+          step(
             status: _loadingStatus(candidate),
             downloadId: switch (candidate.target) {
               DownloadTarget(:final downloadId) => downloadId,
@@ -807,9 +828,9 @@ class PlaybackCoordinator extends ChangeNotifier {
             item.id,
             episode.id,
             cancel: cancellation,
-            onTask: (id) => _preparingStep(downloadId: id),
+            onTask: (id) => step(downloadId: id),
           );
-          _preparingStep(status: '正在打开视频…');
+          step(status: '正在打开视频…');
           if (_closed || request != _selectionRequest) {
             downloads.releaseStreamsExcept(playback.session?.streamId);
             return;
@@ -822,7 +843,9 @@ class PlaybackCoordinator extends ChangeNotifier {
           _activeCandidate = candidate;
           await playback.open(session);
           if (playback.error != null) throw StateError(playback.error!);
-          _opened(candidate, item, session, request, picked: picked);
+          if (request == _selectionRequest) {
+            _opened(candidate, item, session, request, picked: picked);
+          }
         } catch (e) {
           if (request == _selectionRequest) _activeCandidate = candidate;
           rethrow;

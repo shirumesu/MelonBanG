@@ -54,7 +54,10 @@ class ScheduleTimeline extends StatelessWidget {
       final aired = [
         for (final slot in slots) slot.subject.airingAt?.isBefore(now) ?? false,
       ];
-      final upcoming = aired.indexOf(false);
+      // A show without a time yet is on neither side of now.
+      final upcoming = slots.indexWhere(
+        (slot) => slot.subject.airingAt?.isBefore(now) == false,
+      );
       final nowIndex = today ? (upcoming < 0 ? slots.length : upcoming) : -1;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -491,7 +494,11 @@ class _Stats extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
-    final score = item.score;
+    // Unrated shows come with a score of 0.
+    final score = switch (item.score) {
+      final score? when score > 0 => score,
+      _ => null,
+    };
     final few = (item.ratingCount ?? 0) < _fewRatings;
     final collected = item.collectionStats.values.fold(
       0,
@@ -502,7 +509,7 @@ class _Stats extends StatelessWidget {
       runSpacing: Gap.xs,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (score != null && score > 0)
+        if (score != null)
           Tooltip(
             message: few ? '评分人数较少，仅供参考' : 'Bangumi 评分',
             child: Row(

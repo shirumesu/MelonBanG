@@ -55,7 +55,10 @@ class WindowPlacement extends ChangeNotifier {
     // Null without any screen, as in a disconnected remote session.
     final primary = DisplayManager.instance.getPrimary();
     if (_saved() case (final bounds, final maximized)
-        when remember && primary != null) {
+        when remember &&
+            primary != null &&
+            bounds.isFinite &&
+            !bounds.isEmpty) {
       _window.bounds = placeOn(bounds, [
         for (final screen in DisplayManager.instance.getAll())
           screen.workArea.toRect(),

@@ -192,11 +192,7 @@ class ConnectivityCheck extends ChangeNotifier {
     }
 
     final unlink = cancel.listen(client.close);
-    try {
-      await proxy.refresh();
-    } on Exception catch (_) {
-      // The proxy's own row says why; what is tested goes direct then.
-    }
+    await proxy.refresh();
     await Future.wait([for (var i = 0; i < 4; i++) worker()]);
     unlink();
     client.close();

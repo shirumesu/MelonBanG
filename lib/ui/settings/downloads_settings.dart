@@ -29,27 +29,25 @@ const _keywords =
 SettingsSection downloadsSection({
   required ValueListenable<bool> available,
   required ValueListenable<String?> issue,
-  required BitTorrentSettings settings,
+  required ValueListenable<BitTorrentSettings> settings,
   required Future<void> Function(BitTorrentSettings) onSave,
-}) {
-  final rows = _BitTorrentRows(settings, onSave);
-  return SettingsSection.watching(
-    id: 'downloads',
-    title: '下载与做种',
-    icon: Icons.swap_vert,
-    listenable: Listenable.merge([available, issue]),
-    groups: () => available.value
-        ? [rows.downloading, rows.sharing, rows.connections]
-        : [
-            SettingsGroup([
-              SettingsItem(
-                _keywords,
-                _DownloadsUnavailable(issue: issue.value),
-              ),
-            ]),
-          ],
-  );
-}
+}) => SettingsSection.watching(
+  id: 'downloads',
+  title: '下载与做种',
+  icon: Icons.swap_vert,
+  listenable: Listenable.merge([available, issue, settings]),
+  groups: () {
+    if (!available.value) {
+      return [
+        SettingsGroup([
+          SettingsItem(_keywords, _DownloadsUnavailable(issue: issue.value)),
+        ]),
+      ];
+    }
+    final rows = _BitTorrentRows(settings.value, onSave);
+    return [rows.downloading, rows.sharing, rows.connections];
+  },
+);
 
 class _BitTorrentRows {
   const _BitTorrentRows(this.settings, this.onSave);
@@ -146,21 +144,27 @@ class _BitTorrentRow extends StatefulWidget {
 class _BitTorrentRowState extends State<_BitTorrentRow> {
   late final _BitTorrentForm form = _BitTorrentForm.acquire(
     widget.settings,
+    ByteUnitsScope.of(context),
     widget.onSave,
   );
-
-  late Notices notices;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    form.useUnits(ByteUnitsScope.of(context));
-    notices = NoticesScope.of(context);
+    form
+      ..useUnits(ByteUnitsScope.of(context))
+      ..notices = NoticesScope.of(context);
+  }
+
+  @override
+  void didUpdateWidget(_BitTorrentRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    form.follow(widget.settings);
   }
 
   @override
   void dispose() {
-    form.release(notices);
+    form.release();
     super.dispose();
   }
 
@@ -175,7 +179,7 @@ class _BitTorrentRowState extends State<_BitTorrentRow> {
 /// while any of them shows. Switches, menus and sliders apply at once; a
 /// number applies when its field is submitted or left, after validation.
 class _BitTorrentForm extends ChangeNotifier {
-  _BitTorrentForm._(BitTorrentSettings settings, this.onSave) {
+  _BitTorrentForm._(BitTorrentSettings settings, this.units, this.onSave) {
     for (final key in _titles.keys) {
       fields[key] = TextEditingController();
       focusNodes[key] = FocusNode()
@@ -199,6 +203,7 @@ class _BitTorrentForm extends ChangeNotifier {
 
   factory _BitTorrentForm.acquire(
     BitTorrentSettings settings,
+    ByteUnits units,
     Future<void> Function(BitTorrentSettings) onSave,
   ) {
     _users++;
@@ -206,13 +211,39 @@ class _BitTorrentForm extends ChangeNotifier {
       _seen = settings;
       _saved = null;
     }
-    return _shared ??= _BitTorrentForm._(_saved ?? settings, onSave);
+    return _shared ??= _BitTorrentForm._(_saved ?? settings, units, onSave);
   }
 
-  /// When the last row goes, such as on leaving settings, numbers typed but
-  /// not yet committed are saved when valid; [notices] name the others, since
-  /// the fields that would say why are gone.
-  void release(Notices notices) {
+  /// Takes up what changed in [settings] elsewhere, such as on another
+  /// device, keeping what is being typed. Settings handed over while a save
+  /// is under way are older than the draft and about to be replaced.
+  void follow(BitTorrentSettings settings) {
+    if (identical(settings, _seen)) return;
+    _seen = settings;
+    if (_unsaved > 0) return;
+    _saved = null;
+    _afterBuild(() {
+      for (final MapEntry(:key, :value) in settings.toJson().entries) {
+        if (draft[key] == value) continue;
+        draft[key] = value;
+        if (_titles.containsKey(key)) _fill(key);
+      }
+    });
+  }
+
+  /// Makes a [change] that a row being built calls for once the frame is
+  /// done, as the fields of the other rows cannot change before.
+  void _afterBuild(VoidCallback change) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_disposed) return;
+        change();
+        _changed();
+      });
+
+  /// When the last row goes, such as when a search leaves none, numbers typed
+  /// but not yet committed are saved when valid; [notices] name the others,
+  /// since the fields that would say why are gone.
+  void release() {
     if (--_users > 0) return;
     _shared = null;
     final (:values, :errors) = _check();
@@ -237,6 +268,9 @@ class _BitTorrentForm extends ChangeNotifier {
   }
 
   final Future<void> Function(BitTorrentSettings) onSave;
+
+  /// Tell what the rows no longer can.
+  late Notices notices;
   final fields = <String, TextEditingController>{};
   final focusNodes = <String, FocusNode>{};
   final fieldErrors = <String, String>{};
@@ -245,6 +279,9 @@ class _BitTorrentForm extends ChangeNotifier {
   String? error;
   bool _disposed = false;
   Future<void> _saving = Future.value();
+
+  /// How many saves are under way.
+  int _unsaved = 0;
 
   /// The numbers typed, by the titles of their rows.
   static const _titles = {
@@ -257,15 +294,17 @@ class _BitTorrentForm extends ChangeNotifier {
   };
 
   /// Speeds are typed in the megabytes the app shows: MB or MiB.
-  ByteUnits units = ByteUnits.binary;
+  ByteUnits units;
   int get _mega => units.base * units.base;
 
   void useUnits(ByteUnits next) {
     if (next == units) return;
     units = next;
-    for (final key in _titles.keys.where((key) => key.endsWith('KiB'))) {
-      if (limited[key] == true) fields[key]!.text = _speed(draft[key] as int);
-    }
+    _afterBuild(() {
+      for (final key in _titles.keys.where((key) => key.endsWith('KiB'))) {
+        if (limited[key] == true) fields[key]!.text = _speed(draft[key] as int);
+      }
+    });
   }
 
   /// A limit stored in KiB/s, in [units]' megabytes.
@@ -292,15 +331,18 @@ class _BitTorrentForm extends ChangeNotifier {
 
   void load(BitTorrentSettings settings) {
     draft = settings.toJson();
-    for (final key in _titles.keys) {
-      var value = '${draft[key]}';
-      if (key.endsWith('KiB')) {
-        limited[key] = (draft[key] as int) > 0;
-        value = _speed(draft[key] as int);
-      }
-      fields[key]!.text = value;
-    }
+    _titles.keys.forEach(_fill);
     fieldErrors.clear();
+  }
+
+  /// Puts the draft's number for [key] into its field.
+  void _fill(String key) {
+    var value = '${draft[key]}';
+    if (key.endsWith('KiB')) {
+      limited[key] = (draft[key] as int) > 0;
+      value = _speed(draft[key] as int);
+    }
+    fields[key]!.text = value;
   }
 
   /// The number field whose change was just saved, marked for a moment.
@@ -376,13 +418,23 @@ class _BitTorrentForm extends ChangeNotifier {
     _saved = settings;
     // Saves apply in order, so a later change never lands before an
     // earlier one.
+    _unsaved++;
     _saving = _saving.then((_) async {
       try {
         await onSave(settings);
       } on Object catch (failure) {
-        error = '保存失败：${appLog.failed('保存 BT 设置', failure)}';
-        _changed();
+        final issue = appLog.failed('保存 BT 设置', failure);
+        if (_disposed) {
+          notices.show(
+            Notice('下载设置没有保存', detail: issue, tone: NoticeTone.failed),
+          );
+        } else {
+          error = '保存失败：$issue';
+          _changed();
+        }
         return;
+      } finally {
+        _unsaved--;
       }
       if (field == null || _disposed) return;
       _savedMark?.cancel();
@@ -541,13 +593,16 @@ class _BitTorrentForm extends ChangeNotifier {
         load(const BitTorrentSettings());
         commit();
         showMessage(
-          NoticesScope.of(context),
+          notices,
           '已恢复推荐值',
           actionLabel: '撤销',
           onAction: () {
-            if (_disposed) return;
-            load(previous);
-            commit();
+            // The rows may have gone since, or come back with another form.
+            final shown = _shared;
+            if (shown == null) return _save(previous.toJson());
+            shown
+              ..load(previous)
+              ..commit();
           },
         );
       },

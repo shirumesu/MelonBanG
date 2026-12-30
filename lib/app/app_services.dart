@@ -517,19 +517,21 @@ class AppServices {
     } on Object catch (_) {
       // The failure already shows on the downloads page, as [downloadIssue].
     }
-    Object? failure;
-    StackTrace? stack;
-    for (final dispose in _dispose.reversed) {
+    (Object, StackTrace)? failure;
+    for (final close in [
+      ..._dispose.reversed,
+      settings.storage.between,
+      proxy.close,
+    ]) {
       try {
-        await dispose();
-      } on Object catch (e, s) {
-        appLog.ignored('关闭服务', e, s);
-        failure ??= e;
-        stack ??= s;
+        await close();
+      } on Object catch (e, stack) {
+        appLog.ignored('关闭服务', e, stack);
+        failure ??= (e, stack);
       }
     }
-    await settings.storage.between();
-    if (failure != null) Error.throwWithStackTrace(failure, stack!);
-    await proxy.close();
+    if (failure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
+    }
   }
 }

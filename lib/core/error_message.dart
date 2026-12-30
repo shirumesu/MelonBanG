@@ -30,7 +30,7 @@ String errorMessage(Object error) => switch (error) {
     _own(message) ?? fileFailure(osError),
   DatabaseException() =>
     // SQLITE_FULL.
-    error.getResultCode() == 13 ? '磁盘空间不足' : '本地数据库读写失败',
+    error.getResultCode() == 13 ? _diskFull : '本地数据库读写失败',
   FormatException(:final message) => _own(message) ?? '收到的数据格式不对，无法读取',
   PlatformException(:final code, :final message) =>
     _own(message) ??
@@ -71,20 +71,36 @@ String _fault(Object error) {
 /// Ends a message whose cause means nothing to the user.
 const seeLog = '详情见软件日志';
 
+const _diskFull = '磁盘空间不足';
 const _diskGone = '磁盘没有响应，可能已断开或损坏';
+const _denied = '没有权限读写这个位置';
+const _missing = '文件不存在或已被移动';
 
-/// A file operation's failure by its system error code, on macOS, Linux and
-/// Windows, or as a Chinese system puts it.
-String fileFailure(OSError? error) => switch (error?.errorCode) {
-  28 || 39 || 112 => '磁盘空间不足',
-  // A disk that failed or was unplugged; 5 is a refused access on Windows.
-  5 || 6 when !Platform.isWindows => _diskGone,
-  21 || 23 || 1117 || 1167 when Platform.isWindows => _diskGone,
-  1 || 5 || 13 => '没有权限读写这个位置',
-  2 || 3 => '文件不存在或已被移动',
-  // Windows' sharing and lock violations: another program has it open.
+/// A file operation's failure by its system error code, or as a Chinese
+/// system puts it.
+String fileFailure(OSError? error) =>
+    (Platform.isWindows ? _windowsFailure : _posixFailure)(error?.errorCode) ??
+    _own(error?.message) ??
+    '文件读写失败，$seeLog';
+
+String? _windowsFailure(int? code) => switch (code) {
+  2 || 3 => _missing,
+  5 => _denied,
+  // Not ready, failed its check, failed as a device and not connected.
+  21 || 23 || 1117 || 1167 => _diskGone,
+  // Sharing and lock violations: another program has it open.
   32 || 33 => '文件正被其他程序使用',
-  _ => _own(error?.message) ?? '文件读写失败，$seeLog',
+  39 || 112 => _diskFull,
+  _ => null,
+};
+
+/// The same on macOS and Linux.
+String? _posixFailure(int? code) => switch (code) {
+  1 || 13 => _denied,
+  2 => _missing,
+  5 || 6 => _diskGone,
+  28 => _diskFull,
+  _ => null,
 };
 
 /// Which site could not be reached, by its host alone, and why.

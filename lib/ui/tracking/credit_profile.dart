@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -268,11 +269,14 @@ class _CreditBrowserState extends State<_CreditBrowser> {
             builder: (context, constraints) {
               const size = FontSize.small;
               const height = 1.25;
-              final lines = (constraints.maxHeight / (size * height)).floor();
+              final lines = math.max(
+                1,
+                (constraints.maxHeight / (size * height)).floor(),
+              );
               final glyphs = page.title.trim().characters.toList();
               final shown = glyphs.length <= lines
                   ? glyphs
-                  : [...glyphs.take((lines - 1).clamp(0, lines)), '︙'];
+                  : [...glyphs.take(lines - 1), '︙'];
               return Text(
                 shown.join('\n'),
                 maxLines: lines,

@@ -33,7 +33,6 @@ class ContentCache {
   final _downloads = <String, _ImageQueue>{};
   final _missing = <String, DateTime>{};
   final _touched = <String, int>{};
-  final _verified = <String>{};
   final _touchedSession = <String>{};
   final _available = StreamController<String>.broadcast();
   Timer? _initialPrune;
@@ -75,13 +74,13 @@ class ContentCache {
 
   /// Drops stored bytes that turned out to be unusable.
   Future<void> discard(String url) async {
-    _imageBytes = null;
     _touched.remove(url);
-    _verified.remove(url);
     _touchedSession.remove(url);
     await store.database.transaction((tx) async {
       await tx.delete('cached_images', where: 'url=?', whereArgs: [url]);
       await tx.delete('cached_image_access', where: 'url=?', whereArgs: [url]);
+      // Within the turn, so that no image saved meanwhile counts it again.
+      _imageBytes = null;
     });
   }
 
@@ -128,7 +127,6 @@ class ContentCache {
         _markMissing(url);
         throw MissingImage(url);
       }
-      _verified.add(url);
     }
     _touch(url, bytes.length, force: !verified);
     return bytes;
@@ -237,9 +235,7 @@ class ContentCache {
     _touchTimer = null;
     if (_touched.isEmpty) return;
     final entries = Map<String, int>.from(_touched);
-    final verified = Set<String>.from(_verified);
     _touched.clear();
-    _verified.clear();
     final accessed = DateTime.now().millisecondsSinceEpoch;
     final batch = store.database.batch();
     // An image trimmed or cleared since it was read gets no row back.
@@ -249,15 +245,6 @@ class ContentCache {
         '(url, accessed, size, verified) SELECT ?, ?, ?, 1 '
         'WHERE EXISTS (SELECT 1 FROM cached_images WHERE url=?)',
         [url, accessed, size, url],
-      );
-    }
-    verified.removeAll(entries.keys);
-    for (final url in verified) {
-      batch.update(
-        'cached_image_access',
-        {'verified': 1},
-        where: 'url=?',
-        whereArgs: [url],
       );
     }
     await batch.commit(noResult: true);
@@ -284,7 +271,6 @@ class ContentCache {
       _generation++;
       _missing.clear();
       _touched.clear();
-      _verified.clear();
       _touchedSession.clear();
     } else {
       await _flushTouched();

@@ -485,7 +485,7 @@ class _CalendarPageState extends State<CalendarPage> {
     if (all.isEmpty) return const EmptyState(text: '本日没有番剧放送');
     final (:listed, :folded) = slots;
     if (listed[selected].isEmpty && folded[selected].isEmpty) {
-      return _filteredOut(filter, all, now);
+      return _filteredOut(filter, all);
     }
     final shown = [
       for (final slot in listed[selected])
@@ -545,21 +545,25 @@ class _CalendarPageState extends State<CalendarPage> {
     return EmptyState(text: '$label没有在追的番剧更新');
   }
 
-  /// The day when the filter leaves nothing. Clearing it keeps hiding R18
-  /// shows as the menu's 清除筛选 does, unless only R18 shows air that day.
-  Widget _filteredOut(
-    ScheduleFilter filter,
-    List<ScheduleSlot> day,
-    DateTime now,
-  ) {
+  /// The day when the filter leaves nothing. Clearing it hides R18 shows as
+  /// the menu's 清除筛选 does, unless only R18 shows air that day.
+  Widget _filteredOut(ScheduleFilter filter, List<ScheduleSlot> day) {
+    final onlyAdult = day.every((slot) => isAdult(slot.subject));
+    if (onlyAdult && filter.adult == AdultFilter.hide) {
+      return EmptyState(
+        text: '本日只有 R18 番剧，已隐藏',
+        action: () =>
+            widget.filter.set(filter.copyWith(adult: AdultFilter.show)),
+        actionLabel: '显示 R18',
+      );
+    }
     final cleared = filter.cleared;
-    final onlyAdult = !day.any((slot) => cleared.accepts(slot.subject, now));
     return EmptyState(
-      text: onlyAdult ? '本日只有 R18 番剧，已隐藏' : '筛选后本日没有番剧',
+      text: '筛选后本日没有番剧',
       action: () => widget.filter.set(
         onlyAdult ? cleared.copyWith(adult: AdultFilter.show) : cleared,
       ),
-      actionLabel: onlyAdult ? '显示 R18' : '清除筛选',
+      actionLabel: '清除筛选',
     );
   }
 }

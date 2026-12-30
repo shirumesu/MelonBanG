@@ -45,6 +45,7 @@ class OnlineDownloads implements OnlineTransfer {
   Stream<void> get changes => _changes.stream;
   final _tasks = <String, Json>{};
   late final _saved = TaskRecords(store, 'online_downloads', directory);
+  final _removing = <String, Future<void>>{};
   final _received = <String, int>{};
   Future<void>? _worker;
   Future<void>? _closing;
@@ -57,10 +58,13 @@ class OnlineDownloads implements OnlineTransfer {
   @override
   Future<void> initialize() async {
     _requireOpen();
+    final present = _saved.present;
     for (final task in await _saved.restore()) {
       // A file deleted outside the app is fetched again.
       for (final file in _files(task)) {
-        if (file['complete'] == true && !File('${file['path']}').existsSync()) {
+        if (present &&
+            file['complete'] == true &&
+            !File('${file['path']}').existsSync()) {
           file['complete'] = false;
           file['progress'] = 0.0;
           task['complete'] = false;
@@ -96,6 +100,7 @@ class OnlineDownloads implements OnlineTransfer {
     _requireOpen();
     final fingerprint = ref.key;
     coverUrl ??= await cachedCover(store, subjectId);
+    await _removing[fingerprint];
     _requireOpen();
     final existing = _tasks.values
         .where((task) => task['fingerprint'] == fingerprint)
@@ -326,8 +331,19 @@ class OnlineDownloads implements OnlineTransfer {
   @override
   Future<void> remove(String id) async {
     _requireOpen();
-    final task = _tasks.remove(id);
+    final task = _tasks[id];
     if (task == null) return;
+    final fingerprint = '${task['fingerprint']}';
+    await _removing.putIfAbsent(
+      fingerprint,
+      () => _remove(id, task).whenComplete(() {
+        unawaited(_removing.remove(fingerprint));
+      }),
+    );
+  }
+
+  Future<void> _remove(String id, Json task) async {
+    _tasks.remove(id);
     await _stopWorker(id);
     try {
       await _saved.discard(id);
@@ -404,6 +420,7 @@ class OnlineDownloads implements OnlineTransfer {
     _ticker?.cancel();
     if (_halt?.isCompleted == false) _halt!.complete();
     await _worker;
+    await settleAll(_removing.values);
     for (final task in _tasks.values) {
       task['downloadSpeedBytesPerSecond'] = 0;
       await _persist(task);
@@ -450,15 +467,17 @@ class _Job {
   /// fetch fail the task.
   Future<void> _refresh() => _refreshing ??= () async {
     if (++_refreshes > 3) throw StateError('视频源的地址反复失效，请稍后重试');
-    stream = await transfer.resolve(transfer._ref(task));
+    final fresh = await transfer.resolve(transfer._ref(task));
     if (media case final old?) {
-      final next = await _playlist();
+      final next = await _playlist(fresh);
       if (next.segments.length != old.segments.length ||
           next.layout != old.layout) {
         throw StateError('视频源的分段已变化，请移除后重新下载');
       }
       media = next;
     }
+    // Together with its segments: their links go with its headers.
+    stream = fresh;
   }().whenComplete(() => _refreshing = null);
 
   /// Runs [action], reading the stream again when its links expire and
@@ -490,12 +509,16 @@ class _Job {
           failures = _refreshes = 0;
         }
         if (!active || ++failures > 4) rethrow;
-        await Future<void>.delayed(Duration(seconds: failures));
+        await Future.any([
+          Future<void>.delayed(Duration(seconds: failures)),
+          halt.future,
+        ]);
+        if (!active) rethrow;
       }
     }
   }
 
-  Future<_Media> _playlist() async => _Media.parse(
+  Future<_Media> _playlist(ResolvedStream stream) async => _Media.parse(
     stream.playlist ??
         (await fetchPlaylist(
           transfer.api,
@@ -590,7 +613,7 @@ class _Job {
 
   /// Fetches the segments not yet on disk, then joins them in order.
   Future<void> hls() async {
-    final initial = await _retry(_playlist);
+    final initial = await _retry(() => _playlist(stream));
     media = initial;
     final count = initial.segments.length;
     final folder = Directory(p.join(savePath, 'segments'));
@@ -923,11 +946,13 @@ class _Media {
             key = null;
             iv = null;
           case 'AES-128':
-            key = Uri.parse(attributes['URI']!);
+            key = _uri(attributes);
             iv = switch (attributes['IV']) {
               final String hex => _hex(hex),
               null => null,
             };
+          case null:
+            throw StateError(_invalid);
           case final method:
             throw StateError('视频用了不支持的加密方式（$method）');
         }
@@ -936,7 +961,7 @@ class _Media {
         if (attributes.containsKey('BYTERANGE')) {
           throw StateError('视频的分段方式不受支持，无法缓存');
         }
-        final uri = Uri.parse(attributes['URI']!);
+        final uri = _uri(attributes);
         if (map != null && map != uri) throw StateError('视频的分段方式不受支持，无法缓存');
         map = uri;
       } else if (line.startsWith('#EXT-X-BYTERANGE')) {
@@ -961,8 +986,17 @@ class _Media {
       match[1]!: match[2]!.replaceAll('"', ''),
   };
 
+  static const _invalid = '视频源返回的播放清单无效';
+
+  static Uri _uri(Map<String, String> attributes) =>
+      switch (attributes['URI']) {
+        final uri? => Uri.parse(uri),
+        null => throw StateError(_invalid),
+      };
+
   static Uint8List _hex(String value) {
     final digits = value.replaceFirst(_hexPrefix, '').padLeft(32, '0');
+    if (digits.length > 32) throw StateError(_invalid);
     return Uint8List.fromList([
       for (var i = 0; i < 32; i += 2)
         int.parse(digits.substring(i, i + 2), radix: 16),

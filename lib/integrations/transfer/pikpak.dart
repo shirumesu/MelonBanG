@@ -69,14 +69,15 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   @override
   Future<void> initialize() async {
     _requireOpen();
+    final present = _saved.present;
     for (final task in await _saved.restore()) {
-      for (final file in objects(task['files'])) {
+      for (final file in _files(task)) {
         file['mediaKind'] =
             mayBeVideo('${file['name']}', pikPakInt(file['size']))
             ? 'video'
             : 'other';
       }
-      await _reconcile(task);
+      if (present) await _reconcile(task);
       _tasks['${task['id']}'] = task;
     }
     _schedule();
@@ -291,7 +292,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   /// is, as after others were deleted: the index and the drive may order and
   /// nest the same files differently, so its name and size tell it.
   void _list(Json task, Iterable<_ListedFile> listed) {
-    final had = objects(task['files']);
+    final had = [..._files(task)];
     final used = {for (final file in had) _pathKey('${file['relativePath']}')};
     var lastId = had
         .map((file) => int.parse('${file['id']}'))
@@ -304,13 +305,16 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     task.remove('trimmed');
   }
 
-  /// Takes the record of [file] out of [had]; null when it is not there.
+  /// Takes the record of [file] out of [had], now read from where [file] is;
+  /// null when it is not there.
   static Json? _taken(List<Json> had, _ListedFile file) {
     final name = file.path.split('/').last;
     final index = had.indexWhere(
       (record) => record['name'] == name && record['size'] == file.size,
     );
-    return index < 0 ? null : had.removeAt(index);
+    if (index < 0) return null;
+    return had.removeAt(index)
+      ..addAll({'gcid': ?file.gcid, 'cloudFileId': ?file.cloudId});
   }
 
   /// A record of [file], not fetched yet, at a path none of [used] takes.
@@ -347,10 +351,22 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       _cached(file.gcid!, () => client.lease(file));
 
   Future<String> _cached(String key, Future<String> Function() link) =>
-      _links[key] ??= link().onError<Object>((error, stack) {
-        unawaited(_links.remove(key));
-        Error.throwWithStackTrace(error, stack);
-      });
+      _links[key] ?? _keep(_links, key, link());
+
+  /// Keeps [value] in [cache] under [key] unless it fails; the cache is
+  /// cleared when the account changes, so another may have its place by then.
+  static Future<T> _keep<T>(
+    Map<String, Future<T>> cache,
+    String key,
+    Future<T> value,
+  ) {
+    late final Future<T> kept;
+    kept = value.onError<Object>((error, stack) {
+      if (identical(cache[key], kept)) unawaited(cache.remove(key));
+      Error.throwWithStackTrace(error, stack);
+    });
+    return cache[key] = kept;
+  }
 
   /// Files of the drive copy read their own link; leased files share one
   /// per content hash.
@@ -418,13 +434,13 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   Future<void> _run(Json task, Completer<void> halt) async {
     try {
       task['errorMessage'] = null;
-      if (objects(task['files']).isEmpty || _relisting(task)) {
+      if (_unlisted(task)) {
         await _acquire(task, halt);
         if (!_runs(task, halt)) return;
       }
       task['status'] = 'downloading';
       _emit();
-      for (final file in (task['files'] as List).cast<Json>()) {
+      for (final file in _files(task)) {
         if (!_runs(task, halt)) return;
         if (file['complete'] == true) continue;
         final fetch = _fetch(task, file);
@@ -446,6 +462,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       await _persist(task);
     } on Object catch (error) {
       if (!_runs(task, halt)) return;
+      if (error is PikPakException && error.notFound) _releaseDriveCopy(task);
       task['status'] = 'failed';
       task['errorMessage'] = appLog.failed('缓存「${task['title']}」', error);
       task['downloadSpeedBytesPerSecond'] = 0;
@@ -467,12 +484,16 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     await _persist(task);
     Json remote;
     while (true) {
-      remote = await client.offlineTask(cloudTaskId);
+      try {
+        remote = await client.offlineTask(cloudTaskId);
+      } on PikPakException catch (error) {
+        // Deleted in PikPak, so there is no drive copy to release.
+        if (error.notFound) task.remove('cloudTaskId');
+        rethrow;
+      }
       if (!_runs(task, halt)) return;
       if (remote['phase'] == 'PHASE_TYPE_ERROR') {
-        task.remove('cloudTaskId');
-        task.remove('cloudProgress');
-        _dropDriveCopy(cloudTaskId);
+        _releaseDriveCopy(task);
         throw StateError(
           'PikPak 云端下载失败：${remote['message'] ?? remote['phase']}',
         );
@@ -513,14 +534,31 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     await _persist(task);
   }
 
+  /// Whether [_acquire] has to list the files of [task] before it can fetch
+  /// them.
+  static bool _unlisted(Json task) {
+    final files = _files(task);
+    return files.isEmpty || _relisting(task) || files.any(_sourceless);
+  }
+
+  /// Whether [file] is still to be fetched, but the drive copy it came from
+  /// is gone.
+  static bool _sourceless(Json file) =>
+      file['complete'] != true &&
+      file['gcid'] == null &&
+      file['cloudFileId'] == null;
+
   /// Whether files deleted from [task] are being fetched again and are yet to
   /// be listed: until then it holds only the ones that stayed.
   static bool _relisting(Json task) =>
       task['trimmed'] == true && task['complete'] != true;
 
+  /// The task's own file records, which fetches update in place.
+  static List<Json> _files(Json task) => (task['files'] as List).cast<Json>();
+
   /// Every byte is local; files the player still reads are renamed later.
   bool _fetched(Json task) {
-    final files = (task['files'] as List).cast<Json>();
+    final files = _files(task);
     return files.isNotEmpty &&
         !_relisting(task) &&
         files.every(
@@ -576,7 +614,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
 
   void _checkComplete(Json task) {
     _updateProgress(task);
-    final files = objects(task['files']);
+    final files = _files(task);
     if (files.isEmpty || files.any((file) => file['complete'] != true)) return;
     task['complete'] = true;
     task['status'] = 'completed';
@@ -584,6 +622,16 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     task['progress'] = 1.0;
     task['downloadSpeedBytesPerSecond'] = 0;
     // The drive copy only fed the local one.
+    _releaseDriveCopy(task);
+  }
+
+  /// Deletes the drive copy of [task]. What is still to be fetched from it
+  /// is downloaded into the drive again when the task runs.
+  void _releaseDriveCopy(Json task) {
+    task.remove('cloudProgress');
+    for (final file in _files(task)) {
+      file.remove('cloudFileId');
+    }
     if (task.remove('cloudTaskId') case final String cloud) {
       _dropDriveCopy(cloud);
     }
@@ -649,8 +697,13 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     _emit();
   }
 
+  /// Has [task] say what is on disk: a file deleted outside the app is
+  /// fetched again, and so is what its part file no longer holds.
   Future<void> _reconcile(Json task) async {
-    for (final file in objects(task['files'])) {
+    final files = _files(task);
+    for (final file in files) {
+      // Tasks completed before this was removed with the drive copy.
+      if (task['cloudTaskId'] == null) file.remove('cloudFileId');
       final size = pikPakInt(file['size']);
       if (File('${file['path']}').existsSync() &&
           await File('${file['path']}').length() == size) {
@@ -667,7 +720,6 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
         file['ranges'],
       )..clip(length)).toJson();
     }
-    final files = task['files'] = objects(task['files']);
     // PikPak's servers are still to bring back what was deleted.
     final refetching = task['trimmed'] == true && task['cloudTaskId'] != null;
     task['complete'] =
@@ -693,7 +745,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
   void _updateProgress(Json task, {bool writeRanges = false}) {
     var total = 0;
     var bytes = 0;
-    for (final file in (task['files'] as List).cast<Json>()) {
+    for (final file in _files(task)) {
       final fetch = _fetches['${task['id']}/${file['id']}'];
       if (fetch != null && writeRanges) file['ranges'] = fetch.have.toJson();
       final size = pikPakInt(file['size']);
@@ -762,19 +814,20 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       return _held[infoHash] = cached;
     }
     if (_held.length >= 1024) unawaited(_held.remove(_held.keys.first));
-    return _held[infoHash] = client
-        .resolveMagnet('magnet:?xt=urn:btih:$infoHash')
-        .then(
-          (files) =>
-              files?.any(
-                (file) => mayBeVideo(file.name, file.size) && file.gcid != null,
-              ) ??
-              false,
-        )
-        .onError<Object>((error, stack) {
-          unawaited(_held.remove(infoHash));
-          Error.throwWithStackTrace(error, stack);
-        });
+    return _keep(
+      _held,
+      infoHash,
+      client
+          .resolveMagnet('magnet:?xt=urn:btih:$infoHash')
+          .then(
+            (files) =>
+                files?.any(
+                  (file) =>
+                      mayBeVideo(file.name, file.size) && file.gcid != null,
+                ) ??
+                false,
+          ),
+    );
   }
 
   /// The signed-in account's name; null when signed out.
@@ -815,7 +868,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     _requireOpen();
     final task = _task(id);
     if (task['complete'] != true) throw StateError('文件尚未下载完成');
-    final files = objects(task['files']);
+    final files = _files(task);
     for (final file in files) {
       if (!fileIds.contains('${file['id']}')) continue;
       if (_fetches.remove('$id/${file['id']}') case final fetch?) {
@@ -889,21 +942,15 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     if (fileId == null && _relisting(task)) {
       throw StateError('正在读取资源的文件列表');
     }
-    final videos = objects(task['files'])
-        .where((file) => file['mediaKind'] == 'video')
-        .toList();
+    final videos = _files(task).where((file) => file['mediaKind'] == 'video');
     if (fileId == null && videos.length > 1) {
       throw MultipleVideos();
     }
-    final file = (task['files'] as List)
-        .cast<Json>()
-        .where(
-          (file) =>
-              file['mediaKind'] == 'video' &&
-              (fileId == null || file['id'] == fileId),
-        )
+    final file = videos
+        .where((file) => fileId == null || file['id'] == fileId)
         .firstOrNull;
     if (file == null) throw StateError('资源没有可播放的视频');
+    if (_sourceless(file)) throw StateError('正在读取资源的文件列表');
     return (task, file, videos.length);
   }
 
@@ -927,10 +974,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     if (!fetch.done && !client.isSignedIn) {
       throw StateError('请先在数据源页面登录 PikPak');
     }
-    final server = await (_server ??=
-        HttpServer.bind(InternetAddress.loopbackIPv4, 0).then(
-          (server) => server..listen((request) => unawaited(_serve(request))),
-        ));
+    final server = await (_server ??= _bind());
     final stream = _nextStream++;
     _streams[stream] = fetch;
     fetch.hold();
@@ -945,6 +989,13 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
       id: stream,
     );
   }
+
+  Future<HttpServer> _bind() => HttpServer.bind(InternetAddress.loopbackIPv4, 0)
+      .then((server) => server..listen((request) => unawaited(_serve(request))))
+      .onError<Object>((error, stack) {
+        _server = null;
+        Error.throwWithStackTrace(error, stack);
+      });
 
   Future<void> _serve(HttpRequest request) async {
     final response = request.response;
@@ -962,11 +1013,13 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     var start = 0;
     var end = size - 1;
     if (range != null) {
-      if (range[1]!.isEmpty) {
-        start = max(0, size - (int.tryParse(range[2]!) ?? size));
+      // A number too large to parse lies past the end of any file.
+      int offset(String digits) => int.tryParse(digits) ?? size;
+      if (range[3] case final last?) {
+        start = max(0, size - offset(last));
       } else {
-        start = int.parse(range[1]!);
-        if (range[2]!.isNotEmpty) end = min(int.parse(range[2]!), size - 1);
+        start = offset(range[1]!);
+        if (range[2]!.isNotEmpty) end = min(offset(range[2]!), size - 1);
       }
     }
     response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
@@ -1003,6 +1056,9 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     );
     try {
       await fetch.send(reader, end + 1);
+    } on FileSystemException catch (error, stack) {
+      // The player finds its connection cut, and says that it cannot play.
+      appLog.ignored('读取正在播放的缓存文件', error, stack);
     } on IOException {
       // The player dropped the connection, as it does on a seek.
     } finally {
@@ -1049,16 +1105,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     _closed = true;
     _ticker?.cancel();
     if (_runningId != null) await _stopWorker(_runningId!);
-    // The callers receive add and removal failures.
-    await Future.wait(
-      [..._adding.values, ..._removing.values].map((operation) async {
-        try {
-          await operation;
-        } on Object catch (_) {
-          // The callers receive add and removal failures.
-        }
-      }),
-    );
+    await settleAll([..._adding.values, ..._removing.values]);
     _streams.clear();
     for (final fetch in _fetches.values) {
       await fetch.close();
@@ -1073,7 +1120,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     await _changes.close();
   }
 
-  static final _rangeHeader = RegExp(r'^bytes=(\d*)-(\d*)');
+  static final _rangeHeader = RegExp(r'^bytes=(?:(\d+)-(\d*)|-(\d+))');
   static final _invalidPathChars = RegExp(r'[<>:"|?*\x00-\x1f]');
 
   static bool _namedVideo(String name) => const {
@@ -1124,11 +1171,18 @@ class _Fetch {
   final readers = <_Reader>[];
   int _holders = 0;
   Future<void>? running;
+
+  /// Completes once the part file is there and [have] is what it holds.
+  Future<void>? _preparing;
   Future<void>? finishing;
   Object? error;
   StackTrace? errorStack;
   var _work = Completer<void>();
   var _data = Completer<void>();
+
+  /// Completes once nobody holds the fetch or it failed, which a connection
+  /// waiting to try again need not sit out.
+  var _stopped = Completer<void>();
 
   bool get done => have.covers(size);
   bool get _wanted => _holders > 0 && !transfer._closed;
@@ -1137,6 +1191,7 @@ class _Fetch {
 
   void hold() {
     _holders++;
+    if (_stopped.isCompleted) _stopped = Completer<void>();
     if (running != null) return;
     if (done) {
       unawaited(transfer._finish(this));
@@ -1157,6 +1212,7 @@ class _Fetch {
   }
 
   void _stop() {
+    if (!_stopped.isCompleted) _stopped.complete();
     for (final claim in claims) {
       claim.abort();
     }
@@ -1185,11 +1241,8 @@ class _Fetch {
       error = failure;
       errorStack = stackTrace;
     }
-    for (final claim in claims) {
-      claim.abort();
-    }
+    _stop();
     arrived();
-    _wake();
   }
 
   void _wake() {
@@ -1206,9 +1259,15 @@ class _Fetch {
   }
 
   Future<void> _run() async {
-    await Directory(p.dirname(path)).create(recursive: true);
-    await File(partPath).create();
+    await (_preparing = _prepare());
     await Future.wait([for (var i = 0; i < connections; i++) _worker()]);
+  }
+
+  Future<void> _prepare() async {
+    await Directory(p.dirname(path)).create(recursive: true);
+    final part = await File(partPath).create();
+    // Deleted outside the app since, it starts over instead of with a hole.
+    have.clip(await part.length());
   }
 
   /// One connection. A connection that keeps failing for about fifteen
@@ -1241,7 +1300,10 @@ class _Fetch {
             _fail(failure, stackTrace);
             break;
           }
-          await Future<void>.delayed(Duration(seconds: min(failures, 4)));
+          await Future.any([
+            Future<void>.delayed(Duration(seconds: min(failures, 4))),
+            _stopped.future,
+          ]);
         } finally {
           claims.remove(claim);
           _wake();
@@ -1268,7 +1330,7 @@ class _Fetch {
         'Accept-Encoding': 'identity',
       },
     );
-    if (const {401, 403, 410}.contains(response.statusCode)) {
+    if (const {401, 403, 404, 410}.contains(response.statusCode)) {
       await response.stream.listen(null).cancel();
       transfer._expire(this, link);
       throw const HttpException('PikPak 下载链接已失效');
@@ -1399,6 +1461,8 @@ class _Fetch {
 
   /// Writes bytes up to [end] to the reader's socket as they arrive.
   Future<void> send(_Reader reader, int end) async {
+    // The player may connect before the part file is there.
+    await _preparing;
     try {
       await finishing;
     } on FileSystemException {

@@ -762,21 +762,17 @@ class _MotionSlideState extends State<MotionSlide> {
   void didUpdateWidget(MotionSlide oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.index == widget.index) return;
-    final box = context.findRenderObject();
-    if (box is _RenderSlide) box.reorder();
+    (context.findRenderObject()! as _RenderSlide).reorder();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final child = _SlideBox(
-      duration: motionDuration(context, 260),
-      position: Scrollable.maybeOf(context)?.position,
-      child: widget.child,
-    );
-    return _enter
-        ? MotionAppear(offset: 8, delay: _delay, child: child)
-        : child;
-  }
+  Widget build(BuildContext context) => _SlideBox(
+    duration: motionDuration(context, 260),
+    position: Scrollable.maybeOf(context)?.position,
+    child: _enter
+        ? MotionAppear(offset: 8, delay: _delay, child: widget.child)
+        : widget.child,
+  );
 }
 
 class _SlideBox extends SingleChildRenderObjectWidget {

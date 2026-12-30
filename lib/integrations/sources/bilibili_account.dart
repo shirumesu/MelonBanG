@@ -76,7 +76,14 @@ class BilibiliAccount extends ChangeNotifier {
       // An unreadable sign-in counts as none.
       appLog.ignored('读取保存的 B 站登录', error, stack);
     }
-    if (signedIn) unawaited(refresh());
+    if (signedIn) {
+      unawaited(
+        refresh().catchError((Object error, StackTrace stack) {
+          // The settings page checks again and says so.
+          appLog.ignored('读取 B 站登录状态', error, stack);
+        }),
+      );
+    }
   }
 
   /// Reads the account's name and membership again; a sign-in Bilibili no
@@ -118,8 +125,8 @@ class BilibiliAccount extends ChangeNotifier {
             _ => '大会员',
           }
         : null;
-    await _save();
     notifyListeners();
+    await _save();
   }
 
   /// Signs out a sign-in Bilibili turned down, saying so.
@@ -127,8 +134,8 @@ class BilibiliAccount extends ChangeNotifier {
     if (!signedIn) return;
     _clear();
     lapsed = 'B 站登录已过期，重新扫码登录';
-    await credentials.write(_key, null);
     notifyListeners();
+    await credentials.write(_key, null);
   }
 
   /// A new login QR code, valid for three minutes.
@@ -186,8 +193,8 @@ class BilibiliAccount extends ChangeNotifier {
         }
         _cookies = cookies;
         lapsed = null;
-        await _save();
         notifyListeners();
+        await _save();
         return BilibiliQrState.signedIn;
       default:
         throw StateError('${data['message'] ?? 'B 站登录失败'}');
@@ -200,8 +207,8 @@ class BilibiliAccount extends ChangeNotifier {
     final csrf = _cookies?['bili_jct'];
     _clear();
     lapsed = null;
-    await credentials.write(_key, null);
     notifyListeners();
+    await credentials.write(_key, null);
     if (cookie == null || csrf == null) return;
     try {
       await api.send(

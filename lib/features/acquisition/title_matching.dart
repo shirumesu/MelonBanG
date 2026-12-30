@@ -140,8 +140,8 @@ double _adjustedByDetails(double score, Subject subject, SourceSubject site) {
   if (year != null && site.year != null) {
     adjusted += year == site.year ? .03 : -.12;
   }
-  final count = site.episodeTotal;
-  if (count != null && (count - (subject.episodeTotal ?? 0)).abs() <= 2) {
+  if ((site.episodeTotal, subject.episodeTotal)
+      case (final count?, final total?) when (count - total).abs() <= 2) {
     adjusted += .02;
   }
   return adjusted;

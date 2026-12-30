@@ -390,10 +390,7 @@ class SourceRegistry extends ChangeNotifier {
   }) async {
     cancel?.throwIfCancelled();
     final id = ref.sourceId;
-    final key =
-        '$version:res:$id:${ref.data['subjectId'] ?? ''}:'
-        '${ref.data['line'] ?? ''}:${ref.data['episodeLabel'] ?? ''}:'
-        '${ref.data['cid'] ?? ''}:${ref.data['url'] ?? ''}';
+    final key = '$version:res:${ref.key}';
     final cached = _resolutionCache.remove(key);
     if (cached != null && cached.expires.isAfter(DateTime.now())) {
       _resolutionCache[key] = cached;

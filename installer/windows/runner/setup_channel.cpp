@@ -43,10 +43,14 @@ std::string Argument(const EncodableMap& arguments, const char* name) {
   return std::get<std::string>(arguments.at(EncodableValue(name)));
 }
 
-std::string KnownFolder(REFKNOWNFOLDERID id) {
+// The path of a folder, also of one that is missing now, such as a desktop
+// on a drive that is not connected; null when Windows knows none.
+EncodableValue KnownFolder(REFKNOWNFOLDERID id) {
   wchar_t* path = nullptr;
-  SHGetKnownFolderPath(id, 0, nullptr, &path);
-  std::string result = Narrow(path);
+  const HRESULT found =
+      SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, nullptr, &path);
+  const EncodableValue result =
+      SUCCEEDED(found) ? EncodableValue(Narrow(path)) : EncodableValue();
   CoTaskMemFree(path);
   return result;
 }
@@ -108,14 +112,17 @@ LSTATUS Register(const std::wstring& location, const std::wstring& version,
       RegCreateKeyExW(HKEY_CURRENT_USER, kUninstallKey, 0, nullptr, 0,
                       KEY_SET_VALUE, nullptr, &key, nullptr);
   if (status != ERROR_SUCCESS) return status;
+  const auto set = [&](const wchar_t* name, DWORD type, const void* data,
+                       size_t size) {
+    if (status != ERROR_SUCCESS) return;
+    status = RegSetValueExW(key, name, 0, type, static_cast<const BYTE*>(data),
+                            static_cast<DWORD>(size));
+  };
   const auto text = [&](const wchar_t* name, const std::wstring& value) {
-    RegSetValueExW(key, name, 0, REG_SZ,
-                   reinterpret_cast<const BYTE*>(value.c_str()),
-                   static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+    set(name, REG_SZ, value.c_str(), (value.size() + 1) * sizeof(wchar_t));
   };
   const auto number = [&](const wchar_t* name, DWORD value) {
-    RegSetValueExW(key, name, 0, REG_DWORD,
-                   reinterpret_cast<const BYTE*>(&value), sizeof(value));
+    set(name, REG_DWORD, &value, sizeof(value));
   };
   const std::wstring uninstall = L"\"" + location + L"\\uninstall.exe\"";
   text(L"DisplayName", L"MelonBanG");
@@ -130,7 +137,7 @@ LSTATUS Register(const std::wstring& location, const std::wstring& version,
   number(L"NoModify", 1);
   number(L"NoRepair", 1);
   RegCloseKey(key);
-  return ERROR_SUCCESS;
+  return status;
 }
 
 }  // namespace
@@ -147,11 +154,9 @@ void RegisterSetupChannel(flutter::BinaryMessenger* messenger, HWND window) {
     if (method == "folders") {
       result->Success(EncodableMap{
           {EncodableValue("localAppData"),
-           EncodableValue(KnownFolder(FOLDERID_LocalAppData))},
-          {EncodableValue("desktop"),
-           EncodableValue(KnownFolder(FOLDERID_Desktop))},
-          {EncodableValue("programs"),
-           EncodableValue(KnownFolder(FOLDERID_Programs))},
+           KnownFolder(FOLDERID_LocalAppData)},
+          {EncodableValue("desktop"), KnownFolder(FOLDERID_Desktop)},
+          {EncodableValue("programs"), KnownFolder(FOLDERID_Programs)},
       });
     } else if (method == "installedLocation") {
       const std::wstring location = InstalledLocation();

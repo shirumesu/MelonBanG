@@ -24,19 +24,19 @@ void showAppLog(BuildContext context) => unawaited(
   showMelonDialog<void>(
     context: context,
     builder: (context) => const Dialog(
-      child: SizedBox(width: 660, height: 600, child: AppLogView()),
+      child: SizedBox(width: 660, height: 600, child: _AppLogView()),
     ),
   ),
 );
 
-class AppLogView extends StatefulWidget {
-  const AppLogView({super.key});
+class _AppLogView extends StatefulWidget {
+  const _AppLogView();
 
   @override
-  State<AppLogView> createState() => _AppLogViewState();
+  State<_AppLogView> createState() => _AppLogViewState();
 }
 
-class _AppLogViewState extends State<AppLogView> {
+class _AppLogViewState extends State<_AppLogView> {
   final Future<List<LogEntry>> _entries = Future(appLog.read);
 
   /// The one level listed, null for all.

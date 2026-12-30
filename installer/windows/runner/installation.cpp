@@ -17,6 +17,7 @@ bool RunningIn(std::wstring directory) {
   while (!directory.empty() && directory.back() == L'\\') directory.pop_back();
   const std::wstring prefix = directory + L"\\";
   HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snapshot == INVALID_HANDLE_VALUE) return true;
   PROCESSENTRY32W entry{sizeof(entry)};
   bool found = false;
   for (BOOL more = Process32FirstW(snapshot, &entry); more && !found;

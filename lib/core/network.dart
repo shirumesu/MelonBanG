@@ -320,23 +320,10 @@ class ApiClient {
       }
       final text = StringBuffer();
       var nextCheck = 16384;
-      var tail = '';
       await for (final chunk in streamed.stream.transform(
         const Utf8Decoder(allowMalformed: true),
       )) {
         text.write(chunk);
-        if (end is String) {
-          if (end.isEmpty) break;
-          final window = tail.isEmpty ? chunk : '$tail$chunk';
-          if (window.contains(end)) break;
-          final overlap = end.length - 1;
-          tail = overlap <= 0
-              ? ''
-              : window.length <= overlap
-              ? window
-              : window.substring(window.length - overlap);
-          continue;
-        }
         if (text.length < nextCheck) continue;
         if (end.allMatches('$text').isNotEmpty) break;
         nextCheck = nextCheck < 262144 ? nextCheck * 2 : text.length + 262144;

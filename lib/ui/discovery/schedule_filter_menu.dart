@@ -428,7 +428,7 @@ class _ChipSeparator extends StatelessWidget {
   );
 }
 
-/// The lowest score to list, in half points up to 8; 0 lists every score.
+/// The lowest score to list, in half points; 0 lists every score.
 /// [hidden] counts the day's shows it hides.
 class _ScoreSlider extends StatelessWidget {
   const _ScoreSlider({
@@ -455,8 +455,8 @@ class _ScoreSlider extends StatelessWidget {
               ),
               child: Slider(
                 value: value,
-                max: 8,
-                divisions: 16,
+                max: ScheduleFilter.highestMinScore,
+                divisions: (ScheduleFilter.highestMinScore * 2).round(),
                 onChanged: onChanged,
               ),
             ),

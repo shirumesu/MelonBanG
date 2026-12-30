@@ -75,6 +75,9 @@ typedef DanmakuArrangement = ({
   bool shield,
 });
 
+/// What tells comments apart across lists.
+typedef _CommentKey = (double, String, String, DanmakuMode, int, bool);
+
 /// Admits comments once, using their measured bounds over their shared lifetime.
 class DanmakuLayout {
   /// Scrolling comments move at one speed in logical pixels at every viewport
@@ -264,8 +267,12 @@ class DanmakuLayout {
     double lifetime,
     Set<DanmakuComment> staying,
   ) {
-    // Matched by content: merging rebuilds the `×N` comments each time.
-    final kept = {for (final entry in _active) _key(entry.item): entry};
+    // Matched by content: merging rebuilds the `×N` comments each time. Two
+    // can be alike where a source's times are coarse.
+    final kept = <_CommentKey, List<PlacedDanmaku>>{};
+    for (final entry in _active) {
+      (kept[_key(entry.item)] ??= []).add(entry);
+    }
     _active.clear();
     _buckets.clear();
     _tallest = 0;
@@ -274,9 +281,11 @@ class DanmakuLayout {
     for (var i = _next; i < comments.length && kept.isNotEmpty; i++) {
       final item = comments[i];
       if (item.time > time + lifetime) break;
-      final entry = kept.remove(_key(item));
-      if (entry == null) continue;
-      _addActive(entry);
+      final key = _key(item);
+      final alike = kept[key];
+      if (alike == null) continue;
+      _addActive(alike.removeAt(0));
+      if (alike.isEmpty) kept.remove(key);
       staying.add(item);
     }
   }
@@ -392,9 +401,8 @@ class DanmakuLayout {
     return null;
   }
 
-  static (double, String, String, DanmakuMode, int, bool) _key(
-    DanmakuComment item,
-  ) => (item.time, item.text, item.source, item.mode, item.color, item.own);
+  static _CommentKey _key(DanmakuComment item) =>
+      (item.time, item.text, item.source, item.mode, item.color, item.own);
 
   bool _collides(PlacedDanmaku a, PlacedDanmaku b, double width) {
     if (a.y + a.extent.height + verticalGap <= b.y ||

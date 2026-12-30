@@ -364,8 +364,20 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     if (filter.online) _searchOnline();
   }
 
-  /// Runs [action], which the log calls [doing], then closes the dialog
-  /// unless what it changes shows here.
+  /// Runs [action], which the log calls [doing], and tells whether it
+  /// worked, or the user why it did not.
+  Future<bool> _perform(String doing, Future<void> Function() action) async {
+    try {
+      await action();
+      return true;
+    } on Object catch (e, stack) {
+      widget.onError(appLog.failed(doing, e, stack));
+      return false;
+    }
+  }
+
+  /// [_perform]s [action] with the dialog's buttons off, then closes it
+  /// unless what [action] changes shows here.
   Future<void> _run(
     String doing,
     Future<void> Function() action, {
@@ -373,17 +385,12 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
   }) async {
     if (saving) return;
     setState(() => saving = true);
-    try {
-      await action();
-      if (!mounted) return;
-      if (close) {
-        Navigator.pop(context);
-      } else {
-        setState(() => saving = false);
-      }
-    } on Object catch (e, stack) {
-      widget.onError(appLog.failed(doing, e, stack));
-      if (mounted) setState(() => saving = false);
+    final done = await _perform(doing, action);
+    if (!mounted) return;
+    if (done && close) {
+      Navigator.pop(context);
+    } else {
+      setState(() => saving = false);
     }
   }
 
@@ -988,7 +995,11 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
         _check(
           value: !subscription.paused,
           onChanged: (value) => unawaited(
-            widget.controller.setPaused([subscription.subjectId], !value),
+            _perform(
+              '更改订阅',
+              () =>
+                  widget.controller.setPaused([subscription.subjectId], !value),
+            ),
           ),
           title: '这台设备缓存新一话',
           subtitle: subscription.paused ? '订阅仍在各设备间同步，只是这台不下载' : null,
@@ -1019,7 +1030,12 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
                   onPressed: checking
                       ? null
                       : () => unawaited(
-                          widget.controller.checkOne(subscription.subjectId),
+                          _perform(
+                            '检查更新',
+                            () => widget.controller.checkOne(
+                              subscription.subjectId,
+                            ),
+                          ),
                         ),
                   icon: SizedBox.square(
                     dimension: IconSize.control,

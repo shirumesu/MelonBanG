@@ -11,6 +11,7 @@ import '../../core/web_address.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../domain/torrent_identity.dart';
+import 'rule_engine.dart' show resolveLink;
 
 final _mikanAnUl = RegExp(r'an-ul[\s\S]*?</ul>');
 final _mikanLeftbar = RegExp(r'leftbar-nav[\s\S]*?</ul>');
@@ -323,13 +324,16 @@ TorrentRelease? _rssRelease(XmlElement item, Uri base) {
 
 /// The magnet or .torrent address of feed [item], resolved against [base].
 String? _rssLocator(XmlElement item, Uri base) {
-  final attachment = item.getElement('enclosure');
-  final enclosure = attachment?.getAttribute('url')?.trim();
-  var raw =
-      _isTorrentLocator(enclosure) ||
-          attachment?.getAttribute('type') == 'application/x-bittorrent'
-      ? enclosure
-      : null;
+  final enclosure = item.getElement('enclosure');
+  var raw = switch (enclosure?.getAttribute('url')?.trim()) {
+    final url?
+        when url.isNotEmpty &&
+            (_isTorrentLocator(url) ||
+                enclosure?.getAttribute('type') ==
+                    'application/x-bittorrent') =>
+      url,
+    _ => null,
+  };
   if (raw == null) {
     final magnet = _magnetPattern.firstMatch(item.innerText)?.group(0);
     if (magnet != null) {
@@ -347,10 +351,7 @@ String? _rssLocator(XmlElement item, Uri base) {
   if (hash != null && _sha1Hex.hasMatch(hash)) {
     return 'magnet:?xt=urn:btih:${hash.toLowerCase()}';
   }
-  return switch (Uri.tryParse(raw)) {
-    final uri? => base.resolveUri(uri).toString(),
-    null => null,
-  };
+  return resolveLink(base, raw)?.toString();
 }
 
 String? _childText(XmlElement item, String name) => item.childElements
@@ -362,10 +363,8 @@ String? _childText(XmlElement item, String name) => item.childElements
 /// [link] resolved against [base] when it is a web page: release pages
 /// open in the browser, and a feed's link may be anything.
 String? _webPage(Uri base, String? link) {
-  final uri = link == null ? null : Uri.tryParse(link);
-  if (uri == null) return null;
-  final page = base.resolveUri(uri);
-  return page.isWebAddress ? page.toString() : null;
+  final page = link == null ? null : resolveLink(base, link);
+  return page != null && page.isWebAddress ? page.toString() : null;
 }
 
 bool _isTorrentLocator(String? value) {

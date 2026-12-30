@@ -96,6 +96,10 @@ class AppLog {
   /// How long the same entry again is only counted: a failure in every frame
   /// or every retry would push out all others.
   static const _quiet = Duration(minutes: 1);
+
+  /// How many entries are remembered for that: a count is told when its
+  /// entry comes again, which it may never do.
+  static const _recentLimit = 1000;
   static const _stackLines = 24;
   static const _unsavedLimit = 200;
 
@@ -168,10 +172,12 @@ class AppLog {
       return;
     }
     _recent
+      ..remove(key)
       ..removeWhere(
         (_, seen) => seen.skipped == 0 && now.difference(seen.at) >= _quiet,
       )
       ..[key] = (at: now, skipped: 0);
+    if (_recent.length > _recentLimit) _recent.remove(_recent.keys.first);
     final again = last == null || last.skipped == 0
         ? ''
         : '（此前又出现 ${last.skipped} 次）';

@@ -129,8 +129,10 @@ class _Reading<T> {
   final _calls = <BangumiServer, BangumiCall>{};
   final _failures = <BangumiServer, (Object, StackTrace)>{};
   final _answer = Completer<T>();
+  late final BangumiServer _first;
 
   Future<T> run(BangumiServer first) {
+    _first = first;
     _ask(first);
     return _answer.future;
   }
@@ -152,7 +154,10 @@ class _Reading<T> {
 
   void _answered(BangumiServer server, T value) {
     if (_answer.isCompleted) return;
-    if (_calls.length > 1) _servers._avoid(server.other);
+    // The second one asked may not have had the time to answer.
+    if (server != _first || _failures.containsKey(server.other)) {
+      _servers._avoid(server.other);
+    }
     _answer.complete(value);
     _stop();
   }

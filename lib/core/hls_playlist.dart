@@ -7,6 +7,13 @@ final _lineBreak = RegExp(r'\r?\n');
 final _resolution = RegExp(r'RESOLUTION=(\d+)x(\d+)');
 final _uriAttr = RegExp('URI="([^"]+)"');
 
+/// The lines of a playlist that say something: blank ones mean nothing, and
+/// some sites indent theirs, which would read as a segment.
+Iterable<String> _linesOf(String text) => text
+    .split(_lineBreak)
+    .map((line) => line.trim())
+    .where((line) => line.isNotEmpty);
+
 /// Follows master playlists to a media playlist and rewrites every URI as
 /// absolute. With [filter], drops discontinuity blocks served from a foreign
 /// directory (inserted advertisements).
@@ -20,18 +27,15 @@ Future<(String, Uri)> fetchPlaylist(
   var current = uri;
   for (var depth = 0; depth < 4; depth++) {
     final response = await api.send(current, headers: headers, cancel: cancel);
-    // Leading whitespace or a byte order mark would read as a segment line.
     final text = utf8.decode(response.bodyBytes).trimLeft();
     if (!text.startsWith('#EXTM3U')) {
       throw StateError('视频源返回的播放清单无效');
     }
-    final lines = text.split(_lineBreak);
+    final lines = _linesOf(text);
     if (lines.any((line) => line.startsWith('#EXT-X-STREAM-INF'))) {
-      final next = lines
-          .where((line) => line.trim().isNotEmpty && !line.startsWith('#'))
-          .firstOrNull;
+      final next = lines.where((line) => !line.startsWith('#')).firstOrNull;
       if (next == null) throw StateError('视频源的播放清单里没有视频');
-      current = current.resolve(next.trim());
+      current = current.resolve(next);
       continue;
     }
     final base = current;
@@ -58,8 +62,7 @@ Future<({int width, int height})?> playlistResolution(
   if (!text.startsWith('#EXTM3U')) {
     throw StateError('视频源返回的播放清单无效');
   }
-  final variant = text
-      .split(_lineBreak)
+  final variant = _linesOf(text)
       .where((line) => line.startsWith('#EXT-X-STREAM-INF'))
       .firstOrNull;
   if (variant == null) return null;
@@ -72,9 +75,7 @@ String _renderPlaylist(String text, Uri base, {required bool filter}) =>
     filter ? _filterPlaylist(text, base) : _absolutePlaylist(text, base);
 
 String _rewriteLine(String line, Uri base) {
-  if (line.isNotEmpty && !line.startsWith('#')) {
-    return base.resolve(line.trim()).toString();
-  }
+  if (!line.startsWith('#')) return base.resolve(line).toString();
   if (!line.contains('URI="')) return line;
   return line.replaceAllMapped(
     _uriAttr,
@@ -83,15 +84,14 @@ String _rewriteLine(String line, Uri base) {
 }
 
 String _absolutePlaylist(String text, Uri base) =>
-    [for (final line in text.split(_lineBreak)) _rewriteLine(line, base)]
-        .join('\n');
+    [for (final line in _linesOf(text)) _rewriteLine(line, base)].join('\n');
 
 String _filterPlaylist(String text, Uri base) {
   // Split on the tag's own lines: #EXT-X-DISCONTINUITY-SEQUENCE shares its
   // prefix and belongs to the block it heads.
   final blocks = <List<String>>[[]];
-  for (final line in text.split(_lineBreak)) {
-    if (line.trim() == '#EXT-X-DISCONTINUITY') {
+  for (final line in _linesOf(text)) {
+    if (line == '#EXT-X-DISCONTINUITY') {
       blocks.add([]);
     } else {
       blocks.last.add(line);
@@ -100,6 +100,7 @@ String _filterPlaylist(String text, Uri base) {
   final directory = base.resolve('.').path;
   final kept = <String>[];
   var hasEndList = false;
+  var hasVideo = false;
   for (final (index, lines) in blocks.indexed) {
     final rewritten = <String>[];
     var allLocal = true;
@@ -109,18 +110,16 @@ String _filterPlaylist(String text, Uri base) {
         hasEndList = true;
         continue;
       }
-      if (line.isNotEmpty && !line.startsWith('#')) {
+      if (!line.startsWith('#')) {
         hasSegments = true;
-        final resolved = base.resolve(line.trim());
-        if (!resolved.path.startsWith(directory)) allLocal = false;
-        rewritten.add(resolved.toString());
-      } else {
-        rewritten.add(_rewriteLine(line, base));
+        if (!base.resolve(line).path.startsWith(directory)) allLocal = false;
       }
+      rewritten.add(_rewriteLine(line, base));
     }
     // Content segments may use a separate CDN host from the playlist.
     if (!hasSegments || allLocal) {
-      kept.add(rewritten.join('\n').trim());
+      hasVideo |= hasSegments;
+      kept.add(rewritten.join('\n'));
     } else if (index == 0) {
       // An advertisement before the first discontinuity still follows the
       // playlist's own tags.
@@ -129,12 +128,11 @@ String _filterPlaylist(String text, Uri base) {
             (line) => line.startsWith('#') && !line.startsWith('#EXTINF'),
           )
           .map((line) => _rewriteLine(line, base))
-          .join('\n')
-          .trim();
+          .join('\n');
       kept.add(header);
     }
   }
+  if (!hasVideo) throw StateError('去掉广告后没有剩下正片');
   final body = kept.join('\n#EXT-X-DISCONTINUITY\n');
-  if (!body.contains('#EXTM3U')) throw StateError('去掉广告后没有剩下正片');
   return hasEndList ? '$body\n#EXT-X-ENDLIST\n' : '$body\n';
 }

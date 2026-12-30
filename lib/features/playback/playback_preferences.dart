@@ -296,10 +296,22 @@ String languageCodes(String preference) => switch (preference) {
   _ => '',
 };
 
-final _simplified = RegExp(r'简|簡|simplified|chs|\bsc\b|\bgb\b|\.sc\b|\.chs\b');
-final _traditional = RegExp(r'繁|traditional|cht|\btc\b|big5|\.tc\b|\.cht\b');
+// Titles are a track's own or the name of an external file.
+final _simplified = RegExp(
+  r'简|簡|simplified|\bsc\b|\bgb\b|'
+  '${_scriptTag('chs')}',
+);
+final _traditional = RegExp(
+  r'繁|traditional|\btc\b|big5|'
+  '${_scriptTag('cht')}',
+);
 final _japanese = RegExp(r'日|japanese|jpn|\bja\b');
-final _chinese = RegExp('中|国|國|chinese|chi|zho');
+final _chinese = RegExp('中|国|國|chinese|(?<![a-z])(?:chi|zho)(?![a-z])');
+
+/// The tag [script] of a Chinese script, alone or joined to another
+/// language's (`CHSJPN`), but not within a word, as in the German `nicht`.
+String _scriptTag(String script) =>
+    '(?<![a-z])(?:jpn?|eng?)?$script(?:jpn?|eng?)?(?![a-z])';
 
 int languageScore(String preference, String? language, String? title) {
   if (preference == 'auto') return 0;

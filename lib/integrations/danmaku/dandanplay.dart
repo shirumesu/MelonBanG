@@ -62,7 +62,7 @@ class DandanplayDanmaku implements DanmakuSearch {
 
   @override
   Future<List<DanmakuCandidate>> search(String title) async =>
-      (await _search(title)).map(_candidate).toList();
+      _candidates(await _search(title));
 
   Future<List<Json>> _search(
     String title, {
@@ -242,27 +242,29 @@ class DandanplayDanmaku implements DanmakuSearch {
       if (id == null) throw StateError('弹弹play返回的剧集信息无效');
       return DanmakuMatch.found(id);
     }
-    return _matched(
-      null,
-      matches.where((item) => positiveId(item['episodeId']) != null),
-    );
+    return _matched(null, matches);
   }
 
   DanmakuMatch _matched(Json? unique, Iterable<Json> candidates) {
     if (unique != null) {
       return DanmakuMatch.found(positiveId(unique['episodeId'])!);
     }
-    final list = candidates.map(_candidate).toList();
+    final list = _candidates(candidates);
     return list.isEmpty
         ? const DanmakuMatch.none('')
         : DanmakuMatch.suggested(list);
   }
 
-  DanmakuCandidate _candidate(Json item) => DanmakuCandidate(
-    locator: positiveId(item['episodeId']) ?? '${item['episodeId']}',
-    title: '${item['animeTitle'] ?? '候选番剧'}',
-    subtitle: '${item['episodeTitle'] ?? item['episodeNumber'] ?? ''}',
-  );
+  /// [rows] to choose from; one without an episode has no comments.
+  List<DanmakuCandidate> _candidates(Iterable<Json> rows) => [
+    for (final item in rows)
+      if (positiveId(item['episodeId']) case final id?)
+        DanmakuCandidate(
+          locator: id,
+          title: '${item['animeTitle'] ?? '候选番剧'}',
+          subtitle: '${item['episodeTitle'] ?? item['episodeNumber'] ?? ''}',
+        ),
+  ];
 
   @override
   Future<List<DanmakuComment>> load(

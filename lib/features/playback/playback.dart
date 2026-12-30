@@ -919,6 +919,11 @@ class Playback extends ChangeNotifier {
       );
     } on Object catch (e) {
       if (_closed || _player?.platform != platform) return;
+      if (_shaders != mode) {
+        // Another chain was chosen meanwhile, whose own loading decides.
+        appLog.ignored('启用超分辨率', e);
+        return;
+      }
       _shaders = 'off';
       _announceSwitch = false;
       notices.show(
@@ -1354,10 +1359,10 @@ class Playback extends ChangeNotifier {
     userActed();
     final platform = player.platform;
     if (platform is! NativePlayer) throw StateError('当前播放器不支持逐帧');
+    final id = session?.id;
     frameStepping = true;
     await player.pause();
     notifyListeners();
-    final id = session?.id;
     final before = double.tryParse(await platform.getProperty('time-pos'));
     if (!forward && before != null && before <= 0) return Duration.zero;
     await platform.command([if (forward) 'frame-step' else 'frame-back-step']);
@@ -1370,6 +1375,8 @@ class Playback extends ChangeNotifier {
           await platform.getProperty('seeking') != 'yes') {
         break;
       }
+      // The last frame has none after it.
+      if (forward && await platform.getProperty('eof-reached') == 'yes') break;
       if (!DateTime.now().isBefore(deadline) || _closed || session?.id != id) {
         break;
       }
@@ -1569,7 +1576,6 @@ class Playback extends ChangeNotifier {
   Future<void> unload(Future<void> Function() detached) async {
     cancelAutoplay();
     await _openQueue;
-    await _frameQueue;
     final player = _player;
     if (player == null) return;
     await player.pause();
@@ -1595,6 +1601,9 @@ class Playback extends ChangeNotifier {
     _cacheWaitDecay?.cancel();
     _errorCheck?.cancel();
     _errorCheck = null;
+    // A frame step still waiting for its frame, as on a stalled stream,
+    // stops now that the session is gone.
+    await _frameQueue;
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }

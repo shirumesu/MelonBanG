@@ -9,6 +9,7 @@ import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../domain/play_candidate.dart';
+import '../../domain/release_traits.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../domain/transfer.dart';
@@ -317,6 +318,14 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
 
   void toggle(Set<String> set, String value, bool selected) =>
       changeForm(() => selected ? set.add(value) : set.remove(value));
+
+  /// Clearing group [name] clears every name selected that the filter takes
+  /// for it, as any of them shows it as selected.
+  void toggleGroup(String name, bool selected) => changeForm(
+    () => selected
+        ? groups.add(name)
+        : groups.removeWhere((group) => groupsMatch([group], [name])),
+  );
 
   void toggleExpanded(String id) => changeForm(() {
     if (!expandedTitles.remove(id)) expandedTitles.add(id);
@@ -1153,7 +1162,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       names: results.groupNames,
       counts: results.groupCounts,
       selected: groups,
-      onToggle: (value, on) => toggle(groups, value, on),
+      onToggle: toggleGroup,
       onSelect: (names) => changeForm(
         () => groups
           ..clear()
@@ -1161,7 +1170,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       ),
     ),
     selected: groups,
-    onToggle: (value, on) => toggle(groups, value, on),
+    onToggle: toggleGroup,
     actions: [if (groups.isNotEmpty) ('清除', () => changeForm(groups.clear))],
   );
 

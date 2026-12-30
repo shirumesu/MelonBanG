@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:melon_libtorrent/melon_libtorrent.dart' as lt;
 import 'package:path/path.dart' as p;
 
@@ -87,7 +87,13 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   Future<void>? _writes;
   Future<void>? _closing;
   bool _closed = false;
-  BitTorrentSettings settings = const BitTorrentSettings();
+
+  /// How BT runs; a change made here or synced from another device tells.
+  ValueListenable<BitTorrentSettings> get settingsListenable => _settings;
+  final ValueNotifier<BitTorrentSettings> _settings = ValueNotifier(
+    const BitTorrentSettings(),
+  );
+  BitTorrentSettings get settings => _settings.value;
   final _verifying = <String>{};
   final _checkingFiles = <String>{};
   final _running = <String>{};
@@ -98,7 +104,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   int _lastSaved = 0;
 
   Future<void> saveSettings(BitTorrentSettings value) async {
-    await ready;
     _requireOpen();
     await preferences.set(settingsSetting, value.toJson());
     await _apply(value);
@@ -108,12 +113,14 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   Future<void> _apply(BitTorrentSettings value) async {
     // Before restoring, the tasks read the value as they start.
     if (_restoring == null) {
-      settings = value;
+      _settings.value = value;
       return;
     }
-    await _restoring;
+    // One that failed is for the caller of [initialize]; the settings still
+    // take effect.
+    await settleAll([?_restoring]);
     if (_closed) return;
-    settings = value;
+    _settings.value = value;
     if (_initializing != null) {
       await _initializing;
       // Closing disposes the engine meanwhile.
@@ -140,7 +147,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
         await store.remove('settings', 'bittorrent');
       }
     }
-    settings = BitTorrentSettings.fromJson(
+    _settings.value = BitTorrentSettings.fromJson(
       object(preferences.get(settingsSetting)),
     );
   }
@@ -154,8 +161,11 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     for (final task in restored) {
       if (await taskDeletedOutside(task, directory)) {
         await _discard(task);
-        final folder = Directory('${task['savePath']}');
-        if (folder.existsSync()) await folder.delete(recursive: true);
+        try {
+          await _deleteFolder('${task['id']}', '${task['savePath']}');
+        } on Object catch (_) {
+          // In the log; an emptied folder left behind stops no other task.
+        }
         continue;
       }
       task['coverUrl'] ??= await cachedCover(store, task['subjectId'] as int?);
@@ -211,14 +221,22 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   }
 
   /// A cold DHT takes tens of seconds to find peers: started by a release
-  /// search, it is warm by the time the magnet it finds is added. A failed
-  /// start is reported by the add that awaits it.
+  /// search, it is warm by the time the magnet it finds is added. After a
+  /// failed start that add starts it again, and reports a second failure.
   @override
   void prepare() {
     if (!_closed) _engine().ignore();
   }
 
-  Future<void> _engine() => _initializing ??= () async {
+  /// Starts the engine once; a start that failed, as on a disk not plugged
+  /// in, leaves the next caller to try again.
+  Future<void> _engine() =>
+      _initializing ??= _startEngine().onError<Object>((error, stack) {
+        _initializing = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+
+  Future<void> _startEngine() async {
     await Directory(directory).create(recursive: true);
     await Directory(p.join(directory, 'metadata')).create(recursive: true);
     await lt.MelonLibtorrent.init(
@@ -230,7 +248,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     lt.MelonLibtorrent.instance.configureSession(_engineConfig(settings));
     _lastTick = _clock.elapsedMilliseconds;
     _subscription = lt.MelonLibtorrent.instance.torrentUpdates.listen(_update);
-  }();
+  }
 
   void _update(Map<int, lt.TorrentInfo> snapshot) {
     if (_closed) return;
@@ -325,7 +343,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     'downloadSpeedBytesPerSecond': info.downloadRate,
     'uploadSpeedBytesPerSecond': info.uploadRate,
     'peerCount': info.numPeers,
-    'seedCount': info.numSeeds,
     'knownPeerCount': info.knownPeers,
     'trackerCount': info.trackerCount,
     'workingTrackers': info.workingTrackers,
@@ -429,7 +446,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     'downloadSpeedBytesPerSecond',
     'uploadSpeedBytesPerSecond',
     'peerCount',
-    'seedCount',
     'errorMessage',
     'totalBytes',
     'downloadedBytes',
@@ -782,6 +798,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     _requireOpen();
     final task = _task(id);
     if (task['complete'] != true) throw StateError('文件尚未下载完成');
+    _stopStreams(id);
     if (_handles.remove(id) case final handle?) {
       lt.MelonLibtorrent.instance.removeTorrent(handle);
     }
@@ -873,11 +890,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   Future<void> _remove(String id) async {
     final task = _tasks.remove(id);
     if (task == null) return;
-    for (final stream
-        in _streams.entries.where((entry) => entry.value == id).toList()) {
-      lt.MelonLibtorrent.instance.stopStream(stream.key);
-      _streams.remove(stream.key);
-    }
+    _stopStreams(id);
     final handle = _handles.remove(id);
     if (handle != null) {
       lt.MelonLibtorrent.instance.removeTorrent(handle, deleteFiles: true);
@@ -939,6 +952,16 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   bool contains(String id) => _tasks.containsKey(id);
 
   Json _task(String id) => _tasks[id] ?? (throw StateError('下载任务不存在'));
+
+  /// Stops the player's streams of task [id], whose torrent is about to
+  /// leave the session: they cannot read on without it.
+  void _stopStreams(String id) {
+    for (final stream in _streams.keys.toList()) {
+      if (_streams[stream] != id) continue;
+      lt.MelonLibtorrent.instance.stopStream(stream);
+      _streams.remove(stream);
+    }
+  }
 
   /// Drops the running state kept for task [id].
   void _forget(String id) {
@@ -1074,34 +1097,13 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   Future<void> close() => _closing ??= _close();
   Future<void> _close() async {
     _closed = true;
-    try {
-      await _loadingPreferences;
-      await _restoring;
-    } on Object catch (_) {
-      // The callers of [loadPreferences] and [initialize] have the failure;
-      // an engine started before it is still disposed below.
-    }
-    await Future.wait(
-      _adding.values.toList().map((operation) async {
-        try {
-          await operation;
-        } on Object catch (_) {
-          // The caller receives add failures.
-        }
-      }),
-    );
-    await Future.wait(
-      _removing.values.toList().map((operation) async {
-        try {
-          await operation;
-        } on Object catch (_) {
-          // The caller receives removal failures.
-        }
-      }),
-    );
+    await settleAll([?_loadingPreferences, ?_restoring]);
+    await settleAll(_adding.values);
+    await settleAll(_removing.values);
+    // Started by [prepare], it may be under way still.
+    await settleAll([?_initializing]);
     try {
       if (_initializing != null) {
-        await _initializing;
         await _subscription?.cancel();
         for (final MapEntry(key: id, value: handle) in _handles.entries) {
           final task = _tasks[id]!;
@@ -1116,7 +1118,8 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
       await _writes;
     } finally {
       await _subscription?.cancel();
-      if (_initializing != null && lt.MelonLibtorrent.isInitialized) {
+      // Also a session whose start failed after it opened.
+      if (lt.MelonLibtorrent.isInitialized) {
         _handles.clear();
         await lt.MelonLibtorrent.instance.dispose();
       }

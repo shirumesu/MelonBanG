@@ -465,10 +465,10 @@ class AutoplayPrompt extends StatelessWidget {
             ),
           ),
         ),
-        // As wide as the notices above it, and no
-        // wider than the small window.
+        // As wide as the notices above it, and no wider than the small
+        // window; a minimized window on Windows has no width at all.
         null => SizedBox(
-          width: math.min(NoticeStack.width, videoWidth - 2 * pageGutter),
+          width: (videoWidth - 2 * pageGutter).clamp(0.0, NoticeStack.width),
           child: NoticeCard(
             title: playback.autoplayMessage!,
             tone: playback.autoplayTone,

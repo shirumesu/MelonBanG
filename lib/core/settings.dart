@@ -120,7 +120,9 @@ class IntSetting extends Setting<int> {
   Object? _export(SettingsFile storage) => read(storage);
   @override
   Future<bool> _import(SettingsFile storage, Object value) async {
-    if (value is! num || value != value.roundToDouble()) return false;
+    if (value is! num || !value.isFinite || value != value.roundToDouble()) {
+      return false;
+    }
     await storage.put(key, value.toInt());
     return true;
   }
@@ -145,7 +147,9 @@ class DoubleSetting extends Setting<double> {
   Object? _export(SettingsFile storage) => read(storage);
   @override
   Future<bool> _import(SettingsFile storage, Object value) async {
-    if (value is! num) return false;
+    // JSON reads a number too large for a double as infinite, and cannot write
+    // it.
+    if (value is! num || !value.isFinite) return false;
     await storage.put(key, value.toDouble());
     return true;
   }
@@ -237,8 +241,11 @@ class StringListSetting extends Setting<List<String>> {
     super.label,
   });
   @override
-  List<String> read(SettingsFile storage) =>
-      (storage.get(key) as List?)?.cast<String>() ?? fallback;
+  List<String> read(SettingsFile storage) => switch (storage.get(key)) {
+    final List<Object?> value when value.every((item) => item is String) =>
+      value.cast<String>(),
+    _ => fallback,
+  };
   @override
   Future<void> write(SettingsFile storage, List<String> value) =>
       storage.put(key, value);

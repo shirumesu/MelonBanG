@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/catalog.dart';
@@ -60,14 +62,10 @@ class SubjectPeoplePanel extends StatelessWidget {
           else
             LayoutBuilder(
               builder: (context, constraints) {
-                final columns =
-                    (constraints.maxWidth / (characters ? 210 : 230))
-                        .floor()
-                        .clamp(1, 4);
-                final gap = characters ? Gap.md : Gap.xl;
-                final width =
-                    (constraints.maxWidth - (columns - 1) * gap) / columns -
-                    .01;
+                final (columns: _, :width, :gap) = _columns(
+                  constraints.maxWidth,
+                  characters: characters,
+                );
                 return Wrap(
                   spacing: gap,
                   runSpacing: characters ? Gap.md : 0,
@@ -328,6 +326,18 @@ class SubjectPeoplePanel extends StatelessWidget {
   }
 }
 
+/// The columns of people across [maxWidth], each a hair under its share so
+/// that rounding never wraps the last one.
+({int columns, double width, double gap}) _columns(
+  double maxWidth, {
+  required bool characters,
+}) {
+  final columns = (maxWidth / (characters ? 210 : 230)).floor().clamp(1, 4);
+  final gap = characters ? Gap.md : Gap.xl;
+  final share = (maxWidth - (columns - 1) * gap) / columns;
+  return (columns: columns, width: math.max(0, share - .01), gap: gap);
+}
+
 /// The panel's people in grey while they load, once the wait has lasted
 /// [busyDelay].
 class _PeopleSkeleton extends StatelessWidget {
@@ -347,11 +357,10 @@ class _PeopleSkeleton extends StatelessWidget {
 
   Widget _people(BuildContext context, BoxConstraints constraints) {
     final text = Theme.of(context).textTheme;
-    final columns = (constraints.maxWidth / (characters ? 210 : 230))
-        .floor()
-        .clamp(1, 4);
-    final gap = characters ? Gap.md : Gap.xl;
-    final width = (constraints.maxWidth - (columns - 1) * gap) / columns - .01;
+    final (:columns, :width, :gap) = _columns(
+      constraints.maxWidth,
+      characters: characters,
+    );
     const shares = [.62, .48, .7, .55];
     return Wrap(
       spacing: gap,

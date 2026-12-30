@@ -15,8 +15,8 @@ class ScrollEdgeFade extends StatefulWidget {
   });
   final Widget child;
 
-  /// The way [child] scrolls; what scrolls the other way within it does not
-  /// count.
+  /// The way [child] scrolls; what scrolls the other way, or within what
+  /// scrolls, does not count.
   final Axis axis;
 
   /// The panel behind the list; [ColorScheme.surface] by default.
@@ -32,8 +32,8 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   final ValueNotifier<bool> _before = ValueNotifier(false);
   final ValueNotifier<bool> _after = ValueNotifier(false);
 
-  bool _update(ScrollMetrics metrics) {
-    if (metrics.axis == widget.axis) {
+  bool _update(int depth, ScrollMetrics metrics) {
+    if (depth == 0 && metrics.axis == widget.axis) {
       _before.value = metrics.extentBefore > 1;
       _after.value = metrics.extentAfter > 1;
     }
@@ -83,9 +83,11 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
     return Stack(
       children: [
         NotificationListener<ScrollMetricsNotification>(
-          onNotification: (notification) => _update(notification.metrics),
+          onNotification: (notification) =>
+              _update(notification.depth, notification.metrics),
           child: NotificationListener<ScrollUpdateNotification>(
-            onNotification: (notification) => _update(notification.metrics),
+            onNotification: (notification) =>
+                _update(notification.depth, notification.metrics),
             child: widget.child,
           ),
         ),

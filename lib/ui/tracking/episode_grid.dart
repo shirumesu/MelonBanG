@@ -79,11 +79,13 @@ class _EpisodeGridState extends State<EpisodeGrid>
   /// The page chosen; until then the one holding [EpisodeGrid.nextId].
   int? page;
 
-  /// The cell under the pointer. Its outline is drawn over the cells, so
-  /// moving between them rebuilds none.
+  /// The episode under the pointer, by id as the cells may be laid out anew
+  /// under it. Its outline is drawn over the cells, so moving between them
+  /// rebuilds none.
   final hovered = ValueNotifier<int?>(null);
 
-  /// The cell held down, filling over [_holdDuration] until it marks.
+  /// The episode held down, by id, its cell filling over [_holdDuration]
+  /// until it marks.
   final pressing = ValueNotifier<int?>(null);
   late final _hold = AnimationController(vsync: this, duration: _holdDuration);
 
@@ -129,8 +131,8 @@ class _EpisodeGridState extends State<EpisodeGrid>
     super.dispose();
   }
 
-  void _startHold(int index) {
-    pressing.value = index;
+  void _startHold(Episode episode) {
+    pressing.value = episode.id;
     _hold.forward(from: 0);
   }
 
@@ -216,11 +218,19 @@ class _EpisodeGridState extends State<EpisodeGrid>
     }
   }
 
-  _GridLayout _layout(BoxConstraints constraints) {
+  /// How many cells fit across [maxWidth] and the width of each, a hair
+  /// under its share so that rounding never wraps the last one.
+  static ({int columns, double width}) _cells(double maxWidth) {
     final columns = math.max(
       1,
-      ((constraints.maxWidth + _gap) / (_minWidth + _gap)).floor(),
+      ((maxWidth + _gap) / (_minWidth + _gap)).floor(),
     );
+    final share = (maxWidth - _gap * (columns - 1)) / columns;
+    return (columns: columns, width: math.max(0, share - .01));
+  }
+
+  _GridLayout _layout(BoxConstraints constraints) {
+    final (:columns, :width) = _cells(constraints.maxWidth);
     final episodes = ordered;
     final main = episodes.where((e) => e.main).length;
     final specials = episodes.length - main;
@@ -266,7 +276,7 @@ class _EpisodeGridState extends State<EpisodeGrid>
     }
     return _GridLayout(
       columns: columns,
-      width: (constraints.maxWidth - _gap * (columns - 1)) / columns - .01,
+      width: width,
       maxWidth: constraints.maxWidth,
       main: main,
       specials: specials,
@@ -283,8 +293,7 @@ class _EpisodeGridState extends State<EpisodeGrid>
   void _drag(_GridLayout layout, Offset position) {
     if (dragStatus == null) return;
     final away = layout.away(position);
-    final index = layout.indexAt(position);
-    final id = index == null || away ? currentId : layout.visible[index]!.id;
+    final id = away ? currentId : layout.episodeAt(position)?.id ?? currentId;
     if (away == outside && id == currentId) return;
     setState(() {
       outside = away;
@@ -293,10 +302,10 @@ class _EpisodeGridState extends State<EpisodeGrid>
   }
 
   void _hover(_GridLayout layout, Offset position) {
-    final index = layout.indexAt(position);
-    if (index != hovered.value) {
-      hovered.value = index;
-      widget.onHover(index == null ? null : layout.visible[index]!);
+    final episode = layout.episodeAt(position);
+    if (episode?.id != hovered.value) {
+      hovered.value = episode?.id;
+      widget.onHover(episode);
     }
   }
 
@@ -387,17 +396,13 @@ class _EpisodeGridState extends State<EpisodeGrid>
           TapGestureRecognizer.new,
           (recognizer) => recognizer
             ..onTapUp = (details) {
-              final index = layout.indexAt(details.localPosition);
-              if (index != null) {
-                widget.onSelect(layout.visible[index]!);
-              }
+              final episode = layout.episodeAt(details.localPosition);
+              if (episode != null) widget.onSelect(episode);
             }
             ..onSecondaryTapUp = (details) {
-              final index = layout.indexAt(details.localPosition);
-              if (index != null && dragStatus == null) {
-                unawaited(
-                  _menu(details.globalPosition, layout.visible[index]!),
-                );
+              final episode = layout.episodeAt(details.localPosition);
+              if (episode != null && dragStatus == null) {
+                unawaited(_menu(details.globalPosition, episode));
               }
             },
         ),
@@ -406,13 +411,13 @@ class _EpisodeGridState extends State<EpisodeGrid>
           () => LongPressGestureRecognizer(duration: _holdDuration),
           (recognizer) => recognizer
             ..onLongPressDown = (details) {
-              final index = layout.indexAt(details.localPosition);
-              if (index != null) _startHold(index);
+              final episode = layout.episodeAt(details.localPosition);
+              if (episode != null) _startHold(episode);
             }
             ..onLongPressStart = (details) {
               _endHold();
-              final index = layout.indexAt(details.localPosition);
-              if (index != null) _start(layout.visible[index]!);
+              final episode = layout.episodeAt(details.localPosition);
+              if (episode != null) _start(episode);
             }
             ..onLongPressMoveUpdate = (details) {
               _drag(layout, details.localPosition);
@@ -449,6 +454,26 @@ class _EpisodeGridState extends State<EpisodeGrid>
     );
   }
 
+  /// What [builder] makes of the episode [id] over its cell; nothing while
+  /// there is none or its cell does not show.
+  Widget _overCell(
+    _GridLayout layout,
+    int? id,
+    Widget Function(Episode episode) builder,
+  ) {
+    final index = id == null
+        ? -1
+        : layout.visible.indexWhere((episode) => episode?.id == id);
+    if (index < 0) return const SizedBox.shrink();
+    return Positioned(
+      left: index % layout.columns * (layout.width + _gap),
+      top: index ~/ layout.columns * (_height + _gap),
+      width: layout.width,
+      height: _height,
+      child: IgnorePointer(child: builder(layout.visible[index]!)),
+    );
+  }
+
   /// The held cell filling toward its mark: after a quarter of the hold, so
   /// a click shows nothing; under reduced motion it brightens in place.
   Widget _holdFill(BuildContext context, _GridLayout layout) {
@@ -456,74 +481,50 @@ class _EpisodeGridState extends State<EpisodeGrid>
     final reduced = motionReduced(context);
     return ValueListenableBuilder<int?>(
       valueListenable: pressing,
-      builder: (context, index, _) {
-        if (index == null || index >= layout.visible.length) {
-          return const SizedBox.shrink();
-        }
-        final unmarking =
-            widget.statusOf(layout.visible[index]!) == EpisodeStatus.watched;
+      builder: (context, id, _) => _overCell(layout, id, (episode) {
+        final unmarking = widget.statusOf(episode) == EpisodeStatus.watched;
         final color = unmarking
             ? scheme.surface.withValues(alpha: .6)
             : scheme.primary.withValues(alpha: .3);
-        return Positioned(
-          left: index % layout.columns * (layout.width + _gap),
-          top: index ~/ layout.columns * (_height + _gap),
-          width: layout.width,
-          height: _height,
-          child: IgnorePointer(
-            child: ClipRRect(
-              borderRadius: badgeBorderRadius,
-              child: AnimatedBuilder(
-                animation: _hold,
-                builder: (context, _) {
-                  final t = const Interval(.25, 1).transform(_hold.value);
-                  if (reduced) {
-                    return ColoredBox(
-                      color: color.withValues(alpha: color.a * t),
-                    );
-                  }
-                  return FractionallySizedBox(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: t,
-                    child: ColoredBox(color: color),
-                  );
-                },
-              ),
-            ),
+        return ClipRRect(
+          borderRadius: badgeBorderRadius,
+          child: AnimatedBuilder(
+            animation: _hold,
+            builder: (context, _) {
+              final t = const Interval(.25, 1).transform(_hold.value);
+              if (reduced) {
+                return ColoredBox(color: color.withValues(alpha: color.a * t));
+              }
+              return FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: t,
+                child: ColoredBox(color: color),
+              );
+            },
           ),
         );
-      },
+      }),
     );
   }
 
   /// The outline of the cell under the pointer, while not marking.
   Widget _hoverOutline(BuildContext context, _GridLayout layout) {
     final scheme = Theme.of(context).colorScheme;
-    final visible = layout.visible;
     return ValueListenableBuilder<int?>(
       valueListenable: hovered,
-      builder: (context, index, _) {
-        if (index == null || index >= visible.length || dragStatus != null) {
-          return const SizedBox.shrink();
-        }
-        return Positioned(
-          left: index % layout.columns * (layout.width + _gap),
-          top: index ~/ layout.columns * (_height + _gap),
-          width: layout.width,
-          height: _height,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: badgeBorderRadius,
-                border: Border.all(
-                  color: scheme.primary,
-                  width: widget.cached(visible[index]!) ? 1.5 : 1,
-                ),
-              ),
+      builder: (context, id, _) => _overCell(
+        layout,
+        dragStatus == null ? id : null,
+        (episode) => DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: badgeBorderRadius,
+            border: Border.all(
+              color: scheme.primary,
+              width: widget.cached(episode) ? 1.5 : 1,
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -571,7 +572,7 @@ class _GridLayout {
           (_EpisodeGridState._height + _EpisodeGridState._gap) -
       _EpisodeGridState._gap;
 
-  int? indexAt(Offset position) {
+  Episode? episodeAt(Offset position) {
     if (position.dx < 0 || position.dy < 0) return null;
     final column = (position.dx / (width + _EpisodeGridState._gap)).floor();
     final row =
@@ -579,7 +580,7 @@ class _GridLayout {
             .floor();
     if (column >= columns) return null;
     final index = row * columns + column;
-    return index < visible.length && visible[index] != null ? index : null;
+    return index < visible.length ? visible[index] : null;
   }
 
   /// Whether [position] is far enough outside the cells to cancel a mark.
@@ -867,13 +868,9 @@ class EpisodeGridSkeleton extends StatelessWidget {
       shown: shown,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final columns = math.max(
-            1,
-            ((constraints.maxWidth + gap) / (_EpisodeGridState._minWidth + gap))
-                .floor(),
+          final (:columns, :width) = _EpisodeGridState._cells(
+            constraints.maxWidth,
           );
-          final width =
-              (constraints.maxWidth - gap * (columns - 1)) / columns - .01;
           final cells = (count ?? 12).clamp(
             1,
             _EpisodeGridState._rows * columns,

@@ -174,7 +174,10 @@ abstract final class SystemSettings {
     String? server(String scheme) {
       final host = gnome['$scheme.host'] ?? '';
       final port = gnome['$scheme.port'] ?? '0';
-      return host.isEmpty || port == '0' ? null : '$host:$port';
+      if (host.isEmpty || port == '0') return null;
+      final ipv6 =
+          InternetAddress.tryParse(host)?.type == InternetAddressType.IPv6;
+      return ipv6 ? '[$host]:$port' : '$host:$port';
     }
 
     return SystemProxy(

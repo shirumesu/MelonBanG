@@ -24,7 +24,8 @@ final String showInFileManagerLabel = Platform.isMacOS
 /// folder when [select], else the folder itself.
 Future<void> showInFileManager(String path, {bool select = false}) async {
   if (Platform.isMacOS) {
-    await Process.run('open', [if (select) '-R', path]);
+    final opened = await Process.run('open', [if (select) '-R', path]);
+    if (opened.exitCode != 0) throw StateError('访达没能打开它，可能已被移走或删除');
   } else if (Platform.isLinux) {
     // Nautilus, Dolphin and Nemo select a file through this interface.
     if (select) {

@@ -21,7 +21,19 @@ bool ActivateRunningCopy(bool bring_forward) {
   // Held until this process exits; the system releases it even on a crash.
   HANDLE mutex =
       ::CreateMutexW(nullptr, TRUE, L"Local\\org.melonbang.melonbang");
-  if (::GetLastError() != ERROR_ALREADY_EXISTS) return false;
+  const DWORD error = ::GetLastError();
+  if (!mutex && error == ERROR_ACCESS_DENIED) {
+    // The other copy runs as administrator: Windows lets this one neither
+    // wait for it nor bring its window back.
+    if (bring_forward) {
+      ::MessageBoxW(
+          nullptr,
+          L"MelonBanG 已经以管理员身份打开，请在任务栏里找到它。",
+          L"MelonBanG", MB_ICONINFORMATION);
+    }
+    return true;
+  }
+  if (error != ERROR_ALREADY_EXISTS) return false;
   if (HWND window =
           ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"MelonBanG")) {
     if (bring_forward) {

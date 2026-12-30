@@ -152,7 +152,7 @@ class _BencodeReader {
       offset++;
     }
     final length = int.tryParse(ascii.decode(data.sublist(start, offset)));
-    if (take() != 58 || length == null || offset + length > data.length) {
+    if (take() != 58 || length == null || length > data.length - offset) {
       throw const FormatException('种子文件格式无效');
     }
     final value = Uint8List.sublistView(data, offset, offset + length);
@@ -160,21 +160,26 @@ class _BencodeReader {
     return value;
   }
 
+  /// Passes over one value. Lists and dictionaries are counted rather than
+  /// recursed into: a file can nest them deeper than the stack goes.
   void skip() {
-    if (peek == 100 || peek == 108) {
-      take();
-      while (peek != 101) {
-        skip();
+    var depth = 0;
+    do {
+      switch (peek) {
+        case 100 || 108:
+          take();
+          depth++;
+        case 101 when depth > 0:
+          take();
+          depth--;
+        case 105:
+          while (peek != 101) {
+            take();
+          }
+          take();
+        default:
+          string();
       }
-      take();
-    } else if (peek == 105) {
-      take();
-      while (peek != 101) {
-        take();
-      }
-      take();
-    } else {
-      string();
-    }
+    } while (depth > 0);
   }
 }

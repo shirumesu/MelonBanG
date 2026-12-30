@@ -6,8 +6,8 @@ import '../../domain/sources.dart';
 import 'bilibili_account.dart';
 
 /// Bilibili web API, as the signed-in [account] or a guest: official seasons
-/// and uploader videos, played as the best available AVC video track with a
-/// separate AAC audio track.
+/// and uploader videos, played as the sharpest video track, in HEVC, else AVC,
+/// else AV1, with a separate audio track, in AAC where there is one.
 class BilibiliEngine implements OnlineSourceEngine {
   BilibiliEngine(this.api, this.instance, [this.account]);
   final ApiClient api;
@@ -145,16 +145,15 @@ class BilibiliEngine implements OnlineSourceEngine {
     RequestCancellation? cancel,
   }) async {
     await guest(cancel);
-    final locator = _biliLocator.firstMatch(name)?[0];
-    if (locator != null) {
-      if (locator.startsWith('BV')) {
+    if (bilibiliId(name) case final id?) {
+      if (id.startsWith('BV')) {
         final data = await request('/x/web-interface/view', {
-          'bvid': locator,
+          'bvid': id,
         }, cancel: cancel);
         return [?video(object(data['data']), direct: true)];
       }
       final data = await request('/pgc/view/web/season', {
-        locator.startsWith('ss') ? 'season_id' : 'ep_id': locator.substring(2),
+        id.startsWith('ss') ? 'season_id' : 'ep_id': id.substring(2),
       }, cancel: cancel);
       return [?season(object(data['result']), direct: true)];
     }
@@ -355,6 +354,18 @@ class BilibiliEngine implements OnlineSourceEngine {
   }
 }
 
+// A BV id may hold `ep4`, and a title `step1` or `第二季 ep1`: a season's or
+// an episode's id counts only as the whole text or in its page's address.
+final _bilibiliId = RegExp(
+  r'(?<![0-9A-Za-z])BV[0-9A-Za-z]{10}(?![0-9A-Za-z])'
+  r'|(?<=bilibili\.com/bangumi/play/|b23\.tv/)(?:ss|ep)\d+(?![0-9A-Za-z])'
+  r'|^(?:ss|ep)\d+$',
+);
+
+/// The video (`BV…`), season (`ss…`) or episode (`ep…`) that [text] names:
+/// its id, its link, or shared words with either. Null for any other text.
+String? bilibiliId(String text) => _bilibiliId.firstMatch(text.trim())?[0];
+
 /// Search zones (`typeid`) of commentary (动漫杂谈), music, radio, voice
 /// acting, painting, games, news and official extras.
 const _asideZones = {
@@ -401,7 +412,6 @@ List<String> _mediaUrls(Json track) => [
 ];
 
 final _dubSuffix = RegExp(r'\s*中配版?$');
-final _biliLocator = RegExp(r'BV[0-9A-Za-z]{10}|(?:ss|ep)\d+');
 // Only real tags: a title's own `<前篇>` is text to the HTML parser too.
 final _htmlTags = RegExp('</?[A-Za-z][^>]*>');
 

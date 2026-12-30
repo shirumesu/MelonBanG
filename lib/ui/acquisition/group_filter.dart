@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../domain/release_traits.dart';
 import '../../features/playback/playback_preferences.dart';
 import '../core/floating_surface.dart';
 import '../core/scroll_edge_fade.dart';
@@ -14,7 +15,8 @@ import '../core/theme.dart';
 /// the line, or within the preferred ones, sets the preference and its
 /// order; a row drags from anywhere, and a click still toggles it. Hovering
 /// offers the same as text. The last row selects just the preferred groups,
-/// or clears the selection.
+/// or clears the selection. Names are compared as the filter compares them,
+/// so a preferred 喵萌 stands for 喵萌奶茶屋 with its results.
 class GroupFilterPanel extends StatefulWidget {
   const GroupFilterPanel({
     super.key,
@@ -65,17 +67,15 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
     listenable: widget.prefs,
     builder: (context, _) {
       final preferred = widget.prefs.preferredGroups;
-      final wanted = {for (final name in preferred) name.toLowerCase()};
       final others = [
         for (final name in widget.names)
-          if (!wanted.contains(name.toLowerCase())) name,
+          if (!groupsMatch([name], preferred)) name,
       ];
       final rows = [...preferred, _line, ...others];
-      final chosen = {for (final name in widget.selected) name.toLowerCase()};
       final onlyPreferred =
           preferred.isNotEmpty &&
-          chosen.length == wanted.length &&
-          chosen.containsAll(wanted);
+          preferred.every(_selected) &&
+          widget.selected.every((name) => groupsMatch([name], preferred));
       return SizedBox(
         width: 320,
         child: Column(
@@ -154,10 +154,17 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
     return KeyEventResult.handled;
   }
 
+  bool _selected(String name) => groupsMatch(widget.selected, [name]);
+
+  /// How many results selecting [name] shows.
+  int _count(String name) => widget.counts.entries
+      .where((entry) => groupsMatch([entry.key], [name]))
+      .fold(0, (sum, entry) => sum + entry.value);
+
   Widget _row(int index, String name, List<String> preferred) {
     final isPreferred = index < preferred.length;
-    final count = widget.counts[name] ?? 0;
-    final on = widget.selected.contains(name);
+    final count = _count(name);
+    final on = _selected(name);
     return MouseRegion(
       key: ValueKey(name),
       onEnter: (_) => setState(() => hovered = name),

@@ -80,12 +80,25 @@ class StorageLocations {
       mediaPath: mediaPath,
       allowNonEmptyMedia: allowNonEmpty,
     );
-    await _save({'media': media});
+    await _save(() => {'media': media});
   }
 
-  Future<void> _save(Json value) async {
-    await replaceFile(bootstrap.path, jsonEncode(value));
-    _state = value;
+  Future<void> _saving = Future.value();
+
+  /// Records the state [next] gives once the save before it is done, so that
+  /// it sees what that one left; null keeps the state as it is.
+  Future<void> _save(Json? Function() next) {
+    final saving = _saving.then((_) async {
+      final value = next();
+      if (value == null) return;
+      await replaceFile(bootstrap.path, jsonEncode(value));
+      _state = value;
+    });
+    _saving = saving.catchError((Object _) {
+      // [saving] tells the caller.
+      return;
+    });
+    return saving;
   }
 
   /// The data and media folders after moving to [dataPath] or [mediaPath],
@@ -154,23 +167,25 @@ class StorageLocations {
     );
     if (nextData == data && nextMedia == media) return;
     await Directory(media).create(recursive: true);
-    await _save({
-      ..._state,
-      'data': data,
-      'media': media,
-      'credentialIdentity': credentialIdentity,
-      'pending': {
-        'data': nextData,
-        'media': nextMedia,
-        'id': newId(),
-        if (allowNonEmptyMedia) 'allowNonEmptyMedia': true,
-        'rename': [
-          if (nextData != data && await _sameVolume(data, nextData)) 'data',
-          if (nextMedia != media && await _sameVolume(media, nextMedia))
-            'media',
-        ],
+    final rename = [
+      if (nextData != data && await _sameVolume(data, nextData)) 'data',
+      if (nextMedia != media && await _sameVolume(media, nextMedia)) 'media',
+    ];
+    await _save(
+      () => {
+        ..._state,
+        'data': data,
+        'media': media,
+        'credentialIdentity': credentialIdentity,
+        'pending': {
+          'data': nextData,
+          'media': nextMedia,
+          'id': newId(),
+          if (allowNonEmptyMedia) 'allowNonEmptyMedia': true,
+          'rename': rename,
+        },
       },
-    });
+    );
     unawaited(prepare());
   }
 
@@ -206,11 +221,15 @@ class StorageLocations {
         (done, total, file) =>
             copy.value = MoveCopy(done: done, total: total, file: file),
       );
+      await _save(
+        () => current()
+            ? {
+                ..._state,
+                'pending': {...plan, 'copied': true},
+              }
+            : null,
+      );
       if (!current()) return;
-      await _save({
-        ..._state,
-        'pending': {...plan, 'copied': true},
-      });
       copy.value = MoveCopy(
         done: copy.value!.total,
         total: copy.value!.total,
@@ -226,14 +245,15 @@ class StorageLocations {
   Future<void> cancel() async {
     final plan = pending;
     if (plan == null) return;
-    await _save({..._state}..remove('pending'));
+    await _save(() => {..._state}..remove('pending'));
     copy.value = null;
     await _copying;
     for (final (_, target, _, _, _) in _trees(plan)) {
       try {
         await _discard(target, '${plan['id']}');
-      } on FileSystemException catch (error) {
-        // The target drive may be unplugged; the move itself is already cancelled.
+      } on Exception catch (error) {
+        // The target drive may be unplugged, or the record of what was copied
+        // damaged; the move itself is already cancelled.
         appLog.ignored('清理迁移的目标文件夹', error);
       }
     }
@@ -280,13 +300,12 @@ class StorageLocations {
   /// Runs before any database, credentials or torrent handles have been
   /// opened, once the background copy has finished: copies what has changed
   /// since, renames folders on the same volume, switches to the new folders
-  /// and deletes what was copied from the old ones.
+  /// and deletes what was copied from the old ones. Failing before the switch,
+  /// it puts back what it renamed, so that the old folders are whole should
+  /// the move be cancelled.
   Future<void> migrate() async {
     final plan = pending;
     if (plan == null || plan['copied'] != true) return;
-    final oldMedia = media;
-    final nextData = '${plan['data']}';
-    final nextMedia = '${plan['media']}';
     // Media inside the data folder moves first, so the data folder is left
     // empty once its own files have moved.
     final trees = _trees(plan).reversed.toList();
@@ -295,20 +314,20 @@ class StorageLocations {
       strict: true,
       (done, total, file) => onProgress?.call(_finishing(done, total, file)),
     );
-    for (final (source, target, excluded, renamed, _) in trees) {
-      if (!renamed) continue;
-      onProgress?.call('正在移动：${p.basename(source)}');
-      await _rename(source, target, excluded);
-    }
-    if (nextMedia != oldMedia) {
-      final database = File(p.join(nextData, AppStore.fileName));
-      if (database.existsSync()) {
-        await _moveMediaRecords(database.path, oldMedia, nextMedia);
+    final undo = <Future<void> Function()>[];
+    try {
+      await _switch(plan, trees, undo);
+    } on Object {
+      for (final step in undo.reversed) {
+        try {
+          await step();
+        } on Exception catch (error) {
+          // The others still go back, and what stopped the switch is told.
+          appLog.ignored('把迁移的文件移回原位置', error);
+        }
       }
+      rethrow;
     }
-    await _save(
-      {..._state, 'data': nextData, 'media': nextMedia}..remove('pending'),
-    );
     for (final (source, target, excluded, renamed, _) in trees) {
       if (renamed) continue;
       onProgress?.call('正在删除原位置的文件…');
@@ -316,6 +335,34 @@ class StorageLocations {
       await File(p.join(target, _manifest)).delete();
       await File(p.join(target, _marker)).delete();
     }
+  }
+
+  /// Renames those of [trees] that move by it and records the new folders of
+  /// [plan], adding to [undo] what reverses each step.
+  Future<void> _switch(
+    Json plan,
+    List<(String, String, String?, bool, bool)> trees,
+    List<Future<void> Function()> undo,
+  ) async {
+    final oldMedia = media;
+    final nextData = '${plan['data']}';
+    final nextMedia = '${plan['media']}';
+    for (final (source, target, excluded, renamed, _) in trees) {
+      if (!renamed) continue;
+      onProgress?.call('正在移动：${p.basename(source)}');
+      await _rename(source, target, excluded, undo);
+    }
+    if (nextMedia != oldMedia) {
+      final database = File(p.join(nextData, AppStore.fileName));
+      if (database.existsSync()) {
+        await _moveMediaRecords(database.path, oldMedia, nextMedia);
+        undo.add(() => _moveMediaRecords(database.path, nextMedia, oldMedia));
+      }
+    }
+    await _save(
+      () =>
+          {..._state, 'data': nextData, 'media': nextMedia}..remove('pending'),
+    );
   }
 
   static String _finishing(int done, int total, String file) =>
@@ -379,12 +426,13 @@ class StorageLocations {
     for (final key in ['path', 'savePath', 'metadataPath', 'input']) {
       remap(body, key);
     }
-    body['files'] = body['files'] == null
-        ? null
-        : objects(body['files']).map((file) {
-            remap(file, 'path');
-            return file;
-          }).toList();
+    if (body['files'] != null) {
+      final files = objects(body['files']);
+      for (final file in files) {
+        remap(file, 'path');
+      }
+      body['files'] = files;
+    }
     return {
       'body': jsonEncode(body),
       if (row['scope'] == 'danmaku_matches' &&
@@ -430,6 +478,10 @@ const _marker = '.melonbang-migration';
 /// or null while it has not copied whole.
 const _manifest = '.melonbang-migration-files';
 const _manifestTemporary = '$_manifest.tmp';
+
+/// Reads the [_manifest] at [file].
+Future<Json> _readManifest(File file) =>
+    readObject(file, damaged: '迁移记录已损坏，请取消迁移再换个位置');
 
 /// Copies each (source, target, excluded) tree of move [id], skipping files
 /// an earlier pass copied that have not changed since. With [strict], at the
@@ -494,7 +546,7 @@ class _CopyPass {
     }
     final manifest = File(p.join(target, _manifest));
     final copied = _manifests[target] = manifest.existsSync()
-        ? object(jsonDecode(await manifest.readAsString()))
+        ? await _readManifest(manifest)
         : {};
     final kept = {_marker, _manifest, _manifestTemporary};
     await for (final entity in Directory(
@@ -502,12 +554,16 @@ class _CopyPass {
     ).list(recursive: true, followLinks: false)) {
       if (_isExcluded(excluded, entity.path)) continue;
       final relative = p.relative(entity.path, from: source);
-      kept.add(relative);
+      // Its own records can be left in [source] too, by an earlier move there
+      // that failed to delete what it copied.
+      if (!kept.add(relative)) continue;
       switch (entity) {
         case Directory():
           await Directory(p.join(target, relative)).create(recursive: true);
         case File():
           final stat = entity.statSync();
+          // Deleted since it was listed.
+          if (stat.type == FileSystemEntityType.notFound) continue;
           _files.add((target, relative, entity, stat));
           _total += stat.size;
         case Link():
@@ -570,10 +626,10 @@ class _CopyPass {
 
   Future<void> _save() async {
     for (final MapEntry(key: target, value: manifest) in _manifests.entries) {
-      // Renamed into place, so a write cut short by quitting never leaves a
-      // record that the next pass cannot read.
+      // Renamed into place, so a write cut short by quitting or a power cut
+      // never leaves a record that the next pass cannot read.
       final temporary = File(p.join(target, _manifestTemporary));
-      await temporary.writeAsString(jsonEncode(manifest));
+      await temporary.writeAsString(jsonEncode(manifest), flush: true);
       await temporary.rename(p.join(target, _manifest));
     }
     _saved = DateTime.now();
@@ -687,8 +743,14 @@ Future<void> _copyFile(
 }
 
 /// Moves [source]'s entries into [target] on the same volume, leaving
-/// [excluded] in place, then removes [source] once empty.
-Future<void> _rename(String source, String target, String? excluded) async {
+/// [excluded] in place, then removes [source] once empty. What moves each entry
+/// back is added to [undo].
+Future<void> _rename(
+  String source,
+  String target,
+  String? excluded,
+  List<Future<void> Function()> undo,
+) async {
   Future<void> move(String from, String to) async {
     await Directory(to).create(recursive: true);
     for (final entity in await Directory(
@@ -703,7 +765,11 @@ Future<void> _rename(String source, String target, String? excluded) async {
           await entity.delete();
         }
       } else {
-        await entity.rename(destination);
+        final moved = await entity.rename(destination);
+        undo.add(() async {
+          await Directory(from).create(recursive: true);
+          await moved.rename(entity.path);
+        });
       }
     }
   }
@@ -741,7 +807,7 @@ Future<void> _discard(String target, String id) async {
   if (!marker.existsSync() || await marker.readAsString() != id) return;
   final manifestFile = File(p.join(target, _manifest));
   final tracked = manifestFile.existsSync()
-      ? object(jsonDecode(await manifestFile.readAsString())).keys.toSet()
+      ? (await _readManifest(manifestFile)).keys.toSet()
       : <String>{};
   final folders = <Directory>[];
   await for (final entity in Directory(

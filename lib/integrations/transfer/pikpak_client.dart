@@ -26,6 +26,9 @@ class PikPakException implements HttpFailure, Exception {
 
   /// The server's `error` identifier, such as `captcha_invalid`.
   final String reason;
+
+  /// What was asked for is not, or no longer, in the drive.
+  bool get notFound => status == 404 || reason.contains('not_found');
   @override
   String toString() => message;
 }
@@ -99,7 +102,11 @@ class PikPakClient {
   String? _captchaAccount;
   Uri? _challenge;
   Future<void>? _refreshing;
-  Future<String>? _captchaRefreshing;
+
+  /// The captcha token being read, and whose it is: signing in reads its own
+  /// by the username, and one read before the account changed fails.
+  ({int generation, String? username, Future<String> token})?
+  _captchaRefreshing;
   Future<void> _writes = Future.value();
   final _requests = <Completer<void>>{};
   int _generation = 0;
@@ -307,14 +314,23 @@ class PikPakClient {
         DateTime.now().isBefore(_captchaExpiry)) {
       return _captchaToken;
     }
-    final current = _captchaRefreshing;
-    if (current != null) return await current;
+    if (_captchaRefreshing case final current?
+        when current.generation == _generation &&
+            current.username == username) {
+      return await current.token;
+    }
     final operation = _initCaptcha(action, username);
-    _captchaRefreshing = operation;
+    _captchaRefreshing = (
+      generation: _generation,
+      username: username,
+      token: operation,
+    );
     try {
       return await operation;
     } finally {
-      if (identical(_captchaRefreshing, operation)) _captchaRefreshing = null;
+      if (identical(_captchaRefreshing?.token, operation)) {
+        _captchaRefreshing = null;
+      }
     }
   }
 
@@ -455,7 +471,7 @@ class PikPakClient {
   /// folder and deleted once its link is read. The link outlives the file.
   /// Each lease is charged against the account's upload allowance.
   Future<String> lease(PikPakIndexedFile file) async {
-    Future<Json> create() async => object(
+    Future<Json> create(Future<String> folder) async => object(
       (await _request(
         'POST',
         '/drive/v1/files',
@@ -465,20 +481,22 @@ class PikPakClient {
           'size': '${file.size}',
           'hash': file.gcid,
           'upload_type': 'UPLOAD_TYPE_RESUMABLE',
-          'parent_id': await _folder(),
+          'parent_id': await folder,
           'body': {'duration': '', 'width': '', 'height': ''},
           'objProvider': {'provider': 'UPLOAD_TYPE_UNKNOWN'},
         },
       ))['file'],
     );
     Json created;
+    final folder = _folder();
     try {
-      created = await create();
+      created = await create(folder);
     } on PikPakException catch (error) {
-      // The folder was deleted elsewhere; resolving it again recreates it.
-      if (error.status != 404 && !error.reason.contains('not_found')) rethrow;
-      _scratch = null;
-      created = await create();
+      // The folder was deleted elsewhere; resolving it again recreates it,
+      // unless another lease already has.
+      if (!error.notFound) rethrow;
+      if (identical(_scratch, folder)) _scratch = null;
+      created = await create(_folder());
     }
     final id = '${created['id']}';
     try {
@@ -503,8 +521,18 @@ class PikPakClient {
     final original = object(
       object(detail['links'])['application/octet-stream'],
     )['url'];
-    return '${original ?? detail['web_content_link']}';
+    return _required(
+      original ?? detail['web_content_link'],
+      'PikPak 没有给出下载链接，请稍后重试',
+    );
   }
+
+  /// [value], text the server's answer has to hold; it fails with [missing]
+  /// when it does not.
+  static String _required(Object? value, String missing) => switch (value) {
+    final String text when text.isNotEmpty => text,
+    _ => throw PikPakException(missing),
+  };
 
   /// Has PikPak's servers download [magnet] into the drive; returns the
   /// offline task's id. A single-file download is named after the magnet's
@@ -520,7 +548,7 @@ class PikPakClient {
         'url': {'url': magnet},
       },
     );
-    return '${object(result['task'])['id']}';
+    return _required(object(result['task'])['id'], 'PikPak 没有接受这个云端下载，请稍后重试');
   }
 
   Future<Json> offlineTask(String id) =>
@@ -585,11 +613,16 @@ class PikPakClient {
 
   static const _scratchName = 'MelonBanG-Temp';
 
-  Future<String> _folder() =>
-      _scratch ??= _scratchFolder().onError<Object>((error, stack) {
-        _scratch = null;
-        Error.throwWithStackTrace(error, stack);
-      });
+  Future<String> _folder() {
+    if (_scratch case final known?) return known;
+    late final Future<String> folder;
+    folder = _scratchFolder().onError<Object>((error, stack) {
+      // Another account's may have taken its place.
+      if (identical(_scratch, folder)) _scratch = null;
+      Error.throwWithStackTrace(error, stack);
+    });
+    return _scratch = folder;
+  }
 
   /// The scratch folder for leases, emptied of objects an earlier run left
   /// behind when it stopped between a lease's create and delete.
@@ -615,7 +648,10 @@ class PikPakClient {
         '/drive/v1/files',
         body: {'kind': 'drive#folder', 'name': _scratchName},
       );
-      return '${object(created['file'])['id']}';
+      return _required(
+        object(created['file'])['id'],
+        'PikPak 没能建好中转用的文件夹，请稍后重试',
+      );
     }
     final id = '${existing['id']}';
     final left = await _request(

@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import Network
 import Security
 
 class MainFlutterWindow: NSWindow {
@@ -134,7 +135,8 @@ class MainFlutterWindow: NSWindow {
           let host = settings["\(prefix)Proxy"] as? String, !host.isEmpty
         else { return nil }
         guard let port = settings["\(prefix)Port"] as? NSNumber else { return host }
-        return "\(host):\(port.intValue)"
+        let address = IPv6Address(host) == nil ? host : "[\(host)]"
+        return "\(address):\(port.intValue)"
       }
       var proxy: [String: Any] = ["exceptions": settings["ExceptionsList"] as? [String] ?? []]
       if let http = server("HTTP") { proxy["http"] = http }

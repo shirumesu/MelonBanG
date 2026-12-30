@@ -220,6 +220,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ wchar_t*,
     MessageBoxW(nullptr, message.c_str(), kTitle, MB_ICONERROR);
     return 1;
   }
+  // Gone since the app unpacked it, such as to an antivirus. Swapping in what
+  // is left would break the install or, with nothing left, pass for done.
+  // Removing it lets the app download the update again.
+  if (!Exists(Join(options.staging, L"melonbang.exe"))) {
+    RemoveTree(pending);
+    MessageBoxW(nullptr,
+                L"更新文件不完整，已保留当前版本，请在 MelonBanG 里重新下载更新。",
+                kTitle, MB_ICONWARNING);
+    if (options.restart) Launch(options.app_dir);
+    return 1;
+  }
   CreateDirectoryW(backup.c_str(), nullptr);
   const auto names = Entries(options.staging);
 

@@ -238,38 +238,51 @@ class LibrarySync implements SyncPart {
     _ => null,
   };
 
+  /// Told after places left on other devices were saved here, which
+  /// [PlaybackLibrary.progressChanges] leaves out: 继续观看 shows them.
+  void Function()? onPlacesArrived;
+
   @override
   Future<void> apply(Map<String, Object?> changes) async {
-    for (final MapEntry(:key, :value) in changes.entries) {
-      final json = value == null ? null : object(value);
-      if (key.startsWith(_subscription)) {
-        final id = int.tryParse(key.substring(_subscription.length));
-        if (id == null) continue;
-        await subscriptions.adopt(
-          id,
-          json,
-          cache: subscriptionSync == SubscriptionSync.cache,
-        );
-      } else if (key.startsWith(_source)) {
-        final id = int.tryParse(key.substring(_source.length));
-        if (id == null) continue;
-        final at = json == null ? null : _takeAt(json);
-        await selection.adoptRemembered(id, json, updated: at);
-      } else if (key.startsWith(_progress)) {
-        final id = key.substring(_progress.length);
-        if (json == null) {
-          await store.remove(PlaybackLibrary.progressScope, id);
-        } else {
-          final at = _takeAt(json);
-          await store.put(PlaybackLibrary.progressScope, id, json, updated: at);
-        }
-      } else if (key.startsWith(_follow)) {
-        final id = key.substring(_follow.length);
-        if (json == null) {
-          await store.remove(DanmakuRepository.followScope, id);
-        } else {
-          await store.put(DanmakuRepository.followScope, id, json);
-        }
+    var places = false;
+    try {
+      for (final MapEntry(:key, :value) in changes.entries) {
+        await _apply(key, value == null ? null : object(value));
+        places |= key.startsWith(_progress);
+      }
+    } finally {
+      if (places) onPlacesArrived?.call();
+    }
+  }
+
+  Future<void> _apply(String key, Json? json) async {
+    if (key.startsWith(_subscription)) {
+      final id = int.tryParse(key.substring(_subscription.length));
+      if (id == null) return;
+      await subscriptions.adopt(
+        id,
+        json,
+        cache: subscriptionSync == SubscriptionSync.cache,
+      );
+    } else if (key.startsWith(_source)) {
+      final id = int.tryParse(key.substring(_source.length));
+      if (id == null) return;
+      final at = json == null ? null : _takeAt(json);
+      await selection.adoptRemembered(id, json, updated: at);
+    } else if (key.startsWith(_progress)) {
+      final id = key.substring(_progress.length);
+      if (json == null) {
+        await store.remove(PlaybackLibrary.progressScope, id);
+      } else {
+        final at = _takeAt(json);
+        await store.put(PlaybackLibrary.progressScope, id, json, updated: at);
+      }
+    } else if (key.startsWith(_follow)) {
+      final id = key.substring(_follow.length);
+      if (json == null) {
+        await store.remove(DanmakuRepository.followScope, id);
+      } else {
+        await store.put(DanmakuRepository.followScope, id, json);
       }
     }
   }

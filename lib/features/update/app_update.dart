@@ -105,6 +105,17 @@ class AppUpdate extends ChangeNotifier {
       readyVersion = null;
       phase = UpdatePhase.idle;
     }
+    // One found but not downloaded is not offered again either, should the
+    // check below fail.
+    if (!const [
+          UpdatePhase.checking,
+          UpdatePhase.downloading,
+        ].contains(phase) &&
+        release != null &&
+        !_onChannel(release!.version)) {
+      release = null;
+      phase = UpdatePhase.idle;
+    }
     notifyListeners();
     await check();
   }
@@ -365,7 +376,7 @@ class AppUpdate extends ChangeNotifier {
         hashing.add(chunk);
         received += chunk.length;
         final percent = file.size == 0 ? 0 : received * 100 ~/ file.size;
-        if (percent != (progress * 100).floor()) {
+        if (percent != (progress * 100).round()) {
           progress = percent / 100;
           notifyListeners();
         }

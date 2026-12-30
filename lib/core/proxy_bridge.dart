@@ -11,31 +11,41 @@ import 'proxy.dart';
 /// HTTP proxies) work transparently with HTTPS and SOCKS5 proxies.
 class ProxyBridge {
   ProxyBridge(this._upstream);
-  final ProxyServer? Function() _upstream;
+
+  /// Where a request goes on to, by the scheme of its address: both kinds
+  /// come in through the one [port], and each can have a proxy of its own.
+  final ProxyServer? Function(String scheme) _upstream;
 
   ServerSocket? _server;
-  Future<int>? _starting;
+  Future<void>? _starting;
+  bool _closed = false;
   final _sockets = <Socket>{};
 
   int? get port => _server?.port;
 
-  /// What a request is told when the upstream proxy is not there, rather
-  /// than failing to reach the site.
+  /// What a request is told when no connection to the upstream proxy opens,
+  /// rather than the proxy failing to reach the site.
   static const notAnswering = 'Proxy Not Answering';
 
-  Future<int> ensureStarted() {
-    if (_server case final server?) return Future.value(server.port);
-    return _starting ??= _start().whenComplete(() => _starting = null);
+  /// Listens on [port] from now on; once closed it stays closed.
+  Future<void> ensureStarted() async {
+    if (_server != null || _closed) return;
+    await (_starting ??= _start().whenComplete(() => _starting = null));
   }
 
-  Future<int> _start() async {
+  Future<void> _start() async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    // Closed meanwhile, by quitting right after starting.
+    if (_closed) {
+      await server.close();
+      return;
+    }
     _server = server;
     server.listen((client) => unawaited(_handle(client)));
-    return server.port;
   }
 
   Future<void> close() async {
+    _closed = true;
     final server = _server;
     _server = null;
     await server?.close();
@@ -72,7 +82,7 @@ class ProxyBridge {
       final method = parts[0].toUpperCase();
       final target = parts[1];
       final version = parts[2];
-      final upstream = _upstream();
+      final upstream = _upstream(method == 'CONNECT' ? 'https' : 'http');
       if (upstream == null) {
         await _replyError(client, 502, 'No Upstream Proxy');
         return;
@@ -92,13 +102,13 @@ class ProxyBridge {
       _tuneSocket(opened);
       await _pipe(client, reader, opened, remoteReader);
     } on Object catch (error) {
-      appLog.ignored('经由代理建立连接', error);
+      final (cause, reply) = switch (error) {
+        _UpstreamDown(:final cause) => (cause, notAnswering),
+        _ => (error, 'Bad Gateway'),
+      };
+      appLog.ignored('经由代理建立连接', cause);
       try {
-        await _replyError(
-          client,
-          502,
-          error is _UpstreamDown ? notAnswering : 'Bad Gateway',
-        );
+        await _replyError(client, 502, reply);
       } on Object catch (_) {
         // Client connection may already be closed.
       }
@@ -117,7 +127,7 @@ class ProxyBridge {
     String target,
   ) async {
     final (host, port) = _splitHostPort(target, 443);
-    if (host.isEmpty || port <= 0) {
+    if (!_isAddress(host, port)) {
       await _replyError(client, 400, 'Bad Request');
       return null;
     }
@@ -126,8 +136,8 @@ class ProxyBridge {
     return route;
   }
 
-  /// Forwards a plain HTTP request: as written to an HTTPS proxy, or to the
-  /// site itself through SOCKS5 with its absolute target made origin-form.
+  /// Forwards a plain HTTP request: with its target as written to an HTTPS
+  /// proxy, or made origin-form to the site itself through SOCKS5.
   Future<(Socket, _SocketReader)?> _openRequest(
     Socket client,
     ProxyServer upstream,
@@ -138,22 +148,24 @@ class ProxyBridge {
       return await _dialHttpsRequest(upstream, lines);
     }
     final origin = _origin(head.target, lines);
-    if (origin == null) {
+    if (origin == null || !_isAddress(origin.host, origin.port)) {
       await _replyError(client, 400, 'Bad Request');
       return null;
     }
-    final route = await _dialSocks5(upstream, origin.host, origin.port);
+    final (:host, :port, :path) = origin;
+    final route = await _dialSocks5(upstream, host, port);
+    final name = host.contains(':') ? '[$host]' : host;
     route.$1.add(
-      latin1.encode(
-        _originRequest(
-          lines,
-          '${head.method} ${origin.path} ${head.version}',
-          origin,
-        ),
-      ),
+      _requestHead('${head.method} $path ${head.version}', lines, [
+        if (_headerValue(lines, 'host') == null)
+          'Host: ${port == 80 ? name : '$name:$port'}',
+      ]),
     );
     return route;
   }
+
+  static bool _isAddress(String host, int port) =>
+      host.isNotEmpty && port > 0 && port <= 0xffff;
 
   static const _connectTimeout = Duration(seconds: 10);
   static const _headerEnd = [13, 10, 13, 10]; // \r\n\r\n
@@ -203,44 +215,59 @@ class ProxyBridge {
     );
   }
 
-  /// The request head with [requestLine] in origin-form, without the proxy's
-  /// own headers, and a Host header for [origin] when it had none.
-  static String _originRequest(
-    List<String> lines,
+  /// The head of a request: [requestLine], the headers in [lines] without
+  /// those for this proxy, and [added]. It asks for the connection to close
+  /// after the answer: a client keeps one to its proxy for every site, and
+  /// what it sends next is passed on as it is, to where this request went.
+  static Uint8List _requestHead(
     String requestLine,
-    _Origin origin,
-  ) {
-    final buffer = StringBuffer('$requestLine\r\n');
-    var hasHost = false;
-    for (var i = 1; i < lines.length; i++) {
-      final line = lines[i];
-      if (line.isEmpty) continue;
-      final lower = line.toLowerCase();
-      if (lower.startsWith('proxy-connection:') ||
-          lower.startsWith('proxy-authorization:')) {
-        continue;
-      }
-      if (lower.startsWith('host:')) hasHost = true;
-      buffer.write('$line\r\n');
-    }
-    if (!hasHost) {
-      final (:host, :port, path: _) = origin;
-      final hostValue = host.contains(':') ? '[$host]' : host;
-      buffer.write('Host: ${port == 80 ? hostValue : '$hostValue:$port'}\r\n');
-    }
-    buffer.write('\r\n');
-    return buffer.toString();
-  }
+    List<String> lines,
+    List<String> added,
+  ) => latin1.encode(
+    [
+      requestLine,
+      for (final line in lines.skip(1))
+        if (line.isNotEmpty && !_forProxy.hasMatch(line)) line,
+      ...added,
+      'Connection: close',
+      '',
+      '',
+    ].join('\r\n'),
+  );
 
+  static final _forProxy = RegExp(
+    '^(connection|keep-alive|proxy-connection|proxy-authorization):',
+    caseSensitive: false,
+  );
+
+  /// A connection to [upstream]; a failure up to here is the proxy's, not
+  /// the site's.
   static Future<Socket> _dial(ProxyServer upstream) async {
     final ProxyServer(:host, :port, :scheme) = upstream;
     try {
       return scheme == ProxyScheme.https
-          ? await SecureSocket.connect(host, port, timeout: _connectTimeout)
+          ? await _dialSecure(host, port)
           : await Socket.connect(host, port, timeout: _connectTimeout);
-    } on SocketException catch (error, stack) {
+    } on Exception catch (error, stack) {
       Error.throwWithStackTrace(_UpstreamDown(error), stack);
     }
+  }
+
+  /// The time limit of [SecureSocket.connect] leaves out the TLS handshake,
+  /// which a server that speaks no TLS never answers.
+  static Future<Socket> _dialSecure(String host, int port) {
+    final connecting = SecureSocket.connect(
+      host,
+      port,
+      timeout: _connectTimeout,
+    );
+    return connecting.timeout(
+      _connectTimeout,
+      onTimeout: () {
+        connecting.then((late) => late.destroy()).ignore();
+        throw TimeoutException('No TLS from $host:$port', _connectTimeout);
+      },
+    );
   }
 
   static Future<(Socket, _SocketReader)> _dialHttpsConnect(
@@ -281,7 +308,12 @@ class ProxyBridge {
   ) async {
     final socket = await _dial(upstream);
     try {
-      socket.add(latin1.encode(_injectProxyAuth(lines, upstream)));
+      socket.add(
+        _requestHead(lines.first, lines, [
+          if (_basicAuth(upstream) case final auth?)
+            'Proxy-Authorization: $auth',
+        ]),
+      );
       return (socket, _SocketReader(socket));
     } catch (_) {
       socket.destroy();
@@ -420,25 +452,6 @@ class ProxyBridge {
     if (upstream.userInfo.isEmpty) return null;
     final (user, pass) = upstream.decodedCredentials;
     return 'Basic ${base64Encode(utf8.encode('$user:$pass'))}';
-  }
-
-  static String _injectProxyAuth(List<String> lines, ProxyServer upstream) {
-    final auth = _basicAuth(upstream);
-    final buffer = StringBuffer('${lines.first}\r\n');
-    var hadAuth = false;
-    for (var i = 1; i < lines.length; i++) {
-      final line = lines[i];
-      if (line.isEmpty) continue;
-      if (line.toLowerCase().startsWith('proxy-authorization:')) {
-        hadAuth = true;
-      }
-      buffer.write('$line\r\n');
-    }
-    if (auth != null && !hadAuth) {
-      buffer.write('Proxy-Authorization: $auth\r\n');
-    }
-    buffer.write('\r\n');
-    return buffer.toString();
   }
 
   static String? _headerValue(List<String> lines, String name) {
@@ -603,7 +616,5 @@ class _SocketReader {
 /// The upstream proxy did not take the connection.
 class _UpstreamDown implements Exception {
   const _UpstreamDown(this.cause);
-  final SocketException cause;
-  @override
-  String toString() => '$cause';
+  final Exception cause;
 }

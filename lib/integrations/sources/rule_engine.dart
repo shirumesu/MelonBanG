@@ -118,8 +118,8 @@ abstract class HttpRuleEngine implements SourceEngine {
     throw StateError('视频源没有可用的网址');
   }
 
-  /// Applies the rule's decode chain and checks for a direct media address.
-  ResolvedStream stream(String address, StreamRef ref) {
+  /// [address] through the rule's decode chain.
+  String decoded(String address) {
     var current = address;
     for (final decoder in array(config['decode'])) {
       current = switch ('$decoder') {
@@ -130,12 +130,17 @@ abstract class HttpRuleEngine implements SourceEngine {
         _ => throw FormatException('该视频源需要更新应用', decoder),
       };
     }
-    final uri = Uri.tryParse(current);
+    return current;
+  }
+
+  /// The stream at [address], once checked to be a direct media address.
+  ResolvedStream stream(String address, StreamRef ref) {
+    final uri = Uri.tryParse(address);
     if (uri == null || !['https', 'http'].contains(uri.scheme)) {
       throw StateError('视频源没有给出可以播放的地址');
     }
     return ResolvedStream(
-      url: current,
+      url: address,
       format: uri.path.toLowerCase().contains('.m3u8')
           ? StreamFormat.hls
           : StreamFormat.file,
@@ -156,11 +161,8 @@ abstract class HttpRuleEngine implements SourceEngine {
           for (final field in fields.entries) {
             row[field.key] = extract(value, field.value);
           }
-          if (row['url'] != null) {
-            row['url'] = switch (Uri.tryParse('${row['url']}')) {
-              final link? => uri.resolveUri(link).toString(),
-              null => null,
-            };
+          if (row['url'] case final link?) {
+            row['url'] = resolveLink(uri, '$link')?.toString();
           }
           return row;
         })
@@ -267,6 +269,13 @@ Future<List<SourceSubject>> searchWithFallbacks(
 /// and searching `黑猫` finds it. Null without such a lead of two or more
 /// characters.
 String? titleStem(String name) => _titleStemPattern.firstMatch(name.trim())?[0];
+
+/// [link] as found on the page at [page]. Null when it is empty, which would
+/// lead back to the page itself, or no address.
+Uri? resolveLink(Uri page, String link) {
+  final uri = link.trim().isEmpty ? null : Uri.tryParse(link.trim());
+  return uri == null ? null : page.resolveUri(uri);
+}
 
 String unescapeAddress(String input) {
   final unicode = input.replaceAllMapped(

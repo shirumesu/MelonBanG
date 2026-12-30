@@ -121,6 +121,9 @@ class _Renderer {
   int _tap = 0;
   int _mask = 0;
 
+  /// Inside a link, which takes the click of a picture in it.
+  bool _linked = false;
+
   ColorScheme get scheme => Theme.of(context).colorScheme;
 
   TapGestureRecognizer _recognizer(VoidCallback onTap) {
@@ -131,7 +134,6 @@ class _Renderer {
 
   static const _blockTags = {
     'quote',
-    'code',
     'left',
     'right',
     'center',
@@ -153,11 +155,17 @@ class _Renderer {
     }
 
     for (final node in nodes) {
-      if (node is _Code || node is _Tag && _blockTags.contains(node.name)) {
-        flush();
-        result.add(_block(node, style));
-      } else {
-        inline.add(node);
+      switch (node) {
+        case _Code(:final text):
+          flush();
+          result.add(
+            CodeBlock(text.replaceFirst(_bbLeadingNewline, ''), style: style),
+          );
+        case _Tag(:final name) when _blockTags.contains(name):
+          flush();
+          result.add(_block(node, style));
+        case _Text() || _Sticker() || _Tag():
+          inline.add(node);
       }
     }
     flush();
@@ -191,18 +199,15 @@ class _Renderer {
     return result;
   }
 
-  Widget _block(_Node node, TextStyle style) {
+  /// [tag], one of [_blockTags].
+  Widget _block(_Tag tag, TextStyle style) {
+    final _Tag(:name, :value, :children) = tag;
     Widget column(List<Widget> children) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     );
-    switch (node) {
-      case _Code(:final text):
-        return CodeBlock(
-          text.replaceFirst(_bbLeadingNewline, ''),
-          style: style,
-        );
-      case _Tag(name: 'quote', :final children):
+    switch (name) {
+      case 'quote':
         final quoted = style.copyWith(color: QuoteBlock.quoteColor(context));
         return QuoteBlock(
           child: DefaultTextStyle.merge(
@@ -210,12 +215,12 @@ class _Renderer {
             child: column(blocks(children, quoted)),
           ),
         );
-      case _Tag(name: 'indent', :final children):
+      case 'indent':
         return Padding(
           padding: const EdgeInsets.only(left: Gap.xl),
           child: column(blocks(children, style)),
         );
-      case _Tag(:final name, :final value, :final children):
+      default:
         final align = switch (name == 'align' ? value : name) {
           'center' => TextAlign.center,
           'right' => TextAlign.right,
@@ -225,10 +230,6 @@ class _Renderer {
         return Text.rich(
           TextSpan(style: style, children: spans),
           textAlign: align,
-        );
-      case _Text() || _Sticker():
-        return Text.rich(
-          TextSpan(style: style, children: inline([node], style)),
         );
     }
   }
@@ -338,10 +339,11 @@ class _Renderer {
         mask: id,
       ))
         switch (span) {
-          TextSpan(:final text, :final style, recognizer: null) => TextSpan(
+          // A link in it opens on a click and hovers like the rest.
+          TextSpan(:final text, :final style, :final recognizer) => TextSpan(
             text: text,
             style: style,
-            recognizer: tap,
+            recognizer: recognizer ?? tap,
             mouseCursor: SystemMouseCursors.click,
             onEnter: (_) => hover(true),
             onExit: (_) => hover(false),
@@ -377,6 +379,8 @@ class _Renderer {
 
     final hidden = mask != null && !state._revealed.contains(mask);
     final tap = _recognizer(open);
+    final within = _linked;
+    _linked = true;
     final spans = inline(
       children,
       hidden
@@ -387,16 +391,22 @@ class _Renderer {
             ),
       mask: mask,
     );
+    _linked = within;
     return [
       for (final span in spans)
         switch (span) {
-          // A link inside a spoiler opens only once the spoiler shows.
-          TextSpan(:final text, :final style) when !hidden => TextSpan(
-            text: text,
-            style: style,
-            recognizer: tap,
-            mouseCursor: SystemMouseCursors.click,
-          ),
+          // A link inside a spoiler opens only once the spoiler shows; a
+          // spoiler inside a link keeps its hover, and leaves the click.
+          TextSpan(:final text, :final style, :final onEnter, :final onExit)
+              when !hidden =>
+            TextSpan(
+              text: text,
+              style: style,
+              recognizer: tap,
+              mouseCursor: SystemMouseCursors.click,
+              onEnter: onEnter,
+              onExit: onExit,
+            ),
           WidgetSpan(:final child, :final alignment) when !hidden => WidgetSpan(
             alignment: alignment,
             child: Tooltip(
@@ -462,7 +472,8 @@ class _Renderer {
     );
   }
 
-  /// A picture at most 360×240, opened large on a click.
+  /// A picture at most 360×240, opened large on a click unless it is a
+  /// link's.
   InlineSpan _image(String address, {required bool hidden}) {
     const maxWidth = 360.0;
     const maxHeight = 240.0;
@@ -486,38 +497,41 @@ class _Renderer {
         ),
       );
     }
+    final picture = ConstrainedBox(
+      constraints: const BoxConstraints(
+        maxWidth: maxWidth,
+        maxHeight: maxHeight,
+      ),
+      child: frame(
+        CachedImage(
+          url: address,
+          cacheWidth: imageDecodeWidth(context, maxWidth),
+          fit: BoxFit.contain,
+          frameBuilder: (_, child, frame, synchronous) =>
+              frame == null && !synchronous ? placeholder : child,
+          errorBuilder: (_, _, _) =>
+              Tooltip(message: '图片加载失败：$address', child: placeholder),
+        ),
+      ),
+    );
     return WidgetSpan(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: () => showImageViewer(
-              context,
-              address: address,
-              label: '图片',
-              aspectRatio: 4 / 3,
-              browsable: true,
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: maxWidth,
-                maxHeight: maxHeight,
-              ),
-              child: frame(
-                CachedImage(
-                  url: address,
-                  cacheWidth: imageDecodeWidth(context, maxWidth),
-                  fit: BoxFit.contain,
-                  frameBuilder: (_, child, frame, synchronous) =>
-                      frame == null && !synchronous ? placeholder : child,
-                  errorBuilder: (_, _, _) =>
-                      Tooltip(message: '图片加载失败：$address', child: placeholder),
+        child: _linked
+            ? picture
+            : MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => showImageViewer(
+                    context,
+                    address: address,
+                    label: '图片',
+                    aspectRatio: 4 / 3,
+                    browsable: true,
+                  ),
+                  child: picture,
                 ),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -690,6 +704,7 @@ class _Parser {
   static final _numberedSticker = RegExp(r'^\(bgm(\d+)\)');
   static final _characterSticker = RegExp(r'^\((musume|blake)_(\d{2,3})\)');
   static final _letter = RegExp('[a-zA-Z]');
+  static final _codeEnd = RegExp(r'\[/code\]', caseSensitive: false);
   static const _stickerHost = 'https://lain.bgm.tv';
 
   /// `(bgm01)`–`(bgm125)`, `(bgm200)`–`(bgm238)` and `(bgm500)`–`(bgm529)`.
@@ -801,7 +816,7 @@ class _Parser {
     // An unknown tag is text, and its closing tag pairs with nothing.
     if (!_tags.contains(name)) return _Text(input.substring(start, pos));
     if (name == 'code') {
-      final end = input.indexOf('[/code]', pos);
+      final end = input.indexOf(_codeEnd, pos);
       if (end < 0) throw const _Invalid();
       final text = input.substring(pos, end);
       pos = end + '[/code]'.length;

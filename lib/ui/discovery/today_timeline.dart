@@ -66,7 +66,10 @@ class _TodayTimelineState extends State<TodayTimeline> {
     final aired = [
       for (final item in items) item.airingAt?.isBefore(now) ?? false,
     ];
-    final firstUpcoming = aired.indexWhere((value) => !value);
+    // A show without a time yet is on neither side of now.
+    final firstUpcoming = items.indexWhere(
+      (item) => item.airingAt?.isBefore(now) == false,
+    );
     final nowIndex = firstUpcoming < 0 ? items.length : firstUpcoming;
     if (!positioned && items.isNotEmpty) {
       positioned = true;

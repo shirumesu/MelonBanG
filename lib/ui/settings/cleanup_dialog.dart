@@ -26,25 +26,21 @@ Future<void> showCleanup(
     child: SizedBox(
       width: 560,
       height: 660,
-      child: CleanupView(cleanup: cleanup, onRelaunch: onRelaunch),
+      child: _CleanupView(cleanup: cleanup, onRelaunch: onRelaunch),
     ),
   ),
 );
 
-class CleanupView extends StatefulWidget {
-  const CleanupView({
-    super.key,
-    required this.cleanup,
-    required this.onRelaunch,
-  });
+class _CleanupView extends StatefulWidget {
+  const _CleanupView({required this.cleanup, required this.onRelaunch});
   final Cleanup cleanup;
   final VoidCallback onRelaunch;
 
   @override
-  State<CleanupView> createState() => _CleanupViewState();
+  State<_CleanupView> createState() => _CleanupViewState();
 }
 
-class _CleanupViewState extends State<CleanupView> {
+class _CleanupViewState extends State<_CleanupView> {
   Cleanup get cleanup => widget.cleanup;
 
   @override
@@ -249,7 +245,9 @@ class _ItemRow extends StatelessWidget {
     final all = describe(usage.all);
     if (all.isEmpty) return '没有';
     if (within == all) return all;
-    return '${within.isEmpty ? '没有' : within}，共 ${units.format(usage.all.bytes)}';
+    final (:bytes, :note) = usage.all;
+    return '${within.isEmpty ? '没有' : within}'
+        '，共 ${bytes > 0 ? units.format(bytes) : note}';
   }
 }
 

@@ -204,13 +204,20 @@ class _CachedImage extends ImageProvider<_CachedImage> {
   ImageStreamCompleter loadImage(
     _CachedImage key,
     ImageDecoderCallback decode,
-  ) => blurred
-      ? OneFrameImageStreamCompleter(_loadBlurred(decode))
-      : MultiFrameImageStreamCompleter(
-          codec: _load(decode),
-          scale: 1,
-          debugLabel: url,
-        );
+  ) {
+    final completer = blurred
+        ? OneFrameImageStreamCompleter(_loadBlurred(decode))
+        : MultiFrameImageStreamCompleter(
+            codec: _load(decode),
+            scale: 1,
+            debugLabel: url,
+          );
+    // The cache would answer every later load with the same failure, whether
+    // it came from reading the bytes or from decoding a frame of them.
+    return completer..addEphemeralErrorListener(
+      (_, _) => PaintingBinding.instance.imageCache.evict(this),
+    );
+  }
 
   Future<ImageInfo> _loadBlurred(ImageDecoderCallback decode) async {
     final codec = await _load(decode);
@@ -241,21 +248,16 @@ class _CachedImage extends ImageProvider<_CachedImage> {
   }
 
   Future<ui.Codec> _load(ImageDecoderCallback decode) async {
-    try {
-      final bytes = await cache.image(url);
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      final target = cacheWidth;
-      return await decode(
-        buffer,
-        getTargetSize: target == null
-            ? null
-            : (intrinsicWidth, intrinsicHeight) =>
-                  ui.TargetImageSize(width: math.min(intrinsicWidth, target)),
-      );
-    } catch (_) {
-      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));
-      rethrow;
-    }
+    final bytes = await cache.image(url);
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    final target = cacheWidth;
+    return await decode(
+      buffer,
+      getTargetSize: target == null
+          ? null
+          : (intrinsicWidth, intrinsicHeight) =>
+                ui.TargetImageSize(width: math.min(intrinsicWidth, target)),
+    );
   }
 
   @override

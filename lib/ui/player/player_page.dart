@@ -230,6 +230,7 @@ class PlayerPageState extends State<PlayerPage>
         oldWidget.windowFullScreen != widget.windowFullScreen ||
         oldWidget.mini != widget.mini) {
       danmakuMenu = false;
+      if (widget.mini) resourcesOpen = false;
       controls = true;
       // Shell changes reparent the player; restore focus after it reattaches.
       WidgetsBinding.instance.addPostFrameCallback((_) => focusView());
@@ -260,7 +261,7 @@ class PlayerPageState extends State<PlayerPage>
       if (next != sessionId) {
         sessionId = next;
         danmakuHint = _danmakuHint();
-        dragging.value = null;
+        dragging.value = seekFrom = null;
         seekTicket++;
         danmakuMenu = false;
         returnTo = lastPosition = null;
@@ -448,9 +449,11 @@ class PlayerPageState extends State<PlayerPage>
     reveal();
   }
 
-  /// Opens the resource sheet over the video for [episode].
+  /// Opens the resource sheet over the video for [episode], leaving the
+  /// small window, which has no room for it.
   void findResources(Episode? episode) {
     playback.cancelAutoplay();
+    if (widget.mini) unawaited(widget.onMiniChanged(false));
     setState(() {
       resourceEpisode = episode?.id;
       resourcesOpen = true;
@@ -470,6 +473,8 @@ class PlayerPageState extends State<PlayerPage>
   Future<void> seekTo(double seconds) async {
     playback.userActed();
     final ticket = ++seekTicket;
+    // The getter would open another player once this one closes.
+    final player = this.player;
     final duration = player.state.duration.inMilliseconds / 1000;
     // Before the duration is known only the start bounds the seek.
     final value = duration > 0
@@ -483,7 +488,8 @@ class PlayerPageState extends State<PlayerPage>
     await player.seek(target);
     if (!arrived(player.state.position)) {
       await player.stream.position
-          .firstWhere(arrived)
+          // The player can close first.
+          .firstWhere(arrived, orElse: () => target)
           .timeout(const Duration(seconds: 10), onTimeout: () => target);
     }
     if (mounted && ticket == seekTicket) dragging.value = null;

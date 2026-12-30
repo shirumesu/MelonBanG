@@ -60,7 +60,6 @@ class MelonPalette {
 }
 
 const mint = Color(0xff22b388);
-const mintOnDark = Color(0xff73d7b2);
 
 const lightPalette = MelonPalette(
   accent: mint,
@@ -92,7 +91,7 @@ const lightPalette = MelonPalette(
 
 const darkPalette = MelonPalette(
   accent: mint,
-  primary: mintOnDark,
+  primary: Color(0xff73d7b2),
   onPrimary: Color(0xff123a2a),
   primaryContainer: Color(0xff304f42),
   onPrimaryContainer: Color(0xffcbefdc),

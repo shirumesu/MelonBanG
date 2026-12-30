@@ -90,6 +90,17 @@ Future<void> savedInPassing(Future<void> saving) async {
   }
 }
 
+/// Waits for [operations] to end; whoever started one has its failure.
+Future<void> settleAll(Iterable<Future<void>> operations) => Future.wait(
+  operations.map((operation) async {
+    try {
+      await operation;
+    } on Object catch (_) {
+      // Not this caller's failure.
+    }
+  }),
+);
+
 /// The stored records of one transfer's tasks in [collection], each task
 /// keeping its files in a folder named after it under [directory]. Writes
 /// run one after another, each saving the task as it was when asked.
@@ -100,9 +111,13 @@ class TaskRecords {
   final String directory;
   Future<void> _writes = Future.value();
 
+  /// Whether [directory] is there. On an unplugged drive it is not, and what
+  /// is missing from it was not deleted.
+  bool get present => Directory(directory).existsSync();
+
   /// The stored tasks with their paths placed under [directory] and their
   /// speed cleared. A task whose files were all deleted outside the app is
-  /// discarded instead.
+  /// discarded instead, and so is one whose [discard] did not finish.
   Future<List<Json>> restore() async {
     final restored = <Json>[];
     for (final task in await store.list(collection)) {
@@ -113,10 +128,16 @@ class TaskRecords {
         for (final file in objects(task['files']))
           file..['path'] = p.join(savePath, '${file['relativePath']}'),
       ];
-      if (await taskDeletedOutside(task, directory)) {
-        await discard(id);
-      } else {
+      if (!_discarding(id).existsSync() &&
+          !await taskDeletedOutside(task, directory)) {
         restored.add(task);
+        continue;
+      }
+      try {
+        await discard(id);
+      } on Exception catch (error, stack) {
+        // The next start tries again; the other tasks need not wait for it.
+        appLog.ignored('删除缓存文件夹', error, stack);
       }
     }
     return restored;
@@ -141,17 +162,22 @@ class TaskRecords {
     return writing;
   }
 
-  /// Deletes the record and folder of task [id] once earlier writes finish.
+  /// What the folder of task [id] is called while it is being deleted.
+  Directory _discarding(String id) =>
+      Directory(p.join(directory, '$id.removed'));
+
+  /// Deletes the folder and record of task [id] once earlier writes finish.
   /// The folder is renamed first, which on Windows fails while another
   /// program such as a player has a file in it open: the task then stays
-  /// whole instead of its files outliving the record that lists them.
+  /// whole. The record goes last, so when the app stops in between, the next
+  /// [restore] finds the renamed folder and deletes what is left of it.
   Future<void> discard(String id) async {
     await _writes;
     final folder = Directory(p.join(directory, id));
-    Directory? removed;
+    final discarding = _discarding(id);
     if (folder.existsSync()) {
       try {
-        removed = await folder.rename(p.join(directory, '$id.removed'));
+        await folder.rename(discarding.path);
       } on FileSystemException catch (error, stack) {
         // Access denied or a sharing violation.
         if (!Platform.isWindows ||
@@ -161,8 +187,8 @@ class TaskRecords {
         Error.throwWithStackTrace(TaskFilesInUse(error), stack);
       }
     }
+    if (discarding.existsSync()) await discarding.delete(recursive: true);
     await store.remove(collection, id);
-    await removed?.delete(recursive: true);
   }
 
   /// Completes once the writes asked for so far finish.

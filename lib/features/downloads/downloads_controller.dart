@@ -27,15 +27,11 @@ class DownloadsController {
   /// Tasks still fetching data.
   final ValueNotifier<int> active = ValueNotifier(0);
 
-  /// Bumped when a task appears, disappears, changes status or completes, so
-  /// playable episodes may have changed.
+  /// [DownloadRepository.availabilityRevision]: playable episodes may have
+  /// changed since the last one.
   final ValueNotifier<int> availability = ValueNotifier(0);
 
   void _accept(TransferSnapshot value) {
-    String signature(TransferSnapshot snapshot) => snapshot.tasks
-        .map((task) => '${task.id}:${task.status.name}:${task.complete}')
-        .join('|');
-    final changed = signature(snapshot.value) != signature(value);
     snapshot.value = value;
     active.value = value.tasks
         .where(
@@ -49,7 +45,7 @@ class DownloadsController {
               !task.complete,
         )
         .length;
-    if (changed) availability.value++;
+    availability.value = downloads.availabilityRevision;
   }
 
   Future<void> remove(String id) => downloads.remove(id);

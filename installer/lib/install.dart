@@ -122,6 +122,7 @@ class Installer {
   late final Future<({int entries, int bytes})> contents = () async {
     // bsdtar lists "mode links owner group size date name".
     final listing = await Process.run(tar, ['-tvf', payload]);
+    if (listing.exitCode != 0) throw _unpackFailed;
     final lines = const LineSplitter().convert('${listing.stdout}');
     return (
       entries: lines.length,
@@ -162,20 +163,34 @@ class Installer {
   /// uninstalling removes the install folder as a whole; when that subfolder
   /// holds other files too, the location is refused.
   Future<String> target(String chosen) async {
+    // Anything less than a full path would be taken from the bootstrapper's
+    // temporary directory, which goes when it closes, or from its drive.
+    if (!p.isAbsolute(chosen) || p.isRootRelative(chosen)) {
+      throw const InstallError(r'请填写完整的安装位置，例如 D:\MelonBanG');
+    }
     final location = p.normalize(chosen);
     final media = mediaIn(await storage());
-    if (await _ownable(location, media)) return location;
-    final folder = p.join(location, 'MelonBanG');
-    if (await _ownable(folder, media)) return folder;
+    try {
+      if (await _ownable(location, media)) return location;
+      final folder = p.join(location, 'MelonBanG');
+      if (await _ownable(folder, media)) return folder;
+    } on FileSystemException catch (_, stackTrace) {
+      Error.throwWithStackTrace(
+        const InstallError('无法读取这个位置，请选择其他文件夹'),
+        stackTrace,
+      );
+    }
     throw const InstallError('MelonBanG 文件夹里已有其他文件，请选择其他位置');
   }
 
   /// Whether [location] may become the install folder: a new or empty one,
   /// an installation, or one holding only the [media] an uninstall kept
-  /// there, but never the media folder itself.
+  /// there, but never the media folder itself or a drive's root, which an
+  /// uninstall cannot remove.
   Future<bool> _ownable(String location, String media) async {
     final folder = Directory(location);
-    return !p.equals(location, media) &&
+    return p.dirname(location) != location &&
+        !p.equals(location, media) &&
         (!folder.existsSync() ||
             isInstalled(location) ||
             await folder.list().every((entry) => p.equals(entry.path, media)));
@@ -228,18 +243,8 @@ class Installer {
     if (await isRunning(location)) {
       throw const AppRunningError();
     }
-    try {
-      await Directory(location).create(recursive: true);
-      final probe = File(p.join(location, '.melonbang-write-test'));
-      await probe.writeAsString('');
-      await probe.delete();
-    } on FileSystemException catch (_, stackTrace) {
-      Error.throwWithStackTrace(
-        const InstallError('无法写入这个位置，请选择其他文件夹'),
-        stackTrace,
-      );
-    }
-    if (media != null) await _recordMedia(media);
+    await _prepare(location, '无法写入这个位置，请选择其他文件夹');
+    if (media != null) await _prepare(media, '无法写入下载位置，请选择其他文件夹');
     // An update the previous version had prepared would replace this one.
     final pending = Directory(p.join(location, '.pending'));
     if (pending.existsSync()) await pending.delete(recursive: true);
@@ -262,10 +267,17 @@ class Installer {
       onProgress?.call(++done / entries, line.substring(2));
     }
     await output;
-    if (await extracting.exitCode != 0) {
-      throw const InstallError('解压程序文件失败，请重新运行安装程序');
-    }
+    if (await extracting.exitCode != 0) throw _unpackFailed;
 
+    // Once recorded, a later run no longer asks for the media folder.
+    if (media != null) await _recordMedia(media);
+    // Before the shortcuts, so that an install left without one can still be
+    // uninstalled.
+    await channel.invokeMethod('register', {
+      'location': location,
+      'version': appVersion,
+      'sizeKb': bytes ~/ 1024,
+    });
     final links = await shortcuts();
     for (final (wanted, link) in [
       (desktop, links.desktop),
@@ -281,28 +293,25 @@ class Installer {
         await link.delete();
       }
     }
-    await channel.invokeMethod('register', {
-      'location': location,
-      'version': appVersion,
-      'sizeKb': bytes ~/ 1024,
-    });
+  }
+
+  static const _unpackFailed = InstallError('解压程序文件失败，请重新运行安装程序');
+
+  /// Creates [folder] and makes sure it can be written to, or says [refusal].
+  Future<void> _prepare(String folder, String refusal) async {
+    try {
+      await Directory(folder).create(recursive: true);
+      final probe = File(p.join(folder, '.melonbang-write-test'));
+      await probe.writeAsString('');
+      await probe.delete();
+    } on FileSystemException catch (_, stackTrace) {
+      Error.throwWithStackTrace(InstallError(refusal), stackTrace);
+    }
   }
 
   /// Writes the app's storage.json as its first launch would
   /// (`StorageLocations.choose`), so it starts with this media folder.
   Future<void> _recordMedia(String media) async {
-    final folder = Directory(media);
-    try {
-      await folder.create(recursive: true);
-      final probe = File(p.join(media, '.melonbang-write-check'));
-      await probe.writeAsString('');
-      await probe.delete();
-    } on FileSystemException catch (_, stackTrace) {
-      Error.throwWithStackTrace(
-        const InstallError('无法写入下载位置，请选择其他文件夹'),
-        stackTrace,
-      );
-    }
     final bootstrap = File(p.join(support, 'storage.json'));
     await bootstrap.parent.create(recursive: true);
     final temporary = File('${bootstrap.path}.tmp');

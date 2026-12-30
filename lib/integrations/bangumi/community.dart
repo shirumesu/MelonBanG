@@ -22,12 +22,12 @@ class BangumiPrivateClient implements SubjectCommunitySource {
   final _rows = <String, ({DateTime savedAt, List<Json> rows, int total})>{};
   final _episodeComments =
       <String, ({DateTime savedAt, List<TopicPost> posts})>{};
-  final _topics = <int, ({DateTime savedAt, List<TopicPost> posts})>{};
-  final _blogs = <int, ({DateTime savedAt, String content})>{};
+  final _topics = <String, ({DateTime savedAt, List<TopicPost> posts})>{};
+  final _blogs = <String, ({DateTime savedAt, String content})>{};
   final _pageRequests = <String, Future<({List<Json> rows, int total})>>{};
   final _commentRequests = <String, Future<List<TopicPost>>>{};
-  final _topicRequests = <int, Future<List<TopicPost>>>{};
-  final _blogRequests = <int, Future<String>>{};
+  final _topicRequests = <String, Future<List<TopicPost>>>{};
+  final _blogRequests = <String, Future<String>>{};
 
   /// Drops pages past [_fresh], which would only be requested again, so
   /// browsing many subjects does not keep every page read.
@@ -185,40 +185,42 @@ class BangumiPrivateClient implements SubjectCommunitySource {
 
   @override
   Future<List<TopicPost>> topic(int topicId) async {
-    final cached = _topics[topicId];
+    final key = '${account.userId}:$topicId';
+    final cached = _topics[key];
     if (cached != null && DateTime.now().difference(cached.savedAt) < _fresh) {
       return cached.posts;
     }
-    return await _topicRequests.putIfAbsent(topicId, () async {
+    return await _topicRequests.putIfAbsent(key, () async {
       try {
         final response = object(
           await _request('/p1/subjects/-/topics/$topicId'),
         );
         final posts = objects(response['replies']).map(_post).toList();
-        _topics[topicId] = (savedAt: DateTime.now(), posts: posts);
+        _topics[key] = (savedAt: DateTime.now(), posts: posts);
         _evictStale();
         return posts;
       } finally {
-        unawaited(_topicRequests.remove(topicId));
+        unawaited(_topicRequests.remove(key));
       }
     });
   }
 
   @override
   Future<String> blog(int entryId) async {
-    final cached = _blogs[entryId];
+    final key = '${account.userId}:$entryId';
+    final cached = _blogs[key];
     if (cached != null && DateTime.now().difference(cached.savedAt) < _fresh) {
       return cached.content;
     }
-    return await _blogRequests.putIfAbsent(entryId, () async {
+    return await _blogRequests.putIfAbsent(key, () async {
       try {
         final content =
             '${object(await _request('/p1/blogs/$entryId'))['content'] ?? ''}';
-        _blogs[entryId] = (savedAt: DateTime.now(), content: content);
+        _blogs[key] = (savedAt: DateTime.now(), content: content);
         _evictStale();
         return content;
       } finally {
-        unawaited(_blogRequests.remove(entryId));
+        unawaited(_blogRequests.remove(key));
       }
     });
   }

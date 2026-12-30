@@ -75,7 +75,9 @@ class Cleanup extends ChangeNotifier {
   Map<CleanupItem, ({CleanupUsage all, CleanupUsage within})> usages = {};
 
   /// Why an item could not be measured or cleaned.
-  final issues = <CleanupItem, String>{};
+  Map<CleanupItem, String> get issues => {..._uncleaned, ..._unmeasured};
+  Map<CleanupItem, String> _unmeasured = {};
+  final _uncleaned = <CleanupItem, String>{};
   bool running = false;
 
   /// What the last cleaning freed, null before one.
@@ -131,6 +133,7 @@ class Cleanup extends ChangeNotifier {
     final ticket = ++_measurement;
     final now = DateTime.now();
     final measured = <CleanupItem, ({CleanupUsage all, CleanupUsage within})>{};
+    final unmeasured = <CleanupItem, String>{};
     await Future.wait([
       for (final item in items)
         () async {
@@ -142,13 +145,14 @@ class Cleanup extends ChangeNotifier {
               within: before == null ? all : await item.usage(before),
             );
           } on Object catch (error, stack) {
-            issues[item] =
+            unmeasured[item] =
                 '无法统计：${appLog.failed('统计「${item.label}」', error, stack)}';
           }
         }(),
     ]);
     if (ticket != _measurement || _disposed) return;
     usages = measured;
+    _unmeasured = unmeasured;
     notifyListeners();
   }
 
@@ -162,7 +166,7 @@ class Cleanup extends ChangeNotifier {
     running = true;
     freed = null;
     unfreed = null;
-    issues.clear();
+    _uncleaned.clear();
     notifyListeners();
     for (final item in due) {
       try {
@@ -172,7 +176,7 @@ class Cleanup extends ChangeNotifier {
         // What cannot be undone takes another pick to do again.
         if (!item.cache) picked.remove(item);
       } on Object catch (error, stack) {
-        issues[item] =
+        _uncleaned[item] =
             '没能清理：${appLog.failed('清理「${item.label}」', error, stack)}';
       }
     }

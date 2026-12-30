@@ -245,6 +245,8 @@ class _BotState extends State<Bot> with SingleTickerProviderStateMixin {
     if (still) {
       _ticker.stop();
     } else if (!_ticker.isActive) {
+      // A restarted ticker counts from zero again.
+      _now = _last = _modeAt = Duration.zero;
       _ticker.start();
     }
   }

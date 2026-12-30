@@ -200,7 +200,10 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   /// The edits still being saved, oldest first; they show already.
   var _unsaved = <CollectionChange>[];
 
-  /// Ends when the last edit made has been saved or has failed.
+  /// The episode marks still being saved, oldest first; they show already.
+  var _unsavedMarks = <Map<int, EpisodeStatus>>[];
+
+  /// Ends when the last edit or mark made has been saved or has failed.
   Future<void> _saves = Future.value();
   bool _summaryExpanded = false;
   bool _infoExpanded = false;
@@ -216,7 +219,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   final GlobalKey<State<StatefulWidget>> _heroBottomKey = GlobalKey();
   bool _fitScheduled = false;
   Timer? _feedbackTimer;
-  final _episodeOverrides = <int, EpisodeStatus>{};
   String? _episodeError;
 
   final _episodeUndo = EpisodeUndo();
@@ -259,8 +261,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       _episodeError = null;
       _episodeUndo.withdraw();
       _unsaved = [];
+      _unsavedMarks = [];
       _summaryExpanded = _infoExpanded = _tagsExpanded = false;
-      _episodeOverrides.clear();
     }
   }
 
@@ -281,18 +283,40 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     if (at == _releaseAt) return;
     _releaseAt = at;
     _releaseTimer?.cancel();
-    if (at == null) return;
+    if (at != null) _awaitRelease(at);
+  }
+
+  /// Reads the clock again each minute rather than wait for [at] at once:
+  /// timers stand still while the computer sleeps.
+  void _awaitRelease(DateTime at) {
+    const minute = Duration(minutes: 1);
     final wait = at.difference(DateTime.now());
-    // Long waits check again daily rather than holding a far timer.
-    const day = Duration(days: 1);
-    _releaseTimer = Timer(wait < day ? wait : day, () {
-      if (mounted) setState(() => _releaseAt = null);
+    _releaseTimer = Timer(wait < minute ? wait : minute, () {
+      if (DateTime.now().isBefore(at)) {
+        _awaitRelease(at);
+      } else {
+        setState(() => _releaseAt = null);
+      }
     });
   }
 
   Release? _release(Episode episode) => episodeRelease(episode, widget.airings);
 
   bool _aired(Episode episode) => episodeAired(episode, widget.airings);
+
+  /// Runs [save] once the edits and marks made before have been saved or
+  /// have failed.
+  Future<T> _afterEarlier<T>(Future<T> Function() save) async {
+    final earlier = _saves;
+    final ended = Completer<void>();
+    _saves = ended.future;
+    await earlier;
+    try {
+      return await save();
+    } finally {
+      ended.complete();
+    }
+  }
 
   /// Shows [fields] at once and saves them after the edits made before; then
   /// says [label] and offers [undo], which also puts back the episodes the
@@ -314,18 +338,12 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       _joined = false;
       _undo = null;
     });
-    final earlier = _saves;
-    final ended = Completer<void>();
-    _saves = ended.future;
-    await earlier;
     Map<int, EpisodeStatus>? marked;
     String? failure;
     try {
-      marked = await save(subjectId, fields);
+      marked = await _afterEarlier(() => save(subjectId, fields));
     } on Object catch (error) {
       failure = '保存失败：${appLog.failed('保存收藏', error)}';
-    } finally {
-      ended.complete();
     }
     // Another subject may show by now.
     if (!mounted || !identical(unsaved, _unsaved)) return marked != null;
@@ -366,7 +384,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     setState(() {
       _nudges++;
       _nudge = message;
-      _feedback = null;
+      _feedback = _collectionError = null;
       _undo = null;
     });
   }
@@ -461,7 +479,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       _feedbackTimer?.cancel();
       setState(() {
         _undo = null;
-        _nudge = null;
+        _nudge = _collectionError = null;
         _feedback = CollectionDrafts.has(key) ? '草稿已保存' : null;
         _joined = false;
       });
@@ -504,43 +522,49 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   Future<bool> _saveEpisodes(Map<int, EpisodeStatus> changes) async {
     final subjectId = widget.subject!.id;
     final save = widget.onSaveEpisodes;
+    final unsaved = _unsavedMarks;
     setState(() {
-      _episodeOverrides.addAll(changes);
+      unsaved.add(changes);
       _episodeError = null;
     });
-    try {
-      // Bangumi rejects episode progress for subjects outside the collection.
-      if (_status == null &&
-          !await _saveFields(
+    // Bangumi rejects episode progress for subjects outside the collection.
+    final joined = _status == null
+        ? _saveFields(
             const CollectionChange(status: CollectionStatus.watching),
             label: '已加入在看',
-          )) {
-        throw StateError('需要先加入收藏');
-      }
-      // Joining may be among the edits still going out.
-      await _saves;
-      final byStatus = <EpisodeStatus, List<int>>{};
-      for (final MapEntry(key: id, value: status) in changes.entries) {
-        (byStatus[status] ??= []).add(id);
-      }
-      for (final MapEntry(key: status, value: ids) in byStatus.entries) {
-        await save(subjectId, ids, status);
-      }
-      return true;
+          )
+        : Future.value(true);
+    String? failure;
+    try {
+      await _afterEarlier(() async {
+        if (!await joined) throw StateError('需要先加入收藏');
+        final byStatus = <EpisodeStatus, List<int>>{};
+        for (final MapEntry(key: id, value: status) in changes.entries) {
+          (byStatus[status] ??= []).add(id);
+        }
+        for (final MapEntry(key: status, value: ids) in byStatus.entries) {
+          await save(subjectId, ids, status);
+        }
+      });
     } on Object catch (error) {
-      if (mounted && widget.subject?.id == subjectId) {
-        _episodeError = '标记失败：${appLog.failed('标记看过', error)}';
-      }
-      return false;
-    } finally {
-      if (mounted && widget.subject?.id == subjectId) {
-        setState(() => changes.keys.forEach(_episodeOverrides.remove));
-      }
+      failure = '标记失败：${appLog.failed('标记看过', error)}';
     }
+    // Another subject may show by now.
+    if (mounted && identical(unsaved, _unsavedMarks)) {
+      setState(() {
+        unsaved.remove(changes);
+        if (failure != null) _episodeError = failure;
+      });
+    }
+    return failure == null;
   }
 
   EpisodeStatus _episodeStatus(Episode episode) =>
-      _episodeOverrides[episode.id] ?? episode.status;
+      _unsavedMarks.reversed
+          .map((marks) => marks[episode.id])
+          .nonNulls
+          .firstOrNull ??
+      episode.status;
 
   Episode? _nextEpisode(List<Episode> episodes) => nextEpisode(
     episodes,

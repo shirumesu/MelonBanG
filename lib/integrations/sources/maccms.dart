@@ -125,6 +125,6 @@ class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
         )
         .firstOrNull;
     if (fresh == null) throw StateError('该线路已移除这一集');
-    return stream('${fresh.ref.data['url']}', ref);
+    return stream(decoded('${fresh.ref.data['url']}'), ref);
   }
 }

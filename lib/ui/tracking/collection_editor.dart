@@ -29,6 +29,17 @@ class CollectionDraft {
 
   /// A tag typed but not yet added; saving adds it.
   final String tagInput;
+
+  /// Whether it holds anything [saved] does not. A score set before switching
+  /// to 想看 is not saved, so it is no change.
+  bool changes(SubjectCollection saved) =>
+      collection.status != saved.status ||
+      (collection.status != CollectionStatus.wish &&
+          collection.score != saved.score) ||
+      !listEquals(collection.tags, saved.tags) ||
+      collection.comment != saved.comment ||
+      completeEpisodes ||
+      tagInput.trim().isNotEmpty;
 }
 
 /// Unsaved drawer edits, kept per account and subject for this app run.
@@ -96,14 +107,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   int get score => draft.collection.score;
   List<String> get tags => draft.collection.tags;
 
-  // A score set before switching to 想看 is not saved, so it is no change.
-  bool get changed =>
-      status != saved.status ||
-      (status != CollectionStatus.wish && score != saved.score) ||
-      !listEquals(tags, saved.tags) ||
-      draft.collection.comment != saved.comment ||
-      draft.completeEpisodes ||
-      draft.tagInput.trim().isNotEmpty;
+  bool get changed => draft.changes(saved);
 
   @override
   void dispose() {

@@ -145,7 +145,10 @@ class Snowfall extends ChangeNotifier implements Moving {
         if (ledge != null && !ledge.hidden) return true;
         continue;
       }
-      if (ledge == null || ledge.hidden || ledge.rect != place.rect) {
+      if (ledge == null ||
+          ledge.hidden ||
+          ledge.rect != place.rect ||
+          ledge.clip != place.clip) {
         return true;
       }
       count++;

@@ -344,6 +344,8 @@ class _MelonAppState extends State<MelonApp>
         key: 'sync-failed',
       ),
     );
+    // Places left on other devices show in 继续观看 at once.
+    service.librarySync.onPlacesArrived = availabilityChanged;
     subscriptions.add(
       service.tracking.changes.stream.listen((_) {
         if (!mounted) return;
@@ -1084,15 +1086,33 @@ class _MelonAppState extends State<MelonApp>
       closing = true;
     }
     Background.yieldResources(false);
-    await videoDetached();
+    await closingStep('等待画面关闭', videoDetached);
+    await closingStep('保存窗口位置', keepPlace);
+    await closeServices();
+    await exitProcess();
+  }
+
+  /// Runs one [step] of closing the app, for [limit] at most, and says
+  /// whether it succeeded. A failure goes to the log and the app closes all
+  /// the same: a window that stayed would be blank, and keep macOS from
+  /// logging out or shutting down.
+  Future<bool> closingStep(
+    String doing,
+    Future<void> Function() step, {
+    Duration? limit,
+  }) async {
     try {
-      await Future.wait([keepPlace(), if (ready) coordinator.close()]);
-    } finally {
-      try {
-        await closeServices();
-      } finally {
-        await exitProcess();
-      }
+      final done = step();
+      await (limit == null
+          ? done
+          : done.timeout(
+              limit,
+              onTimeout: () => throw TimeoutException('用时太久，已不再等待', limit),
+            ));
+      return true;
+    } on Object catch (e, stack) {
+      appLog.ignored(doing, e, stack);
+      return false;
     }
   }
 
@@ -1126,42 +1146,35 @@ class _MelonAppState extends State<MelonApp>
     return action;
   }
 
-  /// A service stuck closing would leave a blank window that never quits;
-  /// an update is not applied over services still running.
+  /// Closes the player, then the services, and applies a waiting update,
+  /// though not over services still running.
   Future<void> closeServices() async {
-    var closed = false;
-    try {
+    final closed = await closingStep('关闭服务', () async {
+      if (ready) await closingStep('关闭播放器', coordinator.close);
       // The place just left goes up first, so another device resumes
       // there; a slow network keeps it for this one's next start.
-      await service
-          .close(upload: const Duration(seconds: 2))
-          .timeout(const Duration(seconds: 20));
-      closed = true;
-    } on TimeoutException {
-      appLog.warn('退出时有服务没能在 20 秒内关闭，已直接退出');
-    }
+      await service.close(upload: const Duration(seconds: 2));
+    }, limit: const Duration(seconds: 20));
     if (closed && ready && !uninstalling) {
-      await service.update.applyOnExit(restart: restartForUpdate);
+      await closingStep(
+        '安装更新',
+        () => service.update.applyOnExit(restart: restartForUpdate),
+      );
     }
   }
 
-  /// A failed relaunch surfaces only after quitting, which must not leave a
-  /// blank window, or a macOS logout or shutdown, waiting.
   Future<void> exitProcess() async {
-    try {
-      if (relaunching) await relaunchAfterExit();
-    } finally {
-      tray?.hide();
-      exiting = true;
-      if (Platform.isLinux) {
-        window.close();
-      } else {
-        // The macOS runner stays open without windows and quits itself;
-        // the Windows runner posts its own WM_CLOSE, which destroys its
-        // view before leaving the message loop. window.close() would
-        // send that WM_CLOSE inside this Dart call and hang the engine.
-        await Background.quit();
-      }
+    if (relaunching) await closingStep('重新启动', relaunchAfterExit);
+    await closingStep('移除托盘图标', () async => tray?.hide());
+    exiting = true;
+    if (Platform.isLinux) {
+      window.close();
+    } else {
+      // The macOS runner stays open without windows and quits itself;
+      // the Windows runner posts its own WM_CLOSE, which destroys its
+      // view before leaving the message loop. window.close() would
+      // send that WM_CLOSE inside this Dart call and hang the engine.
+      await Background.quit();
     }
   }
 
@@ -1172,19 +1185,18 @@ class _MelonAppState extends State<MelonApp>
   Future<void> endSession() async {
     Background.yieldResources(false);
     if (mounted && !closing) setState(() => closing = true);
-    // Each step runs whether the one before failed or ran out of time; the
-    // failure then reaches the runner, which ends the session either way.
-    try {
-      await Future.wait([keepPlace(), if (ready) coordinator.close()])
-          .timeout(const Duration(seconds: 1));
-    } finally {
-      try {
-        await service.close().timeout(const Duration(milliseconds: 2500));
-      } finally {
-        tray?.hide();
-        exiting = true;
-      }
-    }
+    await closingStep(
+      '关闭播放器',
+      () => Future.wait([keepPlace(), if (ready) coordinator.close()]),
+      limit: const Duration(seconds: 1),
+    );
+    await closingStep(
+      '关闭服务',
+      service.close,
+      limit: const Duration(milliseconds: 2500),
+    );
+    tray?.hide();
+    exiting = true;
   }
 
   /// Hides the window, or minimizes it on Linux, whose desktops may have no
@@ -1208,13 +1220,15 @@ class _MelonAppState extends State<MelonApp>
   }
 
   /// Cancels a failed pending storage move and relaunches into the original
-  /// folders so the user is never locked out on startup.
+  /// folders. A move that could not be cancelled would only fail the next
+  /// start as well, so the page says why instead.
   Future<void> cancelMigrationAndRelaunch() async {
     try {
-      await service.storage?.cancel();
+      await service.storage!.cancel();
     } on Object catch (e, stack) {
-      // Even if cleanup of the target failed, storage.json has dropped pending.
-      appLog.ignored('清理迁移的目标文件夹', e, stack);
+      final issue = appLog.failed('取消迁移', e, stack);
+      if (mounted) setState(() => startError = '没能取消迁移：$issue');
+      return;
     }
     relaunch();
   }
@@ -1772,7 +1786,7 @@ class _MelonAppState extends State<MelonApp>
     downloadsSection(
       available: service.downloadsAvailable,
       issue: service.downloadIssue,
-      settings: service.bt.settings,
+      settings: service.bt.settingsListenable,
       onSave: service.bt.saveSettings,
     ),
     networkSection(proxy: service.proxy, connectivity: service.connectivity),

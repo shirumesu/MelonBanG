@@ -23,7 +23,7 @@ import '../skins/skins.dart';
 /// Not here: credentials (the keychain), where files live (`storage.json`),
 /// and per-show data in the database (subscriptions, progress, the source
 /// each show last played).
-final List<Setting<Object?>> settingsCatalog = [
+final List<Setting<Object?>> _settings = [
   // 外观与首页
   ...Appearance.all,
   ContinuePreference.setting,
@@ -64,7 +64,7 @@ final List<Setting<Object?>> settingsCatalog = [
 ];
 
 /// Settings named by an id: one switch per source, one place per file.
-final List<SettingFamily<Object?>> settingFamilies = [
+final List<SettingFamily<Object?>> _families = [
   SourceRegistry.enabledFamily,
   Playback.progressFamily,
 ];
@@ -93,4 +93,4 @@ const trackingPosterZoomSetting = IntSetting(
 );
 
 Settings openSettings(SettingsFile file) =>
-    Settings(file, settings: settingsCatalog, families: settingFamilies);
+    Settings(file, settings: _settings, families: _families);

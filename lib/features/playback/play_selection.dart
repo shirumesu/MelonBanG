@@ -230,12 +230,23 @@ class PlaySelectionRepository {
           : CacheMethod.bt,
       cancel: cancel,
     );
-    final id = task.id;
-    onTask?.call(id);
-    // A magnet plays once its metadata names the files; that takes as long
-    // as the swarm takes, so wait for it rather than for a fixed time. A
-    // swarm that never answers sends no change, so cancelling must end the
-    // wait by itself: playback queues behind it.
+    onTask?.call(task.id);
+    await _awaitFiles(task.id, cancel);
+    // The torrent may already be a task added without this episode, or for
+    // another one: transfers hand back the task they hold for it.
+    return await library.fromDownload(
+      task.id,
+      subjectId: subjectId,
+      episodeId: episodeId,
+    );
+  }
+
+  /// Waits until the task [id] names a video to play. A magnet does once its
+  /// metadata names the files; that takes as long as the swarm takes, so wait
+  /// for it rather than for a fixed time. A swarm that never answers sends no
+  /// change, so cancelling must end the wait by itself: playback queues
+  /// behind it.
+  Future<void> _awaitFiles(String id, RequestCancellation? cancel) async {
     final changes = StreamIterator(downloads.changes.stream);
     final cancelled = Completer<bool>();
     final unlink = cancel?.listen(() {
@@ -246,21 +257,10 @@ class PlaySelectionRepository {
         cancel?.throwIfCancelled();
         try {
           downloads.media(id);
-          // The torrent may already be a task added without this episode, or
-          // for another one: transfers hand back the task they hold for it.
-          return await library.fromDownload(
-            id,
-            subjectId: subjectId,
-            episodeId: episodeId,
-          );
+          return;
         } on Object catch (e) {
-          if (e is! StateError) rethrow;
-          final current = downloads.snapshot().task(id);
-          if (current == null ||
-              current.status == DownloadStatus.failed ||
-              e is MultipleVideos) {
-            rethrow;
-          }
+          if (e is! StateError || e is MultipleVideos) rethrow;
+          if (!_filesPending(downloads.snapshot().task(id))) rethrow;
         }
         if (!await Future.any([changes.moveNext(), cancelled.future])) {
           throw StateError('下载已停止');
@@ -271,6 +271,20 @@ class PlaySelectionRepository {
       await changes.cancel();
     }
   }
+
+  /// Whether [task] is still to learn or check its files. Once it downloads
+  /// or is done they are known, and one without a video never gets one.
+  static bool _filesPending(DownloadTask? task) => switch (task?.status) {
+    DownloadStatus.metadata ||
+    DownloadStatus.checking ||
+    DownloadStatus.queued ||
+    DownloadStatus.paused => true,
+    DownloadStatus.downloading ||
+    DownloadStatus.seeding ||
+    DownloadStatus.completed ||
+    DownloadStatus.failed ||
+    null => false,
+  };
 
   /// Records [candidate] as the subject's source for the next episodes, and
   /// for later runs while remembering is on. Cached files are not choices.

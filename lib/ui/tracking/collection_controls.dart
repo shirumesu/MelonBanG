@@ -292,11 +292,32 @@ class _TagAdderState extends State<TagAdder> {
     super.dispose();
   }
 
-  Future<void> _save(List<String> tags) async {
+  /// Saves [tags]; false when they were not saved.
+  Future<bool> _save(List<String> tags) async {
     final message = await widget.onSave(tags);
-    if (!mounted) return;
-    setState(() => error = message);
-    if (message == null) input.clear();
+    if (mounted) setState(() => error = message);
+    return message == null;
+  }
+
+  /// Adds the tags typed. The field empties at once, ready for the next; tags
+  /// not saved come back before what was typed since.
+  Future<void> _add() async {
+    final typed = input.value;
+    input.clear();
+    final saved = await _save([
+      ...widget.tags,
+      ...splitCollectionTags(typed.text),
+    ]);
+    if (saved || !mounted) return;
+    final since = input.text;
+    input.value = since.isEmpty
+        ? typed
+        : TextEditingValue(
+            text: '${typed.text},$since',
+            selection: TextSelection.collapsed(
+              offset: typed.text.length + 1 + since.length,
+            ),
+          );
   }
 
   @override
@@ -323,18 +344,9 @@ class _TagAdderState extends State<TagAdder> {
                       hintText: '输入标签，回车或逗号添加',
                       errorText: error,
                     ),
-                    onSubmitted: (value) => unawaited(
-                      _save([...widget.tags, ...splitCollectionTags(value)]),
-                    ),
+                    onSubmitted: (_) => unawaited(_add()),
                     onChanged: (value) {
-                      if (endsWithTagSeparator(value)) {
-                        unawaited(
-                          _save([
-                            ...widget.tags,
-                            ...splitCollectionTags(value),
-                          ]),
-                        );
-                      }
+                      if (endsWithTagSeparator(value)) unawaited(_add());
                     },
                   ),
                 ),

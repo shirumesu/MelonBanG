@@ -167,16 +167,9 @@ class RoutedClient extends http.BaseClient {
     };
     try {
       return await _proxied.send(request);
-    } on http.ClientException catch (error, stack) {
+    } on http.ClientException catch (error) {
       if (spare == null || !_proxyDown(error)) rethrow;
-      if (!replaced()) {
-        try {
-          await proxy.refresh();
-        } on Exception catch (_) {
-          // The settings page says why it could not look.
-          Error.throwWithStackTrace(error, stack);
-        }
-      }
+      if (!replaced()) await proxy.refresh();
       if (!replaced()) rethrow;
       return await _proxied.send(spare);
     }

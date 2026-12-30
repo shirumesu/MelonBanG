@@ -34,8 +34,9 @@ class ThemeRevealState extends State<ThemeReveal>
   @override
   void dispose() {
     _eased.dispose();
-    // A reveal under way disposes its own picture.
+    // A reveal under way never hears that its animation ended.
     _progress.dispose();
+    _old?.dispose();
     super.dispose();
   }
 
@@ -92,8 +93,6 @@ class ThemeRevealState extends State<ThemeReveal>
         setState(() => _old = null);
         // Once the frame without it is drawn.
         SchedulerBinding.instance.addPostFrameCallback((_) => image.dispose());
-      } else {
-        image.dispose();
       }
     }
   }

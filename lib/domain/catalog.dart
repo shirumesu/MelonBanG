@@ -369,6 +369,11 @@ class Subject {
     final season = object(value['season']);
     final stats = object(value['collectionStats']);
     final collection = value['collection'];
+    // Bangumi gives 0 for a count it does not know, as for 名侦探柯南.
+    final episodeTotal = switch (intOrNull(value['episodeTotal'])) {
+      final total? when total > 0 => total,
+      _ => null,
+    };
     return Subject(
       id: intOrNull(value['subjectId'] ?? value['id']) ?? 0,
       name: _text(value['name']),
@@ -386,7 +391,7 @@ class Subject {
                   int.tryParse('${season['year']}'),
               label: _text(season['label']),
             ),
-      episodeTotal: intOrNull(value['episodeTotal']),
+      episodeTotal: episodeTotal,
       score: _double(value['score'] ?? rating['score']),
       rank: intOrNull(value['rank']),
       ratingCount: intOrNull(value['ratingCount']),
@@ -431,7 +436,7 @@ class Subject {
       // the episode count reads as the count.
       watchedEpisodes: switch ((
         intOrNull(value['watchedEpisodes']),
-        intOrNull(value['episodeTotal']),
+        episodeTotal,
       )) {
         (final watched?, final total?) when watched > total => total,
         (final watched, _) => watched,
@@ -491,10 +496,12 @@ class Subject {
 
   /// Whether every main episode has aired: as many are listed as the count
   /// says, each dated, and the last one's day is over. A show still
-  /// listing episodes, or with one undated, is airing.
+  /// listing episodes, or with one undated, is airing, and so is one whose
+  /// count is not known: more episodes may come.
   bool finished({DateTime? now}) {
+    final total = episodeTotal;
     final main = episodes.where((episode) => episode.main).toList();
-    if (main.isEmpty || main.length < (episodeTotal ?? 0)) return false;
+    if (total == null || main.length < total) return false;
     final today = now ?? DateTime.now();
     return main.every(
       (episode) =>
@@ -722,7 +729,6 @@ class ShowHeat {
     required this.comments,
     this.previousHeat,
     this.gain,
-    this.previousGain,
     this.watching,
   });
 
@@ -731,7 +737,6 @@ class ShowHeat {
     previousHeat: _double(value['previousHeat']),
     comments: (value['comments'] as num).toInt(),
     gain: intOrNull(value['gain']),
-    previousGain: intOrNull(value['previousGain']),
     watching: intOrNull(value['watching']),
   );
 
@@ -743,10 +748,9 @@ class ShowHeat {
   /// the one before's while that is new.
   final int comments;
 
-  /// Bangumi users who collected the show in the week and the week before,
-  /// once counted, and watching it now.
+  /// Bangumi users who collected the show in the week, once counted, and
+  /// watching it now.
   final int? gain;
-  final int? previousGain;
   final int? watching;
 }
 

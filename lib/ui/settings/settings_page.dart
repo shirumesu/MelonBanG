@@ -41,9 +41,9 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _followScheduled = false;
   late Listenable _sectionChanges = _mergeSections();
 
-  /// Set while a contents click scrolls, so passing sections do not flash
+  /// The contents click still scrolling, so passing sections do not flash
   /// in the column.
-  String? jumping;
+  Object? _jump;
 
   /// The section a contents click landed on, washed briefly; [flashes]
   /// replays it on another click.
@@ -123,7 +123,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// The last section whose heading has scrolled to the top of the page.
   void follow() {
-    if (jumping != null) return;
+    if (_jump != null) return;
     final box = viewport.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
     final top = box.localToGlobal(Offset.zero).dy;
@@ -148,14 +148,15 @@ class _SettingsPageState extends State<SettingsPage> {
     final target = keys[id]?.currentContext;
     if (target == null) return;
     _current.value = id;
-    jumping = id;
+    final jump = _jump = Object();
     await Scrollable.ensureVisible(
       target,
       duration: motionDuration(context, 240),
       curve: MotionCurves.standard,
     );
-    if (!mounted) return;
-    jumping = null;
+    // A newer click takes over the scroll, which ends this one's here.
+    if (!mounted || !identical(jump, _jump)) return;
+    _jump = null;
     if (flash) {
       setState(() {
         flashing = id;

@@ -78,7 +78,11 @@ class Lights extends ChangeNotifier implements Moving {
   /// place comes before the old one goes.
   int _shown = 0;
   final _random = math.Random();
+
+  /// Those on the string now, and all there have been: one turned off stays
+  /// off when the string gets shorter, as beside a video, and long again.
   var _bulbs = <_Bulb>[];
+  final _all = <_Bulb>[];
   double _width = 0;
   double _time = 0;
   double _cheer = 0;
@@ -112,7 +116,7 @@ class Lights extends ChangeNotifier implements Moving {
     _calm = calm;
     if (still == _still) return;
     _still = still;
-    for (final bulb in _bulbs) {
+    for (final bulb in _all) {
       bulb
         ..turn = 0
         ..speed = 0
@@ -207,12 +211,10 @@ class Lights extends ChangeNotifier implements Moving {
     if (width == _width) return;
     _width = width;
     final count = _spans * _places.length;
-    if (count == _bulbs.length) return;
-    _bulbs = [
-      ..._bulbs.take(count),
-      for (var i = _bulbs.length; i < count; i++)
-        _Bulb(_random.nextDouble() * 6.3),
-    ];
+    while (_all.length < count) {
+      _all.add(_Bulb(_random.nextDouble() * 6.3));
+    }
+    _bulbs = _all.sublist(0, count);
   }
 }
 

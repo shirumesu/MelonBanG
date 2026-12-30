@@ -45,6 +45,10 @@ class _BackToTopState extends State<BackToTop> {
     if (notices == _notices) return;
     _notices?.removeListener(_makeRoom);
     _notices = notices..addListener(_makeRoom);
+    // Cards may be up already, and this has no place before it is laid out.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _makeRoom();
+    });
   }
 
   @override

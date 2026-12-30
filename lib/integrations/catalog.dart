@@ -290,19 +290,19 @@ class CatalogRepository implements Catalog {
   Future<List<ScheduleDay>> calendar({
     void Function(List<ScheduleDay>)? onCached,
   }) async {
+    // Read once: midnight may pass before the answer.
+    final today = scheduleDate;
     final response = object(
       await _cached(
-        'week-forward:$scheduleDate',
-        _melon(
-          '/v1/schedule/latest?startDate=$scheduleDate&dayCount=7&view=byDate',
-        ),
+        'week-forward:$today',
+        _melon('/v1/schedule/latest?startDate=$today&dayCount=7&view=byDate'),
         ttl: const Duration(hours: 1),
         onCached: onCached == null
             ? null
-            : (value) => onCached(_calendar(value)),
+            : (value) => onCached(_calendar(value, today)),
       ),
     );
-    return _calendar(response);
+    return _calendar(response, today);
   }
 
   @override
@@ -363,10 +363,10 @@ class CatalogRepository implements Catalog {
     );
   }
 
-  List<ScheduleDay> _calendar(Object? value) {
+  List<ScheduleDay> _calendar(Object? value, String from) {
     final response = object(value);
     final byDate = object(response['byDate']);
-    final start = DateTime.parse('${scheduleDate}T00:00:00Z');
+    final start = DateTime.parse('${from}T00:00:00Z');
     final dates = List.generate(
       7,
       (index) =>

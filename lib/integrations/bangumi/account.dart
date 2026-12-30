@@ -324,25 +324,28 @@ class AccountRepository implements Account {
     }
     if (_closed || _bundle == null) throw StateError('请先登录 Bangumi');
     if (_expired) throw StateError('Bangumi 登录已过期，请重新登录');
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final expiresAt = number(_bundle!['expiresAt']);
-    if (expiresAt > now + 60000) {
+    if (_usable(_bundle!)) {
       // Bangumi does not publish how long a refresh token lasts. Renewing a
       // day-old login keeps it as fresh as the last use, instead of the last
       // expiry, so a fortnight away does not end it.
       final lifetime = number(_bundle!['expires_in']) * 1000;
       if (_refresh == null &&
-          expiresAt - now < lifetime - Duration.millisecondsPerDay) {
-        _startRenew(ahead: true).ignore();
+          _remaining(_bundle!) < lifetime - Duration.millisecondsPerDay) {
+        _startRenew().ignore();
       }
       return '${_bundle!['access_token']}';
     }
-    return await (_refresh ?? _startRenew(ahead: false));
+    return await (_refresh ?? _startRenew());
   }
 
-  Future<String> _startRenew({required bool ahead}) {
+  /// How long the access token of [bundle] still works, in milliseconds.
+  static double _remaining(Json bundle) =>
+      number(bundle['expiresAt']) - DateTime.now().millisecondsSinceEpoch;
+  static bool _usable(Json bundle) => _remaining(bundle) > 60000;
+
+  Future<String> _startRenew() {
     late final Future<String> refreshing;
-    refreshing = _renew(ahead: ahead).whenComplete(() {
+    refreshing = _renew().whenComplete(() {
       if (identical(_refresh, refreshing)) _refresh = null;
     });
     return _refresh = refreshing;
@@ -387,9 +390,9 @@ class AccountRepository implements Account {
     }
   }
 
-  /// Exchanges the refresh token. Renewing [ahead] of expiry fails quietly:
-  /// the current token keeps working and the renewal on expiry reports.
-  Future<String> _renew({required bool ahead}) async {
+  /// Exchanges the refresh token. While the access token still works, a
+  /// failure ends nothing: the renewal on its expiry reports.
+  Future<String> _renew() async {
     final old = _bundle!;
     final config = _oauthConfiguration();
     if (_closed || !identical(_bundle, old)) throw StateError('账号已经切换');
@@ -403,7 +406,8 @@ class AccountRepository implements Account {
       // invalid_grant: the refresh token expired or was already used, and only
       // a new sign-in recovers. Other refusals, such as a misconfigured
       // client, are not the user's login.
-      if (e.code != 'invalid_grant' || ahead) rethrow;
+      // The token may have expired, or been turned down, since this began.
+      if (e.code != 'invalid_grant' || _usable(old)) rethrow;
       if (identical(_bundle, old)) {
         _expired = true;
         _notify();

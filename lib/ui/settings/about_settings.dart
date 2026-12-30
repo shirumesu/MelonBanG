@@ -4,9 +4,9 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_log.dart';
+import '../../core/file_manager.dart';
 import '../../core/notices.dart';
 import '../../domain/app_version.dart';
 import '../../features/update/app_update.dart';
@@ -457,9 +457,7 @@ class _UninstallRow extends StatelessWidget {
   Future<void> _openFolder(BuildContext context, String path) async {
     final notices = NoticesScope.of(context);
     try {
-      if (!await launchUrl(Uri.directory(path))) {
-        throw StateError('没有可以打开文件夹的程序');
-      }
+      await showInFileManager(path);
     } on Object catch (error) {
       showMessage(
         notices,

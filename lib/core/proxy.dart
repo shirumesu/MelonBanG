@@ -245,8 +245,11 @@ class NetworkProxy extends ChangeNotifier {
   /// succeeds; startup does not wait on that look, so the settings page
   /// shows it.
   Object? _lookFailed;
-  late final ProxyBridge _bridge = ProxyBridge(() => _bridgedUpstream);
-  ProxyServer? _bridgedUpstream;
+  late final ProxyBridge _bridge = ProxyBridge(_bridgedUpstream);
+
+  /// Whether a proxy needs the bridge and it could not start, so that
+  /// requests go direct.
+  bool _bridgeFailed = false;
 
   /// The custom server, or null while [address] is invalid.
   ProxyServer? get custom {
@@ -275,30 +278,31 @@ class NetworkProxy extends ChangeNotifier {
     ];
   }
 
-  Future<void> _syncBridge() async {
-    final upstream = _activeBridgedUpstream();
-    _bridgedUpstream = upstream;
-    if (upstream != null) {
-      await _bridge.ensureStarted();
+  /// Starts the bridge once a proxy needs it; true when whether it failed
+  /// changed.
+  Future<bool> _syncBridge() async {
+    var failed = false;
+    if (_bridgedUpstream('https') != null) {
+      try {
+        await _bridge.ensureStarted();
+      } on SocketException catch (error, stack) {
+        appLog.ignored('打开代理的本机转接端口', error, stack);
+        failed = true;
+      }
     }
+    final changed = failed != _bridgeFailed;
+    _bridgeFailed = failed;
+    return changed;
   }
 
-  ProxyServer? _activeBridgedUpstream() {
-    final candidate = switch (mode) {
-      ProxyMode.custom => custom,
-      ProxyMode.system => _systemCandidate(),
-      ProxyMode.auto =>
-        _autoRoute == AutoRoute.system ? _systemCandidate() : null,
-    };
-    return candidate != null && candidate.needsBridge ? candidate : null;
-  }
-
-  ProxyServer? _systemCandidate() {
-    for (final server in [_systemHttps, _systemHttp, _systemSocks]) {
-      if (server != null && server.needsBridge) return server;
-    }
-    return null;
-  }
+  /// The proxy the bridge passes requests of [scheme] on to. mpv sends
+  /// everything a video needs to the one proxy it was given, so those whose
+  /// own proxy needs no bridge go where the others do.
+  ProxyServer? _bridgedUpstream(String scheme) => switch (mode) {
+    ProxyMode.custom => [?custom],
+    ProxyMode.auto when _autoRoute != AutoRoute.system => <ProxyServer>[],
+    _ => _systemServers(scheme),
+  }.where((server) => server.needsBridge).firstOrNull;
 
   /// Installs this proxy globally without blocking on network probes.
   void install() {
@@ -314,24 +318,23 @@ class NetworkProxy extends ChangeNotifier {
   }
 
   /// Rereads the system proxy and, in automatic mode, looks again for a TUN
-  /// and a local proxy when [probeLocal] is true.
+  /// and a local proxy when [probeLocal] is true. A look that fails is in
+  /// the log and in [describe].
   Future<void> refresh({bool probeLocal = true}) =>
       _refreshing ??= _refresh(probeLocal: probeLocal)
           .whenComplete(() => _refreshing = null);
 
   Future<void> _refresh({required bool probeLocal}) async {
+    Object? failure;
     try {
       await _look(probeLocal: probeLocal);
     } on Object catch (error, stack) {
       appLog.ignored('检测代理', error, stack);
-      _lookFailed = error;
-      notifyListeners();
-      rethrow;
+      failure = error;
     }
-    if (_lookFailed != null) {
-      _lookFailed = null;
-      notifyListeners();
-    }
+    if (failure == null && _lookFailed == null) return;
+    _lookFailed = failure;
+    notifyListeners();
   }
 
   Future<void> _look({required bool probeLocal}) async {
@@ -358,8 +361,9 @@ class NetworkProxy extends ChangeNotifier {
         _local = local;
       }
     }
+    // First, as looking for a proxy that is not there takes seconds.
+    changed |= await _syncBridge();
     changed |= await _checkNamed();
-    await _syncBridge();
     if (changed) _changed();
   }
 
@@ -385,7 +389,7 @@ class NetworkProxy extends ChangeNotifier {
   ProxyServer? get _named => switch (mode) {
     ProxyMode.custom => custom,
     ProxyMode.auto when _autoRoute != AutoRoute.system => null,
-    _ => _systemHttps ?? _systemHttp ?? _systemSocks,
+    _ => _systemServers('https').firstOrNull,
   };
 
   static Future<bool> _listens(ProxyServer server) async {
@@ -413,11 +417,7 @@ class NetworkProxy extends ChangeNotifier {
   /// [refresh] for a setting just changed, which one already under way may
   /// not have seen.
   Future<void> _refreshAgain() async {
-    try {
-      await _refreshing;
-    } on Exception catch (_) {
-      // Told to whoever asked for it.
-    }
+    await _refreshing;
     await refresh();
   }
 
@@ -574,17 +574,15 @@ class NetworkProxy extends ChangeNotifier {
       routes.prefersProxy(uri.host) ? configuredFor(uri) : null;
 
   /// The server the proxy setting names for [uri], whatever was learned.
-  /// HTTPS and SOCKS5 proxies resolve through the local loopback HTTP bridge.
+  /// HTTPS and SOCKS5 proxies resolve through the local loopback HTTP
+  /// bridge; until it has started, requests go direct.
   ProxyServer? configuredFor(Uri uri) {
     final raw = _rawConfiguredFor(uri);
     if (raw == null || !raw.needsBridge) return raw;
-    _bridgedUpstream = raw;
-    final bridgePort = _bridge.port;
-    if (bridgePort == null) {
-      unawaited(_bridge.ensureStarted());
-      return null;
-    }
-    return ProxyServer('127.0.0.1', bridgePort);
+    return switch (_bridge.port) {
+      final port? => ProxyServer('127.0.0.1', port),
+      null => null,
+    };
   }
 
   ProxyServer? _rawConfiguredFor(Uri uri) {
@@ -608,10 +606,13 @@ class NetworkProxy extends ChangeNotifier {
 
   ProxyServer? _systemServer(Uri uri, String host) {
     if (_matchesAny(_systemExceptions, host)) return null;
-    return uri.scheme == 'https'
-        ? _systemHttps ?? _systemHttp ?? _systemSocks
-        : _systemHttp ?? _systemHttps ?? _systemSocks;
+    return _systemServers(uri.scheme).firstOrNull;
   }
+
+  /// The system's proxies in the order requests of [scheme] take them.
+  List<ProxyServer> _systemServers(String scheme) => scheme == 'https'
+      ? [?_systemHttps, ?_systemHttp, ?_systemSocks]
+      : [?_systemHttp, ?_systemHttps, ?_systemSocks];
 
   static bool _matchesAny(List<_ExceptionRule> rules, String host) {
     if (rules.isEmpty) return false;
@@ -639,6 +640,7 @@ class NetworkProxy extends ChangeNotifier {
         null => '$named，暂时只能直接连接',
       };
     }
+    if (_bridgeFailed) return '这种代理要用的本机端口没能打开，暂时只能直接连接';
     return switch (mode) {
       ProxyMode.custom =>
         custom == null ? '代理地址无效，暂时直接连接' : '默认直连，连不上时经由 ${custom!}',

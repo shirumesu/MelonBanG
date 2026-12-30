@@ -55,7 +55,7 @@ SettingsSection storageSection({
 /// for their libraries. Updates replace the install directory and uninstalling
 /// removes it, so media there goes to its downloads folder, which neither
 /// touches, and data cannot go there.
-Future<String> storageTarget(String chosen, {required bool media}) async {
+Future<String> _storageTarget(String chosen, {required bool media}) async {
   var target = p.normalize(chosen);
   final root =
       p.dirname(target) == target ||
@@ -210,9 +210,10 @@ class _StorageSettingsState extends State<_StorageSettings> {
         bytes += video.size;
       }
     }
-    return bytes == 0
+    final mean = videos == 0 ? 0 : bytes ~/ videos;
+    return mean == 0
         ? (bytes: _usualEpisodeBytes, cached: false)
-        : (bytes: bytes ~/ videos, cached: true);
+        : (bytes: mean, cached: true);
   }
 
   String get roomBasis {
@@ -256,7 +257,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
   /// Where [picked] moves the data or media to, checked that it can.
   Future<_MovePlan> _planMove(String picked, {required bool media}) async {
     final current = media ? widget.folders.media : widget.folders.data;
-    final selected = await storageTarget(picked, media: media);
+    final selected = await _storageTarget(picked, media: media);
     if (p.equals(picked, current) || p.equals(selected, current)) {
       throw StateError(media ? '媒体缓存已经在这个位置' : '应用数据已经在这个位置');
     }
@@ -603,7 +604,7 @@ class _StorageSetupState extends State<StorageSetup> {
     try {
       final picked = await getDirectoryPath(confirmButtonText: '选择文件夹');
       if (picked == null) return;
-      final selected = await storageTarget(picked, media: true);
+      final selected = await _storageTarget(picked, media: true);
       if (!mounted) return;
       setState(() {
         media = selected;
@@ -629,10 +630,11 @@ class _StorageSetupState extends State<StorageSetup> {
       }
       widget.onDone();
     } on Object catch (e) {
+      final issue = appLog.failed('选择存储位置', e);
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = appLog.failed('选择存储位置', e);
+        error = issue;
       });
     }
   }

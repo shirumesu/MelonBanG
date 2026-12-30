@@ -451,17 +451,12 @@ class _PikPakRowState extends State<_PikPakRow> {
       await action();
     } on RequestCancelled {
       // As the user asked.
+    } on SourceVerificationRequired catch (failure) {
+      // The verification hint under the row says what to do.
+      if (mounted) setState(() => captcha = failure.url);
     } on Object catch (failure) {
-      if (mounted) {
-        setState(() {
-          if (failure is SourceVerificationRequired) {
-            // The verification hint under the row says what to do.
-            captcha = failure.url;
-          } else {
-            error = appLog.failed('PikPak 账号操作', failure);
-          }
-        });
-      }
+      final issue = appLog.failed('PikPak 账号操作', failure);
+      if (mounted) setState(() => error = issue);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -479,8 +474,10 @@ class _PikPakRowState extends State<_PikPakRow> {
       await pikpak.signOut();
       rethrow;
     }
+    // Signed in all the same when a search has taken the row away meanwhile.
+    if (!mounted) return;
     password.clear();
-    if (mounted) setState(() => open = false);
+    setState(() => open = false);
   });
 
   /// Closes the form with what the last try left, dropping one under way.

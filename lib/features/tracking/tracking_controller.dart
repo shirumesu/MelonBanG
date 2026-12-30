@@ -113,7 +113,6 @@ class TrackingController extends ChangeNotifier {
     notifyListeners();
     try {
       await tracking.refresh();
-      _pulledAt = DateTime.now();
       // Read here too, not only on the change event, to tell what changed.
       await _refresh(notify: false);
     } on Object catch (e) {
@@ -134,7 +133,7 @@ class TrackingController extends ChangeNotifier {
               for (final MapEntry(:key, :value) in after.entries)
                 if (before[key] != value) key,
             };
-      _syncedAt = DateTime.now();
+      _pulledAt = _syncedAt = DateTime.now();
     }
     notifyListeners();
   }

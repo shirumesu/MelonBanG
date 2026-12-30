@@ -107,17 +107,22 @@ class _DownloadsPageState extends State<DownloadsPage> {
   final _lastShown = <String, List<List<DownloadTask>>>{};
 
   /// Entries just deleted, by id, with where they stood: kept folding away
-  /// so the ones below close up behind them instead of jumping.
+  /// until their timer ends, so the ones below close up behind them instead
+  /// of jumping.
   final _leaving =
-      <String, ({String group, List<DownloadTask> tasks, int index})>{};
-  final _leaveTimers = <Timer>[];
+      <
+        String,
+        ({String group, List<DownloadTask> tasks, int index, Timer timer})
+      >{};
 
   @override
   void dispose() {
-    for (final timer in [..._retryTimers.values, ..._leaveTimers]) {
+    for (final timer in [
+      ..._retryTimers.values,
+      ..._leaving.values.map((entry) => entry.timer),
+    ]) {
       timer.cancel();
     }
-    _retryTimers.clear();
     _keys.dispose();
     super.dispose();
   }
@@ -139,11 +144,12 @@ class _DownloadsPageState extends State<DownloadsPage> {
             },
             onError: (Object error, StackTrace stack) {
               appLog.ignored('读取缓存页的番剧信息', error, stack);
+              if (!mounted) return;
               // Offline: a rebuild a minute on asks again.
               _retryTimers[id]?.cancel();
               _retryTimers[id] = Timer(const Duration(minutes: 1), () {
                 _retryTimers.remove(id);
-                if (mounted) _requested.remove(id);
+                _requested.remove(id);
               });
             },
           ),
@@ -424,6 +430,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
         ],
       ],
     );
+    if (!mounted) return;
     switch (choice) {
       case 'play':
         widget.onPlay(task.id, (file ?? task.videos.single).id);
@@ -459,6 +466,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
         contextMenuItem('delete', '删除全部缓存', destructive: true),
       ],
     );
+    if (!mounted) return;
     switch (choice) {
       case 'subject':
         widget.onOpenSubject(subjectId!);
@@ -752,11 +760,14 @@ class _DownloadsPageState extends State<DownloadsPage> {
             !entry.every((task) => _deleting.contains(task.id))) {
           continue;
         }
-        _leaving[id] = (group: group, tasks: entry, index: index);
-        _leaveTimers.add(
-          Timer(motionDuration(context, 260), () {
-            if (mounted) setState(() => _leaving.remove(id));
-          }),
+        _leaving[id] = (
+          group: group,
+          tasks: entry,
+          index: index,
+          timer: Timer(
+            motionDuration(context, 260),
+            () => setState(() => _leaving.remove(id)),
+          ),
         );
       }
       _lastShown[group] = entries;
@@ -774,7 +785,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
         if (value.group == group && !ids.contains(id)) value,
     ]..sort((a, b) => a.index.compareTo(b.index));
     final all = [...entries];
-    for (final (group: _, :tasks, :index) in leaving) {
+    for (final (group: _, :tasks, :index, timer: _) in leaving) {
       all.insert(index.clamp(0, all.length), tasks);
     }
     return all;

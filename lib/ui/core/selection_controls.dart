@@ -1224,12 +1224,9 @@ class _MelonMenuAnchorState extends State<MelonMenuAnchor> {
         rect: origin & shot.rect.size,
         direction: panel._direction,
         alignment: panel._alignment,
-        onDone: () {
-          entry
-            ..remove()
-            ..dispose();
-          shot.image.dispose();
-        },
+        onDone: () => entry
+          ..remove()
+          ..dispose(),
       ),
     );
     overlay.insert(entry);
@@ -1289,7 +1286,7 @@ class _MelonMenuAnchorState extends State<MelonMenuAnchor> {
 
 /// The picture of a closed [MelonMenuAnchor] panel, leaving as a context
 /// menu does: 120 ms back toward its anchor, 100 ms fading under reduced
-/// motion. It takes no pointer.
+/// motion. It takes no pointer, and lets go of [image] as it leaves.
 class _MenuGhost extends StatefulWidget {
   const _MenuGhost({
     required this.image,
@@ -1325,6 +1322,7 @@ class _MenuGhostState extends State<_MenuGhost>
   @override
   void dispose() {
     _controller.dispose();
+    widget.image.dispose();
     super.dispose();
   }
 

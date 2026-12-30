@@ -143,7 +143,10 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
       final position = scroll.position;
       final row = index ~/ columns;
       final target = top + row * (cellHeight + cellGap);
-      if (target + cellHeight < position.viewportDimension) return;
+      final shown = target - position.pixels;
+      if (shown >= 0 && shown + cellHeight < position.viewportDimension) {
+        return;
+      }
       scroll.jumpTo(
         (target - position.viewportDimension * .3).clamp(
           0.0,
@@ -198,7 +201,10 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
                   valueListenable: _hovered,
                   builder: (_, shown, _) => shown == null
                       ? Text(
-                          episodes.isEmpty ? '暂无剧集信息' : '共 ${main.length} 话',
+                          episodes.isEmpty
+                              ? '暂无剧集信息'
+                              // Some subjects hold nothing but specials.
+                              : '共 ${(main.isEmpty ? specials : main).length} 话',
                           style: small,
                         )
                       : episodeLine(shown, byEpisode[shown.id] ?? const []),

@@ -610,6 +610,8 @@ class SubscriptionController extends ChangeNotifier {
         subscription.note(found);
       }
     } on Object catch (e) {
+      // Closing cuts its requests off, which says nothing of the sites.
+      if (_closed) return;
       final reason = appLog.failed('检查「${subscription.title}」的更新', e);
       subscription.failures++;
       // A site down for a while is common; three failures in a row show.
@@ -633,8 +635,9 @@ class SubscriptionController extends ChangeNotifier {
   }
 
   /// Whether [subscription] still caches here: neither ended nor paused
-  /// since a check of it began.
+  /// since a check of it began, nor this closed.
   bool _caching(Subscription subscription) =>
+      !_closed &&
       identical(subscriptions[subscription.subjectId], subscription) &&
       !subscription.paused;
 
@@ -767,7 +770,7 @@ class SubscriptionController extends ChangeNotifier {
       if (!_caching(subscription)) return (judged: judged, started: started);
       await _startOnline(subscription, subject, release, started);
     }
-    _checkFinished(subscription, subject);
+    if (_caching(subscription)) _checkFinished(subscription, subject);
     return (judged: judged, started: started);
   }
 
@@ -964,6 +967,11 @@ class SubscriptionController extends ChangeNotifier {
   }
 
   Future<void> _end(Subscription subscription, String reason) async {
+    // Ended by the user, or closed, while the ones before it ended.
+    if (_closed ||
+        !identical(subscriptions[subscription.subjectId], subscription)) {
+      return;
+    }
     await unsubscribe(subscription.subjectId);
     onEnded?.call(subscription, reason);
   }
@@ -1071,8 +1079,11 @@ class SubscriptionController extends ChangeNotifier {
       await preferences.setCacheEarlier(earlier.isNotEmpty);
     }
     if (existing != null && earlier != null && earlier.isNotEmpty) {
-      existing.earlier.addAll(earlier.map((episode) => episode.id));
-      existing.note('补缓存已播出的${episodeRange(earlier)}');
+      existing
+        ..earlier.addAll(earlier.map((episode) => episode.id))
+        // A finished show is checked again until it has these too.
+        ..finishedAt = null
+        ..note('补缓存已播出的${episodeRange(earlier)}');
       if (existing.filter == filter) {
         await _save(existing);
         notifyListeners();

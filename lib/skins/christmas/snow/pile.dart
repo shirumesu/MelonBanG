@@ -133,9 +133,7 @@ class Pile {
       _height[i] = next;
     }
     _changed(most);
-    if (_swept && _fullness(left: true, reach: _height.length) > .6) {
-      _swept = false;
-    }
+    if (_swept && !_bare) _swept = false;
     if (!slides || moving) return;
     final reach = _reach;
     final left = _fullness(left: true, reach: reach);
@@ -145,6 +143,15 @@ class Pile {
     if (_patience > 0) return;
     _patience = _wait();
     _slide = _Slide(left: left >= right, reach: reach);
+  }
+
+  /// Whether it lies thin anywhere, which its fullness as a whole would not
+  /// tell of a narrow gap.
+  bool get _bare {
+    for (var i = 0; i < _height.length; i++) {
+      if (_height[i] < _limit[i] * .6) return true;
+    }
+    return false;
   }
 
   /// How far in an end slides, in columns.

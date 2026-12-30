@@ -37,7 +37,7 @@ class TrackingRepository {
   final _entryRefreshedAt = <String, DateTime>{};
 
   /// Scores cleared on entering wish, keyed `user:subject`, restored on leaving it.
-  final _heldScores = <String, int>{};
+  final _heldScores = <String, int?>{};
   final changes = StreamController<void>.broadcast();
 
   /// Uploads the edits a previous run left queued; those that fail stay
@@ -60,7 +60,8 @@ class TrackingRepository {
   /// Forgets the collection and progress saved here, with the edits not
   /// uploaded yet. Bangumi keeps its own, which the next [refresh] reads.
   Future<void> clear() async {
-    await Future.wait(_subjectQueues.values.toList());
+    // A pull that ends later would write part of it back.
+    await _settled();
     await store.clear(_allScopes);
     await store.clearQueue();
     _entryRefreshedAt.clear();
@@ -195,7 +196,8 @@ class TrackingRepository {
           await store.get(_collection(user), '$subjectId') ??
           _row(await catalog.subject(subjectId));
       if (_closed || user != account.userId) throw StateError('账号已经切换');
-      final score = _scoreToSend(user, subjectId, change, current);
+      final key = '$user:$subjectId';
+      final (:score, :held) = _scoreToSend(change, current, _heldScores[key]);
       final fields = {
         'type': ?status?.remoteValue,
         'rate': ?score,
@@ -257,36 +259,33 @@ class TrackingRepository {
             ),
         ],
       );
+      // Only now: an edit that failed is made again from the same score.
+      _heldScores[key] = held;
       return marked;
     });
   }
 
   /// The score [change] sends for the subject, whose saved row is
-  /// [current]: entering wish holds the score to clear it.
-  int? _scoreToSend(
-    String user,
-    int subjectId,
+  /// [current], and the one to hold from then on in place of [held]:
+  /// entering wish holds the score to clear it.
+  static ({int? score, int? held}) _scoreToSend(
     CollectionChange change,
     Json current,
+    int? held,
   ) {
     final status = change.status;
     final score = change.score;
     if ((status?.key ?? current['status'] ?? 'wish') == 'wish') {
-      if (status == CollectionStatus.wish && number(current['userScore']) > 0) {
-        _heldScores['$user:$subjectId'] = number(current['userScore']).toInt();
-        return 0;
-      }
-      return score;
+      final saved = number(current['userScore']).toInt();
+      return status == CollectionStatus.wish && saved > 0
+          ? (score: 0, held: saved)
+          : (score: score, held: held);
     }
-    if (score != null) {
-      _heldScores.remove('$user:$subjectId');
-      return score;
-    }
-    if (current['status'] == 'wish') {
-      // Leaving wish restores the score Bangumi made us clear on entering it.
-      return _heldScores.remove('$user:$subjectId');
-    }
-    return null;
+    if (score != null) return (score: score, held: null);
+    // Leaving wish restores the score Bangumi made us clear on entering it.
+    return current['status'] == 'wish'
+        ? (score: held, held: null)
+        : (score: null, held: held);
   }
 
   /// The main episodes of [subjectId] not watched, each with its status.
@@ -725,21 +724,24 @@ class TrackingRepository {
     if (!_closed) changes.add(null);
   }
 
+  /// Waits for the edits and pulls running now.
+  Future<void> _settled() => Future.wait(
+    [
+      ..._subjectQueues.values,
+      ..._collectionRefreshes.values,
+      ..._entryRefreshes.values,
+    ].map((request) async {
+      try {
+        await request;
+      } on Object catch (_) {
+        // The caller owns error reporting.
+      }
+    }),
+  );
+
   Future<void> close() async {
     _closed = true;
-    await Future.wait(
-      [
-        ..._subjectQueues.values,
-        ..._collectionRefreshes.values,
-        ..._entryRefreshes.values,
-      ].map((request) async {
-        try {
-          await request;
-        } on Object catch (_) {
-          // The caller owns error reporting.
-        }
-      }),
-    );
+    await _settled();
     await changes.close();
   }
 }

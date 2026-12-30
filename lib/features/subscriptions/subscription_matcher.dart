@@ -94,24 +94,14 @@ List<ReleaseJudgement> judgeReleases({
   List<String> preferredGroups = const [],
   DateTime? Function(Episode)? aired,
 }) {
-  final described = [
-    for (final candidate in candidates)
-      (
-        candidate,
-        describeResource(
-          candidate.release.title,
-          releaseGroups: candidate.release.releaseGroups,
-        ),
-        releasePublished(candidate.release.publishedAt),
-      ),
-  ];
+  final described = _describe(candidates);
   final names = filter.smart
       ? [
           for (final record in smartGroups(
-            groupRecords(
+            _recordsOf(
+              described,
               subject: subject,
               filter: filter,
-              candidates: candidates,
               aired: aired ?? (_) => null,
               stated: true,
             ).values,
@@ -126,22 +116,50 @@ List<ReleaseJudgement> judgeReleases({
     needs,
     names: names,
     preferredGroups: preferredGroups,
-    subtitlesOf: seriesSubtitles([for (final (_, info, _) in described) info]),
+    subtitlesOf: described.subtitlesOf,
   );
-  described.sort((a, b) {
-    final x = a.$3;
-    final y = b.$3;
-    // Undated releases go last, keeping the order consistent.
-    if (x == null || y == null) {
-      return (x == null ? 1 : 0) - (y == null ? 1 : 0);
-    }
-    return x.compareTo(y);
-  });
-  for (final (candidate, info, _) in described) {
+  final dated =
+      [
+        for (final (candidate, info) in described.releases)
+          (candidate, info, releasePublished(candidate.release.publishedAt)),
+      ]..sort((a, b) {
+        final x = a.$3;
+        final y = b.$3;
+        // Undated releases go last, keeping the order consistent.
+        if (x == null || y == null) {
+          return (x == null ? 1 : 0) - (y == null ? 1 : 0);
+        }
+        return x.compareTo(y);
+      });
+  for (final (candidate, info, _) in dated) {
     judge.judge(candidate, info);
   }
   <int>{...judge.exact.keys, ...judge.loose.keys}.forEach(judge.choose);
   return judge.judged;
+}
+
+/// A search's releases with what their titles say, and their subtitles read
+/// across each group's series.
+typedef _Described = ({
+  List<(ReleaseCandidate, ResourceTitleInfo)> releases,
+  ResourceTitleInfo Function(ResourceTitleInfo) subtitlesOf,
+});
+
+_Described _describe(Iterable<ReleaseCandidate> candidates) {
+  final releases = [
+    for (final candidate in candidates)
+      (
+        candidate,
+        describeResource(
+          candidate.release.title,
+          releaseGroups: candidate.release.releaseGroups,
+        ),
+      ),
+  ];
+  return (
+    releases: releases,
+    subtitlesOf: seriesSubtitles([for (final (_, info) in releases) info]),
+  );
 }
 
 /// One [judgeReleases] run: the judgements so far and the releases left for
@@ -323,7 +341,8 @@ class _ReleaseJudge {
   // episode in their order; otherwise whichever came first. Of that
   // group's files, the earliest with subtitles in a track of their own,
   // else the earliest; a corrected release goes before the others when
-  // both are new, the latest of them.
+  // both are new, the latest of them. Files crediting no group count as one
+  // group's, as nothing tells them apart.
   ReleaseJudgement _best(List<ReleaseJudgement> options) {
     final order = filter.preferred ? preferredGroups : const <String>[];
     int rank(ReleaseJudgement option) =>
@@ -331,9 +350,10 @@ class _ReleaseJudge {
     final best = options.map(rank).reduce(math.min);
     final ranked = options.where((option) => rank(option) == best);
     final group = creditedGroups(ranked.first.info);
-    final versions = ranked
-        .where((option) => groupsMatch(creditedGroups(option.info), group))
-        .toList();
+    final versions = ranked.where((option) {
+      final credited = creditedGroups(option.info);
+      return group.isEmpty ? credited.isEmpty : groupsMatch(credited, group);
+    }).toList();
     final corrected = versions
         .where((option) => releaseRevision(option.candidate.release.title))
         .toList()
@@ -431,26 +451,27 @@ Map<String, GroupRecord> groupRecords({
   required Iterable<ReleaseCandidate> candidates,
   required DateTime? Function(Episode) aired,
   bool stated = false,
+}) => _recordsOf(
+  _describe(candidates),
+  subject: subject,
+  filter: filter,
+  aired: aired,
+  stated: stated,
+);
+
+Map<String, GroupRecord> _recordsOf(
+  _Described described, {
+  required Subject subject,
+  required SubscriptionFilter filter,
+  required DateTime? Function(Episode) aired,
+  required bool stated,
 }) {
   final records = <String, GroupRecord>{};
-  final described = [
-    for (final candidate in candidates)
-      (
-        candidate.release,
-        describeResource(
-          candidate.release.title,
-          releaseGroups: candidate.release.releaseGroups,
-        ),
-      ),
-  ];
-  final subtitlesOf = seriesSubtitles([
-    for (final (_, info) in described) info,
-  ]);
-  for (final (release, info) in described) {
+  for (final (ReleaseCandidate(:release), info) in described.releases) {
     if (info.batch || releaseRebroadcast(release.title)) continue;
     final episode = releaseEpisode(subject, info);
     if (episode == null) continue;
-    final gaps = filter.gaps(info, subtitlesOf);
+    final gaps = filter.gaps(info, described.subtitlesOf);
     if (gaps == null || (stated && gaps.isNotEmpty)) continue;
     // A bare date says nothing about the hour.
     final raw = release.publishedAt ?? '';
@@ -510,13 +531,8 @@ ReleaseSurvey surveyReleases(
   }
 
   final found = <(ReleaseFile, DateTime?)>[];
-  final described = <ResourceTitleInfo>[];
-  for (final candidate in candidates) {
-    final info = describeResource(
-      candidate.release.title,
-      releaseGroups: candidate.release.releaseGroups,
-    );
-    described.add(info);
+  final described = _describe(candidates);
+  for (final (candidate, info) in described.releases) {
     add(spellings, info.groups);
     add(qualities, [?info.quality]);
     add(subtitles, info.subtitleChoices);
@@ -544,7 +560,7 @@ ReleaseSurvey surveyReleases(
     qualities: qualities,
     subtitles: subtitles,
     files: [for (final (file, _) in found) file],
-    subtitlesOf: seriesSubtitles(described),
+    subtitlesOf: described.subtitlesOf,
   );
 }
 

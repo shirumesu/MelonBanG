@@ -23,8 +23,9 @@ class CutText extends StatefulWidget {
 class _CutTextState extends State<CutText> {
   bool _cut = false;
 
-  /// Read from the laid out text as the pointer comes in, so a list pays
-  /// nothing for the rows nobody points at.
+  /// Read from the laid out text as the pointer comes in and moves over it,
+  /// which can change under it, so a list pays nothing for the rows nobody
+  /// points at.
   void _check() {
     RenderParagraph? paragraph;
     void visit(RenderObject child) {
@@ -44,6 +45,7 @@ class _CutTextState extends State<CutText> {
   Widget build(BuildContext context) => MouseRegion(
     opaque: false,
     onEnter: (_) => _check(),
+    onHover: (_) => _check(),
     child: TooltipVisibility(
       visible: _cut && TooltipVisibility.of(context),
       child: Tooltip(

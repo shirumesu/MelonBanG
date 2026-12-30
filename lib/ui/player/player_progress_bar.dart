@@ -47,6 +47,14 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
   double? hoverX;
   bool dragging = false;
 
+  @override
+  void didUpdateWidget(PlayerProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Another video opening takes the gestures away under a drag, which then
+    // never ends.
+    if (!enabled) dragging = false;
+  }
+
   double valueAt(double x, double width) =>
       (x / width).clamp(0.0, 1.0) * widget.duration;
 

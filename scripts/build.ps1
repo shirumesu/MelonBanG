@@ -1,9 +1,16 @@
 param(
   [switch]$Development,
-  [string]$ConfigurationFile = '.env.service.json'
+  # .env.service.json of the project when not given.
+  [string]$ConfigurationFile
 )
 $ErrorActionPreference = 'Stop'
 $projectDirectory = Split-Path $PSScriptRoot
+$ConfigurationFile = if ($ConfigurationFile) {
+  # Relative to the caller's folder, which the build leaves.
+  $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ConfigurationFile)
+} else {
+  Join-Path $projectDirectory '.env.service.json'
+}
 $flutterCommand = if ($env:FLUTTER_ROOT) { Join-Path $env:FLUTTER_ROOT 'bin/flutter.bat' } else { 'flutter' }
 Push-Location $projectDirectory
 try {
@@ -26,7 +33,7 @@ try {
         }
       }
     }
-    $buildArguments += '--dart-define-from-file=' + (Resolve-Path -LiteralPath $ConfigurationFile).Path
+    $buildArguments += '--dart-define-from-file=' + $ConfigurationFile
   } elseif (-not $Development) {
     throw 'Copy .env.service.example.json to .env.service.json and fill the service registrations, or pass -ConfigurationFile. Use -Development to build without them.'
   }

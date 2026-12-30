@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,12 +29,10 @@ class AppTitleBar extends StatelessWidget {
     this.suggest,
     this.onOpenSubject,
     this.onBack,
-    this.backLabel = '返回',
     this.immersive = false,
     this.update,
     this.onRestartToUpdate,
   });
-  final String backLabel;
   final Window window;
 
   final bool dark;
@@ -82,7 +79,7 @@ class AppTitleBar extends StatelessWidget {
                   ),
                   IconHover(
                     child: IconButton(
-                      tooltip: backLabel,
+                      tooltip: '返回',
                       onPressed: onBack,
                       icon: const GestureIcon(
                         IconGesture.back,
@@ -123,8 +120,9 @@ class AppTitleBar extends StatelessWidget {
             if (!immersive)
               Center(
                 child: SizedBox(
-                  // Both sides reserve room for the toolbar buttons.
-                  width: math.min(420, constraints.maxWidth - 2 * 190),
+                  // Both sides reserve room for the toolbar buttons; a
+                  // minimized window on Windows has none.
+                  width: (constraints.maxWidth - 2 * 190).clamp(0.0, 420.0),
                   height: 32,
                   child: _CatalogueSearch(
                     controller: search,

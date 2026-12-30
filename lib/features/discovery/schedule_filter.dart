@@ -118,7 +118,7 @@ class ScheduleFilter {
     hideLongRunning: value['hideLongRunning'] == true,
     hidePastSeasons: value['hidePastSeasons'] == true,
     minScore: switch (value['minScore']) {
-      final num score => score.toDouble(),
+      final num score => score.toDouble().clamp(0, highestMinScore),
       _ => 0,
     },
     // Filters saved before folding existed fold every kind.
@@ -133,6 +133,7 @@ class ScheduleFilter {
 
   static const kindOptions = ['TV', 'WEB', '其他'];
   static const regionOptions = ['日本', '中国', '其他'];
+  static const highestMinScore = 8.0;
 
   final Set<String> kinds;
   final Set<String> regions;
@@ -175,17 +176,6 @@ class ScheduleFilter {
     Object.hashAllUnordered(folds),
     adult,
   );
-
-  /// Whether it can leave anything out.
-  bool get active =>
-      kinds.isNotEmpty ||
-      regions.isNotEmpty ||
-      sources.isNotEmpty ||
-      genres.isNotEmpty ||
-      hideLongRunning ||
-      hidePastSeasons ||
-      minScore > 0 ||
-      adult != AdultFilter.show;
 
   /// Whether [subject] is listed. A show whose tags name no country passes
   /// any region.

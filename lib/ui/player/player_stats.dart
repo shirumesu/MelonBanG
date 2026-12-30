@@ -244,7 +244,9 @@ List<(String, String?)> _videoRows(PlaybackDetails? details) => [
     '视频',
     _join([
       details?.videoCodec?.toUpperCase(),
-      if (details?.width case final width?) '$width×${details!.height}',
+      // Read one after the other, between which the video can change.
+      if (details case PlaybackDetails(:final width?, :final height?))
+        '$width×$height',
       if (details?.fps case final fps?) '${_trim(fps, 3)} fps',
       _depth(details?.pixelFormat),
     ]),

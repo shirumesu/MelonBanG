@@ -14,6 +14,8 @@ std::wstring InstalledLocation();
 // Whether any process but this one runs an executable from inside
 // [directory]: the app, or anything it started from there. A running image
 // can still be opened for reading, so the process list is the reliable check.
+// True as well when Windows gives no list, since files must not change under
+// a program that may be running.
 bool RunningIn(std::wstring directory);
 
 #endif  // RUNNER_INSTALLATION_H_

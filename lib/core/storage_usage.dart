@@ -272,38 +272,35 @@ DiskSpace _diskSpace(String path) {
     }
     return DiskSpace(match.group(4)!, int.parse(match.group(3)!) * 1024);
   }
-  if (Platform.isWindows) {
-    final kernel = DynamicLibrary.open('kernel32.dll');
-    final volumePath = kernel
-        .lookupFunction<
-          Int32 Function(Pointer<Utf16>, Pointer<Utf16>, Uint32),
-          int Function(Pointer<Utf16>, Pointer<Utf16>, int)
-        >('GetVolumePathNameW');
-    final freeSpace = kernel
-        .lookupFunction<
-          Int32 Function(
-            Pointer<Utf16>,
-            Pointer<Uint64>,
-            Pointer<Uint64>,
-            Pointer<Uint64>,
-          ),
-          int Function(
-            Pointer<Utf16>,
-            Pointer<Uint64>,
-            Pointer<Uint64>,
-            Pointer<Uint64>,
-          )
-        >('GetDiskFreeSpaceExW');
-    return using((arena) {
-      final name = existing.toNativeUtf16(allocator: arena);
-      final volume = arena<Uint16>(261).cast<Utf16>();
-      final free = arena<Uint64>();
-      if (volumePath(name, volume, 261) == 0 ||
-          freeSpace(name, free, nullptr, nullptr) == 0) {
-        throw FileSystemException('无法读取磁盘剩余空间', path);
-      }
-      return DiskSpace(volume.toDartString(), free.value);
-    });
-  }
-  throw UnsupportedError('这个系统不支持读取磁盘剩余空间');
+  final kernel = DynamicLibrary.open('kernel32.dll');
+  final volumePath = kernel
+      .lookupFunction<
+        Int32 Function(Pointer<Utf16>, Pointer<Utf16>, Uint32),
+        int Function(Pointer<Utf16>, Pointer<Utf16>, int)
+      >('GetVolumePathNameW');
+  final freeSpace = kernel
+      .lookupFunction<
+        Int32 Function(
+          Pointer<Utf16>,
+          Pointer<Uint64>,
+          Pointer<Uint64>,
+          Pointer<Uint64>,
+        ),
+        int Function(
+          Pointer<Utf16>,
+          Pointer<Uint64>,
+          Pointer<Uint64>,
+          Pointer<Uint64>,
+        )
+      >('GetDiskFreeSpaceExW');
+  return using((arena) {
+    final name = existing.toNativeUtf16(allocator: arena);
+    final volume = arena<Uint16>(261).cast<Utf16>();
+    final free = arena<Uint64>();
+    if (volumePath(name, volume, 261) == 0 ||
+        freeSpace(name, free, nullptr, nullptr) == 0) {
+      throw FileSystemException('无法读取磁盘剩余空间', path);
+    }
+    return DiskSpace(volume.toDartString(), free.value);
+  });
 }

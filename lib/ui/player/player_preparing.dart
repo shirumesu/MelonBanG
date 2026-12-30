@@ -19,9 +19,8 @@ import 'player_theme.dart';
 String? _transferLine(DownloadTask? task, ByteUnits units) =>
     task == null || task.complete ? null : transferLine(task, units);
 
-/// Why a BT task waiting for data has no peers yet. Every tracker failing
-/// with an empty DHT table means its traffic does not get out, which a proxy
-/// routing BT to a node that drops it does.
+/// What to know about a BT task waiting for data without a peer: why it can
+/// find none, else that a rare release takes its time.
 String? _swarmHint(DownloadTask? task) {
   if (task == null ||
       task.complete ||
@@ -30,13 +29,7 @@ String? _swarmHint(DownloadTask? task) {
       task.downloadSpeed > 0) {
     return null;
   }
-  final SwarmStats(:workingTrackers, :failedTrackers, :dhtNodes) = task.swarm;
-  if ((failedTrackers ?? 0) > 0 &&
-      (workingTrackers ?? 0) == 0 &&
-      (dhtNodes ?? 0) == 0) {
-    return '连不上 BT 网络，开着代理时请让 MelonBanG 直连';
-  }
-  return '冷门资源可能要等很久，可以在侧栏换个资源';
+  return stalledHint(task) ?? '冷门资源可能要等很久，可以在侧栏换个资源';
 }
 
 /// Shown over the video while it opens or buffers; a streamed download adds

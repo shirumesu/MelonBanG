@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_log.dart';
@@ -288,29 +287,18 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   /// against the collection, whose comment is [saved] when given, the
   /// draft goes.
   void _keepDraft(String comment, {String? saved}) {
-    final collection = widget.collection ?? const SubjectCollection();
-    final draft = CollectionDrafts.read(_draftKey);
-    final base = draft?.collection ?? collection;
-    final completeEpisodes = draft?.completeEpisodes ?? false;
-    final unsaved =
-        comment != (saved ?? collection.comment) ||
-        base.status != collection.status ||
-        base.score != collection.score ||
-        !listEquals(base.tags, collection.tags) ||
-        completeEpisodes;
-    if (unsaved) {
-      CollectionDrafts.write(
-        _draftKey,
-        CollectionDraft(
-          SubjectCollection(
-            status: base.status,
-            score: base.score,
-            tags: base.tags,
-            comment: comment,
-          ),
-          completeEpisodes: completeEpisodes,
-        ),
-      );
+    final collection = (widget.collection ?? const SubjectCollection()).apply(
+      CollectionChange(comment: saved),
+    );
+    final before =
+        CollectionDrafts.read(_draftKey) ?? CollectionDraft(collection);
+    final draft = CollectionDraft(
+      before.collection.apply(CollectionChange(comment: comment)),
+      completeEpisodes: before.completeEpisodes,
+      tagInput: before.tagInput,
+    );
+    if (draft.changes(collection)) {
+      CollectionDrafts.write(_draftKey, draft);
     } else {
       CollectionDrafts.clear(_draftKey);
     }
