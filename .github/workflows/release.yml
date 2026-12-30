@@ -35,8 +35,7 @@ jobs:
             throw "Tag $env:GITHUB_REF_NAME does not match pubspec version $version."
           }
       - name: Check Dart code
-        shell: pwsh
-        run: ./scripts/check.ps1
+        run: dart scripts/check.dart
       - name: Install NSIS
         shell: pwsh
         run: choco install nsis --no-progress -y

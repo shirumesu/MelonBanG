@@ -1,6 +1,6 @@
 name: CI
 
-# Static checks of the app and the Windows installer (scripts/check.ps1) on
+# Static checks of the app and the Windows installer (scripts/check.dart) on
 # every push and pull request. Packaging runs only in release.yml.
 on:
   push:
@@ -25,5 +25,4 @@ jobs:
           flutter-version: '3.50.4'
           cache: true
       - name: Check Dart code
-        shell: pwsh
-        run: ./scripts/check.ps1
+        run: dart scripts/check.dart
