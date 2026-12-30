@@ -402,16 +402,22 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     unawaited(
       _run('取消订阅', () async {
         await controller.unsubscribe(subscription.subjectId);
-        showMessage(
-          notices,
-          '已取消订阅 ${subscription.title}，缓存的剧集保留',
-          actionLabel: '撤销',
-          onAction: () => controller
-              .restore(subscription)
-              .catchError(
-                (Object e, StackTrace stack) =>
-                    onError(appLog.failed('恢复订阅', e, stack)),
+        notices.show(
+          Notice(
+            '已取消订阅',
+            detail: '${subscription.title}\n缓存的剧集保留',
+            actions: [
+              NoticeAction(
+                '撤销',
+                () => controller
+                    .restore(subscription)
+                    .catchError(
+                      (Object e, StackTrace stack) =>
+                          onError(appLog.failed('恢复订阅', e, stack)),
+                    ),
               ),
+            ],
+          ),
         );
       }),
     );

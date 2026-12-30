@@ -12,6 +12,7 @@ import '../../domain/play_candidate.dart';
 import '../../domain/playback_session.dart';
 import '../../domain/sources.dart';
 import '../../domain/transfer.dart';
+import '../acquisition/saved_results.dart';
 import '../downloads/download_repository.dart';
 import '../tracking/tracking_repository.dart';
 import 'play_ranking.dart';
@@ -33,6 +34,9 @@ abstract interface class PlaybackShell {
   /// Opens resource search for [episode]: the player's own sheet while the
   /// player shows, else the resources page.
   Future<void> openResources(Subject subject, Episode episode);
+
+  /// Leaves for the cache page, where a notice leads.
+  void openDownloads();
 
   /// Completes once the player's video texture is no longer drawn.
   Future<void> videoDetached();
@@ -1127,28 +1131,15 @@ class PlaybackCoordinator extends ChangeNotifier {
         );
         return;
       }
-      switch (chosen.target) {
-        case ReleaseTarget(candidate: final release):
-          await selection.releases.enqueue(
-            release,
-            method: wanted == 'pikpak' ? CacheMethod.pikpak : CacheMethod.bt,
-            episodeId: next.id,
-            cancel: cancel,
-          );
-        case OnlineTarget(:final ref?):
-          await downloads.addOnline(
-            ref,
-            title: chosen.title,
-            source: chosen.sourceLabel,
-            subjectId: item.id,
-            episodeId: next.id,
-            coverUrl: item.coverUrl,
-          );
-        case OnlineTarget() || DownloadTarget():
-          return;
-      }
+      if (!await _save(chosen, item, next, cancel)) return;
       if (!_closed) {
-        playback.notices.show(Notice('已开始缓存${next.label}', key: 'cache-next'));
+        playback.notices.show(
+          Notice(
+            '已开始缓存${next.label}',
+            key: 'cache-next',
+            actions: [NoticeAction('查看缓存', shell.openDownloads)],
+          ),
+        );
       }
     } on RequestCancelled {
       return;
@@ -1164,6 +1155,37 @@ class PlaybackCoordinator extends ChangeNotifier {
         );
       }
     }
+  }
+
+  /// Adds [source] to the cache as [episode] of [item]; false where it is
+  /// nothing to add, such as what is cached already.
+  Future<bool> _save(
+    PlayCandidate source,
+    Subject item,
+    Episode episode,
+    RequestCancellation cancel,
+  ) async {
+    switch (source.target) {
+      case ReleaseTarget(candidate: final release):
+        await selection.releases.enqueue(
+          release,
+          method: releaseMethod(source),
+          episodeId: episode.id,
+          cancel: cancel,
+        );
+      case OnlineTarget(:final ref?):
+        await downloads.addOnline(
+          ref,
+          title: source.title,
+          source: source.sourceLabel,
+          subjectId: item.id,
+          episodeId: episode.id,
+          coverUrl: item.coverUrl,
+        );
+      case OnlineTarget() || DownloadTarget():
+        return false;
+    }
+    return true;
   }
 
   /// The next aired episode ([_nextAired]) and how it would play: its

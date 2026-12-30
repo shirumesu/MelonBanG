@@ -20,6 +20,7 @@ class PlayerResourceSheet extends StatefulWidget {
     required this.onPlay,
     required this.onOpenPage,
     required this.onOpenSources,
+    required this.onOpenDownloads,
   });
   final ResourceSearchController Function() newSearch;
   final Playback playback;
@@ -32,6 +33,7 @@ class PlayerResourceSheet extends StatefulWidget {
   /// Continues this search on the resources page.
   final void Function(ResourceSearchController search) onOpenPage;
   final VoidCallback onOpenSources;
+  final VoidCallback onOpenDownloads;
   @override
   State<PlayerResourceSheet> createState() => _PlayerResourceSheetState();
 }
@@ -118,6 +120,7 @@ class _PlayerResourceSheetState extends State<PlayerResourceSheet> {
           if (mounted && play == _plays) widget.onClose();
         },
         onOpenSources: widget.onOpenSources,
+        onOpenDownloads: widget.onOpenDownloads,
         actions: [
           TextButton(
             onPressed: () => widget.onOpenPage(search),

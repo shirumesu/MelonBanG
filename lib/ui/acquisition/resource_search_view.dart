@@ -52,9 +52,9 @@ class ResourceSearchView extends StatefulWidget {
     required this.search,
     required this.onPlay,
     required this.onOpenSources,
+    required this.onOpenDownloads,
     this.active = true,
     this.actions = const [],
-    this.onOpenDownloads,
   });
   final ResourceSearchController search;
 
@@ -68,11 +68,12 @@ class ResourceSearchView extends StatefulWidget {
   /// form.
   final bool active;
 
+  /// Opens the cache page, from the notice of what was added to it; by then
+  /// the view may be gone.
+  final VoidCallback onOpenDownloads;
+
   /// Trailing actions of the heading row, such as open-in-page and close.
   final List<Widget> actions;
-
-  /// Opens the cache page; given, what became of a download offers it.
-  final VoidCallback? onOpenDownloads;
   @override
   State<ResourceSearchView> createState() => _ResourceSearchViewState();
 }
@@ -382,31 +383,41 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     }
   }
 
-  /// A single download failing says so on its own row.
+  /// A single download failing says so on its own row, or in a notice once
+  /// that is out of sight.
   Future<void> downloadOne(PlayCandidate candidate, {Episode? episode}) async {
     final subject = this.subject!;
     final label = (episode ?? searched)?.label ?? '';
-    if (await download(candidate, subject, episode: episode) == null) {
-      tellDownloads('${subject.title} $label已加入缓存');
+    final failure = await download(candidate, subject, episode: episode);
+    if (failure == null) {
+      tellAdded('$label已加入缓存', subject);
+    } else if (!mounted || !widget.active) {
+      tellNotAdded(label, subject, failure);
     }
   }
 
-  /// Says what became of a download, with the way to the cache page where
-  /// the host has one.
-  void tellDownloads(
-    String text, {
-    NoticeTone tone = NoticeTone.done,
-    String? detail,
-  }) => notices.show(
-    Notice(
-      text,
-      detail: detail,
-      tone: tone,
-      actions: [
-        if (widget.onOpenDownloads case final open?) NoticeAction('查看缓存', open),
-      ],
-    ),
-  );
+  /// Says that episodes of [subject] joined the cache, with the way there;
+  /// [failure] is why others did not. Those added one after another share a
+  /// card.
+  void tellAdded(String text, Subject subject, {String? failure}) =>
+      notices.show(
+        Notice(
+          text,
+          detail: [subject.title, ?failure].join('\n'),
+          tone: failure == null ? NoticeTone.done : NoticeTone.warning,
+          key: failure == null ? 'downloads-added' : null,
+          actions: [NoticeAction('查看缓存', widget.onOpenDownloads)],
+        ),
+      );
+
+  void tellNotAdded(String episodes, Subject subject, String failure) =>
+      notices.show(
+        Notice(
+          '$episodes没能加入缓存',
+          detail: '${subject.title}\n$failure',
+          tone: NoticeTone.failed,
+        ),
+      );
 
   /// How many of [candidates] could not be added, for the row of their
   /// series: their own rows, which say why, may be folded away.
@@ -511,20 +522,15 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         reason ??= failure;
       }
     }
-    final name = subject.title;
-    tellDownloads(
-      switch ((added, failed)) {
-        (_, 0) => '已将$name $added 话加入缓存',
-        (0, _) => '$name $failed 话加入缓存失败',
-        _ => '$name 已加入 $added 话，$failed 话失败',
-      },
-      tone: failed == 0
-          ? NoticeTone.done
-          : added == 0
-          ? NoticeTone.failed
-          : NoticeTone.warning,
-      detail: reason,
-    );
+    if (added > 0) {
+      tellAdded(
+        failed == 0 ? '$added 话已加入缓存' : '$added 话已加入缓存，$failed 话失败',
+        subject,
+        failure: reason,
+      );
+    } else {
+      tellNotAdded('$failed 话', subject, reason!);
+    }
   }
 
   /// Cached annotations, renewed when site metadata adds release groups.

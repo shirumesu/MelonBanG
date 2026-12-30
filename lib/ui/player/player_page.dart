@@ -55,6 +55,7 @@ class PlayerPage extends StatefulWidget {
     required this.onPlayCandidate,
     required this.onOpenResources,
     required this.onOpenSources,
+    required this.onOpenDownloads,
     required this.panelOpen,
     required this.community,
     required this.onForgetSource,
@@ -96,6 +97,9 @@ class PlayerPage extends StatefulWidget {
 
   /// Leaves for the Sources page.
   final VoidCallback onOpenSources;
+
+  /// Leaves for the cache page.
+  final VoidCallback onOpenDownloads;
 
   /// Whether the side panel shows; null until the first layout picks a
   /// default from the width. The title bar toggles it too.
@@ -941,6 +945,7 @@ class PlayerPageState extends State<PlayerPage>
     onPlay: widget.onPlayCandidate,
     onOpenPage: widget.onOpenResources,
     onOpenSources: widget.onOpenSources,
+    onOpenDownloads: widget.onOpenDownloads,
     subject: subject,
     episodeId: resourceEpisode,
     visible: resourcesOpen,

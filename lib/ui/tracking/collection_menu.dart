@@ -121,8 +121,11 @@ class CollectionMenu {
     if (marked == null) return;
     notices.show(
       Notice(
-        '「${item.title}」已改为${collectionLabels[status]}',
-        detail: marked.isEmpty ? null : '${marked.length} 话正片标为已看',
+        '已改为${collectionLabels[status]}',
+        detail: [
+          item.title,
+          if (marked.isNotEmpty) '${marked.length} 话正片标为已看',
+        ].join('\n'),
         key: ('collection-status', item.id),
         actions: [
           NoticeAction(
@@ -154,7 +157,7 @@ class CollectionMenu {
     if (change == null || change.isEmpty) return;
     if (await _save(item, change) != null) {
       CollectionDrafts.clear(key);
-      showMessage(notices, '已保存「${item.title}」的收藏');
+      notices.show(Notice('收藏已保存', detail: item.title));
     }
   }
 

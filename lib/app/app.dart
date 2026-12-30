@@ -357,19 +357,22 @@ class _MelonAppState extends State<MelonApp>
 
   /// Notices for what subscriptions cache, end and find.
   void announceSubscriptions() {
-    final showCache = NoticeAction('查看缓存', () => navigate('downloads'));
+    final showCache = NoticeAction('查看缓存', openDownloads);
     service.subscriptions.onCached = (subscription, episode) =>
         service.notices.show(
           Notice(
-            '${subscription.title} ${episode?.label ?? '新一话'}已缓存',
-            detail: subscription.ledger[episode?.id]?.title,
+            '${episode?.label ?? '新一话'}已缓存',
+            detail: [
+              subscription.title,
+              ?subscription.ledger[episode?.id]?.title,
+            ].join('\n'),
             tone: NoticeTone.done,
             actions: [showCache],
           ),
         );
     service.subscriptions.onEnded = (subscription, reason) =>
         service.notices.show(
-          Notice('${subscription.title} 已取消订阅', detail: '$reason；已缓存的文件都还在'),
+          Notice('已取消订阅', detail: '${subscription.title}\n$reason；已缓存的文件都还在'),
         );
     service.subscriptions.onCheckedAll = (found) {
       if (found.isEmpty) return;
@@ -402,7 +405,10 @@ class _MelonAppState extends State<MelonApp>
     enabled: () => service.subscriptions.preferences.airingReminder,
     reloadCalendar: discovery.loadCalendar,
     notices: service.notices,
-    onOpen: (subject) => unawaited(openSubject(subject)),
+    onOpen: (subject) {
+      closeDialogs();
+      unawaited(openSubject(subject));
+    },
   );
 
   void servicesChanged() {
@@ -797,6 +803,7 @@ class _MelonAppState extends State<MelonApp>
                       Navigator.pop(context);
                       navigate('sources');
                     },
+                    onOpenDownloads: openDownloads,
                     actions: [
                       TextButton(
                         onPressed: () {
@@ -954,8 +961,20 @@ class _MelonAppState extends State<MelonApp>
   SettingsTarget? settingsTarget;
 
   void openSettings(String section) {
+    closeDialogs();
     setState(() => settingsTarget = SettingsTarget(section));
     navigate('settings');
+  }
+
+  /// Closes every dialog and menu. Notices lie over them, so a page that one
+  /// leads to would open underneath.
+  void closeDialogs() =>
+      navigation.currentState!.popUntil((route) => route.isFirst);
+
+  @override
+  void openDownloads() {
+    closeDialogs();
+    navigate('downloads');
   }
 
   void navigate(String target) {
@@ -1722,6 +1741,7 @@ class _MelonAppState extends State<MelonApp>
           coordinator.playCandidate(candidate, coordinator.subject!, episode),
       onOpenResources: openResourcePage,
       onOpenSources: () => navigate('sources'),
+      onOpenDownloads: openDownloads,
     ),
   );
 
@@ -2042,7 +2062,7 @@ class _MelonAppState extends State<MelonApp>
           'resources:${subject?.id}:${resources.state.episode?.id}',
         ),
         search: resources,
-        onOpenDownloads: () => navigate('downloads'),
+        onOpenDownloads: openDownloads,
         onOpenSources: () => navigate('sources'),
         onPlay: (candidate, episode) => coordinator.prepare(
           subject!,

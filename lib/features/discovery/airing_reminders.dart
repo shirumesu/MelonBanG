@@ -86,7 +86,8 @@ class AiringReminders {
         final episode = _episodeAt(item.id, at);
         notices.show(
           Notice(
-            '${show.title} ${episode?.label ?? '新一话'}已更新',
+            '${episode?.label ?? '新一话'}已更新',
+            detail: show.title,
             key: 'airing:${item.id}',
             onOpen: () => onOpen(show),
             actions: [NoticeAction('番剧详情', () => onOpen(show))],

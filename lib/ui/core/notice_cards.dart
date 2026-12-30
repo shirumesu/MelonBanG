@@ -475,6 +475,28 @@ class _NoticeContent extends StatelessWidget {
     ),
   );
 
+  /// The first action is filled, the way on; any other is quiet.
+  ButtonStyle _actionStyle(BuildContext context, {required bool primary}) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = glass
+        ? overlayTextButtonStyle(primary: primary)
+        : primary
+        ? TextButton.styleFrom(
+            foregroundColor: scheme.onPrimaryContainer,
+            backgroundColor: scheme.primaryContainer,
+            textStyle: appFont.merge(TextRole.bodyStrong),
+          )
+        : const ButtonStyle();
+    return style.copyWith(
+      minimumSize: const WidgetStatePropertyAll(Size(0, ControlHeight.compact)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: Gap.md),
+      ),
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final detail = this.detail;
@@ -509,7 +531,7 @@ class _NoticeContent extends StatelessWidget {
                   const SizedBox(height: Gap.xxs),
                   Text(
                     detail,
-                    maxLines: 4,
+                    maxLines: 6,
                     overflow: TextOverflow.ellipsis,
                     style: appFont.copyWith(
                       fontSize: FontSize.small,
@@ -519,16 +541,14 @@ class _NoticeContent extends StatelessWidget {
                   ),
                 ],
                 if (actions.isNotEmpty) ...[
-                  const SizedBox(height: Gap.xs),
+                  const SizedBox(height: Gap.sm),
                   Wrap(
                     spacing: Gap.xs,
+                    runSpacing: Gap.xs,
                     children: [
                       for (final (index, action) in actions.indexed)
                         TextButton(
-                          // On glass the first action is the white one.
-                          style: glass
-                              ? overlayTextButtonStyle(primary: index == 0)
-                              : compactTextButtonStyle,
+                          style: _actionStyle(context, primary: index == 0),
                           onPressed: () => onAction(action.onPressed),
                           child: Text(action.label),
                         ),

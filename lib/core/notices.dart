@@ -14,8 +14,9 @@ class NoticeAction {
   final VoidCallback onPressed;
 }
 
-/// A message shown as a card in the window's corner: what happened, why it
-/// matters in a second line, and what to do about it.
+/// A message shown as a card in the window's corner: what happened, to which
+/// show and why in further lines, and what to do about it. A show's name can
+/// take two lines, so in the title it would hide what happened.
 class Notice {
   const Notice(
     this.title, {
