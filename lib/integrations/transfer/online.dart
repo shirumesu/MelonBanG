@@ -16,6 +16,7 @@ import '../../core/network.dart';
 import '../../core/store.dart';
 import '../../domain/sources.dart';
 import '../../domain/transfer.dart';
+import 'queued_transfer.dart';
 import 'records.dart';
 
 /// Online entries saved into the media cache, one task at a time. HLS is
@@ -23,7 +24,7 @@ import 'records.dart';
 /// decrypted, and joined into one file; a direct stream is fetched as a
 /// file with its separate audio track beside it. Expired links are read
 /// from the source again. Until a task completes, it plays from the source.
-class OnlineDownloads implements OnlineTransfer {
+class OnlineDownloads extends QueuedTransfer implements OnlineTransfer {
   OnlineDownloads(this.store, String directory, this.api, this.resolve)
     : directory = p.normalize(p.absolute(directory));
 
@@ -40,24 +41,13 @@ class OnlineDownloads implements OnlineTransfer {
 
   @override
   CacheMethod get method => CacheMethod.online;
-  final _changes = StreamController<void>.broadcast();
-  @override
-  Stream<void> get changes => _changes.stream;
-  final _tasks = <String, Json>{};
   late final _saved = TaskRecords(store, 'online_downloads', directory);
-  final _removing = <String, Future<void>>{};
-  final _received = <String, int>{};
-  Future<void>? _worker;
-  Future<void>? _closing;
-  String? _runningId;
-  Completer<void>? _halt;
   Timer? _ticker;
   int _ticks = 0;
-  bool _closed = false;
 
   @override
   Future<void> initialize() async {
-    _requireOpen();
+    requireOpen();
     final present = _saved.present;
     for (final task in await _saved.restore()) {
       // A file deleted outside the app is fetched again.
@@ -74,19 +64,11 @@ class OnlineDownloads implements OnlineTransfer {
         task['status'] = task['manualPaused'] == true ? 'paused' : 'queued';
       }
       _updateProgress(task);
-      _tasks['${task['id']}'] = task;
+      records['${task['id']}'] = task;
     }
-    _schedule();
-    _emit();
+    schedule();
+    emit();
   }
-
-  @override
-  List<DownloadTask> tasks() => [
-    for (final task in _tasks.values) downloadTask(task, method),
-  ];
-
-  @override
-  bool contains(String id) => _tasks.containsKey(id);
 
   @override
   Future<DownloadTask> addOnline(
@@ -97,14 +79,12 @@ class OnlineDownloads implements OnlineTransfer {
     int? episodeId,
     String? coverUrl,
   }) async {
-    _requireOpen();
+    requireOpen();
     final fingerprint = ref.key;
     coverUrl ??= await cachedCover(store, subjectId);
-    await _removing[fingerprint];
-    _requireOpen();
-    final existing = _tasks.values
-        .where((task) => task['fingerprint'] == fingerprint)
-        .firstOrNull;
+    await removal(fingerprint);
+    requireOpen();
+    final existing = recordOf(fingerprint);
     if (existing != null) return downloadTask(existing, method);
     final id = newId();
     final task = <String, dynamic>{
@@ -127,10 +107,7 @@ class OnlineDownloads implements OnlineTransfer {
       'downloadSpeedBytesPerSecond': 0,
       'files': <Json>[],
     };
-    _tasks[id] = task;
-    await _persist(task);
-    _schedule();
-    _emit();
+    await enqueue(task);
     return downloadTask(task, method);
   }
 
@@ -139,53 +116,22 @@ class OnlineDownloads implements OnlineTransfer {
     return StreamRef('${ref['sourceId']}', object(ref['data']));
   }
 
-  bool _active(Json task) =>
-      !_closed &&
-      identical(_tasks['${task['id']}'], task) &&
-      task['manualPaused'] != true;
-
-  /// Whether the run [halt] stops goes on: a task paused and resumed before
-  /// it ended waits for a run of its own.
-  bool _runs(Json task, Completer<void> halt) =>
-      !halt.isCompleted && _active(task);
-
-  void _schedule() {
-    if (_closed || _worker != null) return;
-    final next = _tasks.values
-        .where(
-          (task) =>
-              _active(task) &&
-              task['complete'] != true &&
-              task['status'] == 'queued',
-        )
-        .firstOrNull;
-    if (next == null) return;
-    _runningId = '${next['id']}';
-    final halt = _halt = Completer<void>();
+  @override
+  Future<void> run(Json task, Completer<void> halt) async {
     // Counts speed and saves progress once a second while a task runs.
     _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-    _worker = _run(next, halt).whenComplete(() {
-      _worker = null;
-      _runningId = null;
-      _halt = null;
-      _schedule();
-      _emit();
-    });
-  }
-
-  Future<void> _run(Json task, Completer<void> halt) async {
     try {
       task['status'] = 'metadata';
       task['errorMessage'] = null;
-      _emit();
+      emit();
       final job = _Job(this, task, halt, await resolve(_ref(task)));
-      if (!_runs(task, halt)) return;
+      if (!runs(task, halt)) return;
       if (job.stream.danmakuProvider case final provider?) {
         task['danmakuProvider'] = provider;
         task['danmakuLocator'] = job.stream.danmakuLocator;
       }
       task['status'] = 'downloading';
-      _emit();
+      emit();
       if (job.stream.format == StreamFormat.hls) {
         await job.hls();
       } else {
@@ -193,43 +139,28 @@ class OnlineDownloads implements OnlineTransfer {
       }
       // One paused as its last file was put in place is complete all the
       // same.
-      if (!identical(_tasks['${task['id']}'], task) ||
-          _files(task).any((file) => file['complete'] != true)) {
+      if (!kept(task) || _files(task).any((file) => file['complete'] != true)) {
         return;
       }
       task['complete'] = true;
       task['status'] = 'completed';
       task['downloadSpeedBytesPerSecond'] = 0;
-      await _persist(task);
+      await persist(task);
     } on Object catch (error) {
-      if (!_runs(task, halt)) return;
+      if (!runs(task, halt)) return;
       task['status'] = 'failed';
       task['errorMessage'] = appLog.failed('缓存「${task['title']}」', error);
       task['downloadSpeedBytesPerSecond'] = 0;
-      await _persist(task);
+      await persist(task);
     } finally {
-      _emit();
+      emit();
     }
   }
 
-  void _count(Json task, int bytes) => _received.update(
-    '${task['id']}',
-    (value) => value + bytes,
-    ifAbsent: () => bytes,
-  );
-
   void _tick() {
-    if (_closed) return;
-    var changed = false;
-    for (final task in _tasks.values) {
-      final speed = _received['${task['id']}'] ?? 0;
-      if (task['downloadSpeedBytesPerSecond'] != speed) {
-        task['downloadSpeedBytesPerSecond'] = speed;
-        changed = true;
-      }
-    }
-    _received.clear();
-    final running = _tasks[_runningId];
+    if (closed) return;
+    var changed = updateSpeeds();
+    final running = this.running;
     if (running != null) {
       final prevProgress = running['progress'];
       final prevTotal = running['totalBytes'];
@@ -238,12 +169,12 @@ class OnlineDownloads implements OnlineTransfer {
           running['totalBytes'] != prevTotal) {
         changed = true;
       }
-      if (++_ticks % 5 == 0) unawaited(savedInPassing(_persist(running)));
-    } else if (!changed && _worker == null) {
+      if (++_ticks % 5 == 0) unawaited(savedInPassing(persist(running)));
+    } else if (!changed && !busy) {
       _ticker?.cancel();
       _ticker = null;
     }
-    if (changed) _emit();
+    if (changed) emit();
   }
 
   /// The task's own file records, which runs update in place.
@@ -287,82 +218,11 @@ class OnlineDownloads implements OnlineTransfer {
   }
 
   @override
-  Future<void> pause(String id) async {
-    _requireOpen();
-    final task = _task(id);
-    if (task['complete'] == true) return;
-    task['manualPaused'] = true;
-    task['status'] = 'paused';
-    task['downloadSpeedBytesPerSecond'] = 0;
-    _received.remove(id);
-    _emit();
-    // Saved before the run ends, which can take until a request does.
-    await Future.wait([_persist(task), _stopWorker(id)]);
-    // What it still wrote; a task removed meanwhile must not come back.
-    if (identical(_tasks[id], task)) await _persist(task);
-    _schedule();
-    _emit();
-  }
-
-  @override
-  Future<void> resume(String id) async {
-    _requireOpen();
-    final task = _task(id);
-    if (task['complete'] == true) return;
-    // One still stopping or just failed is queued again, and runs once its
-    // last run has ended.
-    if (_runningId == id && task['status'] != 'failed' && _runs(task, _halt!)) {
-      return;
-    }
-    task['manualPaused'] = false;
-    task['errorMessage'] = null;
-    task['status'] = 'queued';
-    await _persist(task);
-    _schedule();
-    _emit();
-  }
-
-  Future<void> _stopWorker(String id) async {
-    if (_runningId != id) return;
-    if (_halt?.isCompleted == false) _halt!.complete();
-    await _worker;
-  }
-
-  @override
-  Future<void> remove(String id) async {
-    _requireOpen();
-    final task = _tasks[id];
-    if (task == null) return;
-    final fingerprint = '${task['fingerprint']}';
-    await _removing.putIfAbsent(
-      fingerprint,
-      () => _remove(id, task).whenComplete(() {
-        unawaited(_removing.remove(fingerprint));
-      }),
-    );
-  }
-
-  Future<void> _remove(String id, Json task) async {
-    _tasks.remove(id);
-    await _stopWorker(id);
-    try {
-      await _saved.discard(id);
-    } on TaskFilesInUse {
-      // Nothing was deleted: the task stays as it was.
-      _tasks[id] = task;
-      if (task['complete'] != true && task['status'] != 'failed') {
-        task['status'] = task['manualPaused'] == true ? 'paused' : 'queued';
-      }
-      _schedule();
-      rethrow;
-    } finally {
-      _emit();
-    }
-  }
+  Future<void> discard(Json task) => _saved.discard('${task['id']}');
 
   @override
   TransferMedia media(String id, {String? fileId}) {
-    final task = _task(id);
+    final task = record(id);
     final files = _files(task);
     final video = files
         .where((file) => file['mediaKind'] == 'video')
@@ -388,7 +248,7 @@ class OnlineDownloads implements OnlineTransfer {
   Future<TransferMedia> openMedia(String id, {String? fileId}) async {
     final selected = media(id, fileId: fileId);
     if (!selected.incomplete) return selected;
-    return selected.playingOnline(await resolve(_ref(_task(id))));
+    return selected.playingOnline(await resolve(_ref(record(id))));
   }
 
   @override
@@ -399,35 +259,19 @@ class OnlineDownloads implements OnlineTransfer {
   @override
   List<(int, int)>? streamedRanges(int streamId) => null;
 
-  Future<void> _persist(Json task) {
+  @override
+  Future<void> persist(Json task) {
     _updateProgress(task);
     return _saved.put(task);
   }
 
-  Json _task(String id) => _tasks[id] ?? (throw StateError('下载任务不存在'));
-  void _requireOpen() {
-    if (_closed) throw StateError('下载器已关闭');
-  }
-
-  void _emit() {
-    if (!_closed) _changes.add(null);
-  }
-
   @override
-  Future<void> close() => _closing ??= _close();
-  Future<void> _close() async {
-    _closed = true;
+  Future<void> shutDown() async {
     _ticker?.cancel();
-    if (_halt?.isCompleted == false) _halt!.complete();
-    await _worker;
-    await settleAll(_removing.values);
-    for (final task in _tasks.values) {
-      task['downloadSpeedBytesPerSecond'] = 0;
-      await _persist(task);
-    }
+    await settle();
+    await persistAll();
     await _saved.settled;
     _http.close();
-    await _changes.close();
   }
 }
 
@@ -461,7 +305,7 @@ class _Job {
   final _aborts = <Completer<void>>{};
 
   String get savePath => '${task['savePath']}';
-  bool get active => transfer._runs(task, halt);
+  bool get active => transfer.runs(task, halt);
 
   /// Reads the stream again; three reads in a row without a successful
   /// fetch fail the task.
@@ -583,7 +427,7 @@ class _Job {
     final builder = BytesBuilder(copy: false);
     await for (final chunk in response.stream.timeout(OnlineDownloads._idle)) {
       builder.add(chunk);
-      transfer._count(task, chunk.length);
+      transfer.count(task, chunk.length);
     }
     return builder.takeBytes();
   }
@@ -647,7 +491,7 @@ class _Job {
       ..['segmentLayout'] = initial.layout
       ..['segmentsDone'] = finished
       ..['segmentBytes'] = bytes;
-    await transfer._persist(task);
+    await transfer.persist(task);
     final initPath = _initPath(folder);
     if (initial.map != null && !File(initPath).existsSync()) {
       final data = await _retry(() => _bytes(media!.map!));
@@ -817,7 +661,7 @@ class _Job {
                 ? _file(id, _name(extension), 'video')
                 : _file(id, _name('.audio.m4a'), 'audio')),
     ];
-    await transfer._persist(task);
+    await transfer.persist(task);
     for (final file in transfer._files(task)) {
       if (!active) return;
       if (file['complete'] == true) continue;
@@ -868,7 +712,7 @@ class _Job {
           await output.writeFrom(chunk);
           offset += chunk.length;
           file['downloadedBytes'] = offset;
-          transfer._count(task, chunk.length);
+          transfer.count(task, chunk.length);
           if (!active) return;
         }
       } finally {
