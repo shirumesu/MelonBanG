@@ -4,13 +4,13 @@ import 'dart:isolate';
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
 
-import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/web_address.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 import '../../domain/torrent_identity.dart';
+import 'mirrors.dart';
 import 'rule_engine.dart' show resolveLink;
 
 final _mikanAnUl = RegExp(r'an-ul[\s\S]*?</ul>');
@@ -33,10 +33,9 @@ class RssEngine implements TorrentSourceEngine {
   @override
   final SourceInstance instance;
 
-  /// The mirror that answered last; the first one until then.
-  String? _base;
+  late final _mirrors = Mirrors(instance.baseUrls);
   @override
-  String get currentBase => _base ?? instance.baseUrls.firstOrNull ?? '';
+  String get currentBase => _mirrors.current;
   Json get _metadata => object(instance.config['metadata']);
 
   Uri _address(Json step, String keyword, [String? base]) =>
@@ -72,36 +71,21 @@ class RssEngine implements TorrentSourceEngine {
     RequestCancellation? cancel,
   }) async {
     final step = object(instance.config['search']);
-    // A mirror that fails or answers with something else than a feed (a
-    // challenge page) hands over to the next; the last failure is reported.
-    Object? failure;
-    StackTrace? failureStack;
-    for (final base in {?_base, ...instance.baseUrls}) {
+    // One that answers with something else than a feed (a challenge page)
+    // fails like one that is down.
+    return await _mirrors.read((base) async {
       final uri = _address(step, keyword, base);
-      try {
-        final releases = await _releases(
-          _rss,
-          await _read(
-            uri,
-            step,
-            'application/rss+xml,application/xml,text/xml',
-            cancel: cancel,
-          ),
+      return await _releases(
+        _rss,
+        await _read(
           uri,
-        );
-        _base = base;
-        return releases;
-      } on Object catch (error, stackTrace) {
-        cancel?.throwIfCancelled();
-        appLog.ignored('从 ${uri.host} 读取资源', error, stackTrace);
-        failure = error;
-        failureStack = stackTrace;
-      }
-    }
-    if (failure != null) {
-      Error.throwWithStackTrace(failure, failureStack!);
-    }
-    throw const FormatException('资源站返回的内容无法读取');
+          step,
+          'application/rss+xml,application/xml,text/xml',
+          cancel: cancel,
+        ),
+        uri,
+      );
+    }, cancel: cancel);
   }
 
   @override

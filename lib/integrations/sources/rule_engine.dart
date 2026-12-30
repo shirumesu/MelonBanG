@@ -6,6 +6,7 @@ import 'package:html/parser.dart' as html;
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/sources.dart';
+import 'mirrors.dart';
 
 final _templateVar = RegExp(r'\{(\w+)\}');
 final _jsonPathRoot = RegExp(r'^\$\.?');
@@ -24,9 +25,9 @@ abstract class HttpRuleEngine implements SourceEngine {
   final ApiClient api;
   @override
   final SourceInstance instance;
-  String? _base;
+  late final _mirrors = Mirrors(instance.baseUrls);
   @override
-  String get currentBase => _base ?? instance.baseUrls.firstOrNull ?? '';
+  String get currentBase => _mirrors.current;
   Json get config => instance.config;
   Map<String, String> get headers =>
       object(config['headers']).map((key, value) => MapEntry(key, '$value'));
@@ -65,19 +66,9 @@ abstract class HttpRuleEngine implements SourceEngine {
     Json values, {
     RequestCancellation? cancel,
   }) async {
-    final bases = <String>{?_base, ...instance.baseUrls};
-    Object? issue;
-    StackTrace? issueStack;
-    SourceVerificationRequired? verification;
-    for (final base in bases) {
-      final Uri uri;
-      try {
-        uri = Uri.parse(base).resolve(template('${step['url']}', values));
-      } on FormatException catch (error, stackTrace) {
-        issue = error;
-        issueStack = stackTrace;
-        continue;
-      }
+    Future<(String, Uri)> read(String base) async {
+      final uri = Uri.parse(base).resolve(template('${step['url']}', values));
+      final String body;
       try {
         final response = await api.send(
           uri,
@@ -88,34 +79,22 @@ abstract class HttpRuleEngine implements SourceEngine {
           },
         );
         // A few stray bytes outside UTF-8 must not fail the whole page.
-        final body = utf8.decode(response.bodyBytes, allowMalformed: true);
-        if (_isChallengePage(body)) {
-          throw SourceVerificationRequired(uri.toString());
-        }
-        validate(body);
-        _base = base;
-        return (body, uri);
-      } on SourceVerificationRequired catch (error) {
-        // Another mirror may not challenge.
-        verification ??= error;
-      } on ApiException catch (error, stackTrace) {
-        if (error.status == 403 || error.status == 429) {
-          verification ??= SourceVerificationRequired(uri.toString());
-        } else {
-          issue = error;
-          issueStack = stackTrace;
-        }
-      } on Object catch (error, stackTrace) {
-        cancel?.throwIfCancelled();
-        issue = error;
-        issueStack = stackTrace;
+        body = utf8.decode(response.bodyBytes, allowMalformed: true);
+      } on ApiException catch (error, stack) {
+        if (error.status != 403 && error.status != 429) rethrow;
+        Error.throwWithStackTrace(
+          SourceVerificationRequired(uri.toString()),
+          stack,
+        );
       }
+      if (_isChallengePage(body)) {
+        throw SourceVerificationRequired(uri.toString());
+      }
+      validate(body);
+      return (body, uri);
     }
-    // A challenge is what the user can act on, ahead of a mirror that is
-    // merely down.
-    if (verification != null) throw verification;
-    if (issue != null) Error.throwWithStackTrace(issue, issueStack!);
-    throw StateError('视频源没有可用的网址');
+
+    return await _mirrors.read(read, cancel: cancel);
   }
 
   /// [address] through the rule's decode chain.
