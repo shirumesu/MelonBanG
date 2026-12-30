@@ -895,7 +895,7 @@ class SubscriptionController extends ChangeNotifier {
       );
       started.add(episode);
       subscription.note(
-        '开始缓存${episode.label}（在线 · ${release.source.name}）',
+        '开始缓存${episode.label}（在线，${release.source.name}）',
         kind: SubscriptionEventKind.started,
       );
     } on Object catch (e) {
