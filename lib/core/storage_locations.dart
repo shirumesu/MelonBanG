@@ -56,6 +56,9 @@ class StorageLocations {
   Json _state = {};
   void Function(String)? onProgress;
 
+  /// What a move done this start left in the old folders.
+  final undeleted = <String>[];
+
   /// The background copy of the pending move.
   final copy = ValueNotifier<MoveCopy?>(null);
   Future<void>? _copying;
@@ -302,7 +305,8 @@ class StorageLocations {
   /// since, renames folders on the same volume, switches to the new folders
   /// and deletes what was copied from the old ones. Failing before the switch,
   /// it puts back what it renamed, so that the old folders are whole should
-  /// the move be cancelled.
+  /// the move be cancelled. Past the switch the move is done, whatever cannot
+  /// be deleted, which goes into [undeleted].
   Future<void> migrate() async {
     final plan = pending;
     if (plan == null || plan['copied'] != true) return;
@@ -331,9 +335,9 @@ class StorageLocations {
     for (final (source, target, excluded, renamed, _) in trees) {
       if (renamed) continue;
       onProgress?.call('正在删除原位置的文件…');
-      await _removeMoved(source, excluded);
-      await File(p.join(target, _manifest)).delete();
-      await File(p.join(target, _marker)).delete();
+      await _removeMoved(source, excluded, undeleted);
+      await _delete(File(p.join(target, _manifest)), undeleted);
+      await _delete(File(p.join(target, _marker)), undeleted);
     }
   }
 
@@ -780,9 +784,24 @@ Future<void> _rename(
   if (await Directory(source).list().isEmpty) await Directory(source).delete();
 }
 
+/// Deletes [entity], or adds its path to [undeleted] when it cannot be, such
+/// as a video another program plays.
+Future<void> _delete(FileSystemEntity entity, List<String> undeleted) async {
+  try {
+    await entity.delete();
+  } on FileSystemException catch (error) {
+    appLog.ignored('删除迁移前的文件', error);
+    undeleted.add(entity.path);
+  }
+}
+
 /// Deletes what was copied out of [source], leaving [excluded] in place,
 /// and [source] itself once empty.
-Future<void> _removeMoved(String source, String? excluded) async {
+Future<void> _removeMoved(
+  String source,
+  String? excluded,
+  List<String> undeleted,
+) async {
   final folders = <Directory>[Directory(source)];
   await for (final entity in Directory(
     source,
@@ -791,12 +810,12 @@ Future<void> _removeMoved(String source, String? excluded) async {
     if (entity is Directory) {
       folders.add(entity);
     } else {
-      await entity.delete();
+      await _delete(entity, undeleted);
     }
   }
   // Listed parents first, so reversed each folder comes before its parent.
   for (final folder in folders.reversed) {
-    if (await folder.list().isEmpty) await folder.delete();
+    if (await folder.list().isEmpty) await _delete(folder, undeleted);
   }
 }
 

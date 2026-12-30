@@ -196,6 +196,7 @@ class AppServices {
       if (storage != null) {
         storage.onProgress = (message) => startupStatus.value = message;
         await settings.storage.between(storage.migrate);
+        _tellUndeleted(storage.undeleted);
       }
     } finally {
       // After the move, which takes the folder along. What stopped it, or
@@ -210,6 +211,19 @@ class AppServices {
     cache = ContentCache(quietApi, store);
     _dispose.add(cache.close);
     cache.initialize();
+  }
+
+  void _tellUndeleted(List<String> paths) {
+    if (paths.isEmpty) return;
+    final more = paths.length > 1 ? '等 ${paths.length} 个文件' : '';
+    notices.show(
+      Notice(
+        '数据已迁移，原位置还有旧文件没能删除',
+        detail: '「${paths.first}」$more可能正被其他程序使用，之后可以手动删除',
+        tone: NoticeTone.warning,
+        sticky: true,
+      ),
+    );
   }
 
   /// Builds the Bangumi and Bilibili accounts and what reads through them;
