@@ -274,7 +274,6 @@ abstract interface class SourceRules {
 typedef SourceEngineFactory = SourceEngine Function(SourceInstance instance);
 
 abstract interface class SourceEngine {
-  SourceInstance get instance;
   String get currentBase;
 }
 

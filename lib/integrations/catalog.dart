@@ -372,18 +372,16 @@ class CatalogRepository implements Catalog {
       (index) =>
           start.add(Duration(days: index)).toIso8601String().substring(0, 10),
     );
-    const labels = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
-    return dates.map((date) {
-      final day = DateTime.parse(date).weekday;
-      return ScheduleDay(
-        date: date,
-        weekday: labels[day - 1],
-        items: objects(byDate[date])
-            .where((item) => number(item['subjectId']) > 0)
-            .map(_scheduled)
-            .toList(),
-      );
-    }).toList();
+    return [
+      for (final date in dates)
+        ScheduleDay(
+          date: date,
+          items: objects(byDate[date])
+              .where((item) => number(item['subjectId']) > 0)
+              .map(_scheduled)
+              .toList(),
+        ),
+    ];
   }
 
   @override

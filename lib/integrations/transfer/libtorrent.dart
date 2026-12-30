@@ -388,7 +388,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
         .map(
           (file) => <String, dynamic>{
             'id': '${file.index}',
-            'downloadId': id,
             'name': file.name,
             'path': p.join('${task['savePath']}', file.path),
             'size': file.size,

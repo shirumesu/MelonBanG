@@ -36,7 +36,6 @@ enum TaskToggle { pause, resume, stopSeeding, resumeSeeding }
 class DownloadFile {
   const DownloadFile({
     required this.id,
-    required this.downloadId,
     required this.name,
     required this.path,
     required this.size,
@@ -44,7 +43,6 @@ class DownloadFile {
     required this.video,
   });
   final String id;
-  final String downloadId;
   final String name;
   final String path;
   final int size;

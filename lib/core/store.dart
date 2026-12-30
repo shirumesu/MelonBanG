@@ -308,14 +308,6 @@ class AppStore {
   /// whole file.
   Future<void> compact() => database.execute('VACUUM');
 
-  Future<void> enqueue(String account, String entity, Json body) async {
-    await database.insert('mutations', {
-      'account': account,
-      'entity': entity,
-      'body': jsonEncode(body),
-    });
-  }
-
   /// Saves the collection rows of [pull] into [scope], all of them with
   /// [replace]. A field edited locally since the pull, queued, or named in
   /// [preserveFields] keeps its local value, and so does the watched count

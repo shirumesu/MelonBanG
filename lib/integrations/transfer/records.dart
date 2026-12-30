@@ -218,7 +218,6 @@ Future<bool> taskDeletedOutside(Json task, String directory) async =>
 
 DownloadFile downloadFile(Json file) => DownloadFile(
   id: '${file['id']}',
-  downloadId: '${file['downloadId']}',
   name: '${file['name']}',
   path: '${file['path']}',
   size: number(file['size']).toInt(),

@@ -362,8 +362,6 @@ class Settings extends ChangeNotifier {
   /// Keys of synced settings changed on this device, as they change.
   Stream<Set<String>> get localChanges => _local.stream;
 
-  Iterable<Setting<Object?>> get declared => _settings.values;
-
   /// The declared setting behind [key], a family member included.
   Setting<Object?>? declaration(String key) {
     if (_settings[key] case final setting?) return setting;

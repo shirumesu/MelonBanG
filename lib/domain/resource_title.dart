@@ -11,7 +11,6 @@ class ResourceTitleInfo {
     required this.warnings,
     required this.sourceGroups,
     required this.titleCredits,
-    this.qualities = const {},
     this.languages = const {},
     this.subtitleForms = const {},
     this.bilingual = false,
@@ -42,9 +41,6 @@ class ResourceTitleInfo {
   /// Doubts about the title's annotations, such as several qualities.
   final List<String> warnings;
   final bool episodeConflict;
-
-  /// Every output quality the title mentions; [quality] is set only when unique.
-  final Set<String> qualities;
 
   /// Subtitle languages (简体, 繁体, 日文) and forms (内封, 内嵌, 外挂) the
   /// title states.
@@ -356,7 +352,6 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
     title: title,
     displayTitle: display,
     quality: quality,
-    qualities: qualities,
     languages: languages,
     subtitleForms: subtitleForms,
     bilingual:

@@ -30,7 +30,6 @@ final _mikanSeries =
 class RssEngine implements TorrentSourceEngine {
   RssEngine(this.api, this.instance);
   final ApiClient api;
-  @override
   final SourceInstance instance;
 
   late final _mirrors = Mirrors(instance.baseUrls);

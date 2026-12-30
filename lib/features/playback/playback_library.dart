@@ -24,13 +24,11 @@ class PlaybackResume {
     required this.episodeId,
     required this.position,
     required this.duration,
-    this.episodeSort,
   });
   final Subject subject;
   final int episodeId;
   final double position;
   final double duration;
-  final String? episodeSort;
 
   /// Whether it played long enough to be watching, not a look: such a
   /// place is resumed even away from the episode the watched marks lead to.
@@ -302,7 +300,6 @@ class PlaybackLibrary {
             episodeId: episodeId,
             position: position,
             duration: duration,
-            episodeSort: detail.episode(episodeId)?.number,
           ),
         );
         if (result.length >= limit) return result;

@@ -301,7 +301,6 @@ class PikPakTransfer extends QueuedTransfer
     final name = file.path.split('/').last;
     return <String, dynamic>{
       'id': id,
-      'downloadId': '${task['id']}',
       'name': name,
       'relativePath': relative,
       'path': p.join('${task['savePath']}', relative),

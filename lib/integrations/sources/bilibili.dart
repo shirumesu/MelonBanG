@@ -12,7 +12,6 @@ class BilibiliEngine implements OnlineSourceEngine {
   BilibiliEngine(this.api, this.instance, [this.account]);
   final ApiClient api;
   final BilibiliAccount? account;
-  @override
   final SourceInstance instance;
   String? _cookie;
   Future<void>? _guestFuture;

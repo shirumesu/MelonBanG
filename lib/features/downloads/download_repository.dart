@@ -82,11 +82,6 @@ class DownloadRepository {
     return transfer;
   }
 
-  /// Counts changes to the tasks, so what is worked out from a [snapshot]
-  /// can be kept until the next one.
-  int get revision => _revision;
-  int _revision = 0;
-
   /// Counts structural/availability changes (task added, removed, status,
   /// completion, file count, subject or episode changed), ignoring
   /// progress/speed ticks.
@@ -129,15 +124,6 @@ class DownloadRepository {
         (throw StateError('下载任务不存在')),
   );
 
-  /// Runs a change to the tasks, which a [snapshot] taken right after shows.
-  Future<T> _changing<T>(Future<T> Function() change) async {
-    try {
-      return await change();
-    } finally {
-      _revision++;
-    }
-  }
-
   bool contains(String id) => transfers.any((t) => t.contains(id));
 
   Future<DownloadTask> addMagnet(
@@ -146,14 +132,12 @@ class DownloadRepository {
     TaskContext context = const TaskContext(),
   }) async {
     await ready;
-    return await _changing(
-      () => _transfer(method).addMagnet(
-        Uri.parse(input.trim()),
-        subjectId: context.subjectId,
-        episodeId: context.episodeId,
-        coverUrl: context.coverUrl,
-        releaseGroups: context.releaseGroups,
-      ),
+    return await _transfer(method).addMagnet(
+      Uri.parse(input.trim()),
+      subjectId: context.subjectId,
+      episodeId: context.episodeId,
+      coverUrl: context.coverUrl,
+      releaseGroups: context.releaseGroups,
     );
   }
 
@@ -164,15 +148,13 @@ class DownloadRepository {
     TaskContext context = const TaskContext(),
   }) async {
     await ready;
-    return await _changing(
-      () => _transfer(method).addTorrent(
-        bytes,
-        name,
-        subjectId: context.subjectId,
-        episodeId: context.episodeId,
-        coverUrl: context.coverUrl,
-        releaseGroups: context.releaseGroups,
-      ),
+    return await _transfer(method).addTorrent(
+      bytes,
+      name,
+      subjectId: context.subjectId,
+      episodeId: context.episodeId,
+      coverUrl: context.coverUrl,
+      releaseGroups: context.releaseGroups,
     );
   }
 
@@ -185,16 +167,15 @@ class DownloadRepository {
     String? coverUrl,
   }) async {
     await ready;
-    return await _changing(
-      () => _usable(transfers.whereType<OnlineTransfer>().single).addOnline(
-        ref,
-        title: title,
-        source: source,
-        subjectId: subjectId,
-        episodeId: episodeId,
-        coverUrl: coverUrl,
-      ),
-    );
+    return await _usable(transfers.whereType<OnlineTransfer>().single)
+        .addOnline(
+          ref,
+          title: title,
+          source: source,
+          subjectId: subjectId,
+          episodeId: episodeId,
+          coverUrl: coverUrl,
+        );
   }
 
   /// Removes a finished task whose files were all deleted outside the app;
@@ -214,19 +195,19 @@ class DownloadRepository {
 
   Future<void> pause(String id) async {
     await ready;
-    await _changing(() => _owner(id).pause(id));
+    await _owner(id).pause(id);
   }
 
   Future<void> resume(String id) async {
     await ready;
-    await _changing(() => _owner(id).resume(id));
+    await _owner(id).resume(id);
   }
 
   Future<void> remove(String id) async {
     await ready;
     for (final transfer in transfers) {
       if (transfer.contains(id)) {
-        await _changing(() => _usable(transfer).remove(id));
+        await _usable(transfer).remove(id);
         return;
       }
     }
@@ -235,9 +216,7 @@ class DownloadRepository {
   /// Deletes [fileIds] of a finished BT or PikPak task.
   Future<void> removeFiles(String id, Set<String> fileIds) async {
     await ready;
-    await _changing(
-      () => (_owner(id) as TorrentTransfer).removeFiles(id, fileIds),
-    );
+    await (_owner(id) as TorrentTransfer).removeFiles(id, fileIds);
   }
 
   TransferMedia media(String id, {String? fileId}) =>
@@ -262,7 +241,6 @@ class DownloadRepository {
       ?.streamedRanges(streamId);
 
   void _emit() {
-    _revision++;
     final snap = snapshot();
     final sig = _signatureOf(snap);
     if (sig != _availabilitySignature) {

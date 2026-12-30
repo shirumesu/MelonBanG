@@ -622,13 +622,8 @@ class SchedulePage {
 }
 
 class ScheduleDay {
-  const ScheduleDay({
-    required this.date,
-    required this.weekday,
-    required this.items,
-  });
+  const ScheduleDay({required this.date, required this.items});
   final String date;
-  final String weekday;
   final List<Subject> items;
 }
 

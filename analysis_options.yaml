@@ -92,6 +92,7 @@ dart_code_linter:
     - lib/ui/core/slider_knob.dart
   unused-code:
     analyze-private-members: true
+    analyze-public-members: true
   rules:
     # The interface takes its elements and values from lib/ui/core; an
     # exception says why beside its ignore comment.

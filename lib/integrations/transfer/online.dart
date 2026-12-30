@@ -277,8 +277,7 @@ class OnlineDownloads extends QueuedTransfer implements OnlineTransfer {
 
 /// The source refused a link it handed out earlier.
 class _Expired implements Exception {
-  const _Expired(this.status);
-  final int status;
+  const _Expired();
 }
 
 /// One run of a task: its current stream, read again when links expire.
@@ -395,7 +394,7 @@ class _Job {
     if (const {401, 403, 404, 410}.contains(response.statusCode)) {
       _aborts.remove(abort);
       await response.stream.listen(null).cancel();
-      throw _Expired(response.statusCode);
+      throw const _Expired();
     }
     if (response.statusCode >= 300) {
       _aborts.remove(abort);
@@ -444,7 +443,6 @@ class _Job {
 
   Json _file(String id, String name, String kind) => {
     'id': id,
-    'downloadId': '${task['id']}',
     'name': name,
     'relativePath': name,
     'path': p.join(savePath, name),

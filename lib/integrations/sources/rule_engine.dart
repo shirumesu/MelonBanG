@@ -23,7 +23,6 @@ List<Object?> array(Object? value) => value is List<Object?> ? value : [];
 abstract class HttpRuleEngine implements SourceEngine {
   HttpRuleEngine(this.api, this.instance);
   final ApiClient api;
-  @override
   final SourceInstance instance;
   late final _mirrors = Mirrors(instance.baseUrls);
   @override

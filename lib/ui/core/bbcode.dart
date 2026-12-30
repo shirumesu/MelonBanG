@@ -96,7 +96,7 @@ class _BBCodeState extends State<BBCode> {
   @override
   Widget build(BuildContext context) {
     final base = DefaultTextStyle.of(context).style.merge(widget.style);
-    final blocks = _Renderer(this, context, base).blocks(_nodes, base);
+    final blocks = _Renderer(this, context).blocks(_nodes, base);
     return SelectionArea(
       child: DefaultTextStyle.merge(
         style: widget.style,
@@ -114,10 +114,9 @@ class _BBCodeState extends State<BBCode> {
 /// Builds one pass of widgets; links and spoilers are numbered in the order
 /// they appear, so their state survives the next pass.
 class _Renderer {
-  _Renderer(this.state, this.context, this.base);
+  _Renderer(this.state, this.context);
   final _BBCodeState state;
   final BuildContext context;
-  final TextStyle base;
   int _tap = 0;
   int _mask = 0;
 
