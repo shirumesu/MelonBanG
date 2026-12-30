@@ -47,17 +47,9 @@ sealed class Setting<T> {
       storage.get(key) == null ? null : _export(storage);
   Object? _export(SettingsFile storage);
 
-  /// Saves [value] from sync, or forgets the setting for null. Returns
-  /// whether the value was of this setting's type.
-  Future<bool> imported(SettingsFile storage, Object? value) async {
-    if (value == null) {
-      await storage.put(key, null);
-      return true;
-    }
-    return await _import(storage, value);
-  }
-
-  Future<bool> _import(SettingsFile storage, Object value);
+  /// What [value] from sync is saved as; null when it is not of this
+  /// setting's type.
+  Object? imported(SettingsFile storage, Object value);
 
   /// A synced [value] as the conflict dialog shows it.
   String describe(Object? value) => describeValue(value);
@@ -94,11 +86,8 @@ class BoolSetting extends Setting<bool> {
   @override
   Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SettingsFile storage, Object value) async {
-    if (value is! bool) return false;
-    await storage.put(key, value);
-    return true;
-  }
+  Object? imported(SettingsFile storage, Object value) =>
+      value is bool ? value : null;
 }
 
 class IntSetting extends Setting<int> {
@@ -119,12 +108,11 @@ class IntSetting extends Setting<int> {
   @override
   Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SettingsFile storage, Object value) async {
+  Object? imported(SettingsFile storage, Object value) {
     if (value is! num || !value.isFinite || value != value.roundToDouble()) {
-      return false;
+      return null;
     }
-    await storage.put(key, value.toInt());
-    return true;
+    return value.toInt();
   }
 }
 
@@ -146,13 +134,10 @@ class DoubleSetting extends Setting<double> {
   @override
   Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SettingsFile storage, Object value) async {
-    // JSON reads a number too large for a double as infinite, and cannot write
-    // it.
-    if (value is! num || !value.isFinite) return false;
-    await storage.put(key, value.toDouble());
-    return true;
-  }
+  // JSON reads a number too large for a double as infinite, and cannot write
+  // it.
+  Object? imported(SettingsFile storage, Object value) =>
+      value is num && value.isFinite ? value.toDouble() : null;
 }
 
 class StringSetting extends Setting<String> {
@@ -180,11 +165,8 @@ class StringSetting extends Setting<String> {
   @override
   Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SettingsFile storage, Object value) async {
-    if (value is! String) return false;
-    await storage.put(key, value);
-    return true;
-  }
+  Object? imported(SettingsFile storage, Object value) =>
+      value is String ? value : null;
 }
 
 /// A choice saved by its enum name; an unknown name reads as [fallback].
@@ -226,11 +208,8 @@ class EnumSetting<T extends Enum> extends Setting<T> {
   @override
   Object? _export(SettingsFile storage) => storage.get(key);
   @override
-  Future<bool> _import(SettingsFile storage, Object value) async {
-    if (value is! String) return false;
-    await storage.put(key, value);
-    return true;
-  }
+  Object? imported(SettingsFile storage, Object value) =>
+      value is String ? value : null;
 }
 
 class StringListSetting extends Setting<List<String>> {
@@ -252,10 +231,9 @@ class StringListSetting extends Setting<List<String>> {
   @override
   Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SettingsFile storage, Object value) async {
-    if (value is! List || value.any((item) => item is! String)) return false;
-    await storage.put(key, value.cast<String>());
-    return true;
+  Object? imported(SettingsFile storage, Object value) {
+    if (value is! List || value.any((item) => item is! String)) return null;
+    return value.cast<String>();
   }
 }
 
@@ -305,8 +283,8 @@ class JsonSetting extends Setting<Object?> {
     final value => value,
   };
   @override
-  Future<bool> _import(SettingsFile storage, Object value) async {
-    if (value is! Map && value is! List) return false;
+  Object? imported(SettingsFile storage, Object value) {
+    if (value is! Map && value is! List) return null;
     var merged = value;
     if (value is Map && localFields.isNotEmpty) {
       final current = read(storage);
@@ -318,8 +296,7 @@ class JsonSetting extends Setting<Object?> {
             if (current.containsKey(field)) field: current[field],
       };
     }
-    await storage.put(key, jsonEncode(merged));
-    return true;
+    return jsonEncode(merged);
   }
 }
 
@@ -510,20 +487,22 @@ class Settings extends ChangeNotifier {
 
   /// Saves values that arrived by sync, null removing a setting. Keys that
   /// are not synced settings here, or values of the wrong type, are left
-  /// alone; returns the keys that were saved. A failed write throws, after
-  /// telling listeners about the keys saved before it.
+  /// alone; returns the other keys. A failed write throws, after telling
+  /// listeners about them as [set] does.
   Future<Set<String>> applySynced(Map<String, Object?> values) async {
-    final applied = <String>{};
-    try {
-      for (final MapEntry(:key, :value) in values.entries) {
-        final setting = declaration(key);
-        if (setting == null || setting.sync != SettingSync.synced) continue;
-        if (await setting.imported(storage, value)) applied.add(key);
-      }
-    } finally {
-      if (applied.isNotEmpty) _notify(applied, bySync: true);
+    final saved = <String, Object?>{};
+    for (final MapEntry(:key, :value) in values.entries) {
+      final setting = declaration(key);
+      if (setting == null || setting.sync != SettingSync.synced) continue;
+      final stored = value == null ? null : setting.imported(storage, value);
+      if (value == null || stored != null) saved[key] = stored;
     }
-    return applied;
+    final keys = saved.keys.toSet();
+    if (keys.isEmpty) return keys;
+    final saving = storage.putAll(saved);
+    _notify(keys, bySync: true);
+    await saving;
+    return keys;
   }
 
   /// What [key] (and its [field], for an object) is called where it is
