@@ -4,6 +4,7 @@ import '../core/app_log.dart';
 import '../core/content_cache.dart';
 import '../core/json.dart';
 import '../core/network.dart';
+import '../core/recent_reads.dart';
 import '../core/store.dart';
 import '../domain/catalog.dart';
 import '../domain/episode_release.dart';
@@ -46,8 +47,7 @@ class CatalogRepository implements Catalog {
   final BangumiSubjects bangumi;
 
   final _requests = <String, Future<Object?>>{};
-  final _creditRequests = <String, Future<CreditProfile>>{};
-  final _creditCache = <String, ({DateTime expires, CreditProfile profile})>{};
+  final _credits = RecentReads<CreditProfile>(const Duration(minutes: 10));
   bool _closed = false;
   final _coverChanges = StreamController<int>.broadcast();
   final _covers = <int, String>{};
@@ -389,27 +389,10 @@ class CatalogRepository implements Catalog {
   @override
   Future<CreditProfile> credit(int id, {required bool character}) async {
     if (_closed) throw StateError('番剧服务已关闭');
-    final key = '${character ? 'c' : 'p'}:$id';
-    final cached = _creditCache.remove(key);
-    if (cached != null && cached.expires.isAfter(DateTime.now())) {
-      _creditCache[key] = cached;
-      return cached.profile;
-    }
-    return await _creditRequests.putIfAbsent(key, () async {
-      try {
-        final profile = await bangumi.credit(id, character: character);
-        _creditCache[key] = (
-          expires: DateTime.now().add(const Duration(minutes: 10)),
-          profile: profile,
-        );
-        while (_creditCache.length > 64) {
-          _creditCache.remove(_creditCache.keys.first);
-        }
-        return profile;
-      } finally {
-        unawaited(_creditRequests.remove(key));
-      }
-    });
+    return await _credits.get(
+      '${character ? 'c' : 'p'}:$id',
+      () => bangumi.credit(id, character: character),
+    );
   }
 
   @override

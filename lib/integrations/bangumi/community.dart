@@ -1,8 +1,7 @@
-import 'dart:async';
-
 import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
+import '../../core/recent_reads.dart';
 import '../../domain/catalog.dart';
 import '../../domain/community.dart';
 import 'account.dart';
@@ -16,42 +15,12 @@ class BangumiPrivateClient implements SubjectCommunitySource {
   String get userId => account.userId;
   @override
   AccountProfile? get profile => account.profile;
-  static const _fresh = Duration(minutes: 5);
-  static const _maxCache = 64;
   static final _yearPattern = RegExp(r'\b(19|20)\d{2}\b');
-  final _rows = <String, ({DateTime savedAt, List<Json> rows, int total})>{};
-  final _episodeComments =
-      <String, ({DateTime savedAt, List<TopicPost> posts})>{};
-  final _topics = <String, ({DateTime savedAt, List<TopicPost> posts})>{};
-  final _blogs = <String, ({DateTime savedAt, String content})>{};
-  final _pageRequests = <String, Future<({List<Json> rows, int total})>>{};
-  final _commentRequests = <String, Future<List<TopicPost>>>{};
-  final _topicRequests = <String, Future<List<TopicPost>>>{};
-  final _blogRequests = <String, Future<String>>{};
-
-  /// Drops pages past [_fresh], which would only be requested again, so
-  /// browsing many subjects does not keep every page read.
-  void _evictStale() {
-    final now = DateTime.now();
-    _rows.removeWhere((_, page) => now.difference(page.savedAt) >= _fresh);
-    _episodeComments.removeWhere(
-      (_, page) => now.difference(page.savedAt) >= _fresh,
-    );
-    _topics.removeWhere((_, page) => now.difference(page.savedAt) >= _fresh);
-    _blogs.removeWhere((_, page) => now.difference(page.savedAt) >= _fresh);
-    while (_rows.length > _maxCache) {
-      _rows.remove(_rows.keys.first);
-    }
-    while (_episodeComments.length > _maxCache) {
-      _episodeComments.remove(_episodeComments.keys.first);
-    }
-    while (_topics.length > _maxCache) {
-      _topics.remove(_topics.keys.first);
-    }
-    while (_blogs.length > _maxCache) {
-      _blogs.remove(_blogs.keys.first);
-    }
-  }
+  static const _fresh = Duration(minutes: 5);
+  final _pages = RecentReads<({List<Json> rows, int total})>(_fresh);
+  final _episodeComments = RecentReads<List<TopicPost>>(_fresh);
+  final _topics = RecentReads<List<TopicPost>>(_fresh);
+  final _blogs = RecentReads<String>(_fresh);
 
   /// Asks next.bgm.tv, in [call] when api.bgm.tv can answer it too.
   Future<Object?> _request(String path, [BangumiCall? call]) async {
@@ -145,121 +114,55 @@ class BangumiPrivateClient implements SubjectCommunitySource {
     int offset = 0,
     bool refresh = false,
     BangumiCall? call,
-  }) async {
+  }) {
     final prefix = '${account.userId}:$subjectId:$segment:';
-    final key = '$prefix$offset';
-    final cached = _rows[key];
-    if (!refresh &&
-        cached != null &&
-        DateTime.now().difference(cached.savedAt) < _fresh) {
-      return (rows: cached.rows, total: cached.total);
-    }
-    if (!refresh) {
-      if (_pageRequests[key] case final pending?) return await pending;
-    }
-    final request = () async {
+    return _pages.get('$prefix$offset', () async {
       final response = object(
         await _request(
           '/p1/subjects/$subjectId/$segment?limit=20&offset=$offset',
           call,
         ),
       );
-      final data = objects(response['data']);
+      final rows = objects(response['data']);
       final total = response['total'] is num
           ? number(response['total']).toInt()
-          : offset + data.length;
-      if (offset == 0) _rows.removeWhere((k, _) => k.startsWith(prefix));
-      _rows[key] = (savedAt: DateTime.now(), rows: data, total: total);
-      _evictStale();
-      return (rows: data, total: total);
-    }();
-    _pageRequests[key] = request;
-    try {
-      return await request;
-    } finally {
-      if (identical(_pageRequests[key], request)) {
-        unawaited(_pageRequests.remove(key));
-      }
-    }
+          : offset + rows.length;
+      // The pages after it may begin elsewhere now.
+      if (offset == 0) _pages.removeWhere((key) => key.startsWith(prefix));
+      return (rows: rows, total: total);
+    }, refresh: refresh);
   }
 
   @override
-  Future<List<TopicPost>> topic(int topicId) async {
-    final key = '${account.userId}:$topicId';
-    final cached = _topics[key];
-    if (cached != null && DateTime.now().difference(cached.savedAt) < _fresh) {
-      return cached.posts;
-    }
-    return await _topicRequests.putIfAbsent(key, () async {
-      try {
-        final response = object(
-          await _request('/p1/subjects/-/topics/$topicId'),
-        );
-        final posts = objects(response['replies']).map(_post).toList();
-        _topics[key] = (savedAt: DateTime.now(), posts: posts);
-        _evictStale();
-        return posts;
-      } finally {
-        unawaited(_topicRequests.remove(key));
-      }
-    });
-  }
+  Future<List<TopicPost>> topic(int topicId) => _topics.get(
+    '${account.userId}:$topicId',
+    () async {
+      final response = object(await _request('/p1/subjects/-/topics/$topicId'));
+      return objects(response['replies']).map(_post).toList();
+    },
+  );
 
   @override
-  Future<String> blog(int entryId) async {
-    final key = '${account.userId}:$entryId';
-    final cached = _blogs[key];
-    if (cached != null && DateTime.now().difference(cached.savedAt) < _fresh) {
-      return cached.content;
-    }
-    return await _blogRequests.putIfAbsent(key, () async {
-      try {
-        final content =
-            '${object(await _request('/p1/blogs/$entryId'))['content'] ?? ''}';
-        _blogs[key] = (savedAt: DateTime.now(), content: content);
-        _evictStale();
-        return content;
-      } finally {
-        unawaited(_blogRequests.remove(key));
-      }
-    });
-  }
+  Future<String> blog(int entryId) =>
+      _blogs.get('${account.userId}:$entryId', () async {
+        final response = object(await _request('/p1/blogs/$entryId'));
+        return '${response['content'] ?? ''}';
+      });
 
   @override
   Future<List<TopicPost>> episodeComments(
     int episodeId, {
     bool refresh = false,
-  }) async {
-    final key = '${account.userId}:$episodeId';
-    final cached = _episodeComments[key];
-    if (!refresh &&
-        cached != null &&
-        DateTime.now().difference(cached.savedAt) < _fresh) {
-      return cached.posts;
-    }
-    if (!refresh) {
-      if (_commentRequests[key] case final pending?) return await pending;
-    }
-    final request = () async {
-      final posts = [
-        for (final row in objects(
-          await _request('/p1/episodes/$episodeId/comments'),
-        ))
-          if (_commentShown(row)) _comment(row),
-      ];
-      _episodeComments[key] = (savedAt: DateTime.now(), posts: posts);
-      _evictStale();
-      return posts;
-    }();
-    _commentRequests[key] = request;
-    try {
-      return await request;
-    } finally {
-      if (identical(_commentRequests[key], request)) {
-        unawaited(_commentRequests.remove(key));
-      }
-    }
-  }
+  }) => _episodeComments.get(
+    '${account.userId}:$episodeId',
+    () async => [
+      for (final row in objects(
+        await _request('/p1/episodes/$episodeId/comments'),
+      ))
+        if (_commentShown(row)) _comment(row),
+    ],
+    refresh: refresh,
+  );
 
   /// Deleted comments stay only to hold their replies.
   bool _commentShown(Json row) =>
