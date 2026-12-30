@@ -169,7 +169,9 @@ class ProxyBridge {
 
   static const _connectTimeout = Duration(seconds: 10);
   static const _headerEnd = [13, 10, 13, 10]; // \r\n\r\n
-  static final _http200 = RegExp(r'^HTTP/1\.[01] 200\b');
+
+  /// What a proxy's reply begins with once it opened a tunnel.
+  static final tunnelOpened = RegExp(r'^HTTP/1\.[01] 200\b');
 
   static Future<void> _replyError(
     Socket client,
@@ -292,7 +294,7 @@ class ProxyBridge {
           .timeout(_connectTimeout);
       if (reply == null) throw const SocketException('Proxy closed connection');
       final statusLine = latin1.decode(reply).split('\r\n').first;
-      if (!_http200.hasMatch(statusLine)) {
+      if (!tunnelOpened.hasMatch(statusLine)) {
         throw SocketException('HTTPS proxy refused tunnel: $statusLine');
       }
       return (socket, reader);

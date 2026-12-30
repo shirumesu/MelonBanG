@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/app_log.dart';
 import '../../core/error_message.dart';
+import '../../core/files.dart';
 import '../../core/json.dart';
 import '../../core/settings.dart';
 import '../../core/store.dart';
@@ -743,9 +744,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
     await _engine();
     if (metadataBytes != null) {
-      final pending = File('$input.pending');
-      await pending.writeAsBytes(metadataBytes, flush: true);
-      await pending.rename(input);
+      await replaceFileBytes(input, metadataBytes);
     }
     final id = newId();
     final savePath = p.join(directory, id);

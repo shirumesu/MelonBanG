@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -14,6 +15,17 @@ typedef RemotePull = ({String account, int requestedAt});
 
 /// An edit of `account`'s `entity` queued to sync as `body`.
 typedef QueuedEdit = ({String account, String entity, Json body});
+
+/// [values] in runs short enough for one `IN (…)`, each after its
+/// placeholders.
+Iterable<(String, List<String>)> inSlices(Iterable<String> values) sync* {
+  const length = 400;
+  final all = values.toList();
+  for (var start = 0; start < all.length; start += length) {
+    final slice = all.sublist(start, min(start + length, all.length));
+    yield (List.filled(slice.length, '?').join(','), slice);
+  }
+}
 
 /// The app's SQLite database: JSON documents by scope and id, the queue of
 /// collection edits waiting to sync, and the image cache.
@@ -398,16 +410,8 @@ class AppStore {
     Iterable<String> ids, {
     required List<String> columns,
   }) async {
-    final keys = ids.toList();
-    if (keys.isEmpty) return const [];
     final rows = <Map<String, Object?>>[];
-    const chunk = 400;
-    for (var start = 0; start < keys.length; start += chunk) {
-      final slice = keys.sublist(
-        start,
-        start + chunk > keys.length ? keys.length : start + chunk,
-      );
-      final placeholders = List.filled(slice.length, '?').join(',');
+    for (final (placeholders, slice) in inSlices(ids)) {
       rows.addAll(
         await db.query(
           'documents',

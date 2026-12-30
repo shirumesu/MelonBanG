@@ -457,7 +457,6 @@ class NetworkProxy extends ChangeNotifier {
   static final _ExceptionRule _fakeIpRule = _ExceptionRule.parse(
     '198.18.0.0/15',
   )!;
-  static final _http200 = RegExp(r'^HTTP/1\.[01] 200');
 
   /// A TUN wins over a local port, which a TUN-mode proxy also opens. Its
   /// adapter is listed in milliseconds, so the slower probes only run when
@@ -544,7 +543,7 @@ class NetworkProxy extends ChangeNotifier {
           .toList()
           .timeout(const Duration(seconds: 3));
       if (chunks.isEmpty) return false;
-      return _http200.hasMatch(latin1.decode(chunks.first));
+      return ProxyBridge.tunnelOpened.hasMatch(latin1.decode(chunks.first));
     } on SocketException {
       return false;
     } on TimeoutException {

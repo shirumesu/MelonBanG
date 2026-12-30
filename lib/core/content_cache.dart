@@ -308,13 +308,7 @@ class ContentCache {
       ))
         row['url']! as String,
     ];
-    const chunk = 400;
-    for (var start = 0; start < evicted.length; start += chunk) {
-      final slice = evicted.sublist(
-        start,
-        start + chunk > evicted.length ? evicted.length : start + chunk,
-      );
-      final placeholders = List.filled(slice.length, '?').join(',');
+    for (final (placeholders, slice) in inSlices(evicted)) {
       await tx.delete(
         'cached_images',
         where: 'url IN ($placeholders)',

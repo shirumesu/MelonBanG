@@ -14,6 +14,20 @@ Iterable<String> _linesOf(String text) => text
     .map((line) => line.trim())
     .where((line) => line.isNotEmpty);
 
+Future<String> _read(
+  ApiClient api,
+  Uri uri,
+  Map<String, String> headers,
+  RequestCancellation? cancel,
+) async {
+  final response = await api.send(uri, headers: headers, cancel: cancel);
+  final text = utf8.decode(response.bodyBytes).trimLeft();
+  if (!text.startsWith('#EXTM3U')) {
+    throw StateError('视频源返回的播放清单无效');
+  }
+  return text;
+}
+
 /// Follows master playlists to a media playlist and rewrites every URI as
 /// absolute. With [filter], drops discontinuity blocks served from a foreign
 /// directory (inserted advertisements).
@@ -26,11 +40,7 @@ Future<(String, Uri)> fetchPlaylist(
 }) async {
   var current = uri;
   for (var depth = 0; depth < 4; depth++) {
-    final response = await api.send(current, headers: headers, cancel: cancel);
-    final text = utf8.decode(response.bodyBytes).trimLeft();
-    if (!text.startsWith('#EXTM3U')) {
-      throw StateError('视频源返回的播放清单无效');
-    }
+    final text = await _read(api, current, headers, cancel);
     final lines = _linesOf(text);
     if (lines.any((line) => line.startsWith('#EXT-X-STREAM-INF'))) {
       final next = lines.where((line) => !line.startsWith('#')).firstOrNull;
@@ -57,11 +67,7 @@ Future<({int width, int height})?> playlistResolution(
   Map<String, String> headers, {
   RequestCancellation? cancel,
 }) async {
-  final response = await api.send(uri, headers: headers, cancel: cancel);
-  final text = utf8.decode(response.bodyBytes).trimLeft();
-  if (!text.startsWith('#EXTM3U')) {
-    throw StateError('视频源返回的播放清单无效');
-  }
+  final text = await _read(api, uri, headers, cancel);
   final variant = _linesOf(text)
       .where((line) => line.startsWith('#EXT-X-STREAM-INF'))
       .firstOrNull;
