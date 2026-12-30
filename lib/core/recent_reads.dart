@@ -1,7 +1,8 @@
 import 'dart:async';
 
 /// What was read lately, by key: each value for [ttl], the [limit] used last.
-/// Those who ask for a key while it is being read share that one read.
+/// Those who ask for a key while it is being read share that one read, so it
+/// must not be one that stops when the first of them gives up.
 class RecentReads<T> {
   RecentReads(this.ttl, {this.limit = 64});
 
