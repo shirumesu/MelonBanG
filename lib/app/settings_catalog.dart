@@ -1,7 +1,6 @@
-import 'package:shared_preferences/shared_preferences.dart';
-
 import '../core/proxy.dart';
 import '../core/settings.dart';
+import '../core/settings_file.dart';
 import '../core/window_placement.dart';
 import '../features/acquisition/source_registry.dart';
 import '../features/appearance/appearance.dart';
@@ -93,5 +92,5 @@ const trackingPosterZoomSetting = IntSetting(
   sync: SettingSync.local,
 );
 
-Settings openSettings(SharedPreferences preferences) =>
-    Settings(preferences, settings: settingsCatalog, families: settingFamilies);
+Settings openSettings(SettingsFile file) =>
+    Settings(file, settings: settingsCatalog, families: settingFamilies);

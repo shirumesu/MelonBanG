@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../domain/danmaku.dart';
 import '../../features/danmaku/danmaku_preferences.dart';
 import '../../features/playback/playback.dart';
@@ -113,9 +113,8 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
       );
       widget.onSent(sent);
     } on Object catch (e) {
-      widget.onFeedback(
-        e is StateError ? errorMessage(e) : '弹幕发送失败：${errorMessage(e)}',
-      );
+      final reason = appLog.failed('发送弹幕', e);
+      widget.onFeedback(e is StateError ? reason : '弹幕发送失败：$reason');
     } finally {
       if (mounted && _sendingFor == session) {
         setState(() => _sendingFor = null);

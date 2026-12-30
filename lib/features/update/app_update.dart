@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/retry.dart';
@@ -24,6 +24,11 @@ enum UpdatePhase { idle, checking, available, downloading, ready, failed }
 class AppUpdate extends ChangeNotifier {
   AppUpdate(this.api, this.settings) : releases = AppReleases(api);
   static const version = String.fromEnvironment('MELONBANG_VERSION');
+
+  /// This copy and the system it runs on, for the log and for reports.
+  static String get description =>
+      'MelonBanG ${version.isEmpty ? '开发版本' : version}（'
+      '${Platform.operatingSystem} ${Platform.operatingSystemVersion}）';
   static final _platform = Platform.isMacOS
       ? 'macos-arm64'
       : Platform.isLinux
@@ -93,8 +98,9 @@ class AppUpdate extends ChangeNotifier {
     if (phase == UpdatePhase.ready && !_onChannel(readyVersion!)) {
       try {
         if (_pending.existsSync()) await _pending.delete(recursive: true);
-      } on FileSystemException {
+      } on FileSystemException catch (error) {
         // Left for the next start, which clears it.
+        appLog.ignored('删除已下载的测试版', error);
       }
       readyVersion = null;
       phase = UpdatePhase.idle;
@@ -153,18 +159,18 @@ class AppUpdate extends ChangeNotifier {
           return;
         }
       }
-    } on FormatException {
+    } on Exception catch (error) {
       // Cleared below.
-    } on FileSystemException {
-      // Cleared below.
+      appLog.ignored('读取已下载的更新', error);
     }
     try {
       // Left by a finished swap, an interrupted download or an older update;
       // cleared before a check can start downloading into it again.
       if (_pending.existsSync()) await _pending.delete(recursive: true);
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
       // A file held open, such as by an antivirus scan; the next start
       // tries again, and a new download replaces the folder.
+      appLog.ignored('清理更新文件夹', error);
     }
     // Listing %TEMP% can take long; startup does not wait for it.
     unawaited(_sweepUpdaterCopies());
@@ -182,8 +188,9 @@ class AppUpdate extends ChangeNotifier {
           }
         }
       }
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
       // %TEMP% could not be listed this time; the next start sweeps again.
+      appLog.ignored('清理更新程序的临时文件', error);
     }
   }
 
@@ -210,7 +217,7 @@ class AppUpdate extends ChangeNotifier {
       checkedAt = DateTime.now();
     } on Object catch (e) {
       phase = UpdatePhase.failed;
-      error = '检查更新失败：${errorMessage(e)}';
+      error = '检查更新失败：${appLog.failed('检查更新', e)}';
     }
     if (beta != prereleases) {
       // The channel changed while checking, and its own check returned
@@ -275,11 +282,10 @@ class AppUpdate extends ChangeNotifier {
     } on FileSystemException catch (e) {
       phase = UpdatePhase.failed;
       final location = Platform.isWindows ? '安装目录' : ' MelonBanG 所在的文件夹';
-      error =
-          '无法写入$location（${fileFailure(e.osError?.errorCode)}），请到 GitHub 手动下载新版本';
+      error = '无法写入$location（${appLog.failed('写入更新', e)}），请到 GitHub 手动下载新版本';
     } on Object catch (e) {
       phase = UpdatePhase.failed;
-      error = '下载更新失败：${errorMessage(e)}';
+      error = '下载更新失败：${appLog.failed('下载更新', e)}';
     }
     notifyListeners();
     if (switched) await check();
@@ -306,7 +312,7 @@ class AppUpdate extends ChangeNotifier {
     }
     if (Platform.isMacOS &&
         !Directory(p.join(staging.path, _bundleName)).existsSync()) {
-      throw StateError('更新包缺少 $_bundleName');
+      throw StateError('更新包不完整，请重试');
     }
     await archive.delete();
   }
@@ -369,7 +375,7 @@ class AppUpdate extends ChangeNotifier {
     }
     hashing.close();
     if (received != file.size || '${digest.value}' != file.sha256) {
-      throw StateError('更新包校验失败');
+      throw StateError('下载到的更新包与发布的不一致，请重试');
     }
   }
 

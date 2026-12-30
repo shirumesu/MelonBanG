@@ -87,16 +87,16 @@ class AppReleases {
     ]);
     final changelog = await notes;
     if (!_verify(manifestBytes, signature)) {
-      throw StateError('发行版 $tag 的更新清单签名无效');
+      throw StateError('新版本 $tag 的更新信息没有通过签名验证');
     }
     final manifest = object(jsonDecode(utf8.decode(manifestBytes)));
     if (manifest['version'] != latest.toString()) {
-      throw StateError('更新清单与发行版本不一致');
+      throw StateError('新版本 $tag 的更新信息与版本号不一致');
     }
     final package = object(object(manifest['platforms'])[platform]);
     if (package['urls'] is! List || package['sha256'] is! String) return null;
     if ((package['urls'] as List).isEmpty) {
-      throw StateError('更新清单没有下载地址');
+      throw StateError('新版本 $tag 没有给出下载地址');
     }
     return AppRelease(
       latest.toString(),

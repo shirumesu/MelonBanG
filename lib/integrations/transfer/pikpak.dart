@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/notices.dart';
@@ -447,7 +447,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     } on Object catch (error) {
       if (!_runs(task, halt)) return;
       task['status'] = 'failed';
-      task['errorMessage'] = errorMessage(error);
+      task['errorMessage'] = appLog.failed('缓存「${task['title']}」', error);
       task['downloadSpeedBytesPerSecond'] = 0;
       await _persist(task);
     } finally {
@@ -554,7 +554,8 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     fetch.finishing = finishing;
     try {
       await finishing;
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
+      appLog.ignored('完成「${task['title']}」的缓存文件', error);
       // Another program holds the file. It still plays from the part file,
       // and playing it again or the next start renames it.
       if (!kept()) return;
@@ -596,7 +597,8 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
         notices.show(
           Notice(
             'PikPak 网盘里的副本没能删除',
-            detail: '仍占用网盘空间，可在 PikPak 里手动删除（${errorMessage(error)}）',
+            detail:
+                '仍占用网盘空间，可在 PikPak 里手动删除（${appLog.failed('删除 PikPak 网盘里的副本', error)}）',
             tone: NoticeTone.warning,
             key: 'pikpak-drive-copy',
           ),

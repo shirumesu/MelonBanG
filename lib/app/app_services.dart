@@ -5,9 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/app_log.dart';
 import '../core/content_cache.dart';
 import '../core/credentials.dart';
-import '../core/error_message.dart';
 import '../core/network.dart';
 import '../core/notices.dart';
 import '../core/proxy.dart';
@@ -66,6 +66,7 @@ class AppServices {
     required this.configuration,
     required this.proxy,
     required this.settings,
+    required this.locations,
   });
 
   /// Routes HTTP and online playback; installed before any client exists.
@@ -91,8 +92,12 @@ class AppServices {
   late final Credentials credentials;
 
   /// A data directory set for the process, which skips storage locations.
-  final String? _dataOverride = Platform.environment['MELONBANG_DATA_DIR'];
-  String? _supportDirectory;
+  static final String? _dataOverride =
+      Platform.environment['MELONBANG_DATA_DIR'];
+
+  /// Where the data and media are, null with [_dataOverride]. What kept it
+  /// from being read fails [start].
+  final Future<StorageLocations?> locations;
   String? dataDirectory;
   StorageLocations? storage;
   final startupStatus = ValueNotifier<String>('正在启动…');
@@ -145,21 +150,16 @@ class AppServices {
     return _starting ??= _start();
   }
 
-  /// The configured locations; null when a data directory override is set.
-  Future<StorageLocations?> locate() => _locating ??= _locate();
-  Future<StorageLocations?>? _locating;
-  Future<StorageLocations?> _locate() async {
-    if (_dataOverride != null) return null;
-    final support = _supportDirectory ??=
-        (await getApplicationSupportDirectory()).path;
-    final locations = StorageLocations(
-      File(p.join(support, 'storage.json')),
-      p.join(support, 'native'),
-    );
-    locations.onProgress = (message) => startupStatus.value = message;
-    await locations.load();
-    return storage = locations;
-  }
+  /// Finds [locations] before the services exist: the settings, which the
+  /// window opens with, are in the data folder.
+  static Future<StorageLocations?> findLocations() async =>
+      _dataOverride == null ? await StorageLocations.open() : null;
+
+  /// The data folder of [locations], which a pending move changes.
+  static String dataFolderOf(StorageLocations? locations) =>
+      locations?.data ?? _dataOverride!;
+
+  Future<StorageLocations?> locate() async => storage = await locations;
 
   Future<void> _start() async {
     await _openDataDirectory();
@@ -185,16 +185,28 @@ class AppServices {
   }
 
   Future<void> _openDataDirectory() async {
-    if (_dataOverride case final override?) {
-      dataDirectory = override;
-    } else {
-      await locate();
-      await storage!.migrate();
-      unawaited(storage!.prepare());
-      dataDirectory = storage!.data;
+    final storage = await locate();
+    settings.storage
+      ..onFailed = (issue) {
+        notices.show(
+          Notice(issue, tone: NoticeTone.failed, key: 'settings-unsaved'),
+        );
+      }
+      ..ensureRead();
+    if (storage != null) {
+      storage.onProgress = (message) => startupStatus.value = message;
+      try {
+        await settings.storage.between(storage.migrate);
+      } finally {
+        // Also what kept the move from finishing goes to the log.
+        appLog.open(p.join(storage.data, 'logs'));
+      }
+      unawaited(storage.prepare());
     }
+    dataDirectory = dataFolderOf(storage);
+    appLog.open(p.join(dataDirectory!, 'logs'));
     await Directory(dataDirectory!).create(recursive: true);
-    store = await AppStore.open(p.join(dataDirectory!, 'melonbang.sqlite'));
+    store = await AppStore.open(p.join(dataDirectory!, AppStore.fileName));
     _dispose.add(store.close);
     cache = ContentCache(quietApi, store);
     _dispose.add(cache.close);
@@ -330,8 +342,7 @@ class AppServices {
     String mediaDirectory,
     String credentialIdentity,
   ) async {
-    final support = _supportDirectory ??=
-        (await getApplicationSupportDirectory()).path;
+    final support = (await getApplicationSupportDirectory()).path;
     final folders = <String>[];
     for (final folder in [support, dataDirectory!, mediaDirectory]) {
       if (folders.any(
@@ -385,7 +396,7 @@ class AppServices {
       settings,
       api.client,
       notices,
-    );
+    )..shaderFolder = p.join(dataDirectory!, 'shaders');
     selection.remember = () => playback.settings.rememberSource;
     // A subscribed show picks as its subscription does; others as a new
     // subscription would start, the preferred groups after the named ones.
@@ -462,8 +473,8 @@ class AppServices {
         (_) {
           downloadsAvailable.value = true;
         },
-        onError: (Object error) {
-          downloadIssue.value = errorMessage(error);
+        onError: (Object error, StackTrace stack) {
+          downloadIssue.value = appLog.failed('恢复缓存任务', error, stack);
         },
       ),
     );
@@ -513,10 +524,12 @@ class AppServices {
       try {
         await dispose();
       } on Object catch (e, s) {
+        appLog.ignored('关闭服务', e, s);
         failure ??= e;
         stack ??= s;
       }
     }
+    await settings.storage.between();
     if (failure != null) Error.throwWithStackTrace(failure, stack!);
     await proxy.close();
   }

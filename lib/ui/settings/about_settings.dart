@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_log.dart';
 import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../domain/app_version.dart';
@@ -23,6 +24,7 @@ import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
+import 'app_log_dialog.dart';
 import 'setting_rows.dart';
 
 SettingsSection aboutSection({
@@ -37,7 +39,7 @@ SettingsSection aboutSection({
   groups: [
     SettingsGroup([
       SettingsItem(
-        '关于 版本 更新 检查更新 下载更新 重启 源代码 github 反馈 问题 更新日志 开源 许可 gpl',
+        '关于 版本 更新 检查更新 下载更新 重启 源代码 github 反馈 问题 更新日志 软件日志 日志 错误 报错 log 开源 许可 gpl',
         _AboutCard(update: update, onRestart: onRestart),
       ),
     ]),
@@ -305,6 +307,11 @@ class _AboutLinks extends StatelessWidget {
         ),
         external: true,
       ),
+      _AboutLink(
+        label: '软件日志',
+        icon: Icons.receipt_long_outlined,
+        onPressed: () => showAppLog(context),
+      ),
     ],
   );
 }
@@ -449,7 +456,7 @@ class _UninstallRow extends StatelessWidget {
     } on Object catch (error) {
       showMessage(
         notices,
-        '打开失败：${errorMessage(error)}',
+        '打开失败：${appLog.failed('打开文件夹', error)}',
         tone: NoticeTone.failed,
       );
     }

@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_log.dart';
 import '../ui/core/motion.dart';
 import '../ui/core/pointer_lamp.dart';
 
@@ -63,7 +64,8 @@ class ThemeRevealState extends State<ThemeReveal>
     final ui.Image image;
     try {
       image = await boundary.toImage(pixelRatio: ratio);
-    } on Object catch (_) {
+    } on Object catch (error) {
+      appLog.ignored('切换主题的过渡动画', error);
       await change();
       return;
     }

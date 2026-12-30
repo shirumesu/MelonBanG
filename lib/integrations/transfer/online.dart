@@ -8,7 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:pointycastle/export.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/hex.dart';
 import '../../core/hls_playlist.dart';
 import '../../core/json.dart';
@@ -199,7 +199,7 @@ class OnlineDownloads implements OnlineTransfer {
     } on Object catch (error) {
       if (!_runs(task, halt)) return;
       task['status'] = 'failed';
-      task['errorMessage'] = errorMessage(error);
+      task['errorMessage'] = appLog.failed('缓存「${task['title']}」', error);
       task['downloadSpeedBytesPerSecond'] = 0;
       await _persist(task);
     } finally {
@@ -741,7 +741,7 @@ class _Job {
   Future<Uint8List> _key(Uri uri) =>
       _keys[uri] ??= _retry(() => _bytes(uri))
           .then((key) {
-            if (key.length != 16) throw StateError('视频源的解密密钥无效');
+            if (key.length != 16) throw StateError('视频源给的密钥无效，无法解密视频');
             return key;
           })
           .onError<Object>((error, stack) {
@@ -930,18 +930,18 @@ class _Media {
               null => null,
             };
           case final method:
-            throw StateError('不支持 $method 加密的视频流');
+            throw StateError('视频用了不支持的加密方式（$method）');
         }
       } else if (line.startsWith('#EXT-X-MAP:')) {
         final attributes = _attributes(line.substring(11));
         if (attributes.containsKey('BYTERANGE')) {
-          throw StateError('不支持按字节范围分段的视频流');
+          throw StateError('视频的分段方式不受支持，无法缓存');
         }
         final uri = Uri.parse(attributes['URI']!);
-        if (map != null && map != uri) throw StateError('不支持多段初始化的视频流');
+        if (map != null && map != uri) throw StateError('视频的分段方式不受支持，无法缓存');
         map = uri;
       } else if (line.startsWith('#EXT-X-BYTERANGE')) {
-        throw StateError('不支持按字节范围分段的视频流');
+        throw StateError('视频的分段方式不受支持，无法缓存');
       } else if (!line.startsWith('#')) {
         segments.add(
           _Segment(
@@ -952,7 +952,7 @@ class _Media {
         );
       }
     }
-    if (segments.isEmpty) throw StateError('视频清单没有分段');
+    if (segments.isEmpty) throw StateError('视频源的播放清单里没有视频');
     final digest = SHA256Digest().process(utf8.encode(durations.join(',')));
     return _Media(segments, map, hexEncode(digest));
   }

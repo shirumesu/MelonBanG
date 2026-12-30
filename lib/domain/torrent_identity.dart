@@ -28,7 +28,7 @@ String magnetInfoHash(Uri uri) {
     }
     return hexEncode(bytes);
   }
-  throw const FormatException('磁力链接缺少有效的 BT info hash');
+  throw const FormatException('磁力链接无效');
 }
 
 /// Deduplication key of a search result: its infohash when the locator has
@@ -96,13 +96,13 @@ String torrentInfoHash(Uint8List bytes) {
     final start = reader.offset;
     reader.skip();
     if (key == 'info') {
-      if (bytes[start] != 100) throw const FormatException('种子缺少 info 字典');
+      if (bytes[start] != 100) throw const FormatException('种子文件格式无效');
       return sha1
           .convert(Uint8List.sublistView(bytes, start, reader.offset))
           .toString();
     }
   }
-  throw const FormatException('种子缺少 info 字典');
+  throw const FormatException('种子文件格式无效');
 }
 
 /// The torrent's own name: its single file's name, or its root folder's.
@@ -115,7 +115,7 @@ String torrentName(Uint8List bytes) {
       reader.skip();
       continue;
     }
-    if (reader.take() != 100) throw const FormatException('种子缺少 info 字典');
+    if (reader.take() != 100) throw const FormatException('种子文件格式无效');
     String? name;
     while (reader.peek != 101) {
       final field = ascii.decode(reader.string(), allowInvalid: true);
@@ -153,7 +153,7 @@ class _BencodeReader {
     }
     final length = int.tryParse(ascii.decode(data.sublist(start, offset)));
     if (take() != 58 || length == null || offset + length > data.length) {
-      throw const FormatException('种子字符串无效');
+      throw const FormatException('种子文件格式无效');
     }
     final value = Uint8List.sublistView(data, offset, offset + length);
     offset += length;

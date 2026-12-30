@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../domain/catalog.dart';
 import '../../features/subscriptions/subscription_controller.dart';
 import '../core/action_feedback.dart';
@@ -63,7 +63,8 @@ class _ReadingState extends State<_Reading> {
       final subject = await widget.read();
       if (mounted) setState(() => _subject = subject);
     } on Object catch (error) {
-      if (mounted) setState(() => _issue = errorMessage(error));
+      final issue = appLog.failed('读取订阅的番剧', error);
+      if (mounted) setState(() => _issue = issue);
     }
   }
 

@@ -110,9 +110,8 @@ class ApiException implements UserFacingError, HttpFailure {
     };
     final detail = reason?.trim();
     if (detail != null && detail.isNotEmpty) {
-      return _containsCjk.hasMatch(detail)
-          ? '$detail（HTTP $status）'
-          : '$base（HTTP $status：$detail）';
+      // Reasons in English are for the log alone.
+      if (_containsCjk.hasMatch(detail)) return '$detail（HTTP $status）';
     }
     return '$base（HTTP $status）';
   }

@@ -23,14 +23,14 @@ Future<(String, Uri)> fetchPlaylist(
     // Leading whitespace or a byte order mark would read as a segment line.
     final text = utf8.decode(response.bodyBytes).trimLeft();
     if (!text.startsWith('#EXTM3U')) {
-      throw StateError('站点没有返回有效 m3u8');
+      throw StateError('视频源返回的播放清单无效');
     }
     final lines = text.split(_lineBreak);
     if (lines.any((line) => line.startsWith('#EXT-X-STREAM-INF'))) {
       final next = lines
           .where((line) => line.trim().isNotEmpty && !line.startsWith('#'))
           .firstOrNull;
-      if (next == null) throw StateError('主清单没有播放线路');
+      if (next == null) throw StateError('视频源的播放清单里没有视频');
       current = current.resolve(next.trim());
       continue;
     }
@@ -41,7 +41,7 @@ Future<(String, Uri)> fetchPlaylist(
     cancel?.throwIfCancelled();
     return (rendered, current);
   }
-  throw StateError('m3u8 清单嵌套层数过多');
+  throw StateError('视频源返回的播放清单无效');
 }
 
 /// The picture size a master playlist states for its first variant, the
@@ -56,7 +56,7 @@ Future<({int width, int height})?> playlistResolution(
   final response = await api.send(uri, headers: headers, cancel: cancel);
   final text = utf8.decode(response.bodyBytes).trimLeft();
   if (!text.startsWith('#EXTM3U')) {
-    throw StateError('站点没有返回有效 m3u8');
+    throw StateError('视频源返回的播放清单无效');
   }
   final variant = text
       .split(_lineBreak)
@@ -135,6 +135,6 @@ String _filterPlaylist(String text, Uri base) {
     }
   }
   final body = kept.join('\n#EXT-X-DISCONTINUITY\n');
-  if (!body.contains('#EXTM3U')) throw StateError('过滤后没有正片清单');
+  if (!body.contains('#EXTM3U')) throw StateError('去掉广告后没有剩下正片');
   return hasEndList ? '$body\n#EXT-X-ENDLIST\n' : '$body\n';
 }

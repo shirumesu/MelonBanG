@@ -3,7 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+
+import '../../core/app_log.dart';
 
 /// Anime4K 4.0.1 "Mode A" chains, for 720p–1080p anime shown on a larger
 /// output, as its mpv instructions list them. `fast` suits integrated GPUs.
@@ -28,14 +29,11 @@ const _chains = {
 
 /// Files of the shader chain for [mode], empty for `off`, and the folder for
 /// mpv's compiled shaders. mpv reads shaders from disk, so the bundled
-/// assets are copied under application support once per shader version.
+/// assets are copied to the folder [shaders] once per shader version.
 Future<({List<String> files, String cache})> superResolutionShaders(
   String mode,
+  String shaders,
 ) async {
-  final shaders = p.join(
-    (await getApplicationSupportDirectory()).path,
-    'shaders',
-  );
   final cache = Directory(p.join(shaders, 'cache'));
   await cache.create(recursive: true);
   final names = _chains[mode];
@@ -62,8 +60,9 @@ Future<String> _copy(Directory folder, String name) async {
       // The other copy got there first, and mpv may already read it.
       try {
         await partial.delete();
-      } on FileSystemException {
+      } on FileSystemException catch (error) {
         // A partial file left behind only takes space.
+        appLog.ignored('删除没写完的着色器', error);
       }
       if (!file.existsSync()) rethrow;
     }

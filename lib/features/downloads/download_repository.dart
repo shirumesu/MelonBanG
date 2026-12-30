@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../../core/app_log.dart';
 import '../../core/deleted_files.dart';
 import '../../core/error_message.dart';
 import '../../domain/sources.dart';
@@ -61,6 +62,7 @@ class DownloadRepository {
         try {
           await transfer.initialize();
         } on Object catch (error, stack) {
+          appLog.failed('启动${_name(transfer.method)}', error, stack);
           _failures[transfer] = (error, stack);
         }
       }),

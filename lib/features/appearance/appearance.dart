@@ -2,6 +2,7 @@ import 'dart:ui' show Brightness, Color;
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/app_log.dart';
 import '../../core/settings.dart';
 import '../../core/system_settings.dart';
 
@@ -153,8 +154,9 @@ class Appearance extends ChangeNotifier {
     final Color? value;
     try {
       value = await SystemSettings.accentColor();
-    } on Exception {
+    } on Exception catch (error) {
       // Read on every focus; a failed read keeps the colour last read.
+      appLog.ignored('读取系统强调色', error);
       return;
     }
     if (value == systemAccent) return;
@@ -168,8 +170,9 @@ class Appearance extends ChangeNotifier {
     final bool value;
     try {
       value = await SystemSettings.reduceMotion() ?? false;
-    } on Exception {
+    } on Exception catch (error) {
       // A failed read keeps the value last read, as the accent does.
+      appLog.ignored('读取系统的动画设置', error);
       return;
     }
     if (value == _systemReducedMotion) return;

@@ -16,7 +16,7 @@ class RegistryException implements UserFacingError {
   final int status;
 
   @override
-  String get userMessage => '无法$action系统设置（Windows 错误 $status）';
+  String get userMessage => '无法$action系统设置';
 
   @override
   String toString() => 'Registry $action failed with Windows error $status';

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../domain/catalog.dart';
 import '../../domain/community.dart';
 import '../core/account_avatar.dart';
@@ -52,7 +52,8 @@ class _PlayerDiscussionPaneState extends State<PlayerDiscussionPane> {
       );
       if (mounted) setState(() => posts = result);
     } on Object catch (e) {
-      if (mounted) setState(() => error = errorMessage(e));
+      final issue = appLog.failed('读取这一话的讨论', e);
+      if (mounted) setState(() => error = issue);
     }
   }
 

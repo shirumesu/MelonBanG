@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/store.dart';
@@ -252,8 +252,9 @@ class SubscriptionController extends ChangeNotifier {
         }
       }
       _scheduledAt = DateTime.now();
-    } on Object catch (_) {
+    } on Object catch (error) {
       // Without the schedule, episodes are timed by their air dates alone.
+      appLog.ignored('读取放送时间', error);
     }
   }
 
@@ -609,13 +610,14 @@ class SubscriptionController extends ChangeNotifier {
         subscription.note(found);
       }
     } on Object catch (e) {
+      final reason = appLog.failed('检查「${subscription.title}」的更新', e);
       subscription.failures++;
       // A site down for a while is common; three failures in a row show.
       if (subscription.failures >= 3) {
-        subscription.issue = '检查更新失败：${errorMessage(e)}';
+        subscription.issue = '检查更新失败：$reason';
       }
       if (_asked.remove(id)) {
-        found = '检查失败：${errorMessage(e)}';
+        found = '检查失败：$reason';
         subscription.note(found, kind: SubscriptionEventKind.failed);
       }
     } finally {
@@ -827,7 +829,9 @@ class SubscriptionController extends ChangeNotifier {
         kind: SubscriptionEventKind.started,
       );
     } on Object catch (e) {
-      subscription.issue = '${episode.label}没能开始缓存：${errorMessage(e)}';
+      subscription.issue =
+          '${episode.label}没能开始缓存：'
+          '${appLog.failed('缓存「${subscription.title}」${episode.label}', e)}';
       subscription.note(
         subscription.issue!,
         kind: SubscriptionEventKind.failed,
@@ -892,7 +896,9 @@ class SubscriptionController extends ChangeNotifier {
         kind: SubscriptionEventKind.started,
       );
     } on Object catch (e) {
-      subscription.issue = '${episode.label}没能开始缓存：${errorMessage(e)}';
+      subscription.issue =
+          '${episode.label}没能开始缓存：'
+          '${appLog.failed('缓存「${subscription.title}」${episode.label}', e)}';
       subscription.note(
         subscription.issue!,
         kind: SubscriptionEventKind.failed,
@@ -974,7 +980,10 @@ class SubscriptionController extends ChangeNotifier {
       await downloads.remove(old);
       subscription.note('已删除$label的旧版本');
     } on Object catch (e) {
-      subscription.note('$label的旧版本没能删除：${errorMessage(e)}');
+      subscription.note(
+        '$label的旧版本没能删除：'
+        '${appLog.failed('删除「${subscription.title}」$label的旧版本', e)}',
+      );
     }
     if (_closed) return;
     if (subscriptions[subscription.subjectId] == subscription) {

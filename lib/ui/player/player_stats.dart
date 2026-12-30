@@ -1,19 +1,17 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../domain/play_candidate.dart';
 import '../../domain/transfer.dart';
 import '../../features/appearance/appearance.dart';
 import '../../features/playback/playback.dart';
 import '../../features/update/app_update.dart';
 import '../core/byte_units.dart';
-import '../core/motion.dart';
+import '../core/copy_button.dart';
 import '../core/overlay_glass.dart';
 import '../core/theme.dart';
 
@@ -41,9 +39,7 @@ class PlayerStatsPanel extends StatefulWidget {
 
 class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
   Timer? timer;
-  Timer? copiedTimer;
   PlaybackDetails? details;
-  bool copied = false;
   bool _reading = false;
 
   /// Errors reading the properties are shown in place of them.
@@ -59,7 +55,6 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
   @override
   void dispose() {
     timer?.cancel();
-    copiedTimer?.cancel();
     super.dispose();
   }
 
@@ -75,7 +70,8 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
         });
       }
     } on Object catch (e) {
-      if (mounted) setState(() => error = errorMessage(e));
+      final issue = appLog.failed('读取播放参数', e);
+      if (mounted) setState(() => error = issue);
     } finally {
       _reading = false;
     }
@@ -130,22 +126,10 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
 
   /// The rows as text for a report, with the app and system first.
   String report(List<(String, String)> rows) {
-    final version = AppUpdate.version.isEmpty ? '开发版本' : AppUpdate.version;
-    final os = '${Platform.operatingSystem} ${Platform.operatingSystemVersion}';
     return [
-      'MelonBanG $version  $os',
+      AppUpdate.description,
       for (final (label, value) in rows) '$label：$value',
     ].join('\n');
-  }
-
-  Future<void> copy(List<(String, String)> rows) async {
-    await Clipboard.setData(ClipboardData(text: report(rows)));
-    if (!mounted) return;
-    setState(() => copied = true);
-    copiedTimer?.cancel();
-    copiedTimer = Timer(const Duration(milliseconds: 1500), () {
-      if (mounted) setState(() => copied = false);
-    });
   }
 
   @override
@@ -161,11 +145,7 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _StatsHeader(
-                copied: copied,
-                onCopy: () => unawaited(copy(rows)),
-                onClose: widget.onClose,
-              ),
+              _StatsHeader(report: () => report(rows), onClose: widget.onClose),
               const SizedBox(height: Gap.xs),
               if (error case final error?)
                 Text('读取失败：$error', style: _labelStyle)
@@ -190,13 +170,8 @@ const _valueStyle = TextStyle(
 );
 
 class _StatsHeader extends StatelessWidget {
-  const _StatsHeader({
-    required this.copied,
-    required this.onCopy,
-    required this.onClose,
-  });
-  final bool copied;
-  final VoidCallback onCopy;
+  const _StatsHeader({required this.report, required this.onClose});
+  final String Function() report;
   final VoidCallback onClose;
 
   @override
@@ -212,14 +187,13 @@ class _StatsHeader extends StatelessWidget {
           ),
         ),
       ),
-      TextButton(
+      CopyButton(
+        text: report,
         style: TextButton.styleFrom(
           foregroundColor: overlayText,
           overlayColor: overlayText,
           textStyle: appFont.copyWith(fontSize: FontSize.small),
         ).merge(compactTextButtonStyle),
-        onPressed: onCopy,
-        child: MotionSwap(value: copied, child: Text(copied ? '已复制' : '复制')),
       ),
       IconButton(
         tooltip: '关闭',

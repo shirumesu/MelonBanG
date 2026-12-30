@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_log.dart';
 import '../../core/cancellation.dart';
-import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../domain/danmaku.dart';
 import '../../features/danmaku/danmaku_controller.dart';
@@ -143,7 +143,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
       if (!mounted || request.isCancelled) return;
       setState(() {
         searching = false;
-        searchError = '搜索失败：${errorMessage(error)}';
+        searchError = '搜索失败：${appLog.failed('搜索弹幕', error)}';
       });
       return;
     }

@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_log.dart';
 import '../../core/cancellation.dart';
-import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../domain/release_traits.dart';
@@ -343,7 +343,7 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     } on Object catch (error) {
       // The menus still offer every choice, without counts.
       if (mounted) {
-        setState(() => searchError = '查找失败：${errorMessage(error)}');
+        setState(() => searchError = '查找失败：${appLog.failed('查找订阅资源', error)}');
       }
     } finally {
       if (mounted) setState(() => searching = false);

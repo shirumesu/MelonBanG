@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/file_manager.dart';
 import '../../core/notices.dart';
 import '../../core/system_settings.dart';
@@ -715,7 +715,7 @@ class PlayerPageState extends State<PlayerPage>
       notices.show(
         Notice(
           '截图失败',
-          detail: errorMessage(e),
+          detail: appLog.failed('截图', e),
           tone: NoticeTone.failed,
           key: 'screenshot',
         ),

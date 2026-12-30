@@ -157,7 +157,7 @@ class _Worker {
   }
 
   Future<T> run<T>(_Job<T> job) {
-    if (closed) return Future.error(StateError('图片解码线程已关闭'));
+    if (closed) return Future.error(StateError('图片读取已停止'));
     final id = ++_nextId;
     final completer = _pending[id] = Completer<Object?>();
     _send.send((id, _receive.sendPort, job));
@@ -179,7 +179,7 @@ class _Worker {
     cancelIdle();
     _receive.close();
     for (final completer in _pending.values) {
-      completer.completeError(StateError('图片解码线程意外退出'));
+      completer.completeError(StateError('图片读取意外中断'));
     }
     _pending.clear();
   }
@@ -212,7 +212,7 @@ class _Worker {
 
 Uint8List _sample(Uint8List bytes, int width) {
   final image = _decode(bytes, width);
-  if (image == null) throw const FormatException('无法解码图片');
+  if (image == null) throw const FormatException('图片格式无法读取');
   return img
       .copyResize(image, width: width, interpolation: img.Interpolation.average)
       .convert(format: img.Format.uint8, numChannels: 4, alpha: 255)

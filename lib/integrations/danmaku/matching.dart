@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:html/parser.dart' as html;
 
+import '../../core/app_log.dart';
 import '../../core/cancellation.dart';
 import '../../domain/chinese_script.dart';
 import '../../domain/danmaku.dart';
@@ -178,6 +179,7 @@ Future<List<T>> fetchParts<T>(
       } on RequestCancelled {
         rethrow;
       } on Object catch (error, stack) {
+        appLog.ignored('读取一段弹幕', error);
         failure = error;
         trace = stack;
       }

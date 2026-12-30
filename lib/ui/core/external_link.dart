@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/notices.dart';
 import '../../core/web_address.dart';
 import 'notice_cards.dart';
@@ -19,7 +19,7 @@ Future<void> openExternal(BuildContext context, String url) async {
   } on Object catch (error) {
     showMessage(
       notices,
-      '打开失败：${errorMessage(error)}',
+      '打开失败：${appLog.failed('打开链接', error)}',
       tone: NoticeTone.failed,
     );
   }

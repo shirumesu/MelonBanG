@@ -5,7 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/notices.dart';
 import '../../core/storage_locations.dart';
 import '../../core/storage_usage.dart';
@@ -152,7 +152,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
     try {
       return (await run(), null);
     } on Object catch (e) {
-      return (null, errorMessage(e));
+      return (null, appLog.failed('统计空间用量', e));
     }
   }
 
@@ -251,7 +251,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
         allowNonEmptyMedia: media,
       );
     } on Object catch (e) {
-      error = errorMessage(e);
+      error = appLog.failed('更改存储位置', e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -300,7 +300,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
     try {
       await storage.cancel();
     } on Object catch (e) {
-      error = errorMessage(e);
+      error = appLog.failed('取消迁移', e);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -622,7 +622,8 @@ class _StorageSetupState extends State<StorageSetup> {
       });
       await measure();
     } on Object catch (e) {
-      if (mounted) setState(() => error = errorMessage(e));
+      final issue = appLog.failed('选择存储位置', e);
+      if (mounted) setState(() => error = issue);
     }
   }
 
@@ -640,7 +641,7 @@ class _StorageSetupState extends State<StorageSetup> {
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = errorMessage(e);
+        error = appLog.failed('选择存储位置', e);
       });
     }
   }

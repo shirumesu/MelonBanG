@@ -82,7 +82,7 @@ class MaccmsHtmlEngine extends SelectorEngine {
   String playerAddress(String body, Json step) {
     final match = RegExp(r'player_\w+\s*=\s*(\{[^\n]+?\})\s*[;\n<]')
         .firstMatch(body);
-    if (match == null) throw StateError('页面没有静态播放地址');
+    if (match == null) throw StateError('视频源的网页里没有播放地址');
     final player = object(jsonDecode(match[1]!));
     var address = '${player['url'] ?? ''}';
     if ('${player['encrypt']}' == '2') {

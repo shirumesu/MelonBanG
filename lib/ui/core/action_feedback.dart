@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/notices.dart';
 import 'motion.dart';
 import 'theme.dart';
@@ -26,7 +26,7 @@ class ActionFeedback extends ChangeNotifier {
     try {
       result = await action();
     } on Object catch (e) {
-      result = errorMessage(e);
+      result = appLog.failed('操作', e);
     }
     if (_disposed) return;
     busy = false;

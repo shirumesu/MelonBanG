@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/notices.dart';
 import '../../domain/bittorrent_settings.dart';
 import '../../features/appearance/appearance.dart';
@@ -380,7 +380,7 @@ class _BitTorrentForm extends ChangeNotifier {
       try {
         await onSave(settings);
       } on Object catch (failure) {
-        error = '保存失败：${errorMessage(failure)}';
+        error = '保存失败：${appLog.failed('保存 BT 设置', failure)}';
         _changed();
         return;
       }

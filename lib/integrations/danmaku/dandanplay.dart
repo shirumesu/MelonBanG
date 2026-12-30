@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/service_configuration.dart';
@@ -73,7 +74,7 @@ class DandanplayDanmaku implements DanmakuSearch {
       '${episode == null ? '' : '&episode=${episode.toInt()}'}',
       cancel: cancel,
     );
-    if (value['success'] != true) throw StateError('弹弹play搜索失败');
+    if (value['success'] != true) throw _refused('弹弹play搜索失败', value);
     return objects(value['animes'])
         .expand(
           (anime) => objects(anime['episodes']).map(
@@ -97,9 +98,10 @@ class DandanplayDanmaku implements DanmakuSearch {
     final DanmakuEpisode episode;
     try {
       episode = await query.episode();
-    } catch (_) {
+    } catch (error) {
       // A missing catalogue episode must not prevent filename matching.
       if (file == null) rethrow;
+      appLog.ignored('读取这一话的信息', error);
       return _found(await _matchFile(file, cancel: cancel));
     }
     cancel?.throwIfCancelled();
@@ -113,8 +115,9 @@ class DandanplayDanmaku implements DanmakuSearch {
       );
     } on RequestCancelled {
       rethrow;
-    } on Object catch (_) {
+    } on Object catch (error) {
       // Mapping availability is independent of episode search.
+      appLog.ignored('查询弹弹play 的对应条目', error);
     }
     if (match.empty && !episode.special) {
       match = await _matchTitles(episode.names, episode.number, cancel: cancel);
@@ -140,7 +143,7 @@ class DandanplayDanmaku implements DanmakuSearch {
       cancel: cancel,
     );
     if (value['success'] != true) {
-      throw StateError('弹弹play条目映射失败：${value['errorMessage'] ?? '未知错误'}');
+      throw _refused('弹弹play查询对应番剧失败', value);
     }
     final bangumi = object(value['bangumi']);
     bool matchesNumber(String raw) {
@@ -231,12 +234,12 @@ class DandanplayDanmaku implements DanmakuSearch {
       },
     );
     if (value['success'] != true) {
-      throw StateError('弹弹play匹配失败：${value['errorMessage'] ?? '未知错误'}');
+      throw _refused('弹弹play匹配失败', value);
     }
     final matches = objects(value['matches']);
     if (value['isMatched'] == true && matches.length == 1) {
       final id = positiveId(matches.single['episodeId']);
-      if (id == null) throw StateError('弹弹play返回了无效章节');
+      if (id == null) throw StateError('弹弹play返回的剧集信息无效');
       return DanmakuMatch.found(id);
     }
     return _matched(
@@ -275,12 +278,19 @@ class DandanplayDanmaku implements DanmakuSearch {
   }
 }
 
+/// [failed], with the reason [answer] gives when it does.
+StateError _refused(String failed, Json answer) =>
+    StateError(switch (answer['errorMessage']) {
+      final String reason when reason.trim().isNotEmpty => '$failed：$reason',
+      _ => failed,
+    });
+
 List<DanmakuComment> _parseDandanplay(TransferableTypedData payload) {
   final value = object(
     jsonDecode(utf8.decode(payload.materialize().asUint8List())),
   );
   if (value['success'] == false) {
-    throw StateError('弹弹play弹幕获取失败：${value['errorMessage'] ?? '未知错误'}');
+    throw _refused('弹弹play弹幕获取失败', value);
   }
   final rows = objects(value['comments']);
   return sortedComments(

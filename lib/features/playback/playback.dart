@@ -9,6 +9,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/app_log.dart';
 import '../../core/error_message.dart';
 import '../../core/network.dart';
 import '../../core/notices.dart';
@@ -322,6 +323,9 @@ class Playback extends ChangeNotifier {
   String get hwdec => _mpvHwdec(settings.hardwareDecoding);
   String _shaders = 'off';
 
+  /// Where mpv's shaders and their compiled forms go; set by the app.
+  late final String shaderFolder;
+
   /// The shown size in physical pixels.
   Size? _display;
   Timer? _outputTimer;
@@ -450,6 +454,7 @@ class Playback extends ChangeNotifier {
     // media_kit forwards FFmpeg's TCP EOF log as an error, including at the
     // end of an HTTP response. It does not mean playback failed.
     if (line == 'tcp: ffurl_read returned 0xdfb9b0bb') return;
+    appLog.warn('播放器报告：$line');
     // A subtitle or audio file beside the video that cannot be read leaves
     // the video playing without it.
     if (line.startsWith('Can not open external file')) {
@@ -483,8 +488,9 @@ class Playback extends ChangeNotifier {
     if (!fatal) {
       if (player.state.playing) {
         notices.show(
-          const Notice(
-            '播放时出了点小问题，不影响观看',
+          Notice(
+            '有一小段没能正常播放，已继续',
+            detail: playerFailure(line, host: _onlineAddress(session)?.host),
             tone: NoticeTone.warning,
             key: 'playback-glitch',
           ),
@@ -640,7 +646,7 @@ class Playback extends ChangeNotifier {
         );
       }
     } catch (e) {
-      error = errorMessage(e);
+      error = appLog.failed('打开视频', e);
       session = null;
       uri = null;
       await player.stop();
@@ -899,7 +905,7 @@ class Playback extends ChangeNotifier {
     }
     _shaders = mode;
     try {
-      final shaders = await superResolutionShaders(mode);
+      final shaders = await superResolutionShaders(mode, shaderFolder);
       // A player closed meanwhile takes its shaders with it.
       if (_closed || _shaders != mode || _player?.platform != platform) return;
       // Compiling a chain takes seconds, as ANGLE translates each shader for
@@ -916,7 +922,11 @@ class Playback extends ChangeNotifier {
       _shaders = 'off';
       _announceSwitch = false;
       notices.show(
-        Notice('超分辨率不可用', detail: errorMessage(e), tone: NoticeTone.failed),
+        Notice(
+          '超分辨率不可用',
+          detail: appLog.failed('启用超分辨率', e),
+          tone: NoticeTone.failed,
+        ),
       );
     }
     // The output takes its new size at once, so the first frame drawn at it
@@ -967,8 +977,9 @@ class Playback extends ChangeNotifier {
       try {
         // Completes once a frame is drawn at the size.
         await video.setSize(width: outputWidth, height: outputHeight);
-      } on Object catch (_) {
+      } on Object catch (error) {
         // The output keeps its previous size.
+        appLog.ignored('调整画面大小', error);
         _lastOutputSize = null;
       }
     }
@@ -1271,7 +1282,7 @@ class Playback extends ChangeNotifier {
     }
     // mpv logs a failure instead of returning it; the file tells.
     await platform.command(['screenshot-to-file', file.path, 'subtitles']);
-    if (!file.existsSync()) throw StateError('mpv 没有写出截图文件');
+    if (!file.existsSync()) throw StateError('截图没能保存到文件');
     return file;
   }
 
@@ -1470,7 +1481,7 @@ class Playback extends ChangeNotifier {
           session?.id != current.id) {
         return;
       }
-      autoplayMessage = '自动连播已停止：${errorMessage(e)}';
+      autoplayMessage = '自动连播已停止：${appLog.failed('准备下一话', e)}';
       autoplayTone = NoticeTone.warning;
       notifyListeners();
     } finally {
@@ -1546,7 +1557,7 @@ class Playback extends ChangeNotifier {
     try {
       await target.play();
     } on Object catch (e) {
-      autoplayMessage = '下一话打开失败：${errorMessage(e)}';
+      autoplayMessage = '下一话打开失败：${appLog.failed('打开下一话', e)}';
       autoplayTone = NoticeTone.failed;
       notifyListeners();
     }

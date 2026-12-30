@@ -409,8 +409,7 @@ class EmptyState extends StatelessWidget {
     this.detail,
     this.action,
     this.actionLabel = '重试',
-    this.secondaryAction,
-    this.secondaryActionLabel,
+    this.others = const [],
   }) : compact = false,
        center = true;
 
@@ -424,14 +423,14 @@ class EmptyState extends StatelessWidget {
     this.actionLabel = '重试',
     this.center = true,
   }) : compact = true,
-       secondaryAction = null,
-       secondaryActionLabel = null;
+       others = const [];
   final String text;
   final String? detail;
   final VoidCallback? action;
   final String actionLabel;
-  final VoidCallback? secondaryAction;
-  final String? secondaryActionLabel;
+
+  /// What else can be done, quieter than [action].
+  final List<({String label, VoidCallback onPressed})> others;
   final bool compact;
   final bool center;
 
@@ -483,7 +482,7 @@ class EmptyState extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
-            if (action != null || secondaryAction != null)
+            if (action != null || others.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: Gap.sm),
                 child: Wrap(
@@ -493,11 +492,8 @@ class EmptyState extends StatelessWidget {
                   children: [
                     if (action != null)
                       FilledButton(onPressed: action, child: Text(actionLabel)),
-                    if (secondaryAction != null)
-                      TextButton(
-                        onPressed: secondaryAction,
-                        child: Text(secondaryActionLabel!),
-                      ),
+                    for (final (:label, :onPressed) in others)
+                      TextButton(onPressed: onPressed, child: Text(label)),
                   ],
                 ),
               ),

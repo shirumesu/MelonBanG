@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_log.dart';
 import '../../core/cancellation.dart';
-import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../domain/sources.dart';
 import '../../features/sync/library_sync.dart';
@@ -458,7 +458,7 @@ class _PikPakRowState extends State<_PikPakRow> {
             // The verification hint under the row says what to do.
             captcha = failure.url;
           } else {
-            error = errorMessage(failure);
+            error = appLog.failed('PikPak 账号操作', failure);
           }
         });
       }
@@ -643,7 +643,8 @@ class _BilibiliRowState extends State<_BilibiliRow> {
     try {
       await account.refresh();
     } on Object catch (failure) {
-      if (mounted) setState(() => error = errorMessage(failure));
+      final issue = appLog.failed('读取 B 站登录状态', failure);
+      if (mounted) setState(() => error = issue);
     }
   }
 
@@ -662,7 +663,8 @@ class _BilibiliRowState extends State<_BilibiliRow> {
     try {
       await action();
     } on Object catch (failure) {
-      if (mounted) setState(() => error = errorMessage(failure));
+      final issue = appLog.failed('B 站账号操作', failure);
+      if (mounted) setState(() => error = issue);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -700,7 +702,7 @@ class _BilibiliRowState extends State<_BilibiliRow> {
     } on Object catch (failure) {
       // Shown under the code until the timer asks again with success.
       if (mounted && identical(qr, code)) {
-        setState(() => error = errorMessage(failure));
+        setState(() => error = appLog.failed('B 站扫码登录', failure));
       }
     } finally {
       if (identical(asked, code)) asked = null;

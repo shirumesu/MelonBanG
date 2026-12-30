@@ -26,8 +26,8 @@ Future<Map<String, String>> folders() async =>
 Future<bool> isRunning(String directory) async =>
     (await channel.invokeMethod<bool>('isRunning', {'directory': directory}))!;
 
-/// Application support holds settings, the storage.json bootstrap and,
-/// unless they were moved, the data folder.
+/// Application support holds the storage.json bootstrap and, unless it was
+/// moved, the data folder.
 final String support = p.join(
   Platform.environment['APPDATA']!,
   'app.melonbang',

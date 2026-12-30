@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'app_log.dart';
 import 'routed_client.dart';
 
 /// A failure that is a site's answer, with its HTTP [status]; 0 for none.
@@ -41,10 +42,13 @@ Future<T> retryOnce<T>(
   RetryListener? onRetry,
 }) async {
   final Object failure;
+  final clock = Stopwatch()..start();
   try {
     return await send(client);
   } catch (error) {
-    if (!_mayRepeat(error, repeat)) rethrow;
+    final again = _mayRepeat(error, repeat);
+    _log(uri, error, clock.elapsed, again: again);
+    if (!again) rethrow;
     failure = error;
   }
   final recovered = Completer<bool>();
@@ -56,13 +60,30 @@ Future<T> retryOnce<T>(
     if (failure is! HandshakeException) {
       await Future.any([Future<void>.delayed(_pause), ?cancelled]);
     }
+    clock.reset();
     final result = await send(fresh);
     recovered.complete(true);
     return result;
+  } catch (error) {
+    _log(uri, error, clock.elapsed);
+    rethrow;
   } finally {
     fresh.retire();
     if (!recovered.isCompleted) recovered.complete(false);
   }
+}
+
+/// Every request that fails is in the log by its address, also one the app
+/// does without. A site's own refusal, such as 404 for a show not collected,
+/// is often what was asked about.
+void _log(Uri uri, Object error, Duration took, {bool again = false}) {
+  final seconds = (took.inMilliseconds / 1000).toStringAsFixed(1);
+  appLog.record(
+    again || !networkFailed(error) ? LogLevel.info : LogLevel.warning,
+    '请求 ${uri.host}${uri.path}',
+    error,
+    more: '用时 $seconds 秒${again ? '，再试一次' : ''}',
+  );
 }
 
 bool _mayRepeat(Object error, Repeat repeat) =>

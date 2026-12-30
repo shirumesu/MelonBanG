@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../domain/catalog.dart';
 import '../../domain/play_candidate.dart';
 import '../../domain/playback_session.dart';
@@ -158,7 +158,8 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
       await widget.onToggleTask(task);
       if (mounted && taskError != null) setState(() => taskError = null);
     } on Object catch (e) {
-      if (mounted) setState(() => taskError = errorMessage(e));
+      final issue = appLog.failed('暂停或继续缓存', e);
+      if (mounted) setState(() => taskError = issue);
     }
   }
 

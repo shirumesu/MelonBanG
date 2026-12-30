@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/app_log.dart';
 import '../../domain/catalog.dart';
 import '../tracking/tracking_repository.dart';
 import 'playback_library.dart';
@@ -146,7 +147,8 @@ class ResumeController extends ChangeNotifier {
       detail = await tracking.withProgress(
         await library.catalog.subject(id, forPlayback: true),
       );
-    } on Object catch (_) {
+    } on Object catch (error) {
+      appLog.ignored('读取继续观看的番剧', error);
       return null;
     }
     return (id, detail, await library.playableEpisodes(id));

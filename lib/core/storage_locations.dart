@@ -4,8 +4,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
+import 'app_log.dart';
 import 'error_message.dart';
+import 'files.dart';
 import 'json.dart';
 import 'store.dart';
 
@@ -32,7 +35,22 @@ class MoveCopy {
 /// Where the data and media folders are and their pending move, recorded in
 /// a small bootstrap file that stays in application support, outside them.
 class StorageLocations {
-  StorageLocations(this.bootstrap, this.defaultData);
+  StorageLocations._(this.bootstrap, this.defaultData);
+
+  /// Reads where the folders are.
+  static Future<StorageLocations> open() async {
+    final support = (await getApplicationSupportDirectory()).path;
+    final locations = StorageLocations._(
+      File(p.join(support, 'storage.json')),
+      p.join(support, 'native'),
+    );
+    final bootstrap = locations.bootstrap;
+    if (bootstrap.existsSync()) {
+      locations._state = object(jsonDecode(await bootstrap.readAsString()));
+    }
+    return locations;
+  }
+
   final File bootstrap;
   final String defaultData;
   Json _state = {};
@@ -50,15 +68,11 @@ class StorageLocations {
   Json? get pending =>
       _state['pending'] == null ? null : object(_state['pending']);
 
-  Future<void> load() async {
-    if (bootstrap.existsSync()) {
-      _state = object(jsonDecode(await bootstrap.readAsString()));
-    }
-  }
-
-  /// Nothing has been stored yet, so the first locations can be chosen freely.
-  Future<bool> get fresh async =>
-      !bootstrap.existsSync() && !Directory(defaultData).existsSync();
+  /// No service has run yet, so the first locations can be chosen freely;
+  /// settings may already be saved, such as the window's place.
+  bool get fresh =>
+      !bootstrap.existsSync() &&
+      !File(p.join(defaultData, AppStore.fileName)).existsSync();
 
   /// Where a fresh installation keeps its media, before anything is stored.
   Future<void> choose(String mediaPath, {bool allowNonEmpty = false}) async {
@@ -70,10 +84,7 @@ class StorageLocations {
   }
 
   Future<void> _save(Json value) async {
-    await bootstrap.parent.create(recursive: true);
-    final temporary = File('${bootstrap.path}.tmp');
-    await temporary.writeAsString(jsonEncode(value), flush: true);
-    await temporary.rename(bootstrap.path);
+    await replaceFile(bootstrap.path, jsonEncode(value));
     _state = value;
   }
 
@@ -111,9 +122,9 @@ class StorageLocations {
         await probe.writeAsString('');
         await probe.delete();
         if (created) await folder.delete();
-      } on FileSystemException catch (_, stackTrace) {
+      } on FileSystemException catch (error, stackTrace) {
         Error.throwWithStackTrace(
-          StateError('没有权限写入这个文件夹，请选择其他位置'),
+          StateError('不能使用这个文件夹（${errorMessage(error)}），请选择其他位置'),
           stackTrace,
         );
       }
@@ -205,8 +216,9 @@ class StorageLocations {
         total: copy.value!.total,
         left: left,
       );
-    } on Object catch (e) {
-      if (current()) copy.value = MoveCopy(error: errorMessage(e));
+    } on Object catch (e, stack) {
+      if (!current()) return;
+      copy.value = MoveCopy(error: appLog.failed('复制要迁移的文件', e, stack));
     }
   }
 
@@ -220,8 +232,9 @@ class StorageLocations {
     for (final (_, target, _, _, _) in _trees(plan)) {
       try {
         await _discard(target, '${plan['id']}');
-      } on FileSystemException {
+      } on FileSystemException catch (error) {
         // The target drive may be unplugged; the move itself is already cancelled.
+        appLog.ignored('清理迁移的目标文件夹', error);
       }
     }
   }
@@ -288,7 +301,7 @@ class StorageLocations {
       await _rename(source, target, excluded);
     }
     if (nextMedia != oldMedia) {
-      final database = File(p.join(nextData, 'melonbang.sqlite'));
+      final database = File(p.join(nextData, AppStore.fileName));
       if (database.existsSync()) {
         await _moveMediaRecords(database.path, oldMedia, nextMedia);
       }

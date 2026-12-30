@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_log.dart';
 import 'labeled.dart';
+import 'settings_file.dart';
 
 export 'labeled.dart';
 
@@ -37,38 +38,29 @@ sealed class Setting<T> {
   /// conflict asks which side to keep; without one the dialog shows [key].
   final String? label;
 
-  T read(SharedPreferences storage);
+  T read(SettingsFile storage);
 
-  /// Saves [value]; false when it did not reach the disk, as
-  /// [SharedPreferences] reports it.
-  Future<bool> write(SharedPreferences storage, T value);
+  Future<void> write(SettingsFile storage, T value);
 
   /// The saved value as JSON for sync; null while unset.
-  Object? exported(SharedPreferences storage) =>
+  Object? exported(SettingsFile storage) =>
       storage.get(key) == null ? null : _export(storage);
-  Object? _export(SharedPreferences storage);
+  Object? _export(SettingsFile storage);
 
   /// Saves [value] from sync, or forgets the setting for null. Returns
   /// whether the value was of this setting's type.
-  Future<bool> imported(SharedPreferences storage, Object? value) async {
+  Future<bool> imported(SettingsFile storage, Object? value) async {
     if (value == null) {
-      _written(await storage.remove(key));
+      await storage.put(key, null);
       return true;
     }
     return await _import(storage, value);
   }
 
-  Future<bool> _import(SharedPreferences storage, Object value);
+  Future<bool> _import(SettingsFile storage, Object value);
 
   /// A synced [value] as the conflict dialog shows it.
   String describe(Object? value) => describeValue(value);
-}
-
-/// Fails for a write [SharedPreferences] reports as not saved (a full disk,
-/// a locked file): it keeps the value in memory and only returns false, so
-/// the setting would read as saved until the app starts again without it.
-void _written(bool saved) {
-  if (!saved) throw StateError('设置没能保存到磁盘');
 }
 
 /// A JSON value as people read it: 开 / 关, numbers, text, or a count.
@@ -92,19 +84,19 @@ class BoolSetting extends Setting<bool> {
     super.label,
   });
   @override
-  bool read(SharedPreferences storage) => switch (storage.get(key)) {
+  bool read(SettingsFile storage) => switch (storage.get(key)) {
     final bool value => value,
     _ => fallback,
   };
   @override
-  Future<bool> write(SharedPreferences storage, bool value) =>
-      storage.setBool(key, value);
+  Future<void> write(SettingsFile storage, bool value) =>
+      storage.put(key, value);
   @override
-  Object? _export(SharedPreferences storage) => read(storage);
+  Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SharedPreferences storage, Object value) async {
+  Future<bool> _import(SettingsFile storage, Object value) async {
     if (value is! bool) return false;
-    _written(await storage.setBool(key, value));
+    await storage.put(key, value);
     return true;
   }
 }
@@ -117,19 +109,19 @@ class IntSetting extends Setting<int> {
     super.label,
   });
   @override
-  int read(SharedPreferences storage) => switch (storage.get(key)) {
+  int read(SettingsFile storage) => switch (storage.get(key)) {
     final int value => value,
     _ => fallback,
   };
   @override
-  Future<bool> write(SharedPreferences storage, int value) =>
-      storage.setInt(key, value);
+  Future<void> write(SettingsFile storage, int value) =>
+      storage.put(key, value);
   @override
-  Object? _export(SharedPreferences storage) => read(storage);
+  Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SharedPreferences storage, Object value) async {
+  Future<bool> _import(SettingsFile storage, Object value) async {
     if (value is! num || value != value.roundToDouble()) return false;
-    _written(await storage.setInt(key, value.toInt()));
+    await storage.put(key, value.toInt());
     return true;
   }
 }
@@ -142,19 +134,19 @@ class DoubleSetting extends Setting<double> {
     super.label,
   });
   @override
-  double read(SharedPreferences storage) => switch (storage.get(key)) {
+  double read(SettingsFile storage) => switch (storage.get(key)) {
     final num value => value.toDouble(),
     _ => fallback,
   };
   @override
-  Future<bool> write(SharedPreferences storage, double value) =>
-      storage.setDouble(key, value);
+  Future<void> write(SettingsFile storage, double value) =>
+      storage.put(key, value);
   @override
-  Object? _export(SharedPreferences storage) => read(storage);
+  Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SharedPreferences storage, Object value) async {
+  Future<bool> _import(SettingsFile storage, Object value) async {
     if (value is! num) return false;
-    _written(await storage.setDouble(key, value.toDouble()));
+    await storage.put(key, value.toDouble());
     return true;
   }
 }
@@ -174,19 +166,19 @@ class StringSetting extends Setting<String> {
   String describe(Object? value) =>
       (value is String ? valueLabels[value] : null) ?? describeValue(value);
   @override
-  String read(SharedPreferences storage) => switch (storage.get(key)) {
+  String read(SettingsFile storage) => switch (storage.get(key)) {
     final String value => value,
     _ => fallback,
   };
   @override
-  Future<bool> write(SharedPreferences storage, String value) =>
-      storage.setString(key, value);
+  Future<void> write(SettingsFile storage, String value) =>
+      storage.put(key, value);
   @override
-  Object? _export(SharedPreferences storage) => read(storage);
+  Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SharedPreferences storage, Object value) async {
+  Future<bool> _import(SettingsFile storage, Object value) async {
     if (value is! String) return false;
-    _written(await storage.setString(key, value));
+    await storage.put(key, value);
     return true;
   }
 }
@@ -212,10 +204,10 @@ class EnumSetting<T extends Enum> extends Setting<T> {
   }
 
   @override
-  T read(SharedPreferences storage) => readOrNull(storage) ?? fallback;
+  T read(SettingsFile storage) => readOrNull(storage) ?? fallback;
 
   /// The saved choice, null while unset or unknown.
-  T? readOrNull(SharedPreferences storage) {
+  T? readOrNull(SettingsFile storage) {
     final name = storage.get(key);
     if (name is! String) return null;
     for (final value in values) {
@@ -225,14 +217,14 @@ class EnumSetting<T extends Enum> extends Setting<T> {
   }
 
   @override
-  Future<bool> write(SharedPreferences storage, T value) =>
-      storage.setString(key, value.name);
+  Future<void> write(SettingsFile storage, T value) =>
+      storage.put(key, value.name);
   @override
-  Object? _export(SharedPreferences storage) => storage.get(key);
+  Object? _export(SettingsFile storage) => storage.get(key);
   @override
-  Future<bool> _import(SharedPreferences storage, Object value) async {
+  Future<bool> _import(SettingsFile storage, Object value) async {
     if (value is! String) return false;
-    _written(await storage.setString(key, value));
+    await storage.put(key, value);
     return true;
   }
 }
@@ -245,17 +237,17 @@ class StringListSetting extends Setting<List<String>> {
     super.label,
   });
   @override
-  List<String> read(SharedPreferences storage) =>
-      storage.getStringList(key) ?? fallback;
+  List<String> read(SettingsFile storage) =>
+      (storage.get(key) as List?)?.cast<String>() ?? fallback;
   @override
-  Future<bool> write(SharedPreferences storage, List<String> value) =>
-      storage.setStringList(key, value);
+  Future<void> write(SettingsFile storage, List<String> value) =>
+      storage.put(key, value);
   @override
-  Object? _export(SharedPreferences storage) => read(storage);
+  Object? _export(SettingsFile storage) => read(storage);
   @override
-  Future<bool> _import(SharedPreferences storage, Object value) async {
+  Future<bool> _import(SettingsFile storage, Object value) async {
     if (value is! List || value.any((item) => item is! String)) return false;
-    _written(await storage.setStringList(key, value.cast<String>()));
+    await storage.put(key, value.cast<String>());
     return true;
   }
 }
@@ -283,22 +275,22 @@ class JsonSetting extends Setting<Object?> {
   final Map<String, FieldDescription> fieldDescriptions;
 
   @override
-  Object? read(SharedPreferences storage) {
+  Object? read(SettingsFile storage) {
     final text = storage.get(key);
     if (text is! String) return fallback;
     try {
       return jsonDecode(text);
-    } on FormatException {
+    } on FormatException catch (error) {
+      appLog.ignored('读取设置 $key', error);
       return fallback;
     }
   }
 
   @override
-  Future<bool> write(SharedPreferences storage, Object? value) => value == null
-      ? storage.remove(key)
-      : storage.setString(key, jsonEncode(value));
+  Future<void> write(SettingsFile storage, Object? value) =>
+      storage.put(key, value == null ? null : jsonEncode(value));
   @override
-  Object? _export(SharedPreferences storage) => switch (read(storage)) {
+  Object? _export(SettingsFile storage) => switch (read(storage)) {
     final Map<String, dynamic> map when localFields.isNotEmpty => {
       for (final MapEntry(:key, :value) in map.entries)
         if (!localFields.contains(key)) key: value,
@@ -306,7 +298,7 @@ class JsonSetting extends Setting<Object?> {
     final value => value,
   };
   @override
-  Future<bool> _import(SharedPreferences storage, Object value) async {
+  Future<bool> _import(SettingsFile storage, Object value) async {
     if (value is! Map && value is! List) return false;
     var merged = value;
     if (value is Map && localFields.isNotEmpty) {
@@ -319,7 +311,7 @@ class JsonSetting extends Setting<Object?> {
             if (current.containsKey(field)) field: current[field],
       };
     }
-    _written(await storage.setString(key, jsonEncode(merged)));
+    await storage.put(key, jsonEncode(merged));
     return true;
   }
 }
@@ -348,7 +340,7 @@ class SettingFamily<T> {
       key.startsWith(prefix) ? key.substring(prefix.length) : null;
 }
 
-/// Every setting the app saves, behind one [SharedPreferences]: reads and
+/// Every setting the app saves, behind one [SettingsFile]: reads and
 /// writes go through declared [Setting]s, and listeners learn which keys
 /// changed and whether the change came from sync.
 class Settings extends ChangeNotifier {
@@ -364,7 +356,7 @@ class Settings extends ChangeNotifier {
     );
   }
 
-  final SharedPreferences storage;
+  final SettingsFile storage;
 
   /// The name of a video or danmaku source by its id, for a sync conflict
   /// about it; set by the app once the sources are built.
@@ -419,15 +411,18 @@ class Settings extends ChangeNotifier {
       return;
     }
     if (value is Enum && existing == value.name) return;
-    _written(await setting.write(storage, value));
+    // In effect from here on, whether or not the disk takes it.
+    final saving = setting.write(storage, value);
     _notify({setting.key}, bySync: false);
+    await saving;
   }
 
   Future<void> remove(Setting<Object?> setting) async {
     assert(_known(setting), 'Undeclared setting ${setting.key}');
     if (storage.get(setting.key) == null) return;
-    _written(await storage.remove(setting.key));
+    final saving = storage.put(setting.key, null);
     _notify({setting.key}, bySync: false);
+    await saving;
   }
 
   bool _synced(String key) =>
@@ -485,7 +480,7 @@ class Settings extends ChangeNotifier {
     for (final setting in _settings.values)
       if (setting.sync == SettingSync.synced)
         setting.key: ?setting.exported(storage),
-    for (final key in storage.getKeys())
+    for (final key in storage.keys.toList())
       if (familyOf(key) case final family?
           when family.sync == SettingSync.synced)
         key: ?family.make(key).exported(storage),

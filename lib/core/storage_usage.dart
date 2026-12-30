@@ -69,14 +69,14 @@ int _directoryBytesPosix(String path) {
   final type = FileSystemEntity.typeSync(path);
   if (type == FileSystemEntityType.notFound) return 0;
   if (type != FileSystemEntityType.directory) {
-    throw FileSystemException('Storage location is not a directory', path);
+    throw FileSystemException('存储位置不是文件夹', path);
   }
   // du counts allocated blocks, including sparse downloads, without following
   // links inside the tree. Run off the UI isolate and never through a shell.
   final result = Process.runSync('/usr/bin/du', ['-skP', path]);
   final match = RegExp(r'^\s*(\d+)\s').firstMatch('${result.stdout}');
   if (result.exitCode != 0 || match == null) {
-    throw FileSystemException('Cannot measure storage location', path);
+    throw FileSystemException('无法读取存储位置', path);
   }
   return int.parse(match.group(1)!) * 1024;
 }
@@ -147,7 +147,7 @@ class _WindowsDirectoryMeasurer {
     final type = FileSystemEntity.typeSync(root);
     if (type == FileSystemEntityType.notFound) return 0;
     if (type != FileSystemEntityType.directory) {
-      throw FileSystemException('Storage location is not a directory', root);
+      throw FileSystemException('存储位置不是文件夹', root);
     }
     final data = calloc<Uint8>(_findDataSize);
     final high = calloc<Uint32>();
@@ -268,7 +268,7 @@ DiskSpace _diskSpace(String path) {
     final match = RegExp(r'\s(\d+)\s+(\d+)\s+(\d+)\s+\d+%\s+(.+)$')
         .firstMatch('${result.stdout}'.trim().split('\n').last);
     if (result.exitCode != 0 || match == null) {
-      throw FileSystemException('Cannot read free space', path);
+      throw FileSystemException('无法读取磁盘剩余空间', path);
     }
     return DiskSpace(match.group(4)!, int.parse(match.group(3)!) * 1024);
   }
@@ -300,10 +300,10 @@ DiskSpace _diskSpace(String path) {
       final free = arena<Uint64>();
       if (volumePath(name, volume, 261) == 0 ||
           freeSpace(name, free, nullptr, nullptr) == 0) {
-        throw FileSystemException('Cannot read free space', path);
+        throw FileSystemException('无法读取磁盘剩余空间', path);
       }
       return DiskSpace(volume.toDartString(), free.value);
     });
   }
-  throw UnsupportedError('Unsupported storage platform');
+  throw UnsupportedError('这个系统不支持读取磁盘剩余空间');
 }

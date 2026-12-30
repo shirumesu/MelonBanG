@@ -4,7 +4,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/json.dart' show coverAddress;
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
@@ -255,7 +255,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     try {
       await widget.onSaveComment(text);
     } on Object catch (e) {
-      return '吐槽保存失败：${errorMessage(e)}';
+      return '吐槽保存失败：${appLog.failed('保存吐槽', e)}';
     }
     if (mounted) {
       _keepDraft(text, saved: text);

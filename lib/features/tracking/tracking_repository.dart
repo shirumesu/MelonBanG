@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../core/app_log.dart';
 import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
@@ -43,12 +44,7 @@ class TrackingRepository {
   /// queued for the next pull or edit of their subject.
   void start() {
     if (!_closed) {
-      unawaited(
-        _uploadQueued().catchError((Object _) {
-          // Failed uploads remain queued for the next pull or edit.
-          return;
-        }),
-      );
+      unawaited(_uploadQueued().catchError(_uploadFailed));
     }
   }
 
@@ -86,8 +82,11 @@ class TrackingRepository {
     // Public detail and personal progress are independent network requests.
     // A failed progress read keeps the saved progress and is retried on the
     // next visit.
-    final personal = refreshEntry(id, useCache: true).catchError((Object _) {
+    final personal = refreshEntry(id, useCache: true).catchError((
+      Object error,
+    ) {
       // Saved progress stays and will be retried on the next visit.
+      appLog.ignored('读取这部番的收藏和进度', error);
       return;
     });
     if (forPlayback) {
@@ -429,8 +428,9 @@ class TrackingRepository {
         await store.restore(before, sequences);
         // A partly sent edit leaves Bangumi ahead of the restored rows.
         unawaited(
-          refreshEntry(subjectId).catchError((Object _) {
+          refreshEntry(subjectId).catchError((Object error) {
             // Best-effort refresh after restoring local rows.
+            appLog.ignored('重新读取这部番的收藏和进度', error);
             return;
           }),
         );
@@ -444,6 +444,9 @@ class TrackingRepository {
   String _failure(Object error) => error is ApiException && error.status == 400
       ? 'Bangumi 没有接受这次修改'
       : errorMessage(error);
+
+  /// Failed uploads stay queued for the next pull or edit.
+  static void _uploadFailed(Object error) => appLog.ignored('上传对追番的修改', error);
 
   /// Sends one queued edit to Bangumi; each sets a state.
   Future<void> _send(Json input) {
@@ -484,6 +487,7 @@ class TrackingRepository {
         await _send(object(row['body']));
       } on ApiException catch (e) {
         if (e.status != 400 && e.status != 404) rethrow;
+        appLog.ignored('上传对追番的修改', e);
         rejected = true;
       }
       await store.acknowledge(row['sequence'] as int);
@@ -552,10 +556,7 @@ class TrackingRepository {
     );
     if (changed) _changed();
     // Edits left queued by an earlier run go up once Bangumi answers again.
-    await _uploadQueued().catchError((Object _) {
-      // Failed uploads stay queued for the next pull or edit.
-      return;
-    });
+    await _uploadQueued().catchError(_uploadFailed);
   }
 
   /// Pulls the collection entry and episode progress of [subjectId]; with

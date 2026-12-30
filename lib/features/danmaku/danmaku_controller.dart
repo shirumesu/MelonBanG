@@ -5,8 +5,8 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/app_log.dart';
 import '../../core/cancellation.dart';
-import '../../core/error_message.dart';
 import '../../domain/catalog.dart';
 import '../../domain/danmaku.dart';
 import '../../domain/sources.dart';
@@ -291,9 +291,10 @@ class DanmakuController extends ChangeNotifier {
       row = await follower.follow(locator, from, to, cancel: cancel);
     } on RequestCancelled {
       rethrow;
-    } on Object catch (_) {
+    } on Object catch (error) {
       // The video picked before may be gone; matching on its
       // own can still find this episode.
+      appLog.ignored('沿用上一话选的弹幕', error);
     }
     if (row != null) {
       return (
@@ -443,7 +444,7 @@ class DanmakuController extends ChangeNotifier {
       if (!current()) return;
       source
         ..status = DanmakuStatus.error
-        ..error = errorMessage(e);
+        ..error = appLog.failed('读取${source.label}弹幕', e);
     } finally {
       if (identical(_sourceCancels[provider], cancel)) {
         _sourceCancels.remove(provider);
@@ -536,8 +537,9 @@ class DanmakuController extends ChangeNotifier {
     try {
       _applyQuota(await sender.quota());
       notifyListeners();
-    } on Object catch (_) {
+    } on Object catch (error) {
       // Sending reports the limit itself.
+      appLog.ignored('读取弹幕发送额度', error);
     }
   }
 

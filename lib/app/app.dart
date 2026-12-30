@@ -8,8 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core/app_log.dart';
 import '../core/background.dart';
-import '../core/error_message.dart';
 import '../core/launch_at_login.dart';
 import '../core/network.dart';
 import '../core/notices.dart';
@@ -58,6 +58,7 @@ import '../ui/downloads/downloads_page.dart';
 import '../ui/player/player_page.dart';
 import '../ui/settings/about_settings.dart';
 import '../ui/settings/account_settings.dart';
+import '../ui/settings/app_log_dialog.dart';
 import '../ui/settings/downloads_settings.dart';
 import '../ui/settings/general_settings.dart';
 import '../ui/settings/network_settings.dart';
@@ -275,13 +276,14 @@ class _MelonAppState extends State<MelonApp>
         personal.refresh(),
         refreshPlaybackAvailability(),
       ]);
-    } on Object catch (e) {
+    } on Object catch (e, stack) {
       // Once the window works, a failed first load is an ordinary error.
       if (ready) {
-        showError(e);
+        showError(e, stack);
       } else {
+        final issue = appLog.failed('启动', e, stack);
         if (!mounted) return;
-        setState(() => startError = errorMessage(e));
+        setState(() => startError = issue);
         revealStartedAtLogin();
       }
     }
@@ -295,7 +297,7 @@ class _MelonAppState extends State<MelonApp>
   /// On a first launch, waits until the download location is confirmed;
   /// false when the window closed meanwhile.
   Future<bool> awaitStorageSetup() async {
-    if (!(await (await service.locate())?.fresh ?? false)) return true;
+    if (!((await service.locate())?.fresh ?? false)) return true;
     if (!mounted || closing) return false;
     revealStartedAtLogin();
     setState(() => storageSetup = Completer());
@@ -614,8 +616,12 @@ class _MelonAppState extends State<MelonApp>
   }
 
   @override
-  void showError(Object e) =>
-      showMessage(service.notices, errorMessage(e), tone: NoticeTone.failed);
+  void showError(Object e, [StackTrace? stack]) => showMessage(
+    service.notices,
+    // Words alone were made of a failure already in the log.
+    e is String ? e : appLog.failed('操作', e, stack),
+    tone: NoticeTone.failed,
+  );
 
   /// The update's phase when last seen, so each change is told once.
   UpdatePhase? updatePhase;
@@ -679,8 +685,8 @@ class _MelonAppState extends State<MelonApp>
       await action();
     } on RequestCancelled {
       return;
-    } on Object catch (e) {
-      showError(e);
+    } on Object catch (e, stack) {
+      showError(e, stack);
     }
   }
 
@@ -1123,7 +1129,7 @@ class _MelonAppState extends State<MelonApp>
           .timeout(const Duration(seconds: 20));
       closed = true;
     } on TimeoutException {
-      // Quits anyway.
+      appLog.warn('退出时有服务没能在 20 秒内关闭，已直接退出');
     }
     if (closed && ready && !uninstalling) {
       await service.update.applyOnExit(restart: restartForUpdate);
@@ -1197,8 +1203,9 @@ class _MelonAppState extends State<MelonApp>
   Future<void> cancelMigrationAndRelaunch() async {
     try {
       await service.storage?.cancel();
-    } on Object catch (_) {
+    } on Object catch (e, stack) {
       // Even if cleanup of the target failed, storage.json has dropped pending.
+      appLog.ignored('清理迁移的目标文件夹', e, stack);
     }
     relaunch();
   }
@@ -1285,7 +1292,7 @@ class _MelonAppState extends State<MelonApp>
     try {
       await service.uninstall.start(wipe: wipe);
     } on Object catch (e) {
-      showError('无法开始卸载：${errorMessage(e)}');
+      showError('无法开始卸载：${appLog.failed('开始卸载', e)}');
       return;
     }
     uninstalling = true;
@@ -1839,10 +1846,17 @@ class _MelonAppState extends State<MelonApp>
               detail: startError,
               action: relaunch,
               actionLabel: '重新启动',
-              secondaryAction: service.storage?.pending != null
-                  ? () => unawaited(cancelMigrationAndRelaunch())
-                  : null,
-              secondaryActionLabel: '取消迁移并重启',
+              others: [
+                if (service.storage?.pending != null)
+                  (
+                    label: '取消迁移并重启',
+                    onPressed: () => unawaited(cancelMigrationAndRelaunch()),
+                  ),
+                (
+                  label: '软件日志',
+                  onPressed: () => showAppLog(navigation.currentContext!),
+                ),
+              ],
             );
     }
     return switch (target) {

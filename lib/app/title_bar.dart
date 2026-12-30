@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../core/error_message.dart';
+import '../core/app_log.dart';
 import '../domain/catalog.dart';
 import '../features/update/app_update.dart';
 import '../ui/core/cut_text.dart';
@@ -362,7 +362,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     } on Object catch (error) {
       if (!mounted || ticket != _matchTicket) return;
       _matches = const [];
-      _matchIssue = errorMessage(error);
+      _matchIssue = appLog.failed('搜索番剧', error);
     }
     sync(force: true);
   }

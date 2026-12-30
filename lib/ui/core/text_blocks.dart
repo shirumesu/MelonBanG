@@ -3,10 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'scroll_edge_fade.dart';
 import 'theme.dart';
 
-/// Monospace text on each desktop system.
+/// Monospace text on each desktop system, its Chinese in the interface's
+/// typeface.
 const monospace = TextStyle(
   fontFamily: 'Menlo',
-  fontFamilyFallback: ['Consolas', 'monospace'],
+  fontFamilyFallback: ['Consolas', 'monospace', 'Resource Han Rounded'],
 );
 
 const _blockGap = EdgeInsets.symmetric(vertical: Gap.xs);

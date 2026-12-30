@@ -115,7 +115,7 @@ abstract class HttpRuleEngine implements SourceEngine {
     // merely down.
     if (verification != null) throw verification;
     if (issue != null) Error.throwWithStackTrace(issue, issueStack!);
-    throw StateError('视频源没有可用域名');
+    throw StateError('视频源没有可用的网址');
   }
 
   /// Applies the rule's decode chain and checks for a direct media address.
@@ -127,12 +127,12 @@ abstract class HttpRuleEngine implements SourceEngine {
         'unescape' => unescapeAddress(current),
         'url' => Uri.decodeComponent(current),
         'json' => '${jsonDecode(current)}',
-        _ => throw FormatException('不支持的解码步骤：$decoder'),
+        _ => throw FormatException('该视频源需要更新应用', decoder),
       };
     }
     final uri = Uri.tryParse(current);
     if (uri == null || !['https', 'http'].contains(uri.scheme)) {
-      throw StateError('站点没有返回直链，无法静态解析');
+      throw StateError('视频源没有给出可以播放的地址');
     }
     return ResolvedStream(
       url: current,

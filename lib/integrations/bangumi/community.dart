@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/catalog.dart';
@@ -69,9 +70,10 @@ class BangumiPrivateClient implements SubjectCommunitySource {
     if (account.session != null && !account.needsAuthorization) {
       try {
         headers['Authorization'] = 'Bearer ${await account.accessToken()}';
-      } catch (_) {
+      } catch (error) {
         // The pages are public: a login that cannot be used reads as a guest.
         if (user != account.userId) rethrow;
+        appLog.ignored('用登录身份读取社区内容', error);
       }
     }
     Object? result;

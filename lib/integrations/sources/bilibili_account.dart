@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/app_log.dart';
 import '../../core/credentials.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
@@ -71,8 +72,9 @@ class BilibiliAccount extends ChangeNotifier {
           vip = value['vip'] == true;
         }
       }
-    } on Object catch (_) {
+    } on Object catch (error, stack) {
       // An unreadable sign-in counts as none.
+      appLog.ignored('读取保存的 B 站登录', error, stack);
     }
     if (signedIn) unawaited(refresh());
   }
@@ -180,7 +182,7 @@ class BilibiliAccount extends ChangeNotifier {
               key: value,
         };
         if (cookies['SESSDATA'] == null) {
-          throw StateError('B 站登录没有返回凭据，重新扫码试试');
+          throw StateError('B 站没有返回登录信息，重新扫码试试');
         }
         _cookies = cookies;
         lapsed = null;
@@ -208,8 +210,9 @@ class BilibiliAccount extends ChangeNotifier {
         body: {'biliCSRF': csrf},
         headers: {...headers, 'Cookie': cookie},
       );
-    } on Object catch (_) {
+    } on Object catch (error) {
       // Signed out here all the same; Bilibili ends it in time.
+      appLog.ignored('在 B 站注销登录', error);
     }
   }
 

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:protobuf/protobuf.dart';
 import 'package:xml/xml.dart';
 
+import '../../core/app_log.dart';
 import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
@@ -331,7 +332,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
       );
     }
     final cid = number(video['cid']).toInt();
-    if (cid <= 0) throw StateError('弹幕 CID 无效');
+    if (cid <= 0) throw StateError('B 站没有给出这一话的弹幕');
     final duration = number(video['duration']) / (episode == null ? 1 : 1000);
     final meta = _BiliMeta(cid: cid, duration: duration, at: now);
     _metaCache[locator] = meta;
@@ -397,6 +398,9 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
       fetched[0] as (TransferableTypedData, bool)?,
       parts,
     );
+    if (parseFailure case (final error, final stackTrace)?) {
+      appLog.ignored('解析 B 站弹幕', error, stackTrace);
+    }
     if (decoded == 0 && comments.isEmpty) {
       final (error, stackTrace) = fetchFailure ?? parseFailure!;
       Error.throwWithStackTrace(

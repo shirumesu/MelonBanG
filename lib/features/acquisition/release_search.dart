@@ -1,4 +1,4 @@
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/catalog.dart';
@@ -188,7 +188,7 @@ class _ReleaseSearchRun {
       final state = progress[source.id]!;
       progress[source.id] = state.copyWith(
         failed: state.failed + 1,
-        message: errorMessage(e),
+        message: appLog.failed('在「${source.name}」搜索', e),
       );
       return false;
     } finally {
@@ -248,8 +248,9 @@ class _ReleaseSearchRun {
         _addMetadata(source, name, rows);
         emit();
       }
-    } on Object catch (_) {
+    } on Object catch (error) {
       // Optional site metadata must never discard usable RSS downloads.
+      appLog.ignored('读取「${source.name}」的字幕组信息', error);
       if (current()) {
         progress[source.id] = progress[source.id]!.copyWith(
           metadataMessage: '部分字幕组信息暂不可用',

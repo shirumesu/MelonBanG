@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
+import 'app_log.dart';
 import 'error_message.dart';
 import 'network_routes.dart';
 import 'proxy_bridge.dart';
@@ -321,7 +322,8 @@ class NetworkProxy extends ChangeNotifier {
   Future<void> _refresh({required bool probeLocal}) async {
     try {
       await _look(probeLocal: probeLocal);
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
+      appLog.ignored('检测代理', error, stack);
       _lookFailed = error;
       notifyListeners();
       rethrow;
@@ -362,6 +364,7 @@ class NetworkProxy extends ChangeNotifier {
   }
 
   void _changed() {
+    appLog.note('网络：${describe()}');
     routes.networkChanged();
     notifyListeners();
   }

@@ -8,6 +8,9 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import 'app_log.dart';
+import 'files.dart';
+
 abstract interface class Credentials {
   Future<String?> read(String key, {bool allowInteraction = true});
   Future<void> write(String key, String? value);
@@ -193,13 +196,15 @@ class WindowsCredentials implements Credentials {
     }
     try {
       return utf8.decode(_crypt(raw, true));
-    } on _WindowsCredentialException {
+    } on _WindowsCredentialException catch (error) {
+      appLog.ignored('解密登录信息', error);
       // Encrypted by another Windows user or installation, as when the data
       // folder was restored elsewhere: it can never be read, so it counts as
       // signed out until the next sign-in replaces it.
       return null;
-    } on FormatException {
+    } on FormatException catch (error) {
       // A damaged file reads the same way.
+      appLog.ignored('解密登录信息', error);
       return null;
     }
   }
@@ -216,10 +221,7 @@ class WindowsCredentials implements Credentials {
       }
       return;
     }
-    await file.parent.create(recursive: true);
-    final pending = File('${file.path}.pending');
-    await pending.writeAsBytes(_crypt(utf8.encode(value), false), flush: true);
-    await pending.rename(file.path);
+    await replaceFileBytes(file.path, _crypt(utf8.encode(value), false));
   }
 }
 

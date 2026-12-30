@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 final _chinese = RegExp('[一-鿿]');
 
@@ -12,66 +13,63 @@ abstract interface class UserFacingError implements Exception {
   String get userMessage;
 }
 
-/// One plain sentence for the user saying what [error] was, without
-/// addresses, status codes or diagnostics: the app's own Chinese message, or
-/// the kind of a system or library failure.
-String errorMessage(Object error) => _clean(switch (error) {
+/// One plain sentence for the user saying what [error] was: the app's own
+/// Chinese message, or the kind of a system or library failure. What a
+/// library said in its own words is for the log alone.
+String errorMessage(Object error) => switch (error) {
   String() => error,
-  UserFacingError() => error.userMessage,
-  TimeoutException(:final message) => _detail(message) ?? '连接超时，请检查网络后重试',
+  UserFacingError(:final userMessage) => userMessage,
+  TimeoutException(:final message) => _own(message) ?? '连接超时，请检查网络后重试',
   // The app's own, such as a download link gone stale.
   HttpException(:final message) when _own(message) != null => message,
   SocketException() ||
   TlsException() ||
   HttpException() ||
   http.ClientException() => _unreachable(error),
-  FileSystemException(:final osError, :final message) => _withDetail(
-    fileFailure(osError?.errorCode),
-    osError?.message ?? message,
-  ),
-  FormatException(:final message) => _detail(message) ?? '收到的数据无法识别',
-  StateError(:final message) => _detail(message) ?? _unexpected,
-  ArgumentError(:final message) => _detail('$message') ?? _unexpected,
-  PlatformException(:final code, :final message) => _withDetail(
-    '系统功能暂时无法使用',
-    message ?? code,
-  ),
-  MissingPluginException(:final message) => _withDetail('系统功能暂时无法使用', message),
-  Error() => _detail('$error') ?? _unexpected,
+  FileSystemException(:final osError, :final message) =>
+    _own(message) ?? fileFailure(osError?.errorCode),
+  DatabaseException() =>
+    // SQLITE_FULL.
+    error.getResultCode() == 13 ? '磁盘空间不足' : '本地数据库读写失败',
+  FormatException(:final message) => _own(message) ?? '收到的数据格式不对，无法读取',
+  PlatformException(:final code, :final message) =>
+    _own(message) ??
+        (code.startsWith('keychain') || code == 'secret'
+            ? '系统钥匙串没有允许读写'
+            : '系统拒绝了这项操作'),
+  ProcessException() || MissingPluginException() => '系统没有提供这项功能',
+  StateError(:final message) => _own(message) ?? _fault(error),
+  ArgumentError(:final message) => _own('$message') ?? _fault(error),
   _ =>
-    _detail('$error'.replaceFirst(RegExp(r'^Exception:\s*'), '')) ??
-        _unexpected,
-});
+    _own('$error'.replaceFirst(RegExp(r'^Exception:\s*'), '')) ?? _fault(error),
+};
 
-const _unexpected = '出了点问题，请重试';
-
+/// [message] when it is the app's own words, which are Chinese.
 String? _own(String? message) =>
-    message != null && _chinese.hasMatch(message) ? message : null;
+    message != null && _chinese.hasMatch(message) ? message.trim() : null;
 
-String? _detail(String? message) {
-  if (message == null) return null;
-  final trimmed = message.trim();
-  if (trimmed.isEmpty || trimmed == 'null') return null;
-  return _short(trimmed);
+/// A fault in the app itself, by its kind: nothing the user can act on, but
+/// they can name it and find the rest in the log.
+String _fault(Object error) {
+  final kind = switch (error) {
+    StackOverflowError() => '栈溢出错误',
+    OutOfMemoryError() => '内存不足错误',
+    RangeError() => '数据越界错误',
+    TypeError() when '$error'.startsWith('Null check') => '空值错误',
+    TypeError() => '数据类型错误',
+    NoSuchMethodError() => '调用错误',
+    ConcurrentModificationError() => '并发修改错误',
+    UnsupportedError() || UnimplementedError() => '不支持的操作',
+    ArgumentError() => '参数错误',
+    StateError() => '状态错误',
+    AssertionError() => '断言错误',
+    _ => ' ${error.runtimeType} 错误',
+  };
+  return '程序出现$kind，$seeLog';
 }
 
-String _withDetail(String summary, String? detail) {
-  final text = _detail(detail);
-  if (text == null || summary.contains(text)) return summary;
-  return '$summary（$text）';
-}
-
-String _short(String text) {
-  final singleLine = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-  return singleLine.length <= 160
-      ? singleLine
-      : '${singleLine.substring(0, 159)}…';
-}
-
-String _clean(String message) {
-  final text = message.replaceAll(RegExp(r'[：:，,\s]+$'), '').trim();
-  return text.isEmpty ? _unexpected : text;
-}
+/// Ends a message whose cause means nothing to the user.
+const seeLog = '详情见软件日志';
 
 /// A file operation's failure by its system error code, on macOS, Linux and
 /// Windows.
@@ -81,7 +79,7 @@ String fileFailure(int? code) => switch (code) {
   2 || 3 => '文件不存在或已被移动',
   // Windows' sharing and lock violations: another program has it open.
   32 || 33 => '文件正被其他程序使用',
-  _ => '文件读写失败',
+  _ => '文件读写失败，$seeLog',
 };
 
 /// Which site could not be reached, by its host alone, and why.
@@ -94,7 +92,7 @@ String _unreachable(Object error) {
   final summary = host.isEmpty ? '网络连接失败' : '无法连接 $host';
   return switch (networkFailure(error)) {
     final reason? => '$summary：$reason',
-    null => _withDetail(summary, _systemWords(error)),
+    null => summary,
   };
 }
 
@@ -148,7 +146,7 @@ String playerFailure(String line, {String? host}) {
       text.contains('invalid data')) {
     return '视频格式无法解码';
   }
-  return _own(line) ?? '视频播放出错';
+  return _own(line) ?? '播放器报告了错误，$seeLog';
 }
 
 /// What a libtorrent task error means for the user.
@@ -168,5 +166,5 @@ String torrentFailure(String message) {
   if (text.contains('torrent') && text.contains('invalid')) {
     return '种子文件无效';
   }
-  return _own(message) ?? '下载出错，可以重试';
+  return _own(message) ?? '下载引擎报告了错误，可以重试；$seeLog';
 }

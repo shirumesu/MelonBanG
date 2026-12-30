@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../domain/collection_edit.dart';
@@ -317,7 +317,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     try {
       marked = await save(subjectId, fields);
     } on Object catch (error) {
-      failure = '保存失败：${errorMessage(error)}';
+      failure = '保存失败：${appLog.failed('保存收藏', error)}';
     } finally {
       ended.complete();
     }
@@ -523,7 +523,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
       return true;
     } on Object catch (error) {
       if (mounted && widget.subject?.id == subjectId) {
-        _episodeError = '标记失败：${errorMessage(error)}';
+        _episodeError = '标记失败：${appLog.failed('标记看过', error)}';
       }
       return false;
     } finally {

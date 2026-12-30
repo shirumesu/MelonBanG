@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/hls_playlist.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
@@ -160,8 +160,9 @@ class SourceRegistry extends ChangeNotifier {
           snapshot = SourceSnapshot.fromJson(value);
           ruleOrigin = '本地缓存';
         }
-      } on FormatException {
+      } on FormatException catch (error) {
         // A damaged cache falls back to the bundled rules until refreshed.
+        appLog.ignored('读取保存的数据源规则', error);
       }
     }
     // A failed refresh is shown as [updateIssue] on the Sources page.
@@ -202,7 +203,7 @@ class SourceRegistry extends ChangeNotifier {
       }
       _notify();
     } catch (error) {
-      updateIssue = '规则更新失败，继续使用$ruleOrigin：${errorMessage(error)}';
+      updateIssue = '规则更新失败，继续使用$ruleOrigin：${appLog.failed('更新数据源规则', error)}';
       _notify();
       rethrow;
     }
@@ -241,7 +242,7 @@ class SourceRegistry extends ChangeNotifier {
     health[id] = error is SourceVerificationRequired
         ? SourceHealth.verification
         : SourceHealth.error;
-    errors[id] = errorMessage(error);
+    errors[id] = appLog.failed('读取「${instance(id).name}」', error);
     _notify();
   }
 

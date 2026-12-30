@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/settings.dart';
@@ -341,6 +341,7 @@ class SettingsSync extends ChangeNotifier {
       await _start().timeout(limit);
     } on TimeoutException {
       // Left for the next start, as above.
+      appLog.note('退出前没来得及同步设置，下次启动时继续');
     }
   }
 
@@ -398,7 +399,7 @@ class SettingsSync extends ChangeNotifier {
   void _failed(Object failure, {required bool report}) {
     if (_closed) return;
     status = SettingsSyncStatus.failed;
-    error = errorMessage(failure);
+    error = appLog.failed('同步设置', failure);
     notifyListeners();
     if (!report || _told) return;
     _told = true;

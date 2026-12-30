@@ -19,6 +19,9 @@ typedef QueuedEdit = ({String account, String entity, Json body});
 /// collection edits waiting to sync, and the image cache.
 class AppStore {
   AppStore._(this.database);
+
+  /// The database's name in the data folder.
+  static const fileName = 'melonbang.sqlite';
   final Database database;
   static bool _closeBound = false;
   static Future<AppStore> open(String path) async {

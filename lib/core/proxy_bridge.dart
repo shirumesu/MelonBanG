@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'app_log.dart';
 import 'proxy.dart';
 
 /// Local loopback HTTP proxy that forwards requests to an upstream HTTPS or
@@ -91,6 +92,7 @@ class ProxyBridge {
       _tuneSocket(opened);
       await _pipe(client, reader, opened, remoteReader);
     } on Object catch (error) {
+      appLog.ignored('经由代理建立连接', error);
       try {
         await _replyError(
           client,

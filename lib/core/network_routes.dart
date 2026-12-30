@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_log.dart';
 import 'json.dart';
 import 'settings.dart';
 
@@ -94,6 +95,7 @@ class NetworkRoutes extends ChangeNotifier {
   void learn(String host, {required bool proxied}) {
     final site = siteOf(host);
     if (_proxied.containsKey(site) == proxied) return;
+    appLog.note('$site ${proxied ? '直连不通，以后经由代理' : '可以直连，以后不再经由代理'}');
     if (proxied) {
       _proxied[site] = DateTime.now();
       while (_proxied.length > limit) {

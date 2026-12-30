@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../core/app_log.dart';
 import '../core/content_cache.dart';
 import '../core/json.dart';
 import '../core/network.dart';
@@ -130,9 +131,10 @@ class CatalogRepository implements Catalog {
           unawaited(_requests.remove(key));
         }
       });
-    } catch (_) {
-      if (!refresh && cached != null) return cached['value'];
-      rethrow;
+    } catch (error) {
+      if (refresh || cached == null) rethrow;
+      appLog.ignored('更新番剧资料', error);
+      return cached['value'];
     }
   }
 
@@ -152,7 +154,7 @@ class CatalogRepository implements Catalog {
   };
 
   Json _revalidated(Json? cached, Map<String, String> headers) {
-    if (cached == null) throw const FormatException('缓存响应缺少本地内容');
+    if (cached == null) throw const FormatException('番剧资料没能读取，请重试');
     final value = object(cached['value']);
     return {
       ...value,
@@ -529,8 +531,9 @@ class CatalogRepository implements Catalog {
             );
             parts['aliases'] = object(response)['data'];
             pending.remove('aliases');
-          } on Exception {
+          } on Exception catch (error) {
             // Left pending, as above.
+            appLog.ignored('读取番剧的别名', error);
           }
           publish();
         }(),

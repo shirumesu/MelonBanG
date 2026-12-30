@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:material_color_utilities/material_color_utilities.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/app_log.dart';
 import '../core/content_cache.dart';
 import '../core/image_sample.dart';
 import '../core/json.dart';
@@ -48,8 +49,9 @@ class CoverColors {
         _sourceColor,
       );
       return ColorScheme.fromSeed(seedColor: Color(source)).primary;
-    } on Object catch (_) {
+    } on Object catch (error) {
       // A failed read can succeed on the next visit.
+      if (error is! MissingImage) appLog.ignored('读取封面颜色', error);
       unawaited(_seeds.remove(address));
       return null;
     }

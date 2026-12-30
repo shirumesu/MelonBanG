@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:melon_libtorrent/melon_libtorrent.dart' as lt;
 import 'package:path/path.dart' as p;
 
+import '../../core/app_log.dart';
 import '../../core/error_message.dart';
 import '../../core/json.dart';
 import '../../core/settings.dart';
@@ -27,10 +28,10 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
       unawaited(
         _apply(
           BitTorrentSettings.fromJson(object(preferences.get(settingsSetting))),
-        ).catchError((Object _) {
+        ).catchError(
           // Errors surface on affected tasks or initialize().
-          return;
-        }),
+          (Object error) => appLog.ignored('应用 BT 设置', error),
+        ),
       );
     });
   }
@@ -201,7 +202,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
           _attach(task, restoring: true);
         } on Object catch (e) {
           task['status'] = 'failed';
-          task['errorMessage'] = errorMessage(e);
+          task['errorMessage'] = appLog.failed('恢复「${task['title']}」', e);
         }
       }
       _schedule();
@@ -345,6 +346,9 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     required bool checking,
   }) {
     if (info.errorMsg.isNotEmpty) {
+      if (task['status'] != 'failed') {
+        appLog.warn('BT 引擎报告「${task['title']}」出错：${info.errorMsg}');
+      }
       task['status'] = 'failed';
       _verifying.remove(id);
       task['manualPaused'] = true;
@@ -902,7 +906,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
         if (attempt == 10) {
           Error.throwWithStackTrace(
             StateError(
-              '任务已删除，但文件夹没能删除（${errorMessage(error)}），'
+              '任务已删除，但文件夹没能删除（${appLog.failed('删除缓存文件夹', error)}），'
               '可以手动删除：$path',
             ),
             stackTrace,
@@ -1052,9 +1056,9 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
             waiter.complete();
           }
         } catch (error, stack) {
+          final reason = appLog.failed('保存下载记录', error, stack);
           for (final id in values.keys) {
-            _tasks[id]?['persistenceError'] =
-                '下载记录保存失败，将自动重试：${errorMessage(error)}';
+            _tasks[id]?['persistenceError'] = '下载记录保存失败，将自动重试：$reason';
           }
           for (final waiter in waiters) {
             waiter.completeError(error, stack);

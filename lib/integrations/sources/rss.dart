@@ -98,7 +98,7 @@ class RssEngine implements TorrentSourceEngine {
     if (failure != null) {
       Error.throwWithStackTrace(failure, failureStack!);
     }
-    throw const FormatException('资源站未返回有效 RSS');
+    throw const FormatException('资源站返回的内容无法读取');
   }
 
   @override
@@ -176,7 +176,7 @@ class RssEngine implements TorrentSourceEngine {
           Error.throwWithStackTrace(error, failureStack!);
         }
       default:
-        throw FormatException('不支持的资源页解析：${step['parser']}');
+        throw FormatException('该资源站需要更新应用', step['parser']);
     }
   }
 }
@@ -294,7 +294,7 @@ List<TorrentRelease> _rss(String body, Uri base) => parseRss(body, base: base);
 List<TorrentRelease> parseRss(String xml, {required Uri base}) {
   final document = XmlDocument.parse(xml);
   if (document.rootElement.name.local != 'rss') {
-    throw const FormatException('资源站未返回有效 RSS');
+    throw const FormatException('资源站返回的内容无法读取');
   }
   return [
     for (final item in document.findAllElements('item'))

@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/network.dart';
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
@@ -25,7 +25,7 @@ abstract interface class PlaybackShell {
 
   /// Switches to the player route, remembering the page being left.
   void enterPlayer();
-  void showError(Object error);
+  void showError(Object error, [StackTrace? stack]);
 
   /// Lets the user pick a source for [episode]; null when dismissed.
   Future<PlayCandidate?> chooseCandidate(Subject subject, Episode episode);
@@ -276,8 +276,8 @@ class PlaybackCoordinator extends ChangeNotifier {
       await action();
     } on RequestCancelled {
       return;
-    } on Object catch (e) {
-      shell.showError(e);
+    } on Object catch (e, stack) {
+      shell.showError(e, stack);
     }
   }
 
@@ -454,7 +454,7 @@ class PlaybackCoordinator extends ChangeNotifier {
         if (playback.error != null) throw StateError(playback.error!);
       }, isCurrent: () => request == _selectionRequest);
     } on Object catch (error) {
-      _failPreparing(ticket, errorMessage(error));
+      _failPreparing(ticket, appLog.failed('播放缓存的视频', error));
     }
   }
 
@@ -699,7 +699,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     try {
       next = await find();
     } on Object catch (e) {
-      _failPreparing(ticket, errorMessage(e));
+      _failPreparing(ticket, appLog.failed('查找要播放的一话', e));
       return;
     }
     if (_closed || ticket != _preparingTicket) return;
@@ -723,7 +723,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     } on RequestCancelled {
       return;
     } on Object catch (e) {
-      _failPreparing(ticket, errorMessage(e));
+      _failPreparing(ticket, appLog.failed('准备播放', e));
       return;
     }
     _failPreparing(ticket, '没能开始播放，可以换一个资源再试');
@@ -827,7 +827,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     } catch (error) {
       if (_closed || request != _selectionRequest) return;
       if (recovery) rethrow;
-      await _recover(errorMessage(error));
+      await _recover(appLog.failed('播放「${candidate.title}」', error));
     }
   }
 
@@ -880,7 +880,7 @@ class PlaybackCoordinator extends ChangeNotifier {
             playback.notices.show(
               Notice(
                 '没能记住这次选的资源',
-                detail: errorMessage(e),
+                detail: appLog.failed('记住所选的资源', e),
                 tone: NoticeTone.warning,
                 key: 'playback-remember',
               ),
@@ -983,7 +983,7 @@ class PlaybackCoordinator extends ChangeNotifier {
       );
       return playback.error == null ? null : (failure: null);
     } on Object catch (error) {
-      return (failure: errorMessage(error));
+      return (failure: appLog.failed('重新连接「${failed.title}」', error));
     }
   }
 
@@ -1129,7 +1129,7 @@ class PlaybackCoordinator extends ChangeNotifier {
         playback.notices.show(
           Notice(
             '自动缓存下一话失败',
-            detail: errorMessage(e),
+            detail: appLog.failed('自动缓存下一话', e),
             tone: NoticeTone.failed,
             key: 'cache-next',
           ),

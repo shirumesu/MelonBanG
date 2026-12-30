@@ -4,18 +4,49 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
 import 'app/app_services.dart';
+import 'app/earlier_files.dart';
 import 'app/settings_catalog.dart';
+import 'core/app_log.dart';
 import 'core/debug_diagnostics.dart';
+import 'core/error_message.dart';
 import 'core/launch_at_login.dart';
 import 'core/proxy.dart';
 import 'core/service_configuration.dart';
+import 'core/settings_file.dart';
 import 'core/window_placement.dart';
 import 'features/playback/playback.dart';
+import 'features/update/app_update.dart';
+
+/// Every failure the user should know of is shown where it happens; one that
+/// escapes goes to the log.
+void _logEscaped() {
+  FlutterError.onError = (details) {
+    if (kDebugMode) FlutterError.presentError(details);
+    // What a listener handles, such as a picture that cannot be read.
+    if (details.silent) return;
+    appLog.failed('显示界面', details.exception, details.stack);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    appLog.failed('后台任务', error, stack);
+    // In debug mode it goes to the console as well.
+    return !kDebugMode;
+  };
+  if (!kReleaseMode) return;
+  // A part that fails to build says so instead of leaving a grey box.
+  ErrorWidget.builder = (details) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: Center(
+      child: Text(
+        '这部分内容没能显示：${errorMessage(details.exception)}',
+        style: const TextStyle(color: Color(0xff8a8f98), fontSize: 12),
+      ),
+    ),
+  );
+}
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,25 +56,8 @@ Future<void> main(List<String> arguments) async {
     ..maximumSize = 300
     ..maximumSizeBytes = 96 << 20;
   configureDebugDiagnostics();
-  if (kReleaseMode) {
-    // Every failure the user should know of is shown where it happens; one
-    // that escapes is not printed to the console either.
-    FlutterError.onError = (_) {
-      // Intentionally ignored in release mode.
-      return;
-    };
-    PlatformDispatcher.instance.onError = (_, _) => true;
-    // A part that fails to build says so instead of leaving a grey box.
-    ErrorWidget.builder = (_) => const Directionality(
-      textDirection: TextDirection.ltr,
-      child: Center(
-        child: Text(
-          '这部分内容显示失败',
-          style: TextStyle(color: Color(0xff8a8f98), fontSize: 12),
-        ),
-      ),
-    );
-  }
+  appLog.note('启动 ${AppUpdate.description}');
+  _logEscaped();
   if (kDebugMode && (Platform.isWindows || Platform.isMacOS)) {
     // Hot restart replaces Dart isolates, but keeps the native video plugin.
     // Release its old outputs, then let media_kit send quit to the old
@@ -52,11 +66,23 @@ Future<void> main(List<String> arguments) async {
         .invokeMethod<void>('VideoOutputManager.Reset');
     Playback.ensureMediaKitInitialized();
   }
-  final (prefs, configuration) = await (
-    SharedPreferences.getInstance(),
+  final locations = AppServices.findLocations();
+  final (settingsFile, configuration) = await (
+    SettingsFile.open(() async {
+      final found = await locations;
+      return () => AppServices.dataFolderOf(found);
+    }),
     ServiceConfiguration.load(),
   ).wait;
-  final settings = openSettings(prefs);
+  if (settingsFile.absent && await locations != null) {
+    try {
+      await adoptEarlierFiles(settingsFile);
+    } on Object catch (error, stack) {
+      // They apply all the same, and the next one changed saves them all.
+      appLog.failed('把设置移到数据文件夹', error, stack);
+    }
+  }
+  final settings = openSettings(settingsFile);
   // Install HTTP overrides synchronously before any client exists; probe local
   // proxies concurrently with app startup rather than stalling the first frame.
   final proxy = NetworkProxy(settings)..install();
@@ -95,6 +121,7 @@ Future<void> main(List<String> arguments) async {
         configuration: configuration,
         proxy: proxy,
         settings: settings,
+        locations: locations,
       ),
       settings: settings,
     ),

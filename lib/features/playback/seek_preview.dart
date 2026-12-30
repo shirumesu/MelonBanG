@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../domain/playback_session.dart';
 import 'playback.dart';
 
@@ -81,7 +81,8 @@ class SeekPreview {
       }
     } on Object catch (e) {
       // Shown in the bubble in place of the picture; no request retries.
-      if (!_disposed) state.value = (picture: null, failure: errorMessage(e));
+      if (_disposed) return;
+      state.value = (picture: null, failure: appLog.failed('生成预览画面', e));
     } finally {
       _running = null;
       running.complete();

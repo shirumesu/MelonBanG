@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'app_log.dart';
 import 'image_sample.dart';
 import 'network.dart';
 import 'store.dart';
@@ -117,7 +118,8 @@ class ContentCache {
       final bool blank;
       try {
         blank = await isBlankImage(bytes);
-      } catch (_) {
+      } catch (error) {
+        appLog.ignored('解码图片 $url', error);
         await discard(url);
         rethrow;
       }

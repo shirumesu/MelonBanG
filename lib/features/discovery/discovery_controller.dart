@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../domain/catalog.dart';
 
 /// One catalogue search: the query, the pages received so far, and where the
@@ -104,7 +104,7 @@ class DiscoveryController extends ChangeNotifier {
           .catchError((Object e) {
             if (!current()) return;
             trendingFailed = true;
-            trendingError = errorMessage(e);
+            trendingError = appLog.failed('读取热门番剧', e);
             trendingLoading = false;
             notifyListeners();
           }),
@@ -114,7 +114,7 @@ class DiscoveryController extends ChangeNotifier {
           .catchError((Object e) {
             if (!current()) return;
             todayFailed = true;
-            todayError = errorMessage(e);
+            todayError = appLog.failed('读取今日放送', e);
             todayLoading = false;
             notifyListeners();
           }),
@@ -158,7 +158,7 @@ class DiscoveryController extends ChangeNotifier {
       }
     } on Object catch (e) {
       if (ticket == _calendarTicket) {
-        calendarError = errorMessage(e);
+        calendarError = appLog.failed('读取放送日历', e);
         calendarLoading = false;
         notifyListeners();
       }
@@ -224,7 +224,7 @@ class DiscoveryController extends ChangeNotifier {
       }
     } on Object catch (e) {
       if (ticket == _weekTicket) {
-        weekError = errorMessage(e);
+        weekError = appLog.failed('读取一周放送', e);
         weekLoading = false;
         notifyListeners();
       }
@@ -281,7 +281,7 @@ class DiscoveryController extends ChangeNotifier {
       }
     } on Object catch (e) {
       if (ticket == _heatTicket) {
-        heatError = errorMessage(e);
+        heatError = appLog.failed('读取放送热度', e);
         heatLoading = false;
         notifyListeners();
         _pollHeat();
@@ -382,7 +382,7 @@ class DiscoveryController extends ChangeNotifier {
       }
     } on Object catch (e) {
       if (ticket == _searchTicket) {
-        search = search.requesting(offset, error: errorMessage(e));
+        search = search.requesting(offset, error: appLog.failed('搜索番剧', e));
         searching = false;
         notifyListeners();
       }

@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/app_log.dart';
 import '../../core/cancellation.dart';
-import '../../core/error_message.dart';
 import '../../domain/catalog.dart';
 import 'tracking_repository.dart';
 
@@ -117,7 +117,7 @@ class TrackingController extends ChangeNotifier {
       // Read here too, not only on the change event, to tell what changed.
       await _refresh(notify: false);
     } on Object catch (e) {
-      error = errorMessage(e);
+      error = appLog.failed('读取追番进度', e);
     } finally {
       _pulls--;
     }

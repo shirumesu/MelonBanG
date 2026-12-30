@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
-import '../../core/error_message.dart';
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/store.dart';
@@ -666,7 +666,7 @@ class _CloudLookups {
       }
     } on Object catch (error) {
       _failed++;
-      _issue = errorMessage(error);
+      _issue = appLog.failed('查询 PikPak 有没有这个资源', error);
     } finally {
       if (_turns.isNotEmpty) {
         _turns.removeFirst().complete();

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_log.dart';
 import '../../core/credentials.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
@@ -272,7 +273,9 @@ class AccountRepository implements Account {
       'client_id': '${config['clientId']}',
       'redirect_uri': '${config['redirectUri']}',
     });
-    if (token['access_token'] is! String) throw StateError('登录令牌无效');
+    if (token['access_token'] is! String) {
+      throw StateError('Bangumi 没有返回登录信息，请重试');
+    }
     return {
       ...token,
       'expiresAt':
@@ -293,7 +296,8 @@ class AccountRepository implements Account {
     final String? saved;
     try {
       saved = await credentials.read('account');
-    } on Object catch (_, stackTrace) {
+    } on Object catch (error, stackTrace) {
+      appLog.ignored('读取 Bangumi 登录信息', error, stackTrace);
       _unlockDeclined = true;
       Error.throwWithStackTrace(
         StateError('没有获得钥匙串授权，无法同步到 Bangumi'),
@@ -349,7 +353,8 @@ class AccountRepository implements Account {
       if (!valid()) throw StateError('账号已经切换');
       try {
         await credentials.write('account', jsonEncode(bundle));
-      } catch (_) {
+      } catch (error, stack) {
+        appLog.failed('保存 Bangumi 登录信息', error, stack);
         if (valid() && identical(_bundle, bundle)) {
           _unsaved = true;
           _notify();

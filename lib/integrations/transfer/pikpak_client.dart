@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
+import '../../core/app_log.dart';
 import '../../core/credentials.dart';
 import '../../core/hex.dart';
 import '../../core/json.dart';
@@ -217,7 +218,7 @@ class PikPakClient {
     if ('${response['access_token'] ?? ''}'.isEmpty ||
         '${response['refresh_token'] ?? ''}'.isEmpty ||
         '${response['sub'] ?? ''}'.isEmpty) {
-      throw const PikPakException('PikPak 登录响应缺少凭据，请重试');
+      throw const PikPakException('PikPak 没有返回登录信息，请重试');
     }
     final tokens = <String, dynamic>{
       'account': name,
@@ -268,9 +269,9 @@ class PikPakClient {
           _tokens = null;
           _scratch = null;
           // Left in the keychain, it is rejected again next launch.
-          await _write(null).catchError((Object _) {
-            return;
-          });
+          await _write(null).catchError(
+            (Object error) => appLog.ignored('清除 PikPak 登录信息', error),
+          );
         }
         rethrow;
       }
@@ -355,7 +356,7 @@ class PikPakClient {
       throw PikPakCaptchaRequired(url);
     }
     if (_captchaToken.isEmpty) {
-      throw const PikPakException('无法取得 PikPak 验证凭据，请重试');
+      throw const PikPakException('没能通过 PikPak 的安全验证，请重试');
     }
     return _captchaToken;
   }

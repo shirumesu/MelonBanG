@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_log.dart';
 import '../../core/cancellation.dart';
 import '../../core/error_message.dart';
 import '../../core/notices.dart';
@@ -297,7 +298,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       if (mounted) {
         showMessage(
           notices,
-          '搜索失败：${errorMessage(error)}',
+          '搜索失败：${appLog.failed('搜索资源', error)}',
           tone: NoticeTone.failed,
         );
       }
@@ -363,7 +364,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       if (mounted) setState(() => saved[savedContent(candidate)!] = task);
       return null;
     } on Object catch (error) {
-      final reason = errorMessage(error);
+      final reason = appLog.failed('添加「${candidate.title}」', error);
       if (mounted) setState(() => downloadErrors[id] = '添加失败：$reason');
       return reason;
     } finally {
@@ -423,7 +424,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       await widget.onPlay(candidate, target);
     } on Object catch (error) {
       if (mounted && play == _plays) {
-        showMessage(notices, errorMessage(error), tone: NoticeTone.failed);
+        showMessage(
+          notices,
+          appLog.failed('播放「${candidate.title}」', error),
+          tone: NoticeTone.failed,
+        );
       }
     } finally {
       if (mounted && play == _plays) setState(() => opening = null);
