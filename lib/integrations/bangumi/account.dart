@@ -57,6 +57,10 @@ class AccountRepository implements Account {
   bool _unlockDeclined = false;
   bool _expired = false;
 
+  /// The login Bangumi refused to renew while it still worked: it is used
+  /// until it expires, and not renewed ahead of that again.
+  Json? _unrenewable;
+
   /// The renewed login lives only in memory: saving it failed, and the
   /// keychain still holds the refresh token Bangumi has retired.
   bool _unsaved = false;
@@ -330,6 +334,7 @@ class AccountRepository implements Account {
       // expiry, so a fortnight away does not end it.
       final lifetime = number(_bundle!['expires_in']) * 1000;
       if (_refresh == null &&
+          !identical(_unrenewable, _bundle) &&
           _remaining(_bundle!) < lifetime - Duration.millisecondsPerDay) {
         _startRenew().ignore();
       }
@@ -407,7 +412,11 @@ class AccountRepository implements Account {
       // a new sign-in recovers. Other refusals, such as a misconfigured
       // client, are not the user's login.
       // The token may have expired, or been turned down, since this began.
-      if (e.code != 'invalid_grant' || _usable(old)) rethrow;
+      if (e.code != 'invalid_grant') rethrow;
+      if (_usable(old)) {
+        _unrenewable = old;
+        rethrow;
+      }
       if (identical(_bundle, old)) {
         _expired = true;
         _notify();
