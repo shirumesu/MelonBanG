@@ -77,9 +77,6 @@ class _HostRequests {
   }
 }
 
-final _endsWithLatin = RegExp(r'[A-Za-z]$');
-final _containsCjk = RegExp('[一-鿿]');
-
 class ApiException implements UserFacingError, HttpFailure {
   const ApiException(this.status, this.host, {this.reason, this.code});
   @override
@@ -97,9 +94,7 @@ class ApiException implements UserFacingError, HttpFailure {
   /// The service's own Chinese reason, else what the status means.
   @override
   String get userMessage {
-    final name = serviceName(host);
-    // Latin names stand apart from the Chinese after them.
-    final service = _endsWithLatin.hasMatch(name) ? '$name ' : name;
+    final service = beforeChinese(serviceName(host));
     final base = switch (status) {
       401 => '$service登录已失效，请重新登录',
       403 => '$service拒绝了这次访问',
@@ -111,7 +106,7 @@ class ApiException implements UserFacingError, HttpFailure {
     final detail = reason?.trim();
     if (detail != null && detail.isNotEmpty) {
       // Reasons in English are for the log alone.
-      if (_containsCjk.hasMatch(detail)) return '$detail（HTTP $status）';
+      if (hasChinese(detail)) return '$detail（HTTP $status）';
     }
     return '$base（HTTP $status）';
   }

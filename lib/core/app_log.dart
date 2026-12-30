@@ -103,9 +103,6 @@ class AppLog {
   static const _stackLines = 24;
   static const _unsavedLimit = 200;
 
-  /// Latin text and numbers stand apart from the Chinese after them.
-  static final _endsPlain = RegExp(r'[!-~]$');
-
   /// Where the files are, null until [open].
   String? get folder => _folder;
   String? _folder;
@@ -155,8 +152,11 @@ class AppLog {
   }) {
     final message = errorMessage(error);
     if (error is! RequestCancelled && error is! http.RequestAbortedException) {
-      final gap = _endsPlain.hasMatch(doing) ? ' ' : '';
-      _add(level, '$doing$gap失败：$message', _describe(error, more, stack));
+      _add(
+        level,
+        '${beforeChinese(doing)}失败：$message',
+        _describe(error, more, stack),
+      );
     }
     return message;
   }

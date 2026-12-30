@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../../core/app_log.dart';
 import '../../core/credentials.dart';
+import '../../core/error_message.dart';
 import '../../core/hex.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
@@ -69,7 +70,6 @@ class PikPakClient {
 
   final Credentials credentials;
   final _http = RoutedClient(idleTimeout: const Duration(minutes: 5));
-  static final _containsCjk = RegExp('[一-鿿]');
   static const _auth = 'user.mypikpak.com';
   static const _drive = 'api-drive.mypikpak.com';
   // Public web-client protocol identifiers, also used by rclone's PikPak backend:
@@ -757,7 +757,7 @@ class PikPakClient {
         'invalid_account_or_password' => '账号或密码不正确',
         'invalid_grant' => '登录已过期，请重新登录',
         _ when code == 4126 => '登录已过期，请重新登录',
-        _ when _containsCjk.hasMatch(described) => described,
+        _ when hasChinese(described) => described,
         _ when response.statusCode == 429 => '请求太频繁，请稍后再试',
         _ when response.statusCode >= 500 => '服务暂时不可用，请稍后再试',
         _ => '请求没有成功，请稍后再试',

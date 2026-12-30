@@ -6,6 +6,15 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 final _chinese = RegExp('[一-鿿]');
+final _endsPlain = RegExp(r'[!-~]$');
+
+/// Whether [text] has Chinese in it, as what the user is told does.
+bool hasChinese(String text) => _chinese.hasMatch(text);
+
+/// [text] as it goes before Chinese, which stands apart from Latin text and
+/// numbers.
+String beforeChinese(String text) =>
+    _endsPlain.hasMatch(text) ? '$text ' : text;
 
 /// A failure of the app's own whose [userMessage] is written for the user;
 /// its `toString` may keep diagnostics, which are never shown.
@@ -46,7 +55,7 @@ String errorMessage(Object error) => switch (error) {
 
 /// [message] when it is the app's own words, which are Chinese.
 String? _own(String? message) =>
-    message != null && _chinese.hasMatch(message) ? message.trim() : null;
+    message != null && hasChinese(message) ? message.trim() : null;
 
 /// A fault in the app itself, by its kind: nothing the user can act on, but
 /// they can name it and find the rest in the log.
