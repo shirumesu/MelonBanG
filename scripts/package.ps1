@@ -52,7 +52,9 @@ try {
   Compress-Archive -Path (Join-Path $releaseDirectory '*') -DestinationPath $archive
 
   $numericVersion = ($version -split '-')[0] + '.0'
-  & $Makensis /V2 "/DVERSION=$version" "/DNUMERIC_VERSION=$numericVersion" `
+  # The script has no BOM, without which makensis reads it in the code page
+  # of this machine.
+  & $Makensis /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DNUMERIC_VERSION=$numericVersion" `
     "/DSETUP_DIR=$setupDirectory" `
     "/DPAYLOAD=$archive" "/DOUTFILE=$(Join-Path $dist "MelonBanG-$version-windows-x64-setup.exe")" `
     (Join-Path $projectDirectory 'installer/setup.nsi')

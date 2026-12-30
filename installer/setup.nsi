@@ -13,6 +13,7 @@ Unicode true
 
 !include FileFunc.nsh
 !include LogicLib.nsh
+!include WinVer.nsh
 
 SetCompressor lzma
 RequestExecutionLevel user
@@ -30,6 +31,25 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 MelonBanG contributors. Licensed under GPL-3.0."
 
 Section
+  ${GetParameters} $2
+  ClearErrors
+  ${GetOptions} $2 "/S" $3
+  ${If} ${Errors}
+    StrCpy $6 ""
+  ${Else}
+    StrCpy $6 " /S"
+  ${EndIf}
+
+  ; The installer unpacks with tar.exe, which came with Windows 10 1803, and
+  ; without it would end before it has a window to say so.
+  ${IfNot} ${AtLeastBuild} 17134
+    ${If} $6 == ""
+      MessageBox MB_OK|MB_ICONEXCLAMATION "MelonBanG 需要 Windows 10 1803（2018 年 4 月更新）或更高版本，请先更新 Windows。"
+    ${EndIf}
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+
   InitPluginsDir
   SetOutPath "$PLUGINSDIR\setup"
   File /r "${SETUP_DIR}\*"
@@ -39,13 +59,7 @@ Section
   File "/oname=payload.zip" "${PAYLOAD}"
   SetCompress auto
 
-  StrCpy $1 '--payload "$PLUGINSDIR\payload.zip"'
-  ${GetParameters} $2
-  ClearErrors
-  ${GetOptions} $2 "/S" $3
-  ${IfNot} ${Errors}
-    StrCpy $1 '$1 /S'
-  ${EndIf}
+  StrCpy $1 '--payload "$PLUGINSDIR\payload.zip"$6'
   ; NSIS takes /D off its own copy of the command line and leaves $INSTDIR
   ; empty when the drive is missing, which would install to the default place
   ; as if nothing had been asked for. ${GetOptions} would end the path at a "/"
