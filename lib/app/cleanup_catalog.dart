@@ -102,15 +102,21 @@ List<CleanupItem> _records(AppServices service) => [
   CleanupItem(
     label: '观看进度',
     risk: () => '「继续观看」和每一话看到的位置会清空，标记过的看过不受影响${_synced(service)}',
-    usage: (before) async => _counted(
-      await service.store.usage(const [
+    usage: (before) async {
+      final (:count, :bytes) = await service.store.usage(const [
         PlaybackLibrary.progressScope,
-      ], before: before),
-      '话',
-    ),
+      ], before: before);
+      // A file that is no known episode keeps its place without a time.
+      final places = before == null
+          ? service.settings.savedWhere(_isFilePlace)
+          : const <String>[];
+      return _counted((
+        count: count + places.length,
+        bytes: bytes + _savedBytes(service, places),
+      ), '条');
+    },
     clean: (before) async {
       await service.library.clearProgress(before: before);
-      // A file that is no known episode keeps its place without a time.
       if (before == null) {
         await service.settings.removeWhere(_isFilePlace);
       }
@@ -208,19 +214,23 @@ CleanupItem _settings(AppServices service) => CleanupItem(
   dated: false,
   restarts: true,
   risk: () => '除了同步开关，所有设置恢复默认${_synced(service)}；完成后会重新启动应用',
-  usage: (_) async {
-    final settings = service.settings;
-    final saved = {
-      for (final key in settings.savedWhere(_isPreference))
-        key: settings.storage.get(key),
-    };
-    return (
-      bytes: saved.isEmpty ? 0 : utf8.encode(jsonEncode(saved)).length,
-      note: null,
-    );
-  },
+  usage: (_) async => (
+    bytes: _savedBytes(service, service.settings.savedWhere(_isPreference)),
+    note: null,
+  ),
   clean: (_) => service.settings.removeWhere(_isPreference),
 );
+
+/// What the settings saved under [keys] take.
+int _savedBytes(AppServices service, List<String> keys) => keys.isEmpty
+    ? 0
+    : utf8
+          .encode(
+            jsonEncode({
+              for (final key in keys) key: service.settings.storage.get(key),
+            }),
+          )
+          .length;
 
 bool _isFilePlace(String key) => Playback.progressFamily.idOf(key) != null;
 

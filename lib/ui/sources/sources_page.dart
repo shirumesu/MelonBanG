@@ -277,7 +277,7 @@ class _SourcesPageState extends State<SourcesPage> {
       _search = step;
       _changes = _mergeChanges();
     });
-    step.run(() async {
+    step.run('试搜数据源', () async {
       final query = _query.text.trim();
       if (query.isEmpty) return missing;
       final rows = await read(query, step.cancel);
@@ -307,7 +307,7 @@ class _SourcesPageState extends State<SourcesPage> {
   void _loadEpisodes(String id, SourceSubject site) {
     setState(() => _choose(site));
     final step = _reading;
-    step.run(() async {
+    step.run('读取数据源的剧集', () async {
       final rows = await registry.episodes(id, site, cancel: step.cancel);
       if (mounted && step.current) setState(() => _episodes = rows);
       return null;
@@ -317,7 +317,7 @@ class _SourcesPageState extends State<SourcesPage> {
   void _resolveEpisode(SourceEpisode episode) {
     setState(() => _open(episode));
     final step = _resolve;
-    step.run(() async {
+    step.run('读取播放地址', () async {
       final value = await registry.resolve(episode.ref, cancel: step.cancel);
       if (mounted && step.current) setState(() => _resolved = value);
       return null;
@@ -376,7 +376,7 @@ class _SourcesPageState extends State<SourcesPage> {
             runningLabel: '检查中',
             successLabel: '已更新',
             icon: Icons.refresh,
-            onPressed: () => _update.run(() async {
+            onPressed: () => _update.run('更新规则', () async {
               await registry.refreshRules();
               return null;
             }),
@@ -393,7 +393,7 @@ class _SourcesPageState extends State<SourcesPage> {
       FeedbackIssue(
         feedback: _update,
         margin: IssueBanner.below,
-        onRetry: () => _update.run(() async {
+        onRetry: () => _update.run('更新规则', () async {
           await registry.refreshRules();
           return null;
         }),
@@ -978,7 +978,7 @@ class _SourcesPageState extends State<SourcesPage> {
           runningLabel: '打开中',
           successLabel: '已打开',
           icon: Icons.play_arrow,
-          onPressed: () => _resolve.run(() async {
+          onPressed: () => _resolve.run('试播', () async {
             await widget.onPlay(resolved);
             return null;
           }),
@@ -1111,8 +1111,8 @@ class _Step {
   /// Whether nothing replaced it.
   bool get current => !cancel.isCancelled;
 
-  void run(Future<String?> Function() action) =>
-      unawaited(feedback.run(action));
+  void run(String doing, Future<String?> Function() action) =>
+      unawaited(feedback.run(doing, action));
 
   void stop() {
     cancel.cancel();

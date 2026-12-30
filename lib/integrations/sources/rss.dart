@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
 
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../core/web_address.dart';
@@ -91,6 +92,7 @@ class RssEngine implements TorrentSourceEngine {
         return releases;
       } on Object catch (error, stackTrace) {
         cancel?.throwIfCancelled();
+        appLog.ignored('从 ${uri.host} 读取资源', error, stackTrace);
         failure = error;
         failureStack = stackTrace;
       }

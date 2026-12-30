@@ -106,9 +106,9 @@ class AppLog {
   String? get folder => _folder;
   String? _folder;
 
-  /// Why entries do not reach the file, in the system's words as there is no
-  /// other place for them; null while they do. They are kept in memory then.
-  String? get issue => _issue;
+  /// Why entries do not reach the file; null while they do. They are kept in
+  /// memory then, with what the system said among them.
+  String? get issue => _folder == null ? '还没有找到数据文件夹' : _issue;
   String? _issue;
 
   final _unsaved = <LogEntry>[];
@@ -199,8 +199,19 @@ class AppLog {
         _unsaved.clear();
         _issue = null;
       }
-    } on FileSystemException catch (error) {
-      _issue = '$error';
+    } on FileSystemException catch (error, stack) {
+      final issue = errorMessage(error);
+      if (_issue == null) {
+        _unsaved.add(
+          LogEntry(
+            DateTime.now(),
+            LogLevel.error,
+            '写入软件日志失败：$issue',
+            redact(_describe(error, null, stack)),
+          ),
+        );
+      }
+      _issue = issue;
     }
     if (_unsaved.length > _unsavedLimit) _unsaved.removeAt(0);
   }

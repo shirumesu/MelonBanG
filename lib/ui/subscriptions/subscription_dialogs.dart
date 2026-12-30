@@ -40,7 +40,7 @@ class SubscribeButton extends StatelessWidget {
   final SubscriptionController controller;
   final Subject subject;
   final List<String> Function() preferredGroups;
-  final ValueChanged<Object> onError;
+  final ValueChanged<String> onError;
   final MarkWatching markWatching;
 
   /// Whether [subject] airs now or soon: on the week's schedule, or with an
@@ -163,7 +163,7 @@ Future<void> showSubscription(
   required SubscriptionController controller,
   required Subject subject,
   required List<String> preferredGroups,
-  required ValueChanged<Object> onError,
+  required ValueChanged<String> onError,
   MarkWatching markWatching = MarkWatching.unavailable,
 }) => showMelonDialog<void>(
   context: context,
@@ -188,7 +188,7 @@ class SubscriptionDialog extends StatefulWidget {
   final SubscriptionController controller;
   final Subject subject;
   final List<String> preferredGroups;
-  final ValueChanged<Object> onError;
+  final ValueChanged<String> onError;
   final MarkWatching markWatching;
 
   static const width = 540.0;
@@ -364,8 +364,13 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     if (filter.online) _searchOnline();
   }
 
-  /// Runs [action], then closes the dialog unless what it changes shows here.
-  Future<void> _run(Future<void> Function() action, {bool close = true}) async {
+  /// Runs [action], which the log calls [doing], then closes the dialog
+  /// unless what it changes shows here.
+  Future<void> _run(
+    String doing,
+    Future<void> Function() action, {
+    bool close = true,
+  }) async {
     if (saving) return;
     setState(() => saving = true);
     try {
@@ -376,8 +381,8 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
       } else {
         setState(() => saving = false);
       }
-    } on Object catch (e) {
-      widget.onError(e);
+    } on Object catch (e, stack) {
+      widget.onError(appLog.failed(doing, e, stack));
       if (mounted) setState(() => saving = false);
     }
   }
@@ -388,13 +393,18 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     final controller = widget.controller;
     final onError = widget.onError;
     unawaited(
-      _run(() async {
+      _run('取消订阅', () async {
         await controller.unsubscribe(subscription.subjectId);
         showMessage(
           notices,
           '已取消订阅 ${subscription.title}，缓存的剧集保留',
           actionLabel: '撤销',
-          onAction: () => controller.restore(subscription).catchError(onError),
+          onAction: () => controller
+              .restore(subscription)
+              .catchError(
+                (Object e, StackTrace stack) =>
+                    onError(appLog.failed('恢复订阅', e, stack)),
+              ),
         );
       }),
     );
@@ -663,6 +673,7 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
           NoticeAction(
             '继续等',
             () => _run(
+              '更改订阅',
               () => widget.controller.keepWaiting(
                 subscription!.subjectId,
                 episode,
@@ -671,7 +682,7 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
             ),
           )
         else
-          NoticeAction('重试', () => _run(_retry, close: false)),
+          NoticeAction('重试', () => _run('重试订阅', _retry, close: false)),
       ],
     );
   }
@@ -1058,6 +1069,7 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
         onPressed: saving
             ? null
             : () => _run(
+                '保存订阅',
                 () => widget.controller.subscribe(
                   widget.subject,
                   filter,

@@ -45,14 +45,15 @@ class _SubjectRelationsState extends State<SubjectRelations> {
     super.dispose();
   }
 
-  Future<void> _load({bool refresh = false}) => _feedback.run(() async {
-    final values = await widget.client.relations(
-      widget.subjectId,
-      refresh: refresh,
-    );
-    if (mounted) setState(() => _relations = values);
-    return null;
-  });
+  Future<void> _load({bool refresh = false}) =>
+      _feedback.run('读取关联条目', () async {
+        final values = await widget.client.relations(
+          widget.subjectId,
+          refresh: refresh,
+        );
+        if (mounted) setState(() => _relations = values);
+        return null;
+      });
 
   String _group(Subject row) {
     final relation = '${row.relation}';

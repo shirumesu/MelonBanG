@@ -108,7 +108,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     final requestedSegment = segment;
     final subjectId = widget.subjectId;
     final generation = _generation;
-    await _feedback.run(() async {
+    await _feedback.run('读取讨论', () async {
       final offset = refresh ? 0 : _pages[requestedSegment]?.length ?? 0;
       final result = await widget.client.page(
         subjectId,
@@ -251,18 +251,19 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   bool _own(CommunityEntry entry) =>
       segment == 'comments' && entry.userId == widget.client.userId;
 
-  Future<void> _saveComment(String text) => _commentFeedback.run(() async {
-    try {
-      await widget.onSaveComment(text);
-    } on Object catch (e) {
-      return '吐槽保存失败：${appLog.failed('保存吐槽', e)}';
-    }
-    if (mounted) {
-      _keepDraft(text, saved: text);
-      setState(() => _editing = _confirmDelete = false);
-    }
-    return null;
-  });
+  Future<void> _saveComment(String text) =>
+      _commentFeedback.run('保存吐槽', () async {
+        try {
+          await widget.onSaveComment(text);
+        } on Object catch (e) {
+          return '吐槽保存失败：${appLog.failed('保存吐槽', e)}';
+        }
+        if (mounted) {
+          _keepDraft(text, saved: text);
+          setState(() => _editing = _confirmDelete = false);
+        }
+        return null;
+      });
 
   String get _draftKey =>
       CollectionDrafts.key(widget.client.userId, widget.subjectId);

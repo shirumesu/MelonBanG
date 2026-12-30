@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_log.dart';
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../features/subscriptions/subscription_controller.dart';
@@ -38,7 +39,7 @@ class CollectionMenu {
   /// Plays the episode the subject's own play button would.
   final ValueChanged<Subject> onWatch;
   final ValueChanged<Subject> onFindResources;
-  final ValueChanged<Object> onError;
+  final ValueChanged<String> onError;
 
   Future<void> show(BuildContext context, Subject item, Offset position) async {
     final status = item.status!;
@@ -92,8 +93,8 @@ class CollectionMenu {
   ) async {
     try {
       return await personal.saveCollection(item.id, change);
-    } on Object catch (error) {
-      onError(error);
+    } on Object catch (error, stack) {
+      onError(appLog.failed('保存收藏', error, stack));
       return null;
     }
   }

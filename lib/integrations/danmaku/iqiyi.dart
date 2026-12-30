@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:xml/xml.dart';
 
+import '../../core/app_log.dart';
 import '../../core/json.dart';
 import '../../core/network.dart';
 import '../../domain/chinese_script.dart';
@@ -213,6 +214,7 @@ class IqiyiDanmaku implements DanmakuSearch {
           if (error is RequestCancelled || parts.isEmpty) {
             Error.throwWithStackTrace(error, outcome.stack!);
           }
+          appLog.ignored('读取一段弹幕', error, outcome.stack);
           return parts;
         }
         if (outcome.bytes == null) return parts;
@@ -224,41 +226,34 @@ class IqiyiDanmaku implements DanmakuSearch {
 }
 
 /// Inflates and parses the bullet files in one isolate, sorted. A file that
-/// does not inflate is lost on its own; when none does, the last failure is
-/// thrown. Top-level, so the isolate gets only the bytes.
+/// cannot be read loses only its five minutes; when none can, the last
+/// failure is thrown. Top-level, so the isolate gets only the bytes.
 Future<List<DanmakuComment>> _decodeIqiyi(
   List<TransferableTypedData> payloads,
 ) async {
   final (comments, failure) = await Isolate.run(() {
-    final texts = <String>[];
+    final comments = <DanmakuComment?>[];
+    var read = 0;
     (Object, String)? failure;
     for (final payload in payloads) {
       try {
         final compressed = payload.materialize().asUint8List();
-        texts.add(utf8.decode(zlib.decode(compressed), allowMalformed: true));
+        comments.addAll(
+          _parse(utf8.decode(zlib.decode(compressed), allowMalformed: true)),
+        );
+        read++;
       } on Object catch (error, stackTrace) {
         failure = (error, '$stackTrace');
       }
     }
-    return (
-      texts.isEmpty ? null : sortedComments(texts.expand(_parse)),
-      failure,
-    );
+    return (read == 0 ? null : sortedComments(comments), failure);
   });
-  if (comments != null) return comments;
-  final (error, stackTrace) = failure!;
-  Error.throwWithStackTrace(error, StackTrace.fromString(stackTrace));
+  return decodedParts('爱奇艺', comments, failure);
 }
 
 /// A bullet file's comments.
 Iterable<DanmakuComment?> _parse(String text) sync* {
-  final XmlDocument document;
-  try {
-    document = XmlDocument.parse(text);
-  } on XmlException {
-    return; // One broken file loses only its five minutes.
-  }
-  for (final bullet in document.findAllElements('bulletInfo')) {
+  for (final bullet in XmlDocument.parse(text).findAllElements('bulletInfo')) {
     String field(String name) =>
         bullet.getElement(name)?.innerText.trim() ?? '';
     yield DanmakuComment.parse(

@@ -635,8 +635,7 @@ class PikPakTransfer implements TorrentTransfer, CloudIndex {
     }
     if (active.isNotEmpty && ++_ticks % 5 == 0) {
       for (final task in active) {
-        // A failed save is retried by the next one.
-        _persist(task).ignore();
+        unawaited(savedInPassing(_persist(task)));
       }
     }
     if (!changed) {

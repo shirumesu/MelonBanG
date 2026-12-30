@@ -73,7 +73,7 @@ class PlayerPage extends StatefulWidget {
   final Playback playback;
   final ResourceSearchController Function() newResourceSearch;
   final VoidCallback onBack;
-  final ValueChanged<Object> onError;
+  final ValueChanged<String> onError;
   final bool fullScreen;
   final bool windowFullScreen;
   final Future<void> Function(bool) onFullScreenChanged;
@@ -669,8 +669,8 @@ class PlayerPageState extends State<PlayerPage>
       showFeedback(
         '${forward ? '下一帧' : '上一帧'}  $hours:$minutes:$seconds.$fraction',
       );
-    } on Object catch (e) {
-      widget.onError(e);
+    } on Object catch (e, stack) {
+      widget.onError(appLog.failed('逐帧播放', e, stack));
     }
   }
 
@@ -702,10 +702,10 @@ class PlayerPageState extends State<PlayerPage>
             NoticeAction(
               showInFileManagerLabel,
               () => unawaited(
-                showInFileManager(
-                  file.path,
-                  select: true,
-                ).catchError((Object e) => widget.onError(e)),
+                showInFileManager(file.path, select: true).catchError(
+                  (Object e, StackTrace stack) =>
+                      widget.onError(appLog.failed('打开截图所在的文件夹', e, stack)),
+                ),
               ),
             ),
           ],

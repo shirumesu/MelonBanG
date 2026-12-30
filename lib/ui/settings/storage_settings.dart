@@ -591,8 +591,9 @@ class _StorageSetupState extends State<StorageSetup> {
     final DiskSpace result;
     try {
       result = await DiskSpace.of(measured);
-    } on FileSystemException {
+    } on FileSystemException catch (error, stack) {
       // Free space is a hint; the folder can be chosen without it.
+      appLog.ignored('读取磁盘可用空间', error, stack);
       return;
     }
     if (mounted && measured == media) setState(() => space = result);

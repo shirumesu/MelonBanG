@@ -75,13 +75,20 @@ class SubjectPage extends StatelessWidget {
 
   /// A tag, the air quarter or the kind clicked: searches the catalogue.
   final ValueChanged<SubjectQuery> onSearch;
-  final ValueChanged<Object> onError;
+  final ValueChanged<String> onError;
 
   /// The theme colour is the cover's; the main panel's top takes a wash of it.
   final bool coverTint;
 
   /// The button subscribing to a show, or showing its subscription.
   final Widget Function(Subject subject)? subscribeButton;
+
+  /// Shows why [action], which the log calls [doing], failed.
+  void _report(String doing, Future<void> action) => unawaited(
+    action.catchError(
+      (Object e, StackTrace stack) => onError(appLog.failed(doing, e, stack)),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -94,8 +101,7 @@ class SubjectPage extends StatelessWidget {
         signedIn: personal.signedIn,
         signInButton: SignInButton(
           account: personal,
-          onSignIn: () =>
-              unawaited(personal.toggleAccount().catchError(onError)),
+          onSignIn: () => _report('登录 Bangumi', personal.toggleAccount()),
         ),
         coverTint: coverTint,
         community: community,
@@ -105,12 +111,12 @@ class SubjectPage extends StatelessWidget {
         cachedEpisodeIds: resume.playableOf(subject?.id),
         onSaveCollection: (id, change) async {
           final marked = await subjects.saveCollection(id, change);
-          unawaited(subjects.reload().catchError(onError));
+          _report('刷新番剧详情', subjects.reload());
           return marked;
         },
         onSaveEpisodes: (id, ids, status) async {
           await subjects.saveEpisodes(id, ids, status);
-          unawaited(subjects.reload().catchError(onError));
+          _report('刷新番剧详情', subjects.reload());
         },
         onFindResources: onFindResources,
         onPlayEpisode: onPlayEpisode,
@@ -118,7 +124,7 @@ class SubjectPage extends StatelessWidget {
         onOpenSubject: onOpenSubject,
         onSearch: onSearch,
         subscribeButton: subscribeButton,
-        onRetry: () => unawaited(subjects.open(subject!).catchError(onError)),
+        onRetry: () => _report('读取番剧详情', subjects.open(subject!)),
       );
     },
   );

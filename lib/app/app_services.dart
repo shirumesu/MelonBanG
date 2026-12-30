@@ -186,25 +186,24 @@ class AppServices {
 
   Future<void> _openDataDirectory() async {
     final storage = await locate();
-    settings.storage
-      ..onFailed = (issue) {
-        notices.show(
-          Notice(issue, tone: NoticeTone.failed, key: 'settings-unsaved'),
-        );
-      }
-      ..ensureRead();
-    if (storage != null) {
-      storage.onProgress = (message) => startupStatus.value = message;
-      try {
+    settings.storage.onFailed = (issue) {
+      notices.show(
+        Notice(issue, tone: NoticeTone.failed, key: 'settings-unsaved'),
+      );
+    };
+    try {
+      settings.storage.ensureRead();
+      if (storage != null) {
+        storage.onProgress = (message) => startupStatus.value = message;
         await settings.storage.between(storage.migrate);
-      } finally {
-        // Also what kept the move from finishing goes to the log.
-        appLog.open(p.join(storage.data, 'logs'));
       }
-      unawaited(storage.prepare());
+    } finally {
+      // After the move, which takes the folder along. What stopped it, or
+      // kept the settings from being read, goes to the log too.
+      dataDirectory = dataFolderOf(storage);
+      appLog.open(p.join(dataDirectory!, 'logs'));
     }
-    dataDirectory = dataFolderOf(storage);
-    appLog.open(p.join(dataDirectory!, 'logs'));
+    if (storage != null) unawaited(storage.prepare());
     await Directory(dataDirectory!).create(recursive: true);
     store = await AppStore.open(p.join(dataDirectory!, AppStore.fileName));
     _dispose.add(store.close);

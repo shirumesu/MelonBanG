@@ -25,7 +25,7 @@ abstract interface class PlaybackShell {
 
   /// Switches to the player route, remembering the page being left.
   void enterPlayer();
-  void showError(Object error, [StackTrace? stack]);
+  void showError(String issue);
 
   /// Lets the user pick a source for [episode]; null when dismissed.
   Future<PlayCandidate?> chooseCandidate(Subject subject, Episode episode);
@@ -271,13 +271,14 @@ class PlaybackCoordinator extends ChangeNotifier {
     return ++_selectionRequest;
   }
 
-  Future<void> _perform(Future<void> Function() action) async {
+  /// Runs [action], which the log calls [doing], and shows its failure.
+  Future<void> _perform(String doing, Future<void> Function() action) async {
     try {
       await action();
     } on RequestCancelled {
       return;
     } on Object catch (e, stack) {
-      shell.showError(e, stack);
+      shell.showError(appLog.failed(doing, e, stack));
     }
   }
 
@@ -299,7 +300,10 @@ class PlaybackCoordinator extends ChangeNotifier {
     if (!playback.settings.autoMarkWatched || !playback.watchedTo(.8)) return;
     _watchedSession = key;
     unawaited(
-      _perform(() => _setEpisode(subjectId, episodeId, EpisodeStatus.watched)),
+      _perform(
+        '标记剧集',
+        () => _setEpisode(subjectId, episodeId, EpisodeStatus.watched),
+      ),
     );
   }
 
@@ -413,7 +417,7 @@ class PlaybackCoordinator extends ChangeNotifier {
   /// freeing what it held, then runs [afterwards]. Playing again reloads it.
   void stop(Future<void> Function() afterwards) {
     _operations = _operations.then(
-      (_) => _perform(() async {
+      (_) => _perform('关闭视频', () async {
         await playback.unload(shell.videoDetached);
         await afterwards();
       }),
@@ -729,19 +733,19 @@ class PlaybackCoordinator extends ChangeNotifier {
     _failPreparing(ticket, '没能开始播放，可以换一个资源再试');
   }
 
-  void retryPreparing() => unawaited(_perform(_retryPreparing));
+  void retryPreparing() => unawaited(_perform('准备播放', _retryPreparing));
 
   void retryFailure() {
     final candidate = _activeCandidate;
     final item = _candidateSubject;
     final episode = _candidateEpisode;
     if (candidate == null || item == null || episode == null) return;
-    unawaited(_perform(() => playCandidate(candidate, item, episode)));
+    unawaited(_perform('准备播放', () => playCandidate(candidate, item, episode)));
   }
 
   void choosePreparing() {
     final PreparingPlayback(:subject, :episode) = preparing!;
-    unawaited(_perform(() => chooseSource(subject!, episode!)));
+    unawaited(_perform('选择播放来源', () => chooseSource(subject!, episode!)));
   }
 
   void _failPreparing(int ticket, String reason) {
@@ -947,8 +951,9 @@ class PlaybackCoordinator extends ChangeNotifier {
       if (!_closed && request == _selectionRequest) {
         _fail(item, episode, failed, failureReason);
       }
-    } on Object catch (e) {
-      if (!_closed && request == _selectionRequest) shell.showError(e);
+    } on Object catch (e, stack) {
+      final issue = appLog.failed('更换播放来源', e, stack);
+      if (!_closed && request == _selectionRequest) shell.showError(issue);
     } finally {
       _recovering = false;
     }
@@ -1204,7 +1209,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     notifyListeners();
     if (subjectId == null) return;
     unawaited(
-      _perform(() async {
+      _perform('读取正在播放的番剧', () async {
         final detail = await tracking.subject(subjectId, forPlayback: true);
         if (!_closed && sessionId == playback.session?.id) {
           _subject = detail;

@@ -27,7 +27,7 @@ String errorMessage(Object error) => switch (error) {
   HttpException() ||
   http.ClientException() => _unreachable(error),
   FileSystemException(:final osError, :final message) =>
-    _own(message) ?? fileFailure(osError?.errorCode),
+    _own(message) ?? fileFailure(osError),
   DatabaseException() =>
     // SQLITE_FULL.
     error.getResultCode() == 13 ? '磁盘空间不足' : '本地数据库读写失败',
@@ -71,15 +71,20 @@ String _fault(Object error) {
 /// Ends a message whose cause means nothing to the user.
 const seeLog = '详情见软件日志';
 
+const _diskGone = '磁盘没有响应，可能已断开或损坏';
+
 /// A file operation's failure by its system error code, on macOS, Linux and
-/// Windows.
-String fileFailure(int? code) => switch (code) {
+/// Windows, or as a Chinese system puts it.
+String fileFailure(OSError? error) => switch (error?.errorCode) {
   28 || 39 || 112 => '磁盘空间不足',
+  // A disk that failed or was unplugged; 5 is a refused access on Windows.
+  5 || 6 when !Platform.isWindows => _diskGone,
+  21 || 23 || 1117 || 1167 when Platform.isWindows => _diskGone,
   1 || 5 || 13 => '没有权限读写这个位置',
   2 || 3 => '文件不存在或已被移动',
   // Windows' sharing and lock violations: another program has it open.
   32 || 33 => '文件正被其他程序使用',
-  _ => '文件读写失败，$seeLog',
+  _ => _own(error?.message) ?? '文件读写失败，$seeLog',
 };
 
 /// Which site could not be reached, by its host alone, and why.
@@ -131,6 +136,9 @@ String? networkFailure(Object error) {
 /// online video comes from.
 String playerFailure(String line, {String? host}) {
   final text = line.toLowerCase();
+  if (text.contains('audio device') || text.contains('audio output')) {
+    return '没能打开音频设备，请检查系统的声音输出';
+  }
   if (RegExp(r'\b(403|404|410)\b|forbidden|not found').hasMatch(text)) {
     return '播放地址已失效';
   }
@@ -141,7 +149,7 @@ String playerFailure(String line, {String? host}) {
     return host == null ? '无法打开视频' : '无法从 $host 读取视频，可能是网络或来源出了问题';
   }
   if (text.contains('codec') ||
-      text.contains('decoder') ||
+      text.contains('decod') ||
       text.contains('demux') ||
       text.contains('invalid data')) {
     return '视频格式无法解码';
@@ -155,6 +163,7 @@ String torrentFailure(String message) {
   if (text.contains('no space') || text.contains('disk full')) {
     return '磁盘空间不足，腾出空间后可以继续';
   }
+  if (text.contains('input/output') || text.contains('i/o ')) return _diskGone;
   if (text.contains('permission') || text.contains('access is denied')) {
     return '没有权限写入缓存位置';
   }

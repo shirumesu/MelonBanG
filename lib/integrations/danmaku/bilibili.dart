@@ -424,7 +424,7 @@ class _BiliMeta {
 }
 
 /// Decodes the XML and every segment in one isolate, sorted, with how many
-/// segments decoded and the last segment that did not. Top-level, so the
+/// segments decoded and the last failure. Top-level, so the
 /// isolate gets only the bytes.
 Future<(List<DanmakuComment>, int, (Object, StackTrace)?)> _decodeBilibili(
   (TransferableTypedData, bool)? xml,
@@ -432,17 +432,18 @@ Future<(List<DanmakuComment>, int, (Object, StackTrace)?)> _decodeBilibili(
 ) async {
   final (comments, decoded, failure) = await Isolate.run(() {
     final comments = <DanmakuComment?>[];
+    (Object, String)? failure;
     if (xml case (final data, final deflated)) {
       try {
         comments.addAll(
           _decodeXml((data.materialize().asUint8List(), deflated)),
         );
-      } on Object catch (_) {
+      } on Object catch (error, stackTrace) {
         // The segments can still hold the comments.
+        failure = (error, '$stackTrace');
       }
     }
     var decoded = 0;
-    (Object, String)? failure;
     for (final segment in segments) {
       try {
         comments.addAll(_parseSegment(segment.materialize().asUint8List()));

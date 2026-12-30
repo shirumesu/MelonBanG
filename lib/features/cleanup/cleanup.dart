@@ -80,6 +80,9 @@ class Cleanup extends ChangeNotifier {
 
   /// What the last cleaning freed, null before one.
   int? freed;
+
+  /// Why the space did not all go back to the disk.
+  String? unfreed;
   int _measurement = 0;
   bool _disposed = false;
 
@@ -158,6 +161,7 @@ class Cleanup extends ChangeNotifier {
     var restart = false;
     running = true;
     freed = null;
+    unfreed = null;
     issues.clear();
     notifyListeners();
     for (final item in due) {
@@ -175,8 +179,7 @@ class Cleanup extends ChangeNotifier {
     try {
       await compact();
     } on Object catch (error, stack) {
-      // The space is used again by what is saved next.
-      appLog.ignored('整理数据库文件', error, stack);
+      unfreed = appLog.failed('整理数据库文件', error, stack);
     }
     running = false;
     freed = bytes;

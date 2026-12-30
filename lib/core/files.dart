@@ -1,10 +1,26 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'json.dart';
+
 /// Writes [text] to [path] by way of a file beside it, so that one cut short
 /// by a crash or a full disk leaves the earlier version whole.
 Future<void> replaceFile(String path, String text) =>
     replaceFileBytes(path, utf8.encode(text));
+
+/// The object [file] holds as JSON. One that cannot be made out fails with
+/// [damaged], what the user is told, and the file's place.
+Future<Json> readObject(File file, {required String damaged}) async {
+  final bytes = await file.readAsBytes();
+  try {
+    return object(jsonDecode(utf8.decode(bytes)) as Map);
+  } on Object catch (error, stack) {
+    Error.throwWithStackTrace(
+      FormatException('$damaged：${file.path}', '$error'),
+      stack,
+    );
+  }
+}
 
 /// What the files in [folder] take, 0 when there is none.
 Future<int> folderSize(String folder) async {

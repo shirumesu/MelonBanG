@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../core/app_log.dart';
 import '../../core/deleted_files.dart';
 import '../../core/error_message.dart';
 import '../../core/json.dart';
@@ -77,6 +78,16 @@ DownloadTask downloadTask(Json task, CacheMethod method) {
     source: task['source'] as String?,
     fingerprint: task['fingerprint'] as String?,
   );
+}
+
+/// Waits for [saving], how far a running task has come: one that fails is
+/// made up by the next a few seconds on.
+Future<void> savedInPassing(Future<void> saving) async {
+  try {
+    await saving;
+  } on Object catch (error, stack) {
+    appLog.ignored('保存缓存进度', error, stack);
+  }
 }
 
 /// The stored records of one transfer's tasks in [collection], each task

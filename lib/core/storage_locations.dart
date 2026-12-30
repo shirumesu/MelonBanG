@@ -46,7 +46,7 @@ class StorageLocations {
     );
     final bootstrap = locations.bootstrap;
     if (bootstrap.existsSync()) {
-      locations._state = object(jsonDecode(await bootstrap.readAsString()));
+      locations._state = await readObject(bootstrap, damaged: '记录数据位置的文件已损坏');
     }
     return locations;
   }

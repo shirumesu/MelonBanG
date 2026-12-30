@@ -233,8 +233,7 @@ class OnlineDownloads implements OnlineTransfer {
           running['totalBytes'] != prevTotal) {
         changed = true;
       }
-      // A failed save is retried by the next one.
-      if (++_ticks % 5 == 0) _persist(running).ignore();
+      if (++_ticks % 5 == 0) unawaited(savedInPassing(_persist(running)));
     } else if (!changed && _worker == null) {
       _ticker?.cancel();
       _ticker = null;

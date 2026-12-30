@@ -26,7 +26,9 @@ class SettingsFile {
       final file = settings._file;
       settings._absent = !file.existsSync();
       if (!settings._absent) {
-        settings._values.addAll(object(jsonDecode(await file.readAsString())));
+        settings._values.addAll(
+          await readObject(file, damaged: '设置文件已损坏，删除它会恢复默认设置'),
+        );
       }
     } on Object catch (error, stack) {
       settings._unread = (error, stack);

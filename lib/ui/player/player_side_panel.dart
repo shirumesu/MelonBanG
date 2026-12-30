@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_log.dart';
 import '../../domain/catalog.dart';
 import '../../domain/community.dart';
 import '../../domain/play_candidate.dart';
@@ -70,7 +71,7 @@ class PlayerSidePanel extends StatefulWidget {
   final Future<void> Function(Episode episode, EpisodeStatus status)
   onMarkEpisode;
   final ValueChanged<Subject> onOpenSubject;
-  final ValueChanged<Object> onError;
+  final ValueChanged<String> onError;
 
   @override
   State<PlayerSidePanel> createState() => _PlayerSidePanelState();
@@ -118,8 +119,8 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
     try {
       await widget.onMarkEpisode(episode, status);
       return true;
-    } on Object catch (e) {
-      widget.onError(e);
+    } on Object catch (e, stack) {
+      widget.onError(appLog.failed('标记剧集', e, stack));
       return false;
     }
   }

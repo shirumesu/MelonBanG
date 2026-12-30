@@ -294,7 +294,10 @@ class _Footer extends StatelessWidget {
       final failed = cleanup.issues.length;
       return [
         if (failed > 0) '$failed 项没能清理' else '已清理',
-        if (freed > 0) '腾出 ${units.format(freed)}',
+        if (cleanup.unfreed case final issue?)
+          '空间没能全部腾出：$issue'
+        else if (freed > 0)
+          '腾出 ${units.format(freed)}',
       ].join('，');
     }
     if (cleanup.usages.isEmpty) return '';

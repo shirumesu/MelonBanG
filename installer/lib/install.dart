@@ -49,7 +49,7 @@ String mediaIn(Map<String, Object?> storage) =>
 /// as its first launch would otherwise ask.
 bool fresh() =>
     !File(p.join(support, 'storage.json')).existsSync() &&
-    !Directory(p.join(support, 'native')).existsSync();
+    !File(p.join(support, 'native', 'melonbang.sqlite')).existsSync();
 
 /// Registers the program's rounded font from its [directory] of font files.
 Future<void> loadFonts(String directory) async {

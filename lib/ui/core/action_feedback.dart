@@ -15,7 +15,9 @@ class ActionFeedback extends ChangeNotifier {
   Timer? _reset;
   bool _disposed = false;
 
-  Future<void> run(Future<String?> Function() action) async {
+  /// Runs [action], which the log calls [doing]; what it returns is why it
+  /// did not succeed.
+  Future<void> run(String doing, Future<String?> Function() action) async {
     if (busy || _disposed) return;
     _reset?.cancel();
     busy = true;
@@ -25,8 +27,8 @@ class ActionFeedback extends ChangeNotifier {
     String? result;
     try {
       result = await action();
-    } on Object catch (e) {
-      result = appLog.failed('操作', e);
+    } on Object catch (e, stack) {
+      result = appLog.failed(doing, e, stack);
     }
     if (_disposed) return;
     busy = false;

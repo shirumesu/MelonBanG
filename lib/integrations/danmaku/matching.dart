@@ -151,6 +151,22 @@ DanmakuMode? danmakuMode(int value) => switch (value) {
 /// series and are not the catalogue's.
 final dubbedTitle = RegExp('普通话|国语|粤语|中配|配音版');
 
+/// The [comments] an isolate read from the parts of [source], null when it
+/// could read none, and its last [failure], which is thrown then and else
+/// only noted: one broken part does not cost the rest.
+List<DanmakuComment> decodedParts(
+  String source,
+  List<DanmakuComment>? comments,
+  (Object, String)? failure,
+) {
+  if (failure case (final error, final trace)?) {
+    final stack = StackTrace.fromString(trace);
+    if (comments == null) Error.throwWithStackTrace(error, stack);
+    appLog.ignored('解析$source弹幕', error, stack);
+  }
+  return comments!;
+}
+
 /// Parts 0 to [count] − 1 of an episode's comments, up to [width] in flight
 /// via a sliding worker pool, returned in index order. A failed part is left
 /// out, so one lost file does not cost the rest; the last failure is thrown

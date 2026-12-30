@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_log.dart';
 import '../../core/file_manager.dart';
 import '../../core/notices.dart';
 import '../../domain/catalog.dart';
@@ -50,7 +51,7 @@ class DownloadsPage extends StatefulWidget {
   final DownloadsController downloads;
   final VoidCallback onExplore;
   final void Function(String, String?) onPlay;
-  final ValueChanged<Object> onError;
+  final ValueChanged<String> onError;
 
   /// The subject a group of tasks belongs to, for its title and episodes.
   final Future<Subject> Function(int id) subjectOf;
@@ -136,7 +137,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
               _retryTimers.remove(id)?.cancel();
               if (mounted) setState(() => subjects[id] = subject);
             },
-            onError: (_) {
+            onError: (Object error, StackTrace stack) {
+              appLog.ignored('读取缓存页的番剧信息', error, stack);
               // Offline: a rebuild a minute on asks again.
               _retryTimers[id]?.cancel();
               _retryTimers[id] = Timer(const Duration(minutes: 1), () {
@@ -147,17 +149,25 @@ class _DownloadsPageState extends State<DownloadsPage> {
           ),
     );
     unawaited(
-      widget.hasProgress(id).then((value) {
-        if (value && mounted) setState(() => played.add(id));
-      }, onError: widget.onError),
+      widget
+          .hasProgress(id)
+          .then(
+            (value) {
+              if (value && mounted) setState(() => played.add(id));
+            },
+            onError: (Object error, StackTrace stack) {
+              widget.onError(appLog.failed('读取观看进度', error, stack));
+            },
+          ),
     );
   }
 
-  Future<void> _perform(Future<void> Function() action) async {
+  /// Runs [action], which the log calls [doing], and reports its failure.
+  Future<void> _perform(String doing, Future<void> Function() action) async {
     try {
       await action();
-    } on Object catch (e) {
-      widget.onError(e);
+    } on Object catch (e, stack) {
+      widget.onError(appLog.failed(doing, e, stack));
     }
   }
 
@@ -247,12 +257,17 @@ class _DownloadsPageState extends State<DownloadsPage> {
     if (!mounted) return;
     final whole = tasks.toSet();
     setState(() => _deleting.addAll({...whole, ...files.keys}));
-    Object? failure;
+    String? failure;
+    void failed(Object error, StackTrace stack) {
+      final issue = appLog.failed('删除缓存', error, stack);
+      failure ??= issue;
+    }
+
     for (final id in whole) {
       try {
         await widget.downloads.remove(id);
-      } on Object catch (e) {
-        failure ??= e;
+      } on Object catch (e, stack) {
+        failed(e, stack);
         _deleting.remove(id);
       }
     }
@@ -260,8 +275,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
     for (final MapEntry(key: id, value: fileIds) in files.entries) {
       try {
         await widget.downloads.removeFiles(id, fileIds);
-      } on Object catch (e) {
-        failure ??= e;
+      } on Object catch (e, stack) {
+        failed(e, stack);
       }
       _deleting.remove(id);
     }
@@ -270,11 +285,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
       // Undims what failed or stays.
       return;
     });
-    if (failure case final error?) widget.onError(error);
+    if (failure case final issue?) widget.onError(issue);
   }
 
   void _toggle(DownloadTask task) =>
-      _perform(() => widget.downloads.toggle(task));
+      _perform('暂停或继续缓存', () => widget.downloads.toggle(task));
 
   Future<void> _openSubscription(int id) => switch (subjects[id]) {
     final subject? => showSubscription(
@@ -415,7 +430,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       case 'toggle':
         _toggle(task);
       case 'reveal':
-        await _perform(() => widget.downloads.reveal(task));
+        await _perform('打开缓存所在的文件夹', () => widget.downloads.reveal(task));
       case 'delete' when file != null:
         await _removeFile(task, file);
       case 'delete':
@@ -836,7 +851,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     final onPressed = first == null
         ? null
         : episodic
-        ? () => _perform(() => widget.onPlaySubject(subject))
+        ? () => _perform('播放缓存', () => widget.onPlaySubject(subject))
         : choose
         ? () => chooseDownloadVideo(context, first, widget.onPlay)
         : () => widget.onPlay(first.id, first.videos.single.id);

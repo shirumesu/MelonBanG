@@ -17,7 +17,7 @@ Future<void> openSubscription(
   required SubscriptionController controller,
   required int id,
   required List<String> preferredGroups,
-  required ValueChanged<Object> onError,
+  required ValueChanged<String> onError,
   MarkWatching markWatching = MarkWatching.unavailable,
 }) => showMelonDialog<void>(
   context: context,

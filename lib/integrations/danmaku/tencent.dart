@@ -308,9 +308,7 @@ Future<List<DanmakuComment>> _decodeTencent(
     }
     return (segments.isEmpty ? null : _comments(segments), failure);
   });
-  if (comments != null) return comments;
-  final (error, stackTrace) = failure!;
-  Error.throwWithStackTrace(error, StackTrace.fromString(stackTrace));
+  return decodedParts('腾讯视频', comments, failure);
 }
 
 /// The comments of [segments], each with its time in milliseconds and a

@@ -266,8 +266,10 @@ class _MelonAppState extends State<MelonApp>
       } else if (widget.startHidden) {
         Background.yieldResources(true);
       }
-      unawaited(perform(pullProgress));
-      if (service.update.autoCheck) unawaited(perform(service.update.check));
+      syncProgress();
+      if (service.update.autoCheck) {
+        unawaited(perform('检查更新', service.update.check));
+      }
       unawaited(discovery.loadCalendar());
       await Future.wait([
         discovery.loadHome().then((issue) {
@@ -280,7 +282,7 @@ class _MelonAppState extends State<MelonApp>
     } on Object catch (e, stack) {
       // Once the window works, a failed first load is an ordinary error.
       if (ready) {
-        showError(e, stack);
+        showError(appLog.failed('首次读取', e, stack));
       } else {
         final issue = appLog.failed('启动', e, stack);
         if (!mounted) return;
@@ -345,8 +347,8 @@ class _MelonAppState extends State<MelonApp>
     subscriptions.add(
       service.tracking.changes.stream.listen((_) {
         if (!mounted) return;
-        unawaited(perform(personal.refresh));
-        unawaited(perform(refreshPlaybackAvailability));
+        unawaited(perform('读取追番列表', personal.refresh));
+        refreshAvailability();
       }),
     );
   }
@@ -448,7 +450,7 @@ class _MelonAppState extends State<MelonApp>
           NoticeAction('选择', () {
             final target = navigation.currentState?.overlay?.context;
             if (target == null) return;
-            unawaited(showSyncConflicts(target, sync).catchError(showError));
+            unawaited(perform('处理同步冲突', () => showSyncConflicts(target, sync)));
           }),
         ],
       ),
@@ -457,13 +459,13 @@ class _MelonAppState extends State<MelonApp>
 
   void availabilityChanged() {
     if (mounted && ready && ['home', 'subject'].contains(route)) {
-      unawaited(perform(refreshPlaybackAvailability));
+      refreshAvailability();
     }
   }
 
   Future<void> refreshHome() {
-    unawaited(perform(pullProgress));
-    return homeFeedback.run(() => discovery.loadHome(refresh: true));
+    syncProgress();
+    return homeFeedback.run('刷新首页', () => discovery.loadHome(refresh: true));
   }
 
   /// Pulls the Bangumi collection, whose failure keeps the saved one and
@@ -572,16 +574,18 @@ class _MelonAppState extends State<MelonApp>
       resources.restore(savedResources);
     }
     if (ready && ['home', 'subject'].contains(route)) {
-      unawaited(perform(refreshPlaybackAvailability));
+      refreshAvailability();
     }
     if (route == 'subject' &&
         subject != null &&
         (previous.pending || switched)) {
       unawaited(openSubject(subject));
     } else if (route == 'subject' && leavingPlayer) {
-      unawaited(perform(subjects.reload));
+      unawaited(perform('刷新番剧详情', subjects.reload));
     } else if (route == 'resources' && previous.pending) {
-      unawaited(perform(() => resources.search(previous.resources!.terms!)));
+      unawaited(
+        perform('搜索资源', () => resources.search(previous.resources!.terms!)),
+      );
     }
   }
 
@@ -617,12 +621,8 @@ class _MelonAppState extends State<MelonApp>
   }
 
   @override
-  void showError(Object e, [StackTrace? stack]) => showMessage(
-    service.notices,
-    // Words alone were made of a failure already in the log.
-    e is String ? e : appLog.failed('操作', e, stack),
-    tone: NoticeTone.failed,
-  );
+  void showError(String issue) =>
+      showMessage(service.notices, issue, tone: NoticeTone.failed);
 
   /// The update's phase when last seen, so each change is told once.
   UpdatePhase? updatePhase;
@@ -681,15 +681,21 @@ class _MelonAppState extends State<MelonApp>
     }
   }
 
-  Future<void> perform(Future<void> Function() action) async {
+  /// Runs [action], which the log calls [doing], and shows its failure.
+  Future<void> perform(String doing, Future<void> Function() action) async {
     try {
       await action();
     } on RequestCancelled {
       return;
     } on Object catch (e, stack) {
-      showError(e, stack);
+      showError(appLog.failed(doing, e, stack));
     }
   }
+
+  void refreshAvailability() =>
+      unawaited(perform('读取可播放的剧集', refreshPlaybackAvailability));
+
+  void syncProgress() => unawaited(perform('同步观看进度', pullProgress));
 
   /// Opens [item]'s detail page; unless [remember] is false, back returns
   /// to the current page.
@@ -705,9 +711,9 @@ class _MelonAppState extends State<MelonApp>
     nextNavigation();
     setState(() => route = 'subject');
     final opening = subjects.open(item);
-    unawaited(perform(refreshPlaybackAvailability));
+    refreshAvailability();
     if (discovery.calendar.isEmpty) unawaited(discovery.loadCalendar());
-    await perform(() => opening);
+    await perform('读取番剧详情', () => opening);
   }
 
   /// The player's detail entry: back to the detail page the player was
@@ -868,7 +874,9 @@ class _MelonAppState extends State<MelonApp>
     nextNavigation();
     resources.restore(state);
     setState(() => route = 'resources');
-    if (pending) unawaited(perform(() => resources.search(state.terms!)));
+    if (pending) {
+      unawaited(perform('搜索资源', () => resources.search(state.terms!)));
+    }
   }
 
   void rememberSearch(String query) {
@@ -975,8 +983,8 @@ class _MelonAppState extends State<MelonApp>
 
   void loadHomePage() {
     unawaited(discovery.loadHome());
-    unawaited(perform(refreshPlaybackAvailability));
-    unawaited(perform(pullProgress));
+    refreshAvailability();
+    syncProgress();
     // Continue watching times the next episodes by the schedule.
     if (discovery.calendar.isEmpty) unawaited(discovery.loadCalendar());
   }
@@ -1006,7 +1014,7 @@ class _MelonAppState extends State<MelonApp>
     final active = subscriptions.active;
     if (keptAwake != active) {
       keptAwake = active;
-      unawaited(Background.keepAwake(active).catchError(showError));
+      unawaited(perform('保持后台运行', () => Background.keepAwake(active)));
     }
     if (subscriptions.subscriptions.isEmpty) {
       tray?.hide();
@@ -1309,7 +1317,7 @@ class _MelonAppState extends State<MelonApp>
   Future<void> setFullScreen(bool value) async {
     if (value && miniPlayer) await setMiniPlayer(false);
     final operation = _fullScreenOperations = _fullScreenOperations.then(
-      (_) => perform(() async {
+      (_) => perform('切换全屏', () async {
         if (!mounted || closing) return;
         if (window.isFullScreen != value) {
           // AppKit updates its style mask before the fullscreen animation ends.
@@ -1683,7 +1691,7 @@ class _MelonAppState extends State<MelonApp>
       remembered: playback.settings.rememberSource
           ? coordinator.remembered
           : null,
-      onForgetSource: () => perform(coordinator.forgetSource),
+      onForgetSource: () => perform('清除记住的来源', coordinator.forgetSource),
       failure: coordinator.failure,
       onRetryFailure: coordinator.retryFailure,
       onMarkEpisode: coordinator.markEpisode,
@@ -1728,22 +1736,25 @@ class _MelonAppState extends State<MelonApp>
   List<SettingsSection> settingsSections() => [
     generalSection(
       launchAtLogin: launchAtLogin,
-      onLaunchAtLogin: (value) => perform(() async => launchAtLogin.set(value)),
+      onLaunchAtLogin: (value) =>
+          perform('更改开机启动', () async => launchAtLogin.set(value)),
       placement: widget.placement,
       subscriptions: service.subscriptions.preferences,
     ),
     accountSection(
       bangumi: BangumiAccountControls(
         personal: personal,
-        onAccountAction: () => perform(personal.toggleAccount),
-        onCancelSignIn: () => perform(personal.cancelSignIn),
-        onUnlock: () => perform(personal.unlock),
-        onSaveCredentials: () => perform(personal.saveCredentials),
+        onAccountAction: () => perform('登录或退出 Bangumi', personal.toggleAccount),
+        onCancelSignIn: () => perform('取消登录 Bangumi', personal.cancelSignIn),
+        onUnlock: () => perform('读取登录信息', personal.unlock),
+        onSaveCredentials: () => perform('保存登录信息', personal.saveCredentials),
       ),
       sync: service.sync,
       library: service.librarySync,
-      onSubscriptionSync: (value) =>
-          perform(() => service.librarySync.setSubscriptionSync(value)),
+      onSubscriptionSync: (value) => perform(
+        '更改订阅同步',
+        () => service.librarySync.setSubscriptionSync(value),
+      ),
       pikpak: service.pikpakTransfer,
       bilibili: service.bilibili,
     ),
@@ -1883,7 +1894,7 @@ class _MelonAppState extends State<MelonApp>
       personal: personal,
       resume: resume,
       onOpenTracking: () => navigate('tracking'),
-      onAccountAction: () => perform(personal.toggleAccount),
+      onAccountAction: () => perform('登录或退出 Bangumi', personal.toggleAccount),
       onExplore: focusSearch,
       feedback: homeFeedback,
       onCalendar: () => navigate('calendar'),
@@ -1940,9 +1951,9 @@ class _MelonAppState extends State<MelonApp>
           for (final item in day.items) item.id,
       },
       onOpenSubject: (subject) => unawaited(openSubject(subject)),
-      onAccountAction: () => perform(personal.toggleAccount),
-      onUnlock: () => perform(personal.unlock),
-      onSaveCredentials: () => perform(personal.saveCredentials),
+      onAccountAction: () => perform('登录或退出 Bangumi', personal.toggleAccount),
+      onUnlock: () => perform('读取登录信息', personal.unlock),
+      onSaveCredentials: () => perform('保存登录信息', personal.saveCredentials),
       onExplore: focusSearch,
       zoom: trackingZoom,
       menu: CollectionMenu(
@@ -1990,7 +2001,10 @@ class _MelonAppState extends State<MelonApp>
         );
       },
       onOpenEpisode: (episode) => unawaited(
-        perform(() => coordinator.openEpisode(subjects.subject!, episode)),
+        perform(
+          '打开剧集',
+          () => coordinator.openEpisode(subjects.subject!, episode),
+        ),
       ),
       onOpenSubject: (subject) => unawaited(openSubject(subject)),
       onSearch: (query) => unawaited(searchCatalogue(query)),
@@ -2039,7 +2053,7 @@ class _MelonAppState extends State<MelonApp>
     preferredGroups: () => playback.settings.preferredGroups,
     onOpenNetworkSettings: () => openSettings('network'),
     onOpenSubject: (id) => unawaited(
-      perform(() async {
+      perform('打开番剧详情', () async {
         await openSubject(await service.catalog.cached(id) ?? Subject(id: id));
       }),
     ),

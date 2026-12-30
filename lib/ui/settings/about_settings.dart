@@ -7,7 +7,6 @@ import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_log.dart';
-import '../../core/error_message.dart';
 import '../../core/notices.dart';
 import '../../domain/app_version.dart';
 import '../../features/update/app_update.dart';
@@ -375,7 +374,9 @@ void _showChangelog(BuildContext context) => showMelonDialog<void>(
                     dialogInset,
                     dialogInset,
                   ),
-                  child: InlineIssue(errorMessage(error)),
+                  child: InlineIssue(
+                    appLog.failed('读取更新日志', error, notes.stackTrace),
+                  ),
                 ),
                 AsyncSnapshot(:final data?) => ScrollEdgeFade(
                   child: SingleChildScrollView(
