@@ -388,7 +388,7 @@ class _MelonAppState extends State<MelonApp>
         );
     service.subscriptions.onEnded = (subscription, reason) =>
         service.notices.show(
-          Notice('已取消订阅', detail: '${subscription.title}\n$reason；已缓存的文件都还在'),
+          Notice('已取消订阅', detail: '${subscription.title}\n$reason，已缓存的文件不会删除'),
         );
     service.subscriptions.onCheckedAll = (found) {
       if (found.isEmpty) return;

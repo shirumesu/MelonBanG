@@ -83,15 +83,17 @@ class BangumiServers {
       _avoided = (server: server, until: DateTime.now().add(_avoidance));
 
   /// Asks [first], and the other server too once that fails or stays silent;
-  /// the first answer wins.
+  /// the first answer wins. Without [next], only the public API can answer.
   Future<T> read<T>({
     required BangumiQuestion<T> api,
-    required BangumiQuestion<T> next,
+    required BangumiQuestion<T>? next,
     BangumiServer first = BangumiServer.api,
-  }) => _Reading(this, {
-    BangumiServer.api: api,
-    BangumiServer.next: next,
-  }).run(_avoids(first) ? first.other : first);
+  }) => next == null
+      ? api(BangumiCall._(BangumiServer.api))
+      : _Reading(this, {
+          BangumiServer.api: api,
+          BangumiServer.next: next,
+        }).run(_avoids(first) ? first.other : first);
 
   /// Sets something, by the other server once the first has failed: in turn,
   /// as the one that went silent may still have set it.

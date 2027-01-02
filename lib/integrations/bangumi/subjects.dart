@@ -31,7 +31,9 @@ class BangumiSubjects {
 
   /// One page of anime matching [query], as `data/total/offset/hasMore`.
   /// Kind, source, region and genres are Bangumi's public tags (`meta_tags`);
-  /// [SubjectQuery.tag] is a user tag.
+  /// [SubjectQuery.tag] is a user tag. Air dates are only for the public API:
+  /// next.bgm.tv compares them as text with the index's numbers, and answers
+  /// that nothing matches.
   Future<Json> search(
     SubjectQuery query, {
     required int limit,
@@ -80,17 +82,18 @@ class BangumiSubjects {
         if (metaTags.isNotEmpty) 'meta_tags': metaTags,
         if (query.airDates.isNotEmpty) 'air_date': query.airDates,
       }),
-      next: (call) async {
-        final found = await ask(call, 'p1', {
-          if (query.tag case final tag?) 'tags': [tag],
-          if (metaTags.isNotEmpty) 'metaTags': metaTags,
-          if (query.airDates.isNotEmpty) 'date': query.airDates,
-        });
-        return {
-          ...found,
-          'data': objects(found['data']).map(subjectFromNext).toList(),
-        };
-      },
+      next: query.airDates.isNotEmpty
+          ? null
+          : (call) async {
+              final found = await ask(call, 'p1', {
+                if (query.tag case final tag?) 'tags': [tag],
+                if (metaTags.isNotEmpty) 'metaTags': metaTags,
+              });
+              return {
+                ...found,
+                'data': objects(found['data']).map(subjectFromNext).toList(),
+              };
+            },
     );
     final data = objects(response['data']).map(_subject).toList();
     final total = number(response['total']).toInt();

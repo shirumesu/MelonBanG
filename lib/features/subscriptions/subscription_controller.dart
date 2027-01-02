@@ -949,8 +949,9 @@ class SubscriptionController extends ChangeNotifier {
     }
   }
 
-  /// Marks [subscription] finished once every episode has aired and is
-  /// cached, and ends it when the settings say so. Shows without a known
+  /// Marks [subscription] finished once every episode has aired and none is
+  /// left to cache, and ends it when the settings say so. A cache deleted
+  /// since is not made again, so it holds nothing up. Shows without a known
   /// episode count never finish.
   void _checkFinished(Subscription subscription, Subject subject) {
     if (subscription.finishedAt != null) return;
@@ -965,19 +966,19 @@ class SubscriptionController extends ChangeNotifier {
     final caches = _cachesOf(subject);
     for (final episode in main) {
       if (_wanted(subscription, subject, episode) &&
-          !(caches[episode.id]?.complete ?? false)) {
+          caches[episode.id]?.complete == false) {
         return;
       }
     }
     subscription.finishedAt = now;
-    subscription.note('已完结，全部剧集已缓存');
+    subscription.note('已完结，不再检查更新');
     // Finished by a cache ending, it is checked no more, and a check of
     // every one waits for it no more; a check finishing it settles itself.
     if (!_checking.contains(subscription.subjectId)) {
       _settleRound(subscription, null);
     }
     if (preferences.autoUnsubscribe == AutoUnsubscribe.finished) {
-      unawaited(_end(subscription, '已完结，全部剧集已缓存'));
+      unawaited(_end(subscription, '已完结'));
     }
   }
 
@@ -989,7 +990,7 @@ class SubscriptionController extends ChangeNotifier {
     if (preferences.autoUnsubscribe == AutoUnsubscribe.finished) {
       for (final subscription in subscriptions.values.toList()) {
         if (subscription.finishedAt != null) {
-          await _end(subscription, '已完结，全部剧集已缓存');
+          await _end(subscription, '已完结');
         }
       }
       return;
