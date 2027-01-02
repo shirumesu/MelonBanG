@@ -6,7 +6,6 @@ import '../../core/retry.dart';
 /// Bangumi's two servers. They share one database and one login, and each
 /// goes down without the other.
 enum BangumiServer {
-  /// The public API.
   api('api.bgm.tv'),
 
   /// The website's own. It hides some subjects, allows few writes and may
@@ -18,15 +17,19 @@ enum BangumiServer {
   final String host;
   BangumiServer get other => this == api ? next : api;
 
-  /// Whether the other server may still answer what this one failed with
-  /// [error].
+  /// Whether the other server may still answer after this one's [error].
   bool _leavesOpen(Object error) => switch (this) {
     api => networkFailed(error) || error is ApiException && error.status >= 500,
     next => error is Exception,
   };
 }
 
-/// Sends one request.
+/// What a question to next.bgm.tv ends with when its answer does not settle
+/// the matter: the other server is asked as if it had refused.
+class BangumiUnsettled implements Exception {
+  const BangumiUnsettled();
+}
+
 typedef BangumiRequest<T> = Future<T> Function(
   Uri uri,
   RequestCancellation cancel,
@@ -42,8 +45,7 @@ class BangumiCall {
   final void Function()? _onSilent;
   final _cancel = RequestCancellation();
 
-  /// How long a request may go unanswered before the other server is asked
-  /// as well.
+  /// How long a server may stay silent before the other is asked as well.
   static const _patience = Duration(seconds: 3);
 
   Future<T> send<T>(String path, BangumiRequest<T> request) async {

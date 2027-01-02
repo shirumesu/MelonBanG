@@ -222,7 +222,7 @@ class AccountRepository implements Account {
     }
     // The browser may have gone already; the sign-in does not depend on it.
     await request.response.close().catchError((Object _) {
-      // Ignore broken client sockets on callback response close.
+      // As above.
       return;
     }, test: (error) => error is IOException);
   }
@@ -294,7 +294,7 @@ class AccountRepository implements Account {
     return _unlocking ??= _unlock().whenComplete(() => _unlocking = null);
   }
 
-  /// Reads the saved credentials, letting the keychain ask for access.
+  /// Lets the keychain ask for access.
   Future<void> _unlock() async {
     final generation = _signInGeneration;
     final String? saved;
@@ -343,7 +343,7 @@ class AccountRepository implements Account {
     return await (_refresh ?? _startRenew());
   }
 
-  /// How long the access token of [bundle] still works, in milliseconds.
+  /// In milliseconds.
   static double _remaining(Json bundle) =>
       number(bundle['expiresAt']) - DateTime.now().millisecondsSinceEpoch;
   static bool _usable(Json bundle) => _remaining(bundle) > 60000;
@@ -382,8 +382,7 @@ class AccountRepository implements Account {
     return writing;
   }
 
-  /// Saves the renewed login again after the keychain refused it, letting the
-  /// keychain ask for access.
+  /// Saves the renewed login the keychain refused, letting it ask for access.
   @override
   Future<void> saveCredentials() async {
     final bundle = _bundle;

@@ -24,10 +24,8 @@ class DanmakuFilter {
   final String _lowered;
   RegExp? expression;
   bool invalid = false;
-  bool matches(String text) => _matches(text, text.toLowerCase());
 
-  /// [matches] with [lowered], the text in lower case, worked out once for
-  /// every rule.
+  /// [lowered] is the text in lower case, worked out once for every rule.
   bool _matches(String text, String lowered) =>
       enabled &&
       !invalid &&
@@ -51,8 +49,7 @@ class DanmakuPreferences extends ChangeNotifier {
   String _savedFilterSignature = '';
   int _filterRevision = 0;
 
-  /// The look, the sources and the sending style, one object saved as a
-  /// whole and synced field by field.
+  /// One object saved as a whole and synced field by field.
   static const displaySetting = JsonSetting(
     'danmaku-preferences',
     fallback: <String, dynamic>{},
@@ -81,8 +78,7 @@ class DanmakuPreferences extends ChangeNotifier {
     fieldDescriptions: {'providers': describeProviders},
   );
 
-  /// The danmaku sources switched off in a saved `providers` map; a source
-  /// not in it is on.
+  /// A source missing from the saved `providers` map is on.
   static String describeProviders(
     Object? value,
     String Function(String id) sourceName,
@@ -155,11 +151,10 @@ class DanmakuPreferences extends ChangeNotifier {
   late int density;
   late int speed;
 
-  /// Comments shown per episode at most, 0 for all: thousands crowding the
-  /// screen and the layout add little.
+  /// Per episode, 0 for all: thousands crowding the screen and the layout add
+  /// little.
   late int limit;
 
-  /// The limits offered, the last showing all.
   static const limits = [
     1000,
     2000,
@@ -174,7 +169,6 @@ class DanmakuPreferences extends ChangeNotifier {
     0,
   ];
 
-  /// Reads the display preferences from [saved], the defaults where missing.
   void _readDisplay(Json saved) {
     enabled = saved['enabled'] as bool? ?? true;
     size = number(saved['size'] ?? 25).clamp(14, 36).toDouble();
@@ -196,26 +190,26 @@ class DanmakuPreferences extends ChangeNotifier {
     merge = saved['merge'] as bool? ?? true;
   }
 
-  /// The look of comments sent from the player. It notifies on its own:
-  /// the display preferences lay out the shown comments again on change.
+  /// Notifies on its own: a change of the display preferences lays out the
+  /// shown comments again.
   final sendStyle = ValueNotifier<({DanmakuMode mode, int color})>((
     mode: DanmakuMode.scroll,
     color: 0xffffff,
   ));
 
-  /// Scroll speed multipliers from 极慢 to 极快, spanning Bilibili's 0.4–1.6.
+  /// Multipliers from 极慢 to 极快, spanning Bilibili's 0.4–1.6.
   static const speeds = [.4, .7, 1.0, 1.3, 1.6];
   double get speedFactor => speeds[speed];
   Map<String, bool> providers = {};
   List<DanmakuFilter> filters = [];
   bool sourceEnabled(String provider) => providers[provider] ?? true;
 
-  /// Everything [visible] depends on; equal while only the look or master
-  /// on/off toggle changes.
+  /// Everything the visible comments depend on, so a change of only the look
+  /// keeps it equal.
   Object get shownBy =>
       (scroll, top, bottom, colorful, merge, limit, _filterRevision);
 
-  /// Snapshot of filter and visibility rules safe to pass into an isolate.
+  /// Safe to pass into an isolate.
   DanmakuVisibilityConfig visibilityConfig() => DanmakuVisibilityConfig(
     scroll: scroll,
     top: top,
@@ -247,9 +241,8 @@ class DanmakuPreferences extends ChangeNotifier {
 
   Timer? _pendingSave;
 
-  /// Applies [change] at once and saves it once it settles, for a slider
-  /// being dragged: every frame would otherwise rewrite the preferences.
-  /// [flush] saves it when the drag ends.
+  /// Applies [change] at once and saves it once it settles, for a slider being
+  /// dragged; [flush] saves it when the drag ends.
   void preview(VoidCallback change) {
     change();
     notifyListeners();
@@ -257,7 +250,6 @@ class DanmakuPreferences extends ChangeNotifier {
     _pendingSave = Timer(const Duration(milliseconds: 300), _save);
   }
 
-  /// Saves a [preview] still waiting.
   void flush() {
     if (_pendingSave?.isActive ?? false) _save();
   }
@@ -319,18 +311,9 @@ class DanmakuPreferences extends ChangeNotifier {
     });
   }
 
-  /// Comments that pass mode/colour/filter rules, in time order, and how
-  /// many [limit] left out. With [merge], a comment repeating one shown in
-  /// the last [mergeWindow] seconds, from any source, is folded into it and
-  /// counted as `×N`.
-  ({List<DanmakuComment> shown, int thinned}) visible(
-    List<DanmakuComment> comments,
-  ) => filterVisibleDanmaku(comments, visibilityConfig());
-
   static const mergeWindow = 10.0;
 }
 
-/// Pure, isolate-transferable visibility and merge settings.
 class DanmakuVisibilityConfig {
   const DanmakuVisibilityConfig({
     required this.scroll,
@@ -350,15 +333,16 @@ class DanmakuVisibilityConfig {
   final int limit;
   final List<({String pattern, bool isRegex})> rules;
 
-  /// Whether [item]'s display mode is turned off.
   bool modeHidden(DanmakuComment item) =>
       (item.mode == DanmakuMode.scroll && !scroll) ||
       (item.mode == DanmakuMode.top && !top) ||
       (item.mode == DanmakuMode.bottom && !bottom);
 }
 
-/// Filters, merges nearby duplicates, and thins [comments] according to
-/// [config]. Safe to run inside a background isolate.
+/// Comments that pass the rules, in time order, and how many the limit left
+/// out. When merging, a comment repeating one shown in the last
+/// [DanmakuPreferences.mergeWindow] seconds, from any source, is folded into it
+/// and counted as `×N`. Safe to run in a background isolate.
 ({List<DanmakuComment> shown, int thinned}) filterVisibleDanmaku(
   List<DanmakuComment> comments,
   DanmakuVisibilityConfig config,
@@ -444,5 +428,4 @@ bool _ruledOut(DanmakuComment item, bool colorful, List<DanmakuFilter> rules) {
   return (shown: shown, thinned: others - limit);
 }
 
-/// A per-episode limit as shown: `6000`, or `不限`.
 String danmakuLimitLabel(int limit) => limit == 0 ? '不限' : '$limit';

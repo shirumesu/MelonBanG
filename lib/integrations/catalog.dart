@@ -12,9 +12,8 @@ import 'bangumi/servers.dart';
 import 'bangumi/subjects.dart';
 import 'melon_api/source_rules.dart' show melonApiOrigin;
 
-/// The locally cached full or playback detail of a subject, whichever was
-/// saved last, without a request. The detail page refreshes one and playback
-/// and the home page the other, so either may hold the newer episode list.
+/// The cached full or playback detail, whichever was saved last: the detail
+/// page refreshes one, playback and the home page the other.
 Future<Json?> cachedSubjectDetail(AppStore store, int id) async {
   final full = await store.get('catalog', 'detail:$id');
   final playback = await store.get('catalog', 'playback-detail:$id');
@@ -28,9 +27,8 @@ Future<Json?> cachedSubjectDetail(AppStore store, int id) async {
 
 typedef _Load = Future<({Object? value, String? etag})> Function(Json? cached);
 
-/// Public catalogue reads with a local cache. Subject search, details and
-/// covers come directly from Bangumi; Melon API supplies only the trending
-/// list, broadcast schedule and regional aliases.
+/// Subjects, search and covers come from Bangumi itself; Melon API supplies the
+/// trending list, the schedule, its heat and the aliases.
 class CatalogRepository implements Catalog {
   CatalogRepository(
     this.api,
@@ -67,8 +65,6 @@ class CatalogRepository implements Catalog {
     _coverChanges.add(id);
   }
 
-  // Reuse local detail artwork, then request only basic metadata for missing
-  // covers instead of loading episodes, staff and other full-detail sections.
   @override
   Future<void> resolveCover(int id) {
     if (_closed || id <= 0 || _covers.containsKey(id)) return Future.value();
@@ -79,8 +75,7 @@ class CatalogRepository implements Catalog {
           _rememberCover(cached);
         }
         if (!_closed && !_covers.containsKey(id)) {
-          // Covers seldom change: a day-old answer saves a request per
-          // cover on every launch.
+          // Covers seldom change: this saves a request each on every launch.
           final response = await _cached(
             'basic-detail:$id',
             (_) async =>
@@ -138,7 +133,6 @@ class CatalogRepository implements Catalog {
     }
   }
 
-  /// A conditional Melon API read.
   _Load _melon(String path) => (cached) async {
     final response = await api.send(
       Uri.parse('$melonApiOrigin$path'),
@@ -185,6 +179,8 @@ class CatalogRepository implements Catalog {
     return detail == null ? null : card(detail);
   }
 
+  static const _searchPage = 10;
+
   @override
   Future<SubjectResults> search(
     SubjectQuery query, {
@@ -193,10 +189,10 @@ class CatalogRepository implements Catalog {
   }) async {
     SubjectResults page(Object? value) {
       final response = object(value);
-      final items = objects(response['data']).map(card).toList();
       return SubjectResults(
-        items: items,
-        offset: (response['offset'] as num).toInt() + items.length,
+        items: objects(response['data']).map(card).toList(),
+        // Bangumi leaves subjects it hides out of a page, which may be short.
+        offset: (response['offset'] as num).toInt() + _searchPage,
         total: (response['total'] as num).toInt(),
         hasMore: response['hasMore'] as bool,
       );
@@ -205,9 +201,13 @@ class CatalogRepository implements Catalog {
     final authScope = isSignedIn?.call() == true ? 'auth' : 'guest';
     final response = object(
       await _cached(
-        'search:$authScope:${query.key}:10:$offset',
+        'search:$authScope:${query.key}:$_searchPage:$offset',
         (_) async => (
-          value: await bangumi.search(query, limit: 10, offset: offset),
+          value: await bangumi.search(
+            query,
+            limit: _searchPage,
+            offset: offset,
+          ),
           etag: null,
         ),
         onCached: onCached == null ? null : (value) => onCached(page(value)),
@@ -237,7 +237,7 @@ class CatalogRepository implements Catalog {
     );
   }
 
-  // The schedule API defines its day in Asia/Shanghai, independent of the host.
+  // The schedule API counts its days in Asia/Shanghai.
   @override
   String get scheduleDate => DateTime.now()
       .toUtc()
@@ -245,8 +245,6 @@ class CatalogRepository implements Catalog {
       .toIso8601String()
       .substring(0, 10);
 
-  /// A schedule entry as a card: its broadcast type (`tv`, `web`) is the
-  /// platform, and the start of its broadcast rule the air date.
   Subject _scheduled(Json item) {
     final begin = DateTime.tryParse('${object(item['source'])['begin'] ?? ''}');
     return card({
@@ -333,8 +331,7 @@ class CatalogRepository implements Catalog {
       );
     }
 
-    // A week still missing details expires on the server within a minute,
-    // and is asked for again then.
+    // A week still missing details expires on the server within a minute.
     return parse(
       await _cached(
         'week:$monday',
@@ -351,8 +348,7 @@ class CatalogRepository implements Catalog {
     void Function(WeekHeat)? onCached,
   }) async {
     WeekHeat parse(Object? value) => WeekHeat.fromJson(object(value));
-    // The server's expiry decides when to ask again; 15 minutes is its
-    // longest for the current week.
+    // The longest the server keeps the current week's.
     return parse(
       await _cached(
         'heat:$monday',
@@ -399,8 +395,7 @@ class CatalogRepository implements Catalog {
     FutureOr<void> Function(Subject)? onAvailable,
     bool forPlayback = false,
   }) async {
-    // Full detail is a strict superset of playback detail: reuse a fresh one
-    // to avoid a duplicate set of Bangumi/Melon requests when starting playback.
+    // A full detail holds all that playback needs.
     if (forPlayback) {
       final full = await store.get('catalog', 'detail:$id');
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -411,9 +406,8 @@ class CatalogRepository implements Catalog {
         return _subject(id, full['value']);
       }
     }
-    // Detail and list caches have distinct keys; a search cannot erase detail.
-    // A saved detail stays shown while it refreshes and is replaced whole,
-    // rather than by a partial one whose sections load again.
+    // A saved detail stays shown and is replaced whole, rather than by a
+    // partial one whose sections load again.
     final response = object(
       await _cached(
         forPlayback ? 'playback-detail:$id' : 'detail:$id',
@@ -436,10 +430,9 @@ class CatalogRepository implements Catalog {
     return _subject(id, response);
   }
 
-  /// Requests the detail parts at once and publishes each as it arrives,
-  /// with `base` pending until the base metadata does: the page shows the
-  /// parts on the card it opened from. A failed part stays pending and
-  /// fails the detail once the others settle.
+  /// Publishes each part as it arrives, with `base` pending until the base
+  /// metadata does: the page shows the parts on the card it opened from. A
+  /// failed part fails the detail once the others settle.
   Future<Json> _detail(
     int id,
     bool forPlayback,
@@ -479,8 +472,8 @@ class CatalogRepository implements Catalog {
         }),
         part('episodes', () async {
           await for (final page in bangumi.episodes(id)) {
-            // Specials arrive last and take their place in broadcast order;
-            // undated ones follow the run, all by Bangumi's number.
+            // Specials arrive last: each goes where it aired, undated ones at
+            // the end.
             double order(Object? value) {
               final e = object(value);
               return e['type'] != 'special'
@@ -501,10 +494,9 @@ class CatalogRepository implements Catalog {
             publish();
           }
         }),
-        // Other names only add search terms, so Bangumi's detail stands
-        // without them: a Melon API outage must not leave a show unplayable
-        // or its subscription unchecked. Failed, they stay pending, which
-        // the resource search tells, and come with the next refresh.
+        // Aliases only add search terms: a Melon API outage must not leave a
+        // show unplayable or its subscription unchecked. Failed, they stay
+        // pending, which the resource search tells.
         () async {
           try {
             final response = await api.json(
@@ -513,7 +505,6 @@ class CatalogRepository implements Catalog {
             parts['aliases'] = object(response)['data'];
             pending.remove('aliases');
           } on Exception catch (error) {
-            // Left pending, as above.
             appLog.ignored('读取番剧的别名', error);
           }
           publish();

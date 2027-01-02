@@ -14,8 +14,23 @@ class BangumiSubjects {
   final Future<String?> Function()? authToken;
   static const _episodePage = 200;
 
+  /// Reads as a guest, whom both servers tell that an R18 subject does not
+  /// exist: one not found is asked for again as the user.
   Future<dynamic> _get(BangumiCall call, String path) =>
-      call.send(path, (uri, cancel) => api.json(uri, cancel: cancel));
+      call.send(path, (uri, cancel) async {
+        try {
+          return await api.json(uri, cancel: cancel);
+        } on ApiException catch (e) {
+          if (e.status != 404) rethrow;
+          final token = await authToken?.call();
+          if (token == null || token.isEmpty) rethrow;
+          return await api.json(
+            uri,
+            headers: {'Authorization': 'Bearer $token'},
+            cancel: cancel,
+          );
+        }
+      });
 
   /// Every row of a list next.bgm.tv pages; [path] ends in its query.
   Future<List<Json>> _all(BangumiCall call, String path) =>
@@ -89,6 +104,11 @@ class BangumiSubjects {
                 if (query.tag case final tag?) 'tags': [tag],
                 if (metaTags.isNotEmpty) 'metaTags': metaTags,
               });
+              // It once found nothing by date where api.bgm.tv found
+              // hundreds, so finding nothing is for that one to say.
+              if (number(found['total']) == 0) {
+                throw const BangumiUnsettled();
+              }
               return {
                 ...found,
                 'data': objects(found['data']).map(subjectFromNext).toList(),
@@ -294,7 +314,7 @@ class BangumiSubjects {
     );
   }
 
-  /// [credit]'s three answers from next.bgm.tv.
+  /// [credit]'s three answers from next.bgm.tv, in api.bgm.tv's order.
   Future<List<Object?>> _creditOnNext(
     BangumiCall call,
     int id, {
@@ -303,7 +323,8 @@ class BangumiSubjects {
     final path = '/p1/${character ? 'characters' : 'persons'}/$id';
     final [profile, casts, works] = await Future.wait([
       _get(call, path),
-      _all(call, '$path/casts?subjectType=2&'),
+      // Who plays a character may be known from its games alone.
+      _all(call, '$path/casts?${character ? '' : 'subjectType=2&'}'),
       if (character)
         Future<List<Json>>.value(const [])
       else
@@ -313,21 +334,21 @@ class BangumiSubjects {
     return [
       creditFromNext(object(profile)),
       // A character's casts name both its subjects and who played it there.
-      [
-        for (final row in character ? rows : objects(works))
-          ...workFromNext(row),
-      ],
-      [
-        for (final row in rows)
-          if (character) ...actorsFromNext(row) else ...partFromNext(row),
-      ],
+      if (character)
+        byId([for (final row in rows) ...workFromNext(row)])
+      else
+        [for (final row in objects(works)) ...workFromNext(row)],
+      if (character)
+        byId([for (final row in rows) ...actorsFromNext(row)])
+      else
+        byId([for (final row in rows) ...partFromNext(row)], 'subject_id'),
     ];
   }
 
   Json _person(Json person) => {
     'personId': person['id'],
     'name': person['name'],
-    'role': person['relation'],
+    if (person['relation'] case final role when role != 'unknown') 'role': role,
     'imageUrl': ?_image(person['images']),
   };
 
@@ -374,10 +395,11 @@ class BangumiSubjects {
           if (_text(tag['name']) != null)
             {'name': tag['name'], 'count': tag['count']},
       ],
-      'metaTags': [
+      // api.bgm.tv lists those of some subjects twice.
+      'metaTags': {
         for (final tag in subject['meta_tags'] as List? ?? const [])
-          if (_text(tag) != null) tag,
-      ],
+          ?_text(tag),
+      }.toList(),
       'infoBox': [
         for (final row in objects(subject['infobox']))
           if (_infoValue(row['value']) case final value?)

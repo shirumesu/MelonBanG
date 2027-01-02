@@ -5,6 +5,7 @@ import '../../core/recent_reads.dart';
 import '../../domain/catalog.dart';
 import '../../domain/community.dart';
 import 'account.dart';
+import 'next_shapes.dart';
 import 'servers.dart';
 
 class BangumiPrivateClient implements SubjectCommunitySource {
@@ -248,11 +249,15 @@ class BangumiPrivateClient implements SubjectCommunitySource {
       'name': subject['name'],
       'nameCn': subject['nameCN'] ?? subject['name_cn'],
       'coverUrl': images['common'] ?? images['large'] ?? images['medium'],
-      'relation': private
-          ? object(row['relation'])['cn'] ?? '其他'
-          : row['relation'] ?? '其他',
+      // next.bgm.tv leaves a relation it has no name for empty.
+      'relation': switch (private
+          ? object(row['relation'])['cn']
+          : row['relation']) {
+        final String name when name.isNotEmpty => name,
+        _ => '其他',
+      },
       'season': {'year': year},
-      'score': object(subject['rating'])['score'],
+      'score': scoreFromNext(subject['rating']),
       'platform':
           const {1: '书籍', 2: '动画', 3: '音乐', 4: '游戏', 6: '三次元'}[number(
             subject['type'],

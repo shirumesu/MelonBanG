@@ -104,7 +104,6 @@ class BangumiCollection implements RemoteCollection {
     ]),
   );
 
-  /// The episodes of [subjectId], each with the user's status of it.
   Future<List<Json>> _episodesOnNext(BangumiCall call, int subjectId) =>
       everyRow(
         1000,
@@ -208,9 +207,8 @@ class BangumiCollection implements RemoteCollection {
   /// How many episodes next.bgm.tv lets a user mark in five minutes.
   static const _marksOnNext = 10;
 
-  /// next.bgm.tv marks one episode, or every main one up to an episode as
-  /// watched: several are marked that way when it comes to the same, and
-  /// else one by one.
+  /// next.bgm.tv marks one episode, or every main one up to it as watched:
+  /// several go that way when it comes to the same, else one by one.
   Future<void> _markOnNext(
     BangumiCall call,
     int subjectId,

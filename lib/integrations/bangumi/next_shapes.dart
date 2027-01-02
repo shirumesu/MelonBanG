@@ -8,7 +8,6 @@ import '../../core/json.dart';
 /// only in a line such as `28话 / 2023年9月29日 / 斎藤圭一郎`.
 Json subjectFromNext(Json subject) {
   final info = '${subject['info'] ?? ''}';
-  final rating = object(subject['rating']);
   final collection = object(subject['collection']);
   return {
     'id': subject['id'],
@@ -17,11 +16,14 @@ Json subjectFromNext(Json subject) {
     'name_cn': subject['nameCN'],
     'images': subject['images'],
     'summary': subject['summary'],
-    'date': object(subject['airtime'])['date'] ?? _dateIn(info),
+    'date': _airDate(object(subject['airtime'])['date'] as String? ?? info),
     'platform': object(subject['platform'])['typeCN'],
     'eps': subject['eps'] ?? _episodesIn(info),
     'nsfw': subject['nsfw'],
-    'rating': {...rating, 'score': _roundedScore(rating['score'])},
+    'rating': {
+      ...object(subject['rating']),
+      'score': scoreFromNext(subject['rating']),
+    },
     'tags': subject['tags'],
     'meta_tags': subject['metaTags'],
     'infobox': _infobox(subject['infobox']),
@@ -105,9 +107,9 @@ List<Json> actorsFromNext(Json row) => byId([
     creditFromNext(object(cast['person'])),
 ]);
 
-/// [credits] in the order api.bgm.tv lists them.
-List<Json> byId(List<Json> credits) =>
-    credits..sort((a, b) => number(a['id']).compareTo(number(b['id'])));
+/// [rows] in the order api.bgm.tv lists them.
+List<Json> byId(List<Json> rows, [String id = 'id']) =>
+    rows..sort((a, b) => number(a[id]).compareTo(number(b[id])));
 
 /// Those who held the position of a [row] in a subject.
 Iterable<Json> staffFromNext(Json row) => [
@@ -144,6 +146,7 @@ Iterable<Json> partFromNext(Json row) => [
   for (final relation in objects(row['relations']))
     {
       ...creditFromNext(object(row['character'])),
+      'subject_id': object(relation['subject'])['id'],
       'subject_type': object(relation['subject'])['type'],
       'subject_name': object(relation['subject'])['name'],
       'subject_name_cn': object(relation['subject'])['nameCN'],
@@ -173,22 +176,36 @@ Json _portrait(Object? images) {
   };
 }
 
-num? _roundedScore(Object? score) =>
-    score is num ? (score * 10).round() / 10 : null;
+/// A [rating]'s score to one decimal, from its votes: next gives two, and
+/// 8.446 rounded to 8.45 first would end up 8.5.
+num? scoreFromNext(Object? rating) {
+  final votes = object(rating)['count'] as List?;
+  if (votes == null) return null;
+  var total = 0;
+  var sum = 0;
+  for (final (index, count) in votes.cast<int>().indexed) {
+    total += count;
+    sum += (index + 1) * count;
+  }
+  return total == 0 ? 0 : (sum / total * 10).round() / 10;
+}
 
 num _whole(double value) =>
     value == value.truncateToDouble() ? value.toInt() : value;
 
 final _infoEpisodes = RegExp(r'(?:^|/ )(\d+)话');
-final _infoDate = RegExp(r'(\d{4})年(\d{1,2})月(\d{1,2})日');
+
+/// `2023年9月29日`, `2021-8-25`, `2014.02.27`.
+final _fullDate = RegExp(r'(\d{4})[年./-](\d{1,2})[月./-](\d{1,2})');
 
 int? _episodesIn(String info) =>
     int.tryParse(_infoEpisodes.firstMatch(info)?[1] ?? '');
 
-String? _dateIn(String info) => switch (_infoDate.firstMatch(info)) {
-  final date? =>
+/// Null without a full date, which next gives as `0000-00-00`.
+String? _airDate(String text) => switch (_fullDate.firstMatch(text)) {
+  final date? when date[1] != '0000' =>
     '${date[1]}-${date[2]!.padLeft(2, '0')}-${date[3]!.padLeft(2, '0')}',
-  null => null,
+  _ => null,
 };
 
 final _clock = RegExp(r'^(?:(\d+):)?(\d+):(\d+)$');

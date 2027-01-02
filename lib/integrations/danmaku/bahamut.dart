@@ -10,9 +10,8 @@ import 'matching.dart';
 final _snQuery = RegExp(r'sn=(\d+)');
 final _snLocator = RegExp(r'^(?:sn=)?(\d+)$');
 
-/// Bahamut Anime Crazy through its app API: automatic matching takes only
-/// the main episode list, manual search every list; locators are video `sn`
-/// values or playback URLs.
+/// Bahamut's app API, as its site sits behind a Cloudflare challenge. Locators
+/// are video `sn` values or playback URLs.
 class BahamutDanmaku implements DanmakuSearch {
   BahamutDanmaku(this.api);
   final ApiClient api;
@@ -24,7 +23,7 @@ class BahamutDanmaku implements DanmakuSearch {
 
   @override
   String get description =>
-      '动画疯的弹幕，自动匹配只看正片，不含配音版和特别篇；'
+      '动画疯的弹幕，自动匹配正片和特别篇，不含配音版；'
       '也可以在播放器的弹幕页搜索，或粘贴播放链接。';
   @override
   String? get unconfigured => null;
@@ -50,7 +49,7 @@ class BahamutDanmaku implements DanmakuSearch {
     final titles = searchTitles(episode);
     if (titles.isEmpty) return null;
     final normalizedTitles = titles.map(normalizedTitle).toSet();
-    // animeSn -> one of its videoSn, which addresses the anime's episode list.
+    // animeSn to one of its videoSn, which addresses the episode lists.
     final candidates = <String, String>{};
     final results = await Future.wait(
       titles
@@ -69,7 +68,6 @@ class BahamutDanmaku implements DanmakuSearch {
     }
     if (candidates.length != 1) return null;
     final lists = await _episodeLists(candidates.values.single, cancel: cancel);
-    // List "0" is the main series; "2" is specials (特别篇).
     final listKey = episode.special ? '2' : '0';
     final episodes = {
       for (final item in objects(lists[listKey]))
@@ -107,7 +105,7 @@ class BahamutDanmaku implements DanmakuSearch {
     return objects(object(value['data'])['animeList']);
   }
 
-  /// The episode lists, by list number, of the anime holding [videoSn].
+  /// The lists of the anime holding [videoSn], keyed as in [_lists].
   Future<Json> _episodeLists(
     String videoSn, {
     RequestCancellation? cancel,
@@ -121,8 +119,6 @@ class BahamutDanmaku implements DanmakuSearch {
     return object(object(object(value['data'])['anime'])['episodes']);
   }
 
-  /// The episode lists of the anime holding [videoSn], or its episodes when
-  /// it has one list.
   Future<List<DanmakuCandidate>> _anime(String videoSn) async {
     final lists = await _episodeLists(videoSn);
     List<DanmakuCandidate> episodes(Object? list) => [
@@ -152,8 +148,6 @@ class BahamutDanmaku implements DanmakuSearch {
         Uri.tryParse(locator)?.queryParameters['sn'] ??
         _snLocator.firstMatch(locator)?[1];
     if (sn == null) throw const FormatException('请输入动画疯 sn 或播放链接');
-    // The ani.gamer.com.tw pages sit behind a Cloudflare challenge; the app
-    // API does not.
     final response = await api.send(
       Uri.https('api.gamer.com.tw', '/anime/v1/danmu.php', {
         'videoSn': sn,
@@ -188,8 +182,7 @@ List<DanmakuComment> _parseBahamut(TransferableTypedData payload) {
   );
 }
 
-/// Episode list names by key, inferred from the lists anime carry: series
-/// 0, 2 and 3, movies 1 and 4, standalone specials 2 and 5.
+/// Inferred from the lists that series, films and standalone specials carry.
 const _lists = {
   '0': '本篇',
   '1': '电影',
