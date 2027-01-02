@@ -37,7 +37,6 @@ class Pile {
   /// Fine snow fills a bare edge in a little over a minute.
   static const double _filling = 1 / 32;
 
-  /// How high the snow gets.
   final double cap;
 
   /// The radius of the edge's corners.
@@ -189,7 +188,6 @@ class Pile {
     _settling = math.max(_settling, .2);
   }
 
-  /// Knocks most of it loose, telling [loose] where and how much.
   void shake(Loosened loose) => _clear(0, _height.length - 1, (_) => .1, loose);
 
   /// How far to each side of the pointer it is pushed away, in columns.
@@ -259,7 +257,6 @@ class Pile {
     stale = true;
   }
 
-  /// Moves loose snow for [dt], telling [spill] what goes over an end.
   void move(double dt, void Function(double mass, {required bool left}) spill) {
     final slide = _slide;
     if (slide != null) {
@@ -305,7 +302,6 @@ class Pile {
     if (spilled > 0) spill(spilled, left: slide.left);
   }
 
-  /// Steep places run down into their lower neighbour.
   void _giveWay() {
     for (var i = 1; i < _height.length; i++) {
       final fall = _height[i] - _height[i - 1];

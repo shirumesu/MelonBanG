@@ -7,14 +7,12 @@ class Mirrors {
   Mirrors(this.addresses);
   final List<String> addresses;
 
-  /// The one that answered last; the first one until then.
   String get current => _last ?? addresses.firstOrNull ?? '';
   String? _last;
 
-  /// What [read] makes of the first mirror it succeeds with, [current] being
-  /// the first tried. When it does with none, the last failure is thrown, but
-  /// a challenge ahead of it: the user can act on that, not on a mirror that
-  /// is merely down.
+  /// What [read] makes of the first mirror it succeeds with. When it does with
+  /// none, the last failure is thrown, or a challenge before it: the user can
+  /// act on that, not on a mirror that is merely down.
   Future<T> read<T>(
     Future<T> Function(String address) read, {
     RequestCancellation? cancel,

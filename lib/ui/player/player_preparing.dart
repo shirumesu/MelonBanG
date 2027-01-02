@@ -14,13 +14,9 @@ import '../core/tone.dart';
 import '../downloads/download_labels.dart';
 import 'player_theme.dart';
 
-/// The state, speed and peers of a download the player waits on; null once
-/// it is complete.
 String? _transferLine(DownloadTask? task, ByteUnits units) =>
     task == null || task.complete ? null : transferLine(task, units);
 
-/// What to know about a BT task waiting for data without a peer: why it can
-/// find none, else that a rare release takes its time.
 String? _swarmHint(DownloadTask? task) {
   if (task == null ||
       task.complete ||
@@ -32,8 +28,6 @@ String? _swarmHint(DownloadTask? task) {
   return stalledHint(task) ?? '冷门资源可能要等很久，可以在侧栏换个资源';
 }
 
-/// Shown over the video while it opens or buffers; a streamed download adds
-/// its live state, and a BT task finding no peers says why it waits.
 class BufferingStatus extends StatelessWidget {
   const BufferingStatus({super.key, required this.opening, this.task});
   final bool opening;
@@ -89,7 +83,6 @@ class BufferingStatus extends StatelessWidget {
   }
 }
 
-/// Stands in for the video until a source plays, or says why none could.
 class PreparingView extends StatelessWidget {
   const PreparingView({
     super.key,
@@ -102,7 +95,6 @@ class PreparingView extends StatelessWidget {
   });
   final PreparingPlayback preparing;
 
-  /// The download being started or streamed.
   final DownloadTask? task;
   final VoidCallback onRetry;
   final VoidCallback onChoose;
@@ -110,10 +102,8 @@ class PreparingView extends StatelessWidget {
   /// Set in the immersive modes, where no title bar leads back.
   final VoidCallback? onExitFullScreen;
 
-  /// What leaving the immersive mode is called.
   final String exitLabel;
 
-  /// The cover over the title and what is being opened.
   List<Widget> _heading() => [
     SizedBox(
       width: 96,
@@ -210,7 +200,6 @@ class PreparingView extends StatelessWidget {
   }
 }
 
-/// Busy with the step [status] names, or [failed] with why.
 class _PreparingStatus extends StatelessWidget {
   const _PreparingStatus({required this.failed, required this.status});
   final String? failed;
@@ -282,9 +271,8 @@ class _ChosenSource extends StatelessWidget {
   );
 }
 
-/// Why playback stopped, with retrying the source or choosing another; with
-/// neither, as for a chosen file, it leads back. In immersive modes, which
-/// have no title bar to lead back, it offers leaving them instead.
+/// With no source to retry or choose, as for a chosen file, it leads back; in
+/// the immersive modes, which have no title bar, it leaves them instead.
 class FailureCard extends StatelessWidget {
   const FailureCard({
     super.key,
@@ -301,7 +289,6 @@ class FailureCard extends StatelessWidget {
   final VoidCallback? onChoose;
   final VoidCallback? onExitFullScreen;
 
-  /// What leaving the immersive mode is called.
   final String exitLabel;
 
   @override
@@ -343,8 +330,7 @@ class FailureCard extends StatelessWidget {
   );
 }
 
-/// Retrying, choosing a source and leaving the immersive mode, each where it
-/// is given; [onBack] stands in when none of them is.
+/// [onBack] stands in when no other action is given.
 class _RecoveryActions extends StatelessWidget {
   const _RecoveryActions({
     required this.chooseLabel,

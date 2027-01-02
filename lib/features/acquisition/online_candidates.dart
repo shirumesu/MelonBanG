@@ -10,12 +10,10 @@ import '../../integrations/danmaku/matching.dart' show dubbedTitle;
 import 'source_registry.dart';
 import 'title_matching.dart';
 
-/// Searches every usable online source for one Bangumi chapter, or with no
-/// [episode] lists each matching site subject whose entry is chosen later.
-/// Sources and their site subjects run concurrently; [onUpdate] gets every
-/// row found so far as a site subject adds some. Manual-only sources, whose
-/// uploads need confirming, join only with [includeManual]. Each search
-/// [run]s once.
+/// Searches the online sources for one Bangumi chapter, or with no [episode]
+/// lists each matching site subject whose entry is chosen later. [onUpdate]
+/// gets every row found so far. Manual-only sources, whose uploads need
+/// confirming, join only with [includeManual]. Each search [run]s once.
 class OnlineCandidateSearch {
   OnlineCandidateSearch(
     this.registry,
@@ -148,8 +146,7 @@ class OnlineCandidateSearch {
   }
 }
 
-/// One entry an online site lists for an episode of a show, as a
-/// subscription caches it.
+/// One entry an online site lists for an episode, as a subscription caches it.
 final class OnlineRelease {
   const OnlineRelease({
     required this.source,
@@ -163,9 +160,9 @@ final class OnlineRelease {
   final SourceEpisode entry;
   final Episode episode;
 
-  /// `1080p`, as the stream of the line's latest episode states its
-  /// picture size, else as the site's rule gives it: entry names seldom
-  /// state one. Null when neither does.
+  /// `1080p`, from the picture size the line's latest episode states, else as
+  /// the site's rule gives it: entry names seldom state one. Null when neither
+  /// does.
   final String? quality;
 
   /// `学生会也有洞！  第08集`.
@@ -179,27 +176,23 @@ final class OnlineRelease {
     source.name,
   ].join('  ');
 
-  /// Tells this entry apart in a subscription's book, as torrents go by
-  /// their identity.
+  /// Tells this entry apart in a subscription's book.
   String get identity => 'online:${entry.ref.key}';
 }
 
-/// What [onlineReleases] found so far.
 typedef OnlineReleaseResult = ({
   List<OnlineRelease> releases,
   List<SourceProgress> sources,
 });
 
 /// Every entry the online sources list for [subject]'s episodes, for
-/// subscriptions to cache unattended: manual-only sources, whose uploads
-/// need the user to confirm them, are left out, and so are site subjects
-/// short of a confident match. A site re-encodes some shows smaller than
-/// its rule says, so each line's latest episode is asked for its picture
-/// size, which the line's entries take as their [OnlineRelease.quality].
-/// Entries go in the order of the sources, then of each source's best
-/// matching site subject, then as the site lists them. [onUpdate] receives
-/// everything found so far as each site subject adds some and as each
-/// source finishes.
+/// subscriptions to cache unattended: manual-only sources, whose uploads need
+/// the user to confirm them, are left out, and so are site subjects short of a
+/// confident match.
+///
+/// Entries go in the order of the sources, then of each source's best matching
+/// site subject, then as the site lists them. [onUpdate] gets everything found
+/// so far.
 Future<OnlineReleaseResult> onlineReleases(
   SourceRegistry registry,
   Subject subject, {
@@ -295,8 +288,8 @@ Future<OnlineReleaseResult> onlineReleases(
   return snapshot();
 }
 
-/// The entries [site] lists for [subject]'s episodes, each line's taking
-/// the picture size of its latest episode.
+/// A site re-encodes some shows smaller than its rule says, so each line's
+/// latest episode is asked for its picture size.
 Future<List<OnlineRelease>> _siteReleases(
   SourceRegistry registry,
   SourceInstance rule,
@@ -340,8 +333,8 @@ Future<List<OnlineRelease>> _siteReleases(
   ];
 }
 
-/// `1080p` for a 1920×1080 picture, or a 1920×800 one cropped to the
-/// film's shape: the class its width or height reaches.
+/// The class the width or the height reaches, as a 1920×800 picture is 1080p
+/// cropped to the film's shape.
 String _resolutionQuality(({int width, int height}) size) => switch (size) {
   (:final width, :final height) when width >= 3800 || height >= 2100 => '4K',
   (:final width, :final height) when width >= 1900 || height >= 1060 => '1080p',
@@ -349,7 +342,6 @@ String _resolutionQuality(({int width, int height}) size) => switch (size) {
   (:final height, width: _) => '${height}p',
 };
 
-/// The candidate for one chosen entry of an upload or site subject.
 PlayCandidate onlinePartCandidate(
   PlayCandidate parent,
   SourceSubject upload,
@@ -371,16 +363,15 @@ PlayCandidate onlinePartCandidate(
   order: parent.order,
 );
 
-/// An entry of an upload or site subject, with the episode it plays as.
 typedef OnlinePart = (
   PlayCandidate candidate,
   SourceEpisode entry,
   Episode? episode,
 );
 
-/// The entries [rows] of [parent]'s upload or site subject by line; each
-/// plays as [searched] or, for a whole-subject search, the episode of
-/// [subject] it names. An upload's parts naming [searched] come first.
+/// The entries [rows] of [parent]'s upload or site subject by line; each plays
+/// as [searched] or, for a whole-subject search, the episode it names. An
+/// upload's parts naming [searched] come first.
 Map<String, List<OnlinePart>> onlineLines(
   PlayCandidate parent,
   List<SourceEpisode> rows, {
@@ -414,13 +405,12 @@ Map<String, List<OnlinePart>> onlineLines(
   return lines;
 }
 
-/// Episode ids of a line with the first entry holding each.
+/// By episode id, the first entry holding it.
 Map<int, PlayCandidate> onlineLineOptions(List<OnlinePart> parts) => {
   for (final (candidate, _, episode) in parts.reversed)
     if (episode != null) episode.id: candidate,
 };
 
-/// The candidate for [site] itself, or for one [entry] it lists.
 PlayCandidate _candidate(
   SourceInstance rule,
   SourceSubject site, {

@@ -2,32 +2,22 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-// Every measure of the interface, named by what it is for. Pages take their
-// values from here; one that is missing gets a role here first, or joins one
-// that exists. Colours that follow the theme are in theme.dart, those over
-// the video in overlay_glass.dart, durations and curves in motion.dart. The
-// design spec's foundations.md explains their use.
+// Measures by purpose; docs/design/foundations.md says how to use them.
 
 const titleBarHeight = 44.0;
 const sidebarWidth = 208.0;
 const homeSideColumnWidth = 336.0;
 
-/// The space at both sides of a page.
 const pageGutter = 24.0;
 
-/// The space under a page's last block.
 const double pageFoot = Gap.xxl;
 
 /// What a page's content needs for its side column to stand beside the rest.
 const twoColumnWidth = 860.0;
 
-/// The width of a page whose content is [twoColumnWidth] wide.
 const double twoColumnPageWidth = twoColumnWidth + 2 * pageGutter;
 
-/// The spacing scale. Things that belong together stand closer than the
-/// groups they form.
 abstract final class Gap {
-  /// Between the lines of one label.
   static const xxs = 2.0;
   static const xs = 4.0;
   static const sm = 8.0;
@@ -37,26 +27,17 @@ abstract final class Gap {
   static const xxl = 32.0;
 }
 
-/// From a panel's edge to its content, and from the ends of a full-width row
-/// to what it shows; no wider than the gap between panels.
 const double panelInset = Gap.lg;
 
-/// The same for the panel a page opens with, which holds a large cover.
 const double heroInset = Gap.xl;
 
-/// The same for a dialog or a drawer.
 const double dialogInset = Gap.xl;
 
-/// The type scale. Sizes outside it are not used; bold (700) is for titles
-/// and headings only, never for text at [small] or below.
 abstract final class FontSize {
-  /// Numbers, key caps and badges of a word or two only: rounded Chinese
-  /// strokes crowd at this size, so sentences and labels take [small].
+  /// Rounded Chinese strokes crowd at this size, so sentences take [small].
   static const caption = 11.0;
   static const small = 12.0;
   static const body = 13.0;
-
-  /// Text read as sentences, and the default where nothing else is said.
   static const prose = 14.0;
   static const emphasis = 15.0;
   static const title = 17.0;
@@ -64,10 +45,9 @@ abstract final class FontSize {
   static const headline = 24.0;
 }
 
-/// Text styles without a colour, so they take that of what holds them; the
-/// theme's text styles are the same sizes in the page's colours.
+/// Without a colour, so they take that of what holds them; the theme's text
+/// styles are the same sizes in the page's colours.
 abstract final class TextRole {
-  /// What a control or a row says.
   static const body = TextStyle(fontSize: FontSize.body);
 
   /// The heading of a panel, or the name of a row among smaller text.
@@ -82,25 +62,21 @@ abstract final class TextRole {
     fontWeight: FontWeight.w700,
   );
 
-  /// A number or a word in a badge.
   static const caption = TextStyle(
     fontSize: FontSize.caption,
     fontWeight: FontWeight.w700,
   );
 }
 
-/// Digits of one width, for numbers that change or stand in a column.
 const tabularFigures = [FontFeature.tabularFigures()];
 
-/// The interface typeface. A style that replaces a widget's whole text style,
-/// as button and chip label styles do, starts from it; a bare [TextStyle]
-/// there renders in the system font.
+/// A style that replaces a widget's whole text style, as button label styles
+/// do, starts from this: a bare [TextStyle] there renders in the system font.
 const appFont = TextStyle(
   fontFamily: 'Resource Han Rounded',
   fontFamilyFallback: ['Microsoft YaHei UI', 'PingFang SC'],
 );
 
-/// Icon sizes, by what the icon stands in.
 abstract final class IconSize {
   /// In a line of text, or a badge.
   static const inline = 14.0;
@@ -118,16 +94,11 @@ abstract final class IconSize {
   static const large = 24.0;
 }
 
-/// Heights of buttons, fields and segmented controls; those side by side
-/// share one. A button takes it as its least height, of which the desktop's
-/// compact density leaves 8 less.
+/// As a button's least height, it comes out 8 less in the desktop's compact
+/// density.
 abstract final class ControlHeight {
   static const regular = 36.0;
-
-  /// In a toolbar or a panel's heading.
   static const small = 32.0;
-
-  /// Inside a row or a card.
   static const compact = 28.0;
 }
 
@@ -138,7 +109,6 @@ abstract final class CoverSize {
   static const mini = Size(30, 42);
 }
 
-/// Widths of drawn lines.
 abstract final class Stroke {
   static const hairline = 1.0;
 
@@ -149,7 +119,6 @@ abstract final class Stroke {
   static const ring = 2.0;
 }
 
-/// Opacities of what still shows but is not to be used or trusted.
 abstract final class Dim {
   static const disabled = .38;
 
@@ -174,18 +143,12 @@ const panelBorderRadius = BorderRadius.all(Radius.circular(12));
 const controlBorderRadius = BorderRadius.all(Radius.circular(8));
 const badgeBorderRadius = BorderRadius.all(Radius.circular(6));
 
-/// Dialogs and drawers: a step rounder than the panels they float over.
 const dialogBorderRadius = BorderRadius.all(Radius.circular(16));
 
-/// The smallest corner: a check box, a key cap, a highlight inset in a badge.
 const tightBorderRadius = BorderRadius.all(Radius.circular(4));
 
-/// Fully rounded ends, for progress tracks and stadium-shaped fields.
 const pillBorderRadius = BorderRadius.all(Radius.circular(999));
 
-/// [outer] shrunk by [padding]: the corner of something inset in a rounded
-/// box, such as a menu item's highlight, so both corners share one centre.
-/// Write nested corners with this rather than reusing the outer radius; an
-/// inset as wide as the corner or wider takes a radius of its own.
+/// The corner of something [padding] inside [outer], so both share a centre.
 BorderRadius insetRadius(BorderRadius outer, double padding) =>
     BorderRadius.all(Radius.circular(math.max(4, outer.topLeft.x - padding)));

@@ -40,8 +40,6 @@ class Playback extends ChangeNotifier {
     _lastAudibleVolume = preferences.get(volumeSetting);
   }
 
-  /// The player's last rate, volume and mute, and where a file without an
-  /// episode stopped: kept on this device only.
   static const rateSetting = DoubleSetting(
     'player-rate',
     1,
@@ -65,8 +63,8 @@ class Playback extends ChangeNotifier {
 
   static bool _mediaKitInitialized = false;
 
-  /// Loads libmpv lazily on the first player open so startup and tray-only
-  /// sessions never map the native video library into memory.
+  /// Loads libmpv on the first player open, so startup and tray-only sessions
+  /// never map it into memory.
   static void ensureMediaKitInitialized() {
     if (_mediaKitInitialized) return;
     MediaKit.ensureInitialized(
@@ -86,8 +84,8 @@ class Playback extends ChangeNotifier {
     return null;
   }
 
-  /// Opens mpv and its video output, which hold a decoder, buffers and GPU
-  /// textures; [unload] closes them again.
+  /// The player and its video output hold a decoder, buffers and GPU textures;
+  /// [unload] closes them again.
   Player _create() {
     ensureMediaKitInitialized();
     final player = _player = Player(
@@ -155,7 +153,6 @@ class Playback extends ChangeNotifier {
     );
   }
 
-  /// Keeps the volume and rate the viewer sets, and their track choices.
   void _listenToChoices(Player player) {
     _subscriptions.add(
       player.stream.volume.listen((volume) {
@@ -226,13 +223,13 @@ class Playback extends ChangeNotifier {
   /// Finds the way to online media's site; local streams need none.
   final RoutedClient client;
 
-  /// Messages about the playback that are not answers to a key or a click,
-  /// such as a part of the file that failed or the next episode caching.
+  /// For messages that are not answers to a key or a click, such as a part of
+  /// the file that failed or the next episode caching.
   final Notices notices;
   Player? _player;
   VideoController? _video;
 
-  /// The player, opened when first used and closed by [unload].
+  /// Opened when first used and closed by [unload].
   Player get player => _player ?? _create();
   VideoController get video {
     if (_video == null) _create();
@@ -243,8 +240,7 @@ class Playback extends ChangeNotifier {
 
   Future<void> pause() => _player?.pause() ?? Future<void>.value();
 
-  /// The open player's position, buffering, playing state and errors,
-  /// across players; listening opens none.
+  /// The open player's streams, across players; listening opens none.
   Stream<Duration> get positions => _positions.stream;
   Stream<bool> get buffering => _buffering.stream;
   Stream<bool> get playingChanges => _playing.stream;
@@ -271,7 +267,6 @@ class Playback extends ChangeNotifier {
   /// The session whose next episode was looked for.
   String? _lookupSession;
 
-  /// Whether the open episode played to its end.
   bool _atEnd = false;
 
   /// What the lookup found, its target null when nothing plays next, until
@@ -282,8 +277,8 @@ class Playback extends ChangeNotifier {
   /// rather than seconds after it.
   bool _followsEnd = false;
 
-  /// Finds what plays after a session; the cancellation it gets ends the
-  /// lookup once autoplay is cancelled.
+  /// Finds what plays after a session; `cancel` ends the lookup once autoplay
+  /// is cancelled.
   Future<AutoplayTarget?> Function(
     PlaybackSession session,
     RequestCancellation cancel,
@@ -306,8 +301,8 @@ class Playback extends ChangeNotifier {
   String? notice;
   Media? _manifest;
 
-  /// The lavf format and mpv `http-proxy` the load hook in [_create] gives
-  /// the file being opened.
+  /// The lavf format and mpv `http-proxy` [_hookLoads] gives the file being
+  /// opened.
   String? _lavfFormat;
   String? _httpProxy;
   late String _hwdec;
@@ -319,7 +314,7 @@ class Playback extends ChangeNotifier {
   static String _mpvHwdec(String setting) =>
       Platform.isLinux && setting == 'auto' ? 'auto-safe' : setting;
 
-  /// The hardware decoding mpv is given, for other players on the same file.
+  /// What mpv is given, for other players on the same file.
   String get hwdec => _mpvHwdec(settings.hardwareDecoding);
   String _shaders = 'off';
 
@@ -337,13 +332,11 @@ class Playback extends ChangeNotifier {
   /// unknown, after a resize failed.
   (int?, int?)? _lastOutputSize = (null, null);
 
-  /// What super-resolution does at the current size: the video's own size
-  /// and, when the shaders upscale it, the size they render. Null while it
-  /// is off or no video is shown.
+  /// The video's own size and, when the shaders upscale it, the size they
+  /// render. Null while super-resolution is off or no video is shown.
   ({Size source, Size? output})? upscale;
 
-  /// Announces the switch once its first frame is shown, after the player
-  /// turned super-resolution on or off or changed its chain.
+  /// Announces a switch of super-resolution once its first frame is shown.
   bool _announceSwitch = false;
 
   /// The super-resolution chain the GPU cannot keep up with, while the
@@ -356,14 +349,13 @@ class Playback extends ChangeNotifier {
   final _dropSeconds = <int>{};
   final _dropClock = Stopwatch()..start();
 
-  /// The OP/ED already skipped automatically in this session, so seeking
-  /// back into one plays it.
+  /// Skipped automatically in this session already, so seeking back into one
+  /// plays it.
   bool _skippedOpening = false;
   bool _skippedEnding = false;
   double? _lastPosition;
 
-  /// The OP or ED (`OP`, `ED`) about to be skipped, [skipCountdown]
-  /// seconds from now; null when none is coming.
+  /// The OP or ED (`OP`, `ED`) about to be skipped; null when none is coming.
   String? upcomingSkip;
   final skipSeconds = ValueNotifier<int>(0);
   int get skipCountdown => skipSeconds.value;
@@ -372,15 +364,15 @@ class Playback extends ChangeNotifier {
   /// The seconds [skipSeconds] started from, at the speed then.
   int skipLength = 0;
 
-  /// Discrete manual OP/ED skip prompt state updated from [_skipSongs],
-  /// sparing the UI a raw 60 Hz position stream subscription.
+  /// The manual OP/ED skip prompt, which spares the UI subscribing to the raw
+  /// 60 Hz position stream.
   final manualSkip =
       ValueNotifier<({String label, double target, bool alone})?>(null);
   ChapterSpan? _upcoming;
   double _skipAt = 0;
 
-  /// How the picture fills the view: `auto`, a ratio such as `16:9`, or
-  /// `fill` to stretch over it. Kept while the player is open.
+  /// How the picture fills the view: `auto`, a ratio such as `16:9`, or `fill`
+  /// to stretch over it.
   String aspect = 'auto';
   void setAspect(String value) {
     aspect = value;
@@ -430,9 +422,7 @@ class Playback extends ChangeNotifier {
     });
   }
 
-  /// Saves the finished episode and plays the next one counting down over
-  /// the credits, or offers what was found, or looks for it; an error still
-  /// being judged decides first, as a broken stream also ends.
+  /// Waits for an error still being judged, as a broken stream also ends.
   void _ended() {
     if (opening || error != null || _errorCheck != null) return;
     _atEnd = true;
@@ -507,8 +497,6 @@ class Playback extends ChangeNotifier {
     _errors.add(reason);
   }
 
-  /// Whether [player] still plays with frames shown, or sits [paused] as it
-  /// was.
   Future<bool> _survives(Player player, {required bool paused}) async {
     final platform = player.platform;
     if (platform is! NativePlayer) return false;
@@ -522,7 +510,7 @@ class Playback extends ChangeNotifier {
 
   bool get danmakuEnabled => danmaku.preferences.enabled;
 
-  /// The open file's OP and ED, found in its embedded chapters.
+  /// Found in the open file's embedded chapters.
   OpeningEnding? openingEnding;
 
   Future<void> _openQueue = Future.value();
@@ -553,7 +541,6 @@ class Playback extends ChangeNotifier {
     await player.setVolume(volume == 0 ? _lastAudibleVolume : 0);
   }
 
-  /// Adjusts volume by [delta] percent and returns the new value.
   Future<double> adjustVolume(double delta) async {
     userActed();
     final next = (player.state.volume + delta).clamp(0.0, 100.0);
@@ -567,8 +554,7 @@ class Playback extends ChangeNotifier {
     preferences.update(() => preferences.enabled = !preferences.enabled);
   }
 
-  /// Plays at 3× while [on], as when → is held, then returns to the chosen
-  /// rate.
+  /// Plays at 3× while [on], as when → is held.
   Future<void> boost(bool on) async {
     if (on == _boosting) return;
     _boosting = on;
@@ -610,7 +596,7 @@ class Playback extends ChangeNotifier {
       final manifest = playlist != null
           ? Media.memory(utf8.encode(playlist))
           : Future<Media?>.value();
-      // Independent steps; the first failure reaches the caller as itself.
+      // The first failure reaches the caller as itself.
       await Future.wait([
         library.activate(next),
         if (platform is NativePlayer) _configureNative(platform, next),
@@ -724,7 +710,7 @@ class Playback extends ChangeNotifier {
     }
   }
 
-  /// Where [session]'s video comes from, null for one read from this device.
+  /// Null for a video read from this device.
   static Uri? _onlineAddress(PlaybackSession? session) {
     if (session == null || session.streamId != null) return null;
     final address = Uri.tryParse(session.url);
@@ -755,8 +741,8 @@ class Playback extends ChangeNotifier {
     return (start: next.startSeconds ?? resume, reached: resume ?? 0);
   }
 
-  /// Seconds of the open episode played through since it opened, at any
-  /// speed; jumps do not count. Where it resumed from is [_resumedFrom].
+  /// Seconds of the open episode played through since it opened, at any speed;
+  /// jumps do not count.
   double _played = 0;
   double? _playedAt;
   double _resumedFrom = 0;
@@ -807,9 +793,9 @@ class Playback extends ChangeNotifier {
     if (_lastProgress == signature) return _progressWrites;
     _lastProgress = signature;
     final write = _progressWrites.then((_) async {
-      // An episode keeps its place in the library. Only a file without one
-      // keeps it here: a standalone stream saves none, and its address,
-      // which changes with each resolve, would pile up keys.
+      // Only a file without an episode keeps its place here. A standalone
+      // stream saves none: its address changes with each resolve and would pile
+      // up keys.
       if (savedSession.subjectId == null || savedSession.episodeId == null) {
         if (savedSession.standalone) return;
         await preferences.set(
@@ -838,13 +824,12 @@ class Playback extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Turns super-resolution on with the last chosen chain, or off.
   Future<void> toggleSuperResolution() => setSuperResolution(
     settings.superResolution == 'off' ? settings.superResolutionChain : 'off',
   );
 
-  /// Chooses the super-resolution chain from the player, which then says
-  /// what it does to the video.
+  /// Chooses the chain from the player, which then says what it does to the
+  /// video.
   Future<void> setSuperResolution(String mode) async {
     if (mode == settings.superResolution) return;
     _announceSwitch = true;
@@ -857,10 +842,9 @@ class Playback extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Suggests a lighter super-resolution chain when mpv drops frames in
-  /// half of the last ten seconds of playback. A seek or the shaders
-  /// compiling drop frames within a second or two, and an occasional
-  /// dropped frame goes unnoticed.
+  /// Suggests a lighter super-resolution chain when mpv drops frames in half of
+  /// the last ten seconds. A seek or the shaders compiling drop frames within a
+  /// second or two, and an occasional dropped frame goes unnoticed.
   Future<void> _framesDropped(String value) async {
     final count = int.parse(value);
     final dropped = count > _droppedFrames;
@@ -888,13 +872,11 @@ class Playback extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Anime4K runs as GLSL shaders in mpv's GPU renderer. media_kit falls
-  /// back to software rendering on Linux with current Flutter, where the
-  /// shaders do nothing (media-kit/media-kit#1404).
+  /// media_kit falls back to software rendering on Linux with current Flutter,
+  /// where the GLSL shaders do nothing (media-kit/media-kit#1404).
   static final bool superResolutionAvailable = !Platform.isLinux;
 
-  /// Loads the chosen super-resolution shaders, which mpv applies to the
-  /// current file at once.
+  /// mpv applies the shaders to the current file at once.
   Future<void> _applyShaders() async {
     final mode = settings.superResolution;
     final platform = _player?.platform;
@@ -935,14 +917,14 @@ class Playback extends ChangeNotifier {
       );
     }
     // The output takes its new size at once, so the first frame drawn at it
-    // already has the new shaders. Until then the player keeps showing the
-    // last frame, and the frames dropped meanwhile do not count as overload.
+    // already has the new shaders. The frames dropped until then do not count
+    // as overload.
     _outputTimer?.cancel();
     await _resizeOutput(force: true);
     _dropSeconds.clear();
   }
 
-  /// Tells the player how large it is shown, in physical pixels.
+  /// [display] is in physical pixels.
   void showAt(Size display) {
     if (_display == display) return;
     _display = display;
@@ -1041,9 +1023,8 @@ class Playback extends ChangeNotifier {
     _ => '超分已开启，只修复线条',
   };
 
-  /// Counts down five seconds, then seeks past the file's OP or ED when
-  /// playback runs into it, once per session; landing inside one by seeking
-  /// or resuming plays it, and so does [cancelSkip].
+  /// Counts down five seconds, then seeks past the OP or ED playback runs into,
+  /// once per session; landing inside one by seeking or resuming plays it.
   void _skipSongs(Duration value) {
     final position = value.inMilliseconds / 1000;
     final previous = _lastPosition;
@@ -1112,7 +1093,6 @@ class Playback extends ChangeNotifier {
     return null;
   }
 
-  /// Counts down to skipping the [span] coming up, or drops it.
   void _approach(ChapterSpan span, OpeningEnding marks, double position) {
     final enabled = span == marks.opening
         ? settings.skipOpening
@@ -1128,7 +1108,7 @@ class Playback extends ChangeNotifier {
     }
   }
 
-  /// Updates [skipCountdown] in real seconds without rebuilding the full page.
+  /// In real seconds, whatever the speed.
   void _count(double position) {
     final left = ((_skipAt - position) / player.state.rate).ceil();
     if (left == skipCountdown) return;
@@ -1143,10 +1123,9 @@ class Playback extends ChangeNotifier {
     }
   }
 
-  /// Where the coming skip lands, in seconds.
+  /// In seconds.
   double? get skipTarget => _upcoming?.end;
 
-  /// Skips the OP or ED counting down at once.
   void skipNow() => _skipUpcoming('已跳过');
 
   void _skipUpcoming(String verb) {
@@ -1158,7 +1137,6 @@ class Playback extends ChangeNotifier {
     unawaited(_skipTo(span.end, '$verb $label'));
   }
 
-  /// Plays the OP or ED counting down instead of skipping it.
   void cancelSkip() {
     if (_upcoming case final span?) _passed(span);
     _upcoming = upcomingSkip = null;
@@ -1222,7 +1200,7 @@ class Playback extends ChangeNotifier {
     }
   }
 
-  /// The best scoring of [tracks], when it scores above [selected].
+  /// Null when none of [tracks] scores above [selected].
   static T? _preferred<T extends Object>(
     Iterable<T> tracks,
     T selected,
@@ -1233,8 +1211,7 @@ class Playback extends ChangeNotifier {
     return best.value > score(selected) ? best.key : null;
   }
 
-  /// Reads the file's chapters once its duration is known; most BD and
-  /// fansub MKVs carry them, online streams rarely do.
+  /// Most BD and fansub MKVs carry chapters, online streams rarely do.
   Future<void> _readChapters(String sessionId) async {
     final platform = player.platform;
     if (platform is! NativePlayer) return;
@@ -1272,9 +1249,8 @@ class Playback extends ChangeNotifier {
     }
   }
 
-  /// Saves the frame on screen with its subtitles, at the video's own size
-  /// and without super-resolution, as a PNG named [name] in [folder]; a name
-  /// already taken gets a number.
+  /// Saves the frame on screen with its subtitles, at the video's own size and
+  /// without super-resolution. A name already taken gets a number.
   Future<File> screenshot(String folder, String name) async {
     final platform = _player?.platform;
     if (uri == null || opening || platform is! NativePlayer) {
@@ -1291,8 +1267,8 @@ class Playback extends ChangeNotifier {
     return file;
   }
 
-  /// What mpv reports about the file playing, for the player's 详细参数;
-  /// null without one. A value mpv does not know is null.
+  /// For the player's 详细参数; null without a file. A value mpv does not know is
+  /// null.
   Future<PlaybackDetails?> details() async {
     final platform = _player?.platform;
     if (uri == null || platform is! NativePlayer) return null;
@@ -1334,8 +1310,8 @@ class Playback extends ChangeNotifier {
     );
   }
 
-  /// Steps a frame [forward] or back after earlier steps, returning where it
-  /// lands; its failure reaches only the caller.
+  /// Steps a frame after earlier steps, returning where it lands; its failure
+  /// reaches only the caller.
   Future<Duration> stepFrame(bool forward) {
     final id = session?.id;
     final operation = _frameQueue.then(
@@ -1345,7 +1321,6 @@ class Playback extends ChangeNotifier {
     );
     _frameQueue = operation
         .then<void>((_) {
-          // Queue waits for completion only.
           return;
         })
         .catchError((Object _) {
@@ -1398,9 +1373,8 @@ class Playback extends ChangeNotifier {
   static const _creditsLead = 10.0;
   static const _endingFrom = 180.0;
 
-  /// Looks for the next episode in the last minute and counts down to it
-  /// over the last seconds, so it plays as the episode ends. Going back
-  /// before that minute calls autoplay off, to start again on the way back.
+  /// Going back before the last minute calls autoplay off, to start again on
+  /// the way back.
   void _approachEnd(Duration value) {
     final current = session;
     final duration = player.state.duration.inMilliseconds / 1000;
@@ -1504,7 +1478,6 @@ class Playback extends ChangeNotifier {
       _lookupSession != current.id &&
       resolveNext != null;
 
-  /// Counts down five seconds to [target], or says why nothing plays next.
   void _offerNext(AutoplayTarget? target) {
     if (target == null) {
       autoplayMessage = '播放已结束';
@@ -1530,9 +1503,8 @@ class Playback extends ChangeNotifier {
     });
   }
 
-  /// The viewer did something with the player, which calls off a countdown
-  /// or lookup begun after the episode ended. One over the credits keeps
-  /// going: it follows the video.
+  /// Calls off a countdown or lookup begun after the episode ended. One over
+  /// the credits keeps going: it follows the video.
   void userActed() {
     if (_atEnd) cancelAutoplay();
   }
@@ -1570,9 +1542,9 @@ class Playback extends ChangeNotifier {
     }
   }
 
-  /// Saves the place and closes the player, freeing its decoder, buffers and
-  /// textures; playing again opens a new one. The native output is disposed
-  /// once [detached] says no video texture is drawn any more.
+  /// Saves the place and closes the player; playing again opens a new one. The
+  /// native output is disposed once [detached] says no video texture is drawn
+  /// any more.
   Future<void> unload(Future<void> Function() detached) async {
     cancelAutoplay();
     await _openQueue;
@@ -1662,8 +1634,8 @@ class AutoplayTarget {
   final bool unavailable;
 }
 
-/// What mpv reports about the file playing; see [Playback.details]. Rates
-/// are in bits per second, [cacheSpeed] in bytes per second.
+/// What mpv reports about the file playing. Rates are in bits per second,
+/// [cacheSpeed] in bytes per second.
 class PlaybackDetails {
   const PlaybackDetails({
     this.container,

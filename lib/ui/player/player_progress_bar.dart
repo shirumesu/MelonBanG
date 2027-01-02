@@ -9,11 +9,9 @@ import '../core/overlay_glass.dart';
 import '../core/skin.dart';
 import '../core/theme.dart';
 
-/// Thin seek bar that thickens on hover and shows the time under the pointer,
-/// with the picture there when [preview] can show it. [available] lightens
-/// what plays without waiting, as `[start, end)` seconds. [marks] are small
-/// dots, such as where the OP ends; hovering one names it. [returnTo] is a
-/// ring where the viewer was before a jump; a tap on it calls [onReturn].
+/// [available] lightens what plays without waiting, as `[start, end)` seconds.
+/// Hovering one of the [marks] names it. [returnTo] is a ring where the viewer
+/// was before a jump; a tap on it calls [onReturn].
 class PlayerProgressBar extends StatefulWidget {
   const PlayerProgressBar({
     super.key,
@@ -72,7 +70,6 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
         ]
       : const [];
 
-  /// Hovering near a mark names it and shows its exact time.
   _Mark? hoveredMark(List<_Mark> marks, double width) {
     final x = hoverX;
     if (x == null || dragging) return null;
@@ -81,7 +78,6 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
         .firstOrNull;
   }
 
-  /// Points the pointer at [x], turning the preview's picture there too.
   void hover(double x, double width) {
     setState(() => hoverX = x);
     widget.preview?.show(valueAt(x, width));
@@ -122,7 +118,6 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
     },
   );
 
-  /// A tap seeks to the mark under the pointer, else to where it lands.
   Widget seekGestures(double width, _Mark? hovered, {required Widget child}) =>
       GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -186,8 +181,6 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
     );
   }
 
-  /// The time under the pointer, or the hovered mark's time and name, over
-  /// the picture there once the preview has one.
   Widget bubble(double width, _Mark? hovered) {
     final x = hovered != null
         ? hovered.at / widget.duration * width
@@ -223,8 +216,6 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
 
 const _previewWidth = 176.0;
 
-/// The picture at the pointer with its time over the bottom edge; the time
-/// alone until there is a picture, and why there is none when it failed.
 class _PreviewFrame extends StatelessWidget {
   const _PreviewFrame({required this.state, required this.time});
   final SeekPreviewState state;
@@ -293,7 +284,6 @@ class _PreviewFrame extends StatelessWidget {
   }
 }
 
-/// A time, and the name of what is there, on a small dark badge.
 class _TimeBubble extends StatelessWidget {
   const _TimeBubble({required this.time, this.label});
   final double time;
@@ -329,7 +319,6 @@ class _Mark {
   final double at;
   final String label;
 
-  /// Where the viewer was before a jump.
   final bool back;
 }
 
@@ -390,7 +379,6 @@ class _ProgressPainter extends CustomPainter {
         ..drawCircle(center, dot + 1.5, _shadowPaint)
         ..drawCircle(center, dot, _whitePaint);
     }
-    // A ring, unlike the marks' dots: a place to go back to.
     if (back case final back?) {
       final center = Offset(size.width * back, size.height / 2);
       canvas
@@ -432,7 +420,6 @@ class _ProgressPainter extends CustomPainter {
   }
 }
 
-/// Normalizes and merges overlapping `[start, end)` ranges once before painting.
 List<(double, double)> _mergeNormalized(
   List<(double, double)> available,
   double duration,
@@ -467,9 +454,8 @@ String formatTime(double seconds) {
   return hours > 0 ? '$hours:$minutes:$rest' : '$minutes:$rest';
 }
 
-/// Seconds for a time typed as `h:mm:ss`, `mm:ss` or seconds alone. A dot
-/// separates as a colon does, so `5.30` is 5:30; the full-width forms an
-/// input method types count too. Null when [text] is not such a time.
+/// Seconds for a time typed as `h:mm:ss`, `mm:ss` or seconds alone, or null. A
+/// dot separates as a colon does, so `5.30` is 5:30.
 double? parseTime(String text) {
   final parts = text.trim().split(_timeSeparator);
   if (parts.length > 3) return null;
@@ -482,5 +468,5 @@ double? parseTime(String text) {
   return seconds.toDouble();
 }
 
-/// What may separate a typed time's hours, minutes and seconds.
+/// With the full-width forms an input method types.
 final _timeSeparator = RegExp('[:：.。．]');

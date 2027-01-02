@@ -26,8 +26,7 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
-  // Lets Dart save what the downloads need to resume and close the database
-  // while Windows ends the session, waiting a few seconds at most.
+  // Gives Dart a few seconds to save and close as Windows ends the session.
   void EndSession();
 
   // The project to run.

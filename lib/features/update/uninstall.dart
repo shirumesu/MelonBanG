@@ -6,13 +6,12 @@ import '../../core/windows_registry.dart';
 import 'app_update.dart';
 
 enum UninstallKind {
-  /// The installer's `uninstall.exe`, which asks whether to keep the data.
+  /// `uninstall.exe`, which asks whether to keep the data.
   windowsInstaller,
 
-  /// A copy Scoop installed, which only Scoop removes completely.
+  /// Only Scoop removes its copy completely.
   scoop,
 
-  /// The app bundle goes to the Trash once the app has quit.
   macOSBundle,
 
   /// A portable Windows copy or a Linux AppImage: deleting its folder or
@@ -23,26 +22,24 @@ enum UninstallKind {
   unavailable,
 }
 
-/// Removes this copy of MelonBanG from inside the app, so nobody has to look
-/// for the uninstaller. Data folders are only deleted on request.
 class AppUninstall {
   AppUninstall({required this.dataFolders, this.keychainService});
 
   /// Settings, records and downloaded media, none inside another.
   final List<String> dataFolders;
 
-  /// macOS keychain items of the account sign-ins.
+  /// The keychain service of the account sign-ins on macOS.
   final String? keychainService;
 
   static const _bundleIdentifier = 'org.melonbang.melonbang';
 
-  /// The install directory on Windows, the app bundle on macOS, the AppImage
-  /// on Linux (or the build directory when not run from one).
+  /// The install directory on Windows, the bundle on macOS, the AppImage on
+  /// Linux (or the build directory when not run from one).
   static String get installation => Platform.isMacOS
       ? p.dirname(p.dirname(p.dirname(Platform.resolvedExecutable)))
       : appImage ?? File(Platform.resolvedExecutable).parent.path;
 
-  /// The AppImage this copy runs from, as its runtime reports it.
+  /// Set by the AppImage runtime.
   static String? get appImage =>
       Platform.isLinux ? Platform.environment['APPIMAGE'] : null;
 
@@ -74,9 +71,8 @@ class AppUninstall {
     return UninstallKind.unavailable;
   }
 
-  /// Starts the uninstaller or the removal; the caller quits right after.
-  /// The Windows uninstaller waits for the app to exit and asks about the
-  /// data itself; on macOS [wipe] decides.
+  /// The caller quits right after. The Windows uninstaller waits for the app to
+  /// exit and asks about the data itself; on macOS [wipe] decides.
   Future<void> start({bool wipe = false}) async {
     switch (kind) {
       case UninstallKind.windowsInstaller:
@@ -107,9 +103,8 @@ class AppUninstall {
 }
 
 /// Arguments: app process, bundle, `1` to delete data, bundle identifier,
-/// keychain service, then the data folders. Waits for the app to exit, puts
-/// the bundle in the Trash (deleting it when that fails) and, when asked,
-/// removes the data folders, preferences, caches and keychain items.
+/// keychain service, then the data folders. Trashes the bundle, or deletes it
+/// when that fails.
 const _macOSRemoval = r'''
 while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
 bundle="$2"; wipe="$3"; id="$4"; service="$5"

@@ -8,9 +8,8 @@ import '../core/motion.dart';
 import '../core/overlay_glass.dart';
 import '../core/theme.dart';
 
-/// A control whose popover rises above it while the pointer rests on either,
-/// and closes shortly after leaving both. Clicking the control toggles it as
-/// well, for the keyboard; a click elsewhere closes it.
+/// A popover above its control while the pointer rests on either. Clicking the
+/// control toggles it as well, for the keyboard.
 class HoverPopover extends StatefulWidget {
   const HoverPopover({
     super.key,
@@ -40,8 +39,7 @@ class HoverPopoverState extends State<HoverPopover>
   bool _overPopover = false;
   bool _held = false;
 
-  /// The popover up now; another control takes over from it at once rather
-  /// than both showing while one fades.
+  /// The popover up now: another control takes over from it at once.
   static HoverPopoverState? _shown;
 
   @override
@@ -89,17 +87,14 @@ class HoverPopoverState extends State<HoverPopover>
 
   void toggle() => open ? close() : _show();
 
-  /// Keeps the popover open while a slider in it is dragged past its edge.
   void hold(bool value) {
     _held = value;
     _update();
   }
 
-  /// Opens after a short rest so sweeping across the bar does not flash
-  /// every popover on the way. With another already up the pointer is
-  /// browsing them, so it switches almost at once, unless a slider there is
-  /// held or the pointer, crossing this control on its way to that popover,
-  /// reaches it first.
+  /// Waits a moment, so sweeping across the bar does not flash every popover.
+  /// With another already up this switches almost at once, unless a slider
+  /// there is held or the pointer was only crossing this control to reach it.
   void _update() {
     _timer?.cancel();
     final wanted = _overAnchor || _overPopover || _held;
@@ -211,9 +206,8 @@ class HoverPopoverState extends State<HoverPopover>
   );
 }
 
-/// A panel held open above its control by the page, such as the danmaku
-/// settings; unlike [HoverPopover] it stays until closed, or until a tap
-/// lands outside it, its control and whatever else shares [tapGroup].
+/// Unlike [HoverPopover], open until the page closes it or a tap lands outside
+/// it, its control and whatever else shares [tapGroup].
 class AnchoredPanel extends StatefulWidget {
   const AnchoredPanel({
     super.key,
@@ -332,7 +326,6 @@ class _AnchoredPanelState extends State<AnchoredPanel>
   );
 }
 
-/// Centres the popover above its control, kept inside the window.
 class _AboveAnchor extends SingleChildLayoutDelegate {
   _AboveAnchor(this.anchor);
   final Rect anchor;
@@ -362,8 +355,6 @@ class _AboveAnchor extends SingleChildLayoutDelegate {
 
 typedef PopoverChoice = ({String label, bool selected, VoidCallback onPressed});
 
-/// The choices in a popover; the current one is filled white like the
-/// segmented choices in the danmaku settings. Choosing closes the popover.
 class ChoiceList extends StatelessWidget {
   const ChoiceList({super.key, required this.items, required this.popover});
   final List<PopoverChoice> items;

@@ -15,8 +15,7 @@ typedef _ParametersNative = Int32 Function(
 );
 typedef _ParametersDart = int Function(int, int, Pointer<Void>, int);
 
-/// The proxy servers the operating system is set to, as `host:port` or
-/// `scheme://host:port`.
+/// Servers are `host:port` or `scheme://host:port`.
 class SystemProxy {
   const SystemProxy({
     this.http,
@@ -25,38 +24,31 @@ class SystemProxy {
     this.exceptions = const [],
   });
 
-  /// Used for plain HTTP; null when the system sends it directly.
+  /// Null, as the others, when the system sends that protocol directly.
   final String? http;
 
-  /// Used for HTTPS; null when the system sends it directly.
   final String? https;
 
-  /// Used for SOCKS5 when configured; null otherwise.
   final String? socks;
 
-  /// Hosts the system sends directly, in the system's own notation
-  /// (`*.local`, `192.168.*`, `169.254/16`, `<local>`).
+  /// In the system's own notation (`*.local`, `192.168.*`, `169.254/16`,
+  /// `<local>`).
   final List<String> exceptions;
 
   bool get enabled => http != null || https != null || socks != null;
 }
 
-/// Reads appearance and network settings of the operating system: macOS
-/// through the runner's `org.melonbang/system` channel, Windows from the
-/// current user's registry, Linux from GNOME settings and the environment.
 abstract final class SystemSettings {
   static const _channel = MethodChannel('org.melonbang/system');
 
-  /// The user's pictures folder: the one Windows records for the user, or
-  /// the XDG user directories name on Linux; ~/Pictures, where each system
-  /// puts it, when neither names one.
+  /// ~/Pictures when the system names no other.
   static Future<String> picturesFolder() async {
     final home =
         Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'];
     if (home == null || home.isEmpty) throw StateError('找不到用户文件夹');
     if (Platform.isWindows) {
-      // The expanded path of the folder the user moved it to, kept here
-      // for programs that read it.
+      // The folder the user moved it to, kept here expanded for programs that
+      // read it.
       final folder = WindowsRegistry.string(
         r'Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders',
         'My Pictures',
@@ -77,7 +69,7 @@ abstract final class SystemSettings {
     return p.join(home, 'Pictures');
   }
 
-  /// The system accent colour, or null when it cannot be read.
+  /// Null when it cannot be read.
   static Future<Color?> accentColor() async {
     if (Platform.isLinux) return null;
     if (Platform.isMacOS) {
@@ -98,9 +90,7 @@ abstract final class SystemSettings {
     );
   }
 
-  /// Whether the system asks apps to keep motion down: Windows with its
-  /// animation effects off, macOS with 减弱动态效果 on. Null on Linux, where
-  /// Flutter passes the desktop's setting on itself.
+  /// Null on Linux, where Flutter passes the desktop's setting on itself.
   static Future<bool?> reduceMotion() async {
     if (Platform.isLinux) return null;
     if (Platform.isMacOS) {
@@ -122,8 +112,7 @@ abstract final class SystemSettings {
     'user32.dll',
   ).lookupFunction<_ParametersNative, _ParametersDart>('SystemParametersInfoW');
 
-  /// The system's manual proxy configuration; automatic configuration
-  /// scripts (PAC) are not evaluated.
+  /// Automatic configuration scripts (PAC) are not evaluated.
   static Future<SystemProxy> proxy() async {
     if (Platform.isWindows) return _windowsProxy();
     if (Platform.isLinux) return await _linuxProxy();
@@ -139,15 +128,12 @@ abstract final class SystemSettings {
     );
   }
 
-  /// GNOME's manual proxy, or else the `http_proxy` family of variables the
-  /// app was started with.
   static Future<SystemProxy> _linuxProxy() async {
     final gnome = await _gnomeProxySettings();
     return gnome['mode'] == 'manual' ? _gnomeProxy(gnome) : _environmentProxy();
   }
 
-  /// GNOME's `org.gnome.system.proxy` settings by key, such as `http.host`;
-  /// none on a desktop without GNOME settings.
+  /// By key, such as `http.host`; empty on a desktop without GNOME settings.
   static Future<Map<String, String>> _gnomeProxySettings() async {
     final gnome = <String, String>{};
     try {

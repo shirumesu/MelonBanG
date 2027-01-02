@@ -11,8 +11,6 @@ import '../core/scroll_edge_fade.dart';
 import '../core/theme.dart';
 import 'setting_rows.dart';
 
-/// The preferred release groups as numbered tags, dragged into order, and a
-/// field adding more: groups resource searches found, or any typed name.
 class PreferredGroupsSetting extends StatefulWidget {
   const PreferredGroupsSetting({
     super.key,
@@ -21,7 +19,6 @@ class PreferredGroupsSetting extends StatefulWidget {
   });
   final PlaybackPreferences prefs;
 
-  /// Groups credited on cache tasks.
   final Iterable<String> Function() cachedGroups;
 
   @override
@@ -32,12 +29,9 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
   /// The order while a tag is dragged; saved when it is dropped.
   List<String>? dragging;
 
-  /// The order the drag began with, back in place once Escape cancels it.
   List<String>? _original;
   bool _cancelled = false;
 
-  /// Where the pointer is while dragging, to tell which half of a tag it
-  /// is over.
   Offset? _pointer;
 
   List<String> get groups => dragging ?? widget.prefs.preferredGroups;
@@ -56,7 +50,6 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
     setState(() => dragging = [...original]);
   }
 
-  /// Escape puts the tags back as they were; the drop then saves nothing.
   bool _onKey(KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
@@ -81,10 +74,9 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
     if (order != null) save(order);
   }
 
-  /// Puts [dragged] before or after [name] by which half of [name]'s tag,
-  /// laid out in [target], the pointer is over. A pointer that stays then
-  /// keeps the same order, however different the tags' widths, instead of
-  /// swapping them back and forth.
+  /// Puts [dragged] before or after [name] by which half of its tag the pointer
+  /// is over. A pointer at rest then keeps one order, however different the
+  /// tags' widths, instead of swapping them back and forth.
   void _dragOver(String dragged, String name, BuildContext target) {
     final box = target.findRenderObject();
     final pointer = _pointer;
@@ -108,7 +100,6 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
     save([...groups, value]);
   }
 
-  /// Removes [name], with a way back to where it was.
   void remove(String name) {
     final index = groups.indexOf(name);
     if (index < 0) return;
@@ -134,8 +125,8 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
     save(order);
   }
 
-  /// Seen groups not yet preferred, with how often they were found and
-  /// whether a cache task credits them, the most found first.
+  /// The name, how often it was found and whether a cache task credits it; the
+  /// most found first.
   List<(String, int, bool)> suggestions() {
     final seen = widget.prefs.seenGroups;
     final cached = widget.cachedGroups().toSet();
@@ -186,8 +177,7 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
       name: name,
       onRemove: () => remove(name),
     );
-    // Keyed by name, so a tag moved from the keyboard keeps its focus; the
-    // others glide aside as it moves.
+    // Keyed by name, so a tag moved from the keyboard keeps its focus.
     return MotionSlide(
       key: ValueKey(name),
       index: index,
@@ -206,7 +196,6 @@ class _PreferredGroupsSettingState extends State<PreferredGroupsSetting> {
                 child: tag,
               ),
             ),
-            // Where it lands: the tag faint inside an outline.
             childWhenDragging: DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
@@ -238,7 +227,6 @@ class _MoveIntent extends Intent {
   final int step;
 }
 
-/// Makes a group tag a keyboard stop that moves and removes it.
 class _GroupKeys extends StatefulWidget {
   const _GroupKeys({
     required this.onMove,
@@ -350,8 +338,6 @@ class _GroupTag extends StatelessWidget {
   }
 }
 
-/// A field suggesting seen groups as its text is typed; a name no
-/// suggestion holds is added as typed.
 class _AddGroup extends StatefulWidget {
   const _AddGroup({required this.suggestions, required this.onAdd});
   final List<(String, int, bool)> Function() suggestions;
@@ -531,9 +517,9 @@ class _OptionTile extends StatelessWidget {
   }
 }
 
-// A suggestion, or the typed name when [count] is negative. Compared by
-/// identity: the autocomplete ignores selecting an option equal to the last
-/// one, which would stop a group removed and typed again from being added.
+/// [count] is negative for the typed name. Compared by identity: the
+/// autocomplete ignores an option equal to the last one, which would stop a
+/// group removed and typed again from being added.
 class _Option {
   _Option(this.name, this.count, this.cached);
   final String name;

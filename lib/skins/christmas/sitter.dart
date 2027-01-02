@@ -2,8 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'art.dart';
 
-/// The melon in a hat that sits on the edge of one of the page's blocks, in
-/// the gap above it.
+/// The melon in a hat that sits on the edge of one of the page's blocks.
 class Sitter extends ChangeNotifier {
   Sitter() {
     _picture = SkinPicture('melon', notifyListeners);
@@ -17,7 +16,6 @@ class Sitter extends ChangeNotifier {
 
   static final _paint = Paint()..filterQuality = FilterQuality.medium;
 
-  /// Sits on the upper edge of [seat], sunk a little into its snow.
   void paint(Canvas canvas, Rect seat) {
     final image = _picture.image;
     if (image == null) return;

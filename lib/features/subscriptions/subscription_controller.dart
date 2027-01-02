@@ -25,9 +25,8 @@ import 'subscription_preferences.dart';
 export 'subscription.dart';
 export 'subscription_preferences.dart';
 
-/// What a subscription asks as it checks, each of which can fail it.
+/// What a check asks for, each of which can fail it.
 enum SubscriptionNeed {
-  /// The show's episodes.
   bangumi,
 
   /// The sites its releases are searched on.
@@ -54,11 +53,9 @@ String episodeRange(List<Episode> episodes) {
   };
 }
 
-/// Something about a subscription the user has to act on.
 class SubscriptionIssue {
   const SubscriptionIssue(this.text, {this.episode, this.late});
 
-  /// The whole story, such as why checking failed.
   final String text;
 
   /// The episode no matching release came out for.
@@ -68,10 +65,8 @@ class SubscriptionIssue {
   final String? late;
 }
 
-/// The shows followed as they air: checks the release sites for new
-/// episodes, caches the first release of each that meets a subscription's
-/// filter and keeps its book. Checks come often right after an episode
-/// airs and seldom later; nothing is checked before an episode airs.
+/// Checks the release sites for new episodes of the shows followed, and caches
+/// the first release of each that meets a subscription's filter.
 class SubscriptionController extends ChangeNotifier {
   SubscriptionController({
     required this.store,
@@ -91,17 +86,15 @@ class SubscriptionController extends ChangeNotifier {
   final PlaybackLibrary library;
   final SubscriptionPreferences preferences;
 
-  /// The preferred groups of the settings, as they stand.
+  /// As they stand at each call.
   final List<String> Function() preferredGroups;
 
-  /// Announces an episode once its cache finishes.
   void Function(Subscription subscription, Episode? episode)? onCached;
 
-  /// Announces a subscription ending by itself, and why.
+  /// A subscription ended by itself, and why.
   void Function(Subscription subscription, String reason)? onEnded;
 
-  /// Announces what a check of every subscription the user asked for
-  /// found, by subscription.
+  /// What a check of every subscription the user asked for found.
   void Function(Map<Subscription, String> found)? onCheckedAll;
 
   static const _scope = 'subscriptions';
@@ -140,7 +133,6 @@ class SubscriptionController extends ChangeNotifier {
   bool _closed = false;
   bool _started = false;
 
-  /// Whether any subscription still waits for episodes.
   bool get active => subscriptions.values.any(
     (subscription) => subscription.finishedAt == null && !subscription.paused,
   );
@@ -177,8 +169,8 @@ class SubscriptionController extends ChangeNotifier {
     });
   }
 
-  /// Checks every subscription now, one after another; each notes what it
-  /// found, and [onCheckedAll] tells once all are done.
+  /// Each check notes what it found, and [onCheckedAll] tells once all are
+  /// done.
   void checkNow() {
     final ids = [
       for (final subscription in subscriptions.values)
@@ -193,8 +185,7 @@ class SubscriptionController extends ChangeNotifier {
     unawaited(_pump());
   }
 
-  /// Checks the subscription of [id] now, ahead of the others, noting what
-  /// it found.
+  /// Checks [id] ahead of the others, noting what it found.
   Future<void> checkOne(int id) async {
     if (subscriptions[id]?.paused ?? true) return;
     _asked.add(id);
@@ -204,9 +195,8 @@ class SubscriptionController extends ChangeNotifier {
 
   bool checking(int id) => _checking.contains(id);
 
-  /// Checks at once those that failed for want of [need], which answers
-  /// again, rather than after their wait. One whose failure an earlier run
-  /// noted may have wanted any of them.
+  /// Checks at once those that failed for want of [need], which answers again.
+  /// One whose failure an earlier run noted may have wanted any of them.
   void recheckFailed(SubscriptionNeed need) {
     for (final subscription in subscriptions.values) {
       final id = subscription.subjectId;
@@ -221,11 +211,10 @@ class SubscriptionController extends ChangeNotifier {
     unawaited(_pump());
   }
 
-  /// Whether a check of every subscription the user asked for runs.
   bool get checkingAll => _roundLeft != null;
 
-  /// Counts [subscription] done in the check of every one, with what it
-  /// [found]; the last announces them all.
+  /// Counts [subscription] done in the check of every one; the last announces
+  /// them all.
   void _settleRound(Subscription subscription, String? found) {
     final left = _roundLeft;
     if (left == null || !left.remove(subscription.subjectId)) return;
@@ -237,8 +226,7 @@ class SubscriptionController extends ChangeNotifier {
     onCheckedAll?.call(all);
   }
 
-  /// The detail with episodes of [id], loaded once an hour, with which
-  /// episodes are marked watched.
+  /// The detail with episodes of [id], and which of them are watched.
   Future<Subject> detail(int id) async {
     var subject = await catalog.subject(id, forPlayback: true);
     try {
@@ -258,14 +246,13 @@ class SubscriptionController extends ChangeNotifier {
       for (var week = -13; week <= 4; week++) at.add(Duration(days: 7 * week)),
   ];
 
-  /// When [episode] airs. The schedule covers one week and a show keeps
-  /// its weekly slot, so the slot is carried to the weeks around it, back
-  /// over a season for the episodes aired; a skipped week then still finds
-  /// its hour.
+  /// The schedule covers one week and a show keeps its weekly slot, so the slot
+  /// is carried to the weeks around it, back over a season for the episodes
+  /// aired; a skipped week then still finds its hour.
   Release? releaseOf(Episode episode) =>
       episodeRelease(episode, _expandedAiringsOf(episode.subjectId));
 
-  /// When [episode] aired, where the schedule gives the hour.
+  /// Null where the schedule does not give the hour.
   DateTime? airedAt(Episode episode) => switch (releaseOf(episode)) {
     (:final at, timed: true) => at,
     _ => null,
@@ -315,8 +302,8 @@ class SubscriptionController extends ChangeNotifier {
     unawaited(_pump());
   }
 
-  /// Checks the subscriptions that are due one after another, a few seconds
-  /// apart so the sites are not asked for every show at once.
+  /// Checks the due subscriptions one after another, a few seconds apart so the
+  /// sites are not asked for every show at once.
   Future<void> _pump() async {
     if (_pumping || _closed || !_started) return;
     _pumping = true;
@@ -325,10 +312,10 @@ class SubscriptionController extends ChangeNotifier {
         final now = DateTime.now();
         final due = <(Subscription, DateTime)>[
           for (final subscription in subscriptions.values)
-            // One checked by hand now is left to that check, which wakes
-            // this once done: checking it here would return at once, and
-            // with nothing else due the loop would spin on microtasks and
-            // starve the very check it waits for.
+            // One checked by hand now is left to that check, which wakes this
+            // once done: [check] would return at once, and with nothing else
+            // due the loop would spin on microtasks and starve the check it
+            // waits for.
             if (subscription.finishedAt == null &&
                 !subscription.paused &&
                 !_checking.contains(subscription.subjectId))
@@ -356,10 +343,9 @@ class SubscriptionController extends ChangeNotifier {
     }
   }
 
-  /// When [subscription] is checked next: at an episode's broadcast, every
-  /// 10 minutes for 6 hours after it, every 30 minutes until 3 days after
-  /// it, then every 6 hours; hourly when the schedule gives no hour. Failed
-  /// checks wait 5 minutes, 15 minutes, then an hour.
+  /// At an episode's broadcast, every 10 minutes for 6 hours after it, every
+  /// [airingCheckInterval] until 3 days after it, then every 6 hours; hourly
+  /// when the schedule gives no hour. Failed checks wait longer each time.
   DateTime? _nextCheck(Subscription subscription) {
     if (subscription.finishedAt != null) return null;
     final checked = subscription.checkedAt;
@@ -414,9 +400,9 @@ class SubscriptionController extends ChangeNotifier {
     return checked.add(interval);
   }
 
-  /// Whether [subscription] caches [episode]: a main episode airing from
-  /// the day before it was made and not marked watched (seen online, or on
-  /// another device), or chosen among its [Subscription.earlier] ones.
+  /// Whether [subscription] caches [episode]: a main episode airing from the
+  /// day before it was made and not watched, or chosen among its
+  /// [Subscription.earlier] ones.
   bool _wanted(Subscription subscription, Subject subject, Episode episode) =>
       episode.main &&
       (subscription.earlier.contains(episode.id) ||
@@ -444,15 +430,13 @@ class SubscriptionController extends ChangeNotifier {
     return index > last;
   }
 
-  /// Episodes of [subject] with a cache: by a subscription or by hand,
-  /// finished or not.
+  /// Episodes with a cache: by a subscription or by hand, finished or not.
   Set<int> _held(Subscription? subscription, Subject subject) => {
     ...?subscription?.ledger.keys,
     ..._cachesOf(subject).keys,
   };
 
-  /// The cache task of each episode of [subject], a finished one first;
-  /// kept for each subject until the tasks change.
+  /// The cache task of each episode of [subject], a finished one first.
   Map<int, DownloadTask> _cachesOf(Subject subject) {
     final tasks = _snapshot();
     // The subject as loaded says which files are which episodes.
@@ -472,7 +456,7 @@ class SubscriptionController extends ChangeNotifier {
     return found;
   }
 
-  /// The download tasks, taken again once task structure or status changes.
+  /// Taken again once task structure or status changes.
   TransferSnapshot _snapshot() {
     if (_cachesRevision != downloads.availabilityRevision) {
       _cachesRevision = downloads.availabilityRevision;
@@ -508,9 +492,8 @@ class SubscriptionController extends ChangeNotifier {
     return next == null ? null : (next, releaseOf(next));
   }
 
-  /// Main episodes of [subject] that aired before its subscription, or
-  /// before one made now, and that it could cache too: without a cache,
-  /// not watched and not chosen already.
+  /// Main episodes that aired before the subscription, or before one made now,
+  /// and that it could cache too.
   List<Episode> earlierEpisodes(Subject subject) {
     final subscription = subscriptions[subject.id];
     final held = _held(subscription, subject);
@@ -527,9 +510,7 @@ class SubscriptionController extends ChangeNotifier {
     ];
   }
 
-  /// Main episodes of [subject] aired before its subscription, or before
-  /// one made now, that have a cache already, by a subscription or by hand,
-  /// which [earlierEpisodes] leaves out.
+  /// The episodes [earlierEpisodes] leaves out for having a cache already.
   List<Episode> cachedEarlier(Subject subject) {
     final subscription = subscriptions[subject.id];
     final held = _held(subscription, subject);
@@ -585,13 +566,13 @@ class SubscriptionController extends ChangeNotifier {
     return null;
   }
 
-  /// Subscriptions needing the user.
+  /// How many subscriptions need the user.
   int get attention => subscriptions.values
       .where((subscription) => issueOf(subscription) != null)
       .length;
 
-  /// Whether a subscription needs the user for a failure, not only for an
-  /// episode out late.
+  /// Whether one needs the user for a failure, not only for an episode out
+  /// late.
   bool get failing => subscriptions.values.any(
     (subscription) => switch (issueOf(subscription)) {
       SubscriptionIssue(episode: null) => true,
@@ -599,7 +580,6 @@ class SubscriptionController extends ChangeNotifier {
     },
   );
 
-  /// Checks the show of subscription [id] once, caching what it judges new.
   Future<void> check(int id) async {
     final subscription = subscriptions[id];
     if (subscription == null || !_checking.add(id)) return;
@@ -628,8 +608,7 @@ class SubscriptionController extends ChangeNotifier {
       if (sites.every((source) => source.status == SearchStatus.error)) {
         throw StateError('资源站都没有响应，稍后会再试');
       }
-      // Ended, or stopped caching here, while the sites answered: nothing
-      // more is cached for it.
+      // Ended, or stopped caching here, while the sites answered.
       if (!_caching(subscription)) return;
       subscription.failures = 0;
       subscription.issue = null;
@@ -676,10 +655,8 @@ class SubscriptionController extends ChangeNotifier {
       identical(subscriptions[subscription.subjectId], subscription) &&
       !subscription.paused;
 
-  /// What a check the user asked for found, in a few words: what it began
-  /// caching of the [started] episodes and why one could not, or why the
-  /// episode waited for has no file yet, as
-  /// `第 7 话找到 4 个文件，都不符合筛选：不符合筛选 3 个、合集 1 个`.
+  /// What a check the user asked for found, as `第 7 话找到 4 个文件，都不符合筛选：不符合筛选 3
+  /// 个、合集 1 个`.
   String _found(
     Subscription subscription,
     Subject subject,
@@ -732,9 +709,8 @@ class SubscriptionController extends ChangeNotifier {
         '${files.length == 1 ? '' : '都'}没有选：$why$online';
   }
 
-  /// Judges [candidates] for [subscription], caches the chosen releases, then
-  /// the [online] entries for episodes still without one, and notes the rest;
-  /// returns the judgements and the episodes whose cache started.
+  /// Caches the chosen releases, then the [online] entries for episodes still
+  /// without one, and notes the rest.
   Future<({List<ReleaseJudgement> judged, List<Episode> started})> _apply(
     Subscription subscription,
     Subject subject,
@@ -831,8 +807,7 @@ class SubscriptionController extends ChangeNotifier {
     }
   }
 
-  /// Starts caching [judgement]'s release as [episode], adding it to
-  /// [started], or notes why it could not.
+  /// Adds [episode] to [started], or notes why its cache could not start.
   Future<void> _startRelease(
     Subscription subscription,
     ReleaseJudgement judgement,
@@ -881,7 +856,6 @@ class SubscriptionController extends ChangeNotifier {
     }
   }
 
-  /// Whether a release [judgement] left is told among the skipped files.
   bool _noteworthy(
     Subscription subscription,
     Subject subject,
@@ -907,8 +881,6 @@ class SubscriptionController extends ChangeNotifier {
         : _wanted(subscription, subject, episode);
   }
 
-  /// Starts caching an online [release], adding its episode to [started],
-  /// or notes why it could not.
   Future<void> _startOnline(
     Subscription subscription,
     Subject subject,
@@ -949,10 +921,9 @@ class SubscriptionController extends ChangeNotifier {
     }
   }
 
-  /// Marks [subscription] finished once every episode has aired and none is
-  /// left to cache, and ends it when the settings say so. A cache deleted
-  /// since is not made again, so it holds nothing up. Shows without a known
-  /// episode count never finish.
+  /// Finished once every episode has aired and none is left to cache. A cache
+  /// deleted since is not made again, so it holds nothing up. Shows without a
+  /// known episode count never finish.
   void _checkFinished(Subscription subscription, Subject subject) {
     if (subscription.finishedAt != null) return;
     final total = subject.episodeTotal ?? 0;
@@ -1017,9 +988,8 @@ class SubscriptionController extends ChangeNotifier {
     onEnded?.call(subscription, reason);
   }
 
-  /// Deletes the older version of [label] that a better one replaced once
-  /// it cached, noting whether that worked: one in use by a player stays,
-  /// and the downloads page can delete it later.
+  /// Deletes the version of [label] that a corrected one replaced. One in use
+  /// by a player stays, and the downloads page can delete it later.
   Future<void> _removeReplaced(
     Subscription subscription,
     String old,
@@ -1089,13 +1059,12 @@ class SubscriptionController extends ChangeNotifier {
     if (any) notifyListeners();
   }
 
-  /// The subscriptions' cache tasks that failed, as last seen.
   var _failedCaches = <String>{};
 
-  /// Subscribes to [subject] with [filter], or changes its subscription to it
-  /// keeping what it cached; new subscriptions then start from [filter].
-  /// [earlier] episodes, of [earlierEpisodes], are cached too (null when none
-  /// were offered); [markWatching] also marks the show 在看 on Bangumi.
+  /// Subscribes to [subject], or changes its subscription to [filter] keeping
+  /// what it cached; new subscriptions then start from [filter]. [earlier]
+  /// episodes, of [earlierEpisodes], are cached too (null when none were
+  /// offered); [markWatching] also marks the show 在看 on Bangumi.
   Future<void> subscribe(
     Subject subject,
     SubscriptionFilter filter, {
@@ -1165,7 +1134,6 @@ class SubscriptionController extends ChangeNotifier {
     unawaited(_pump());
   }
 
-  /// Keeps waiting a day more for [episode] of [id].
   Future<void> keepWaiting(int id, Episode episode) async {
     final subscription = subscriptions[id];
     if (subscription == null) return;
@@ -1177,8 +1145,8 @@ class SubscriptionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Clears a failure the user has seen and tries again: caches that failed
-  /// go on, and a check looks for the rest, noting what it found.
+  /// Caches that failed go on, and a check looks for the rest, noting what it
+  /// found.
   Future<void> retry(int id) async {
     final subscription = subscriptions[id];
     if (subscription == null) return;
@@ -1200,8 +1168,7 @@ class SubscriptionController extends ChangeNotifier {
     unawaited(_pump());
   }
 
-  /// Brings back [subscription] as [unsubscribe] left it, its book and
-  /// events too.
+  /// Brings back [subscription] as [unsubscribe] left it.
   Future<void> restore(Subscription subscription) async {
     final id = subscription.subjectId;
     if (subscriptions.containsKey(id)) return;
@@ -1217,7 +1184,7 @@ class SubscriptionController extends ChangeNotifier {
   /// what other devices learn of, unlike checks and caching.
   final edits = StreamController<void>.broadcast(sync: true);
 
-  /// The subscriptions as other devices learn of them, by subject id.
+  /// As other devices learn of them, by subject id.
   Map<int, Json> get synced => {
     for (final MapEntry(:key, :value) in subscriptions.entries)
       key: value.synced,
@@ -1270,7 +1237,6 @@ class SubscriptionController extends ChangeNotifier {
     }
   }
 
-  /// The subscriptions synced here from other devices.
   Iterable<int> get adoptedIds => [
     for (final subscription in subscriptions.values)
       if (subscription.adopted) subscription.subjectId,
@@ -1284,7 +1250,6 @@ class SubscriptionController extends ChangeNotifier {
     }
   }
 
-  /// Lets this device cache the subscriptions of [ids] too, or stops it.
   Future<void> setPaused(Iterable<int> ids, bool paused) async {
     for (final id in ids) {
       final subscription = subscriptions[id];
@@ -1306,7 +1271,7 @@ class SubscriptionController extends ChangeNotifier {
     unawaited(_pump());
   }
 
-  /// Ends the subscription of [id]; what it cached stays.
+  /// What the subscription cached stays. [edit] tells other devices.
   Future<void> unsubscribe(int id, {bool edit = true}) async {
     final subscription = subscriptions.remove(id);
     if (subscription == null) return;
@@ -1318,34 +1283,31 @@ class SubscriptionController extends ChangeNotifier {
     if (edit) edits.add(null);
   }
 
-  /// What the subscriptions take in the database.
   Future<({int count, int bytes})> usage() => store.usage(const [_scope]);
 
-  /// [unsubscribe] for all of them.
   Future<void> unsubscribeAll() async {
     for (final id in subscriptions.keys.toList()) {
       await unsubscribe(id);
     }
   }
 
-  /// Every release the BT sites list for [subject], as a check would find
-  /// them, for choosing a filter.
+  /// Every release the BT sites list for [subject], for choosing a filter.
   Future<ReleaseSearchResult> browse(
     Subject subject, {
     void Function(ReleaseSearchResult)? onUpdate,
     RequestCancellation? cancel,
   }) => _search(subject, onUpdate: onUpdate, cancel: cancel);
 
-  /// Every entry the online sources list for [subject], as a check would
-  /// find them, for previewing what they fill in.
+  /// Every entry the online sources list for [subject], for previewing what
+  /// they fill in.
   Future<OnlineReleaseResult> browseOnline(
     Subject subject, {
     void Function(OnlineReleaseResult)? onUpdate,
     RequestCancellation? cancel,
   }) => _searchOnline(subject, onUpdate: onUpdate, cancel: cancel);
 
-  /// The online sources a subscription caches from: enabled on the Sources
-  /// page, and not ones whose uploads the user has to confirm.
+  /// The online sources a subscription caches from, without those whose uploads
+  /// the user has to confirm.
   List<SourceInstance> get onlineSources => [
     for (final source in releases.registry.usableOf(SourceKind.online))
       if (!source.manualOnly) source,
@@ -1363,8 +1325,7 @@ class SubscriptionController extends ChangeNotifier {
     cancel: cancel,
   );
 
-  /// The BT sites' releases of [subject], searched by every catalogue name
-  /// as 查找资源 searches the whole show.
+  /// Searches every catalogue name, as 查找资源 searches the whole show.
   Future<ReleaseSearchResult> _search(
     Subject subject, {
     void Function(ReleaseSearchResult)? onUpdate,

@@ -13,9 +13,7 @@ import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
-/// Lets the user pick what to clean and how old it has to be; completes when
-/// the window closes. [cleanup] ends with it. [onRelaunch] starts the app
-/// again after what needs that.
+/// Completes when the window closes, which disposes [cleanup].
 Future<void> showCleanup(
   BuildContext context, {
   required Cleanup cleanup,
@@ -154,8 +152,6 @@ class _Heading extends StatelessWidget {
   );
 }
 
-/// What can be cleaned: its check, its name and what it holds, and under it
-/// what picking it costs.
 class _ItemRow extends StatelessWidget {
   const _ItemRow(this.cleanup, this.item);
   final Cleanup cleanup;
@@ -229,8 +225,7 @@ class _ItemRow extends StatelessWidget {
     child: child,
   );
 
-  /// What cleaning it costs, which tells that all of it goes where that is
-  /// so; null for a cache cleaned as the range says.
+  /// Null for a cache cleaned as the range says.
   String? get _cost =>
       item.risk?.call() ??
       (item.dated || cleanup.range == CleanupRange.all ? null : '不分时间，会全部清理');
@@ -251,7 +246,6 @@ class _ItemRow extends StatelessWidget {
   }
 }
 
-/// What cleaning frees or has freed, and the button that starts it.
 class _Footer extends StatelessWidget {
   const _Footer(this.cleanup, {required this.onRun});
   final Cleanup cleanup;

@@ -6,8 +6,7 @@ import 'rolling_text.dart';
 import 'skin.dart';
 import 'theme.dart';
 
-/// A rounded panel on the page. With [onTap] the whole panel opens
-/// something, and gives a little under a press.
+/// A rounded panel on the page; with [onTap] the whole of it opens something.
 class MelonPanel extends StatelessWidget {
   const MelonPanel({
     super.key,
@@ -37,8 +36,7 @@ class MelonPanel extends StatelessWidget {
         child: content,
       );
     }
-    // Dark panels sit close to the page; light along the top edge gives
-    // them thickness.
+    // Dark panels sit close to the page; light along the top gives thickness.
     if (Theme.of(context).brightness == Brightness.dark) {
       content = CustomPaint(
         foregroundPainter: EdgeLight(
@@ -64,7 +62,6 @@ class MelonPanel extends StatelessWidget {
   }
 }
 
-/// Holds the pressed state of a [MelonPanel] that opens something.
 class _PressablePanel extends StatefulWidget {
   const _PressablePanel({required this.onTap, required this.builder});
   final VoidCallback onTap;
@@ -92,8 +89,7 @@ class _PressablePanelState extends State<_PressablePanel> {
   );
 }
 
-/// A panel that fills its height under a heading row: [icon], [title],
-/// [detail], then [action] at the end, ruled off from [child].
+/// A panel that fills its height, its heading row ruled off from [child].
 class HeadedPanel extends StatelessWidget {
   const HeadedPanel({
     super.key,
@@ -154,9 +150,9 @@ class HeadedPanel extends StatelessWidget {
   }
 }
 
-/// The heading row of a panel that takes the height of its content: [title],
-/// [detail] after it, then [trailing] at the end, whose words end at the
-/// panel's inset when it is a text button.
+/// The heading row of a panel that takes the height of its content. Tighter on
+/// the right, so a text button in [trailing] ends its words at the panel's
+/// inset.
 class PanelHeading extends StatelessWidget {
   const PanelHeading(this.title, {super.key, this.detail, this.trailing});
   final String title;
@@ -203,8 +199,8 @@ class TitledPanel extends StatelessWidget {
     ),
   });
 
-  /// The [padding] around rows that open something: each adds [Gap.sm] on
-  /// every side for its hover highlight, whose corner is [rowRadius].
+  /// For rows that open something: each adds [Gap.sm] on every side for its
+  /// hover highlight, whose corner is [rowRadius].
   static const rows = EdgeInsets.fromLTRB(Gap.sm, 0, Gap.sm, Gap.sm);
   static final BorderRadius rowRadius = insetRadius(panelBorderRadius, Gap.sm);
 

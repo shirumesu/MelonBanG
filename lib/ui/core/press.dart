@@ -7,13 +7,10 @@ import 'motion.dart';
 import 'skin.dart';
 import 'theme.dart';
 
-/// How far something gives under a press, by what it is: the smaller it
-/// is, the further it gives, so each press reads about the same.
+/// The smaller something is, the further it gives, so each press reads about
+/// the same.
 abstract final class PressDepth {
-  /// A card or panel that opens something.
   static const card = .985;
-
-  /// A prominent button.
   static const prominent = .98;
 
   /// A button's label, a chip.
@@ -23,9 +20,8 @@ abstract final class PressDepth {
   static const icon = .9;
 }
 
-/// The controls at the end of a row that is pressed as a whole: a press
-/// between them, or on one that is disabled, does nothing rather than reach
-/// the row.
+/// The controls at the end of a row that is pressed as a whole: a press between
+/// them, or on a disabled one, does not reach the row.
 class RowActions extends StatelessWidget {
   const RowActions({super.key, required this.child});
   final Widget child;
@@ -35,18 +31,15 @@ class RowActions extends StatelessWidget {
     behavior: HitTestBehavior.opaque,
     excludeFromSemantics: true,
     onTap: () {
-      // Taken here, so that the row does not get it.
       return;
     },
     child: child,
   );
 }
 
-/// A press that sinks in over 90 ms and comes back over 220 ms with a
-/// slight overshoot. One let go before it has sunk in still plays out, so a
-/// quick click shows as much as a held one. [animation] runs from 0 at rest
-/// to 1 pressed, a little below 0 as it overshoots. Still under reduced
-/// motion, where [press] does nothing.
+/// One let go before it has sunk in still plays out, so a quick click shows as
+/// much as a held one. [animation] runs from 0 at rest to 1 pressed, a little
+/// below 0 as it overshoots. [press] does nothing under reduced motion.
 class PressMotion {
   PressMotion(TickerProvider vsync)
     : _controller = AnimationController(
@@ -77,8 +70,8 @@ class PressMotion {
       _controller.reverse();
       return;
     }
-    // Still sinking: finish, then come back unless pressed again. A quick
-    // click may close what was pressed first; [then] is not told of that.
+    // Still sinking: finish first. [then] never runs when the click closed
+    // what was pressed.
     unawaited(
       _controller.forward().then((_) {
         if (!_held) _controller.reverse();
@@ -92,10 +85,9 @@ class PressMotion {
   }
 }
 
-/// Sinks [child] to [scale] under a press and springs it back when let go,
-/// by [PressMotion]. It follows [states] when given, the pressed state of an
-/// [InkWell] or button, which leaves alone a press that lands on a button
-/// nested inside; otherwise any primary-button press on [child].
+/// [states], the pressed state of an [InkWell] or button, leaves alone a press
+/// on a button nested inside; without it, any primary-button press on [child]
+/// counts.
 class PressScale extends StatefulWidget {
   const PressScale({
     super.key,
@@ -171,9 +163,9 @@ class _PressScaleState extends State<PressScale>
   }
 }
 
-/// A [ButtonStyle.backgroundBuilder] whose label gives by [depth] under a
-/// press; the theme sets it on every kind of button. [solid] for one with a
-/// fill or an outline, which stands on the page like a panel does.
+/// A [ButtonStyle.backgroundBuilder] whose label gives by [depth]. [solid] is
+/// for a button with a fill or an outline, which stands on the page like a
+/// panel.
 ButtonLayerBuilder pressedLabel(double depth, {bool solid = false}) =>
     (context, states, child) {
       final label = PressScale(

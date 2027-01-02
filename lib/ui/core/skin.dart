@@ -4,12 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/settings.dart';
 import 'palette.dart';
 
-/// What a [SkinSurface] is. The interface says only this; whether anything
-/// comes of it is up to the skin worn.
+/// What a [SkinSurface] is; whether anything comes of it is up to the skin.
 enum SkinRole {
   panel,
 
-  /// A panel under a heading row, one of a page's main blocks.
+  /// One of a page's main blocks, under a heading row.
   headedPanel,
 
   /// A button with a fill or an outline.
@@ -19,8 +18,7 @@ enum SkinRole {
   /// One of many small cells side by side, such as an episode.
   cell,
 
-  /// Something that floats over the page, such as a bar along its foot: what
-  /// lies on the page stays under it.
+  /// Floats over the page, such as a bar along its foot.
   floating,
 }
 
@@ -28,8 +26,6 @@ enum SkinRole {
 enum SkinSpot {
   /// The logotype at the sidebar's head.
   brand,
-
-  /// The account's picture in the sidebar.
   avatar,
 
   /// The room between the sidebar's upper and lower entries.
@@ -37,8 +33,6 @@ enum SkinSpot {
 
   /// The line across the window while the app is busy; active meanwhile.
   windowBusy,
-
-  /// The mark of an empty page.
   emptyMark,
 
   /// The mark of a notice that something is done.
@@ -57,12 +51,9 @@ enum SkinSpot {
 
   /// The card counting down to the next episode.
   nextEpisode,
-
-  /// The round button that goes back to a page's top.
   backToTop,
 }
 
-/// What kind of place a [SkinStage] is.
 enum SkinPlace {
   page,
 
@@ -70,8 +61,7 @@ enum SkinPlace {
   besideVideo,
 }
 
-/// Paints on the round [knob] of a switch or slider, which is of [color] and
-/// has rolled [turn] times round.
+/// The knob is of [color] and has rolled [turn] times round.
 typedef KnobFace = void Function(
   Canvas canvas,
   RRect knob,
@@ -79,11 +69,9 @@ typedef KnobFace = void Function(
   double turn,
 );
 
-/// Paints the filled part of a progress line.
 typedef ProgressFill = void Function(Canvas canvas, RRect filled);
 
-/// Something a skin lets the user turn off, listed in settings while the
-/// skin is worn.
+/// Listed in settings while the skin is worn.
 @immutable
 class SkinOption {
   const SkinOption(
@@ -96,11 +84,7 @@ class SkinOption {
   });
   final BoolSetting setting;
   final String title;
-
-  /// What it does, under its title.
   final String? detail;
-
-  /// How it is used, behind the question mark.
   final String? help;
 
   /// More words the settings search finds it by.
@@ -110,10 +94,9 @@ class SkinOption {
   final List<BoolSetting> needs;
 }
 
-/// What is known of a skin before it is worn: its name, its colours and the
-/// painters of small parts. It changes how things look, never their size,
-/// place or meaning. What the skin draws of its own, and the pictures that
-/// takes, come with [wear] and go when it is taken off.
+/// What is known of a skin before it is worn. It changes how things look, never
+/// their size, place or meaning. What it draws of its own, and the pictures
+/// that takes, come with [wear] and go when it is taken off.
 @immutable
 class SkinLook {
   const SkinLook({
@@ -131,8 +114,6 @@ class SkinLook {
   /// Saved as the theme colour, beside the ids of the plain colours.
   final String id;
   final String name;
-
-  /// On its swatch in settings.
   final IconData icon;
   final MelonPalette light;
   final MelonPalette dark;
@@ -149,29 +130,26 @@ abstract class Skin {
   /// Between the ground of [place] and what stands there, as large as it is.
   Widget behind(SkinPlace place);
 
-  /// Over what stands in [place], under dialogs and menus. It must let clicks
-  /// through.
+  /// Over what stands in [place], under dialogs and menus; clicks must pass.
   Widget front(SkinPlace place);
 
-  /// Over all of the window, dialogs and menus included. It must let clicks
-  /// through.
+  /// Over all of the window, dialogs and menus included; clicks must pass.
   Widget get over;
 
   /// The window was pressed at [at], anywhere but in a [SkinHush].
   void press(Offset at);
 
-  /// What stands in [slot]; its child as it is unless the skin has
-  /// something for the spot. Takes the child's size and leaves its clicks.
+  /// [slot]'s child unless the skin has something for the spot. Takes the
+  /// child's size and leaves its clicks.
   Widget dress(BuildContext context, SkinSlot slot);
 
-  /// A spinner in place of the ring; null for the ring.
+  /// Null for the plain ring.
   Widget? spinner(double size, Color color);
 
   void dispose();
 }
 
-/// Wears [look] for everything below, dialogs included: a new look replaces
-/// the old one at once, null for none.
+/// Wears [look] for everything below, dialogs included; null for no skin.
 class SkinWearer extends StatefulWidget {
   const SkinWearer({
     super.key,
@@ -269,10 +247,8 @@ class SkinScope extends InheritedWidget {
   final Skin? skin;
   final ValueChanged<int> _hush;
 
-  /// The look worn, null for none.
   static SkinLook? lookOf(BuildContext context) => _of(context)?.look;
 
-  /// The skin worn, null for none.
   static Skin? of(BuildContext context) => _of(context)?.skin;
 
   static SkinScope? _of(BuildContext context) =>
@@ -282,8 +258,8 @@ class SkinScope extends InheritedWidget {
   bool updateShouldNotify(SkinScope oldWidget) => oldWidget.skin != skin;
 }
 
-/// [child] between what a skin draws [Skin.behind] and in [Skin.front] of it.
-/// [bare] while it wants neither, such as a page that is a video.
+/// [child] between [Skin.behind] and [Skin.front]; [bare] while it wants
+/// neither, such as a page that is a video.
 class SkinStage extends StatelessWidget {
   const SkinStage({
     super.key,
@@ -308,7 +284,6 @@ class SkinStage extends StatelessWidget {
               key: const ValueKey('behind'),
               child: skin.behind(place),
             ),
-          // Keyed, so the pages keep their state as a skin comes and goes.
           KeyedSubtree(key: const ValueKey('pages'), child: child),
           if (skin != null)
             KeyedSubtree(
@@ -334,8 +309,8 @@ class RenderSkinStage extends RenderProxyBox {
   final Set<RenderSkinSurface> surfaces = {};
 }
 
-/// [child] in a place a skin may dress. [active] is what the place says of
-/// itself (see [SkinSpot]); [seed] tells places of one kind apart.
+/// A place a skin may dress. [active] is what the place says of itself (see
+/// [SkinSpot]); [seed] tells places of one kind apart.
 class SkinSlot extends StatelessWidget {
   const SkinSlot(
     this.spot, {
@@ -406,9 +381,8 @@ class RenderSkinSurface extends RenderProxyBox {
     super.detach();
   }
 
-  /// Where it stands on its stage, and what of the stage it can be seen
-  /// through: the scrolling areas and other clips it is in. Null while it is
-  /// not drawn, such as on a page kept hidden.
+  /// Where it stands on its stage, and the clips it is seen through; null
+  /// while it is not drawn, such as on a page kept hidden.
   ({Rect rect, Rect clip})? get place {
     final stage = _stage;
     if (stage == null || !hasSize) return null;

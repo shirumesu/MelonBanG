@@ -9,7 +9,6 @@ import '../acquisition/online_candidates.dart';
 import '../acquisition/title_matching.dart';
 import 'subscription.dart';
 
-/// Why a release is cached or left.
 enum Verdict {
   download,
   otherGroup,
@@ -25,7 +24,6 @@ enum Verdict {
   unclear,
 }
 
-/// What a check makes of one release.
 class ReleaseJudgement {
   const ReleaseJudgement(
     this.candidate,
@@ -40,7 +38,7 @@ class ReleaseJudgement {
   final ResourceTitleInfo info;
   final Episode? episode;
 
-  /// Why it is cached or not, as the subscription's events show it.
+  /// As the subscription's events show it.
   final String reason;
   bool get download => verdict == Verdict.download;
 
@@ -53,9 +51,8 @@ class ReleaseJudgement {
   String get identity => torrentIdentity(candidate.release.locator);
 }
 
-/// How often a show is checked from 6 hours to 3 days after an episode
-/// airs, when most groups release it. An episode's releases out within
-/// this of its first one count as found together.
+/// How often a show is checked while most groups release a new episode. An
+/// episode's releases out within this of its first one count as found together.
 const airingCheckInterval = Duration(minutes: 30);
 
 /// What a check still caches: only episodes [wanted] and not [held] (cached
@@ -77,15 +74,13 @@ class CachingNeeds {
   final Set<String> known;
 }
 
-/// Judges [candidates] for a subscription with [filter]: at most one release
-/// per episode is cached, only of episodes the [needs] leave. An episode's
-/// files out within [airingCheckInterval] of its first are chosen among
-/// together, so the choice is the same whether a check finds each as it
-/// comes out or, after the computer slept, all at once. A smart filter
-/// follows the groups [smartGroups] picks, timing episodes by [aired].
-/// Subtitles are read across a group's series; a release still stating
-/// nothing for a selection counts only while the filter names one group,
-/// whose releases word it their own way.
+/// At most one release per episode is cached. An episode's files out within
+/// [airingCheckInterval] of its first are chosen among together, so the choice
+/// is the same whether a check finds each as it comes out or, after the
+/// computer slept, all at once.
+///
+/// A release stating nothing for a selection counts only while the filter names
+/// one group, whose releases word it their own way.
 List<ReleaseJudgement> judgeReleases({
   required Subject subject,
   required SubscriptionFilter filter,
@@ -138,8 +133,6 @@ List<ReleaseJudgement> judgeReleases({
   return judge.judged;
 }
 
-/// A search's releases with what their titles say, and their subtitles read
-/// across each group's series.
 typedef _Described = ({
   List<(ReleaseCandidate, ResourceTitleInfo)> releases,
   ResourceTitleInfo Function(ResourceTitleInfo) subtitlesOf,
@@ -162,8 +155,6 @@ _Described _describe(Iterable<ReleaseCandidate> candidates) {
   );
 }
 
-/// One [judgeReleases] run: the judgements so far and the releases left for
-/// each episode.
 class _ReleaseJudge {
   _ReleaseJudge(
     this.subject,
@@ -186,8 +177,8 @@ class _ReleaseJudge {
   bool get loosely => !anyGroup && names.length == 1;
   final judged = <ReleaseJudgement>[];
 
-  // Releases left for each episode: those meeting the filter, then those
-  // stating nothing for part of it.
+  // By episode: releases meeting the filter, and those stating nothing for part
+  // of it.
   final exact = <int, List<ReleaseJudgement>>{};
   final loose = <int, List<ReleaseJudgement>>{};
 
@@ -337,12 +328,11 @@ class _ReleaseJudge {
     }
   }
 
-  // Following the preferred groups, the earliest of them out with the
-  // episode in their order; otherwise whichever came first. Of that
-  // group's files, the earliest with subtitles in a track of their own,
-  // else the earliest; a corrected release goes before the others when
-  // both are new, the latest of them. Files crediting no group count as one
-  // group's, as nothing tells them apart.
+  // The first out, or the first group in order when following the preferred
+  // ones. Of that group's files, the latest correction goes before the rest,
+  // then the earliest with subtitles in a track of their own, else the
+  // earliest. Files crediting no group count as one group's, as nothing tells
+  // them apart.
   ReleaseJudgement _best(List<ReleaseJudgement> options) {
     final order = filter.preferred ? preferredGroups : const <String>[];
     int rank(ReleaseJudgement option) =>
@@ -371,25 +361,21 @@ class _ReleaseJudge {
   }
 }
 
-// Releases a check would only find after it chose one: out more than a
-// check's interval after the episode's first. A bare date says nothing
-// of the hour, so such a release counts as out with the first.
+// When a check can tell apart what came out. A bare date says nothing of the
+// hour, so such a release counts as out with the first.
 DateTime? _checkedAt(ReleaseJudgement option) =>
     switch (option.candidate.release.publishedAt) {
       final raw? when raw.trim().length > 10 => releasePublished(raw),
       _ => null,
     };
 
-/// The qualities an online entry must have when a filter chooses none: a
-/// site's 720p re-encode is no stand-in for a group's file.
+/// What an online entry needs when a filter chooses no quality: a site's 720p
+/// re-encode is no stand-in for a group's file.
 const onlineQualities = {'4K', '1080p'};
 
-/// The online entry a subscription with [filter] caches for each episode
-/// [wanted], not [held] and without a group's release [chosen]: an entry
-/// found before any group's file is cached, and a group's file found with
-/// one wins. Of [releases], in their sources' order, the first at a quality
-/// the filter takes, or of [onlineQualities] when it chooses none; one of
-/// unknown quality never counts. Entries state no group or subtitles, so
+/// The online entry cached for each episode [wanted], not [held] and without a
+/// group's release [chosen]: the first of [releases] at a quality the filter
+/// takes, or of [onlineQualities]. Entries state no group or subtitles, so
 /// those choices leave them be.
 Map<int, OnlineRelease> pickOnline({
   required SubscriptionFilter filter,
@@ -415,13 +401,10 @@ Map<int, OnlineRelease> pickOnline({
   return picks;
 }
 
-/// How one group releases a show: the episodes of its single-episode
-/// releases meeting a filter's quality and subtitles, and how long after
-/// airing each came out.
 class GroupRecord {
   GroupRecord(this.name);
 
-  /// The group, as the first of its releases names it.
+  /// As the first of its releases names it.
   final String name;
 
   /// Every group its releases credit, the title's leading bracket too.
@@ -430,21 +413,18 @@ class GroupRecord {
   /// Bangumi episode ids it released.
   final episodes = <int>{};
 
-  /// How soon after airing each episode's first release came out, for
-  /// episodes whose airing hour and publishing time are known.
+  /// How soon after airing each episode's first release came out, where the
+  /// airing hour and publishing time are known.
   final delays = <int, Duration>{};
 
-  /// How soon after airing its releases usually come out.
   Duration? get lag => _median(delays.values);
 }
 
-/// The groups releasing [candidates] of [subject] that meet [filter]'s
-/// quality and subtitles, by [groupKey] of their name; [aired] gives an
-/// episode's airing time when its hour is known. Batches and rebroadcasts
-/// say nothing of how a group follows the show. With [stated], releases
-/// leaving part of the quality or subtitles unstated count for nothing, as
-/// the smart choice takes a group for files it can be sure meet the filter:
-/// raws stating no subtitles would otherwise win it on speed alone.
+/// The groups releasing [subject] that meet [filter]'s quality and subtitles,
+/// by [groupKey]. Batches and rebroadcasts say nothing of how a group follows
+/// the show. With [stated], releases leaving part of the quality or subtitles
+/// unstated count for nothing: raws stating no subtitles would otherwise win
+/// the smart choice on speed alone.
 Map<String, GroupRecord> groupRecords({
   required Subject subject,
   required SubscriptionFilter filter,
@@ -473,7 +453,6 @@ Map<String, GroupRecord> _recordsOf(
     if (episode == null) continue;
     final gaps = filter.gaps(info, described.subtitlesOf);
     if (gaps == null || (stated && gaps.isNotEmpty)) continue;
-    // A bare date says nothing about the hour.
     final raw = release.publishedAt ?? '';
     final published = raw.length > 10 ? releasePublished(raw) : null;
     final at = aired(episode);
@@ -496,14 +475,12 @@ Map<String, GroupRecord> _recordsOf(
   return records;
 }
 
-/// A single-episode release of a show, as a search found it.
 typedef ReleaseFile = ({
   ReleaseCandidate candidate,
   ResourceTitleInfo info,
   Episode episode,
 });
 
-/// What a search found of a show's releases; see [surveyReleases].
 typedef ReleaseSurvey = ({
   Map<String, int> groups,
   Map<String, int> qualities,
@@ -512,11 +489,10 @@ typedef ReleaseSurvey = ({
   ResourceTitleInfo Function(ResourceTitleInfo) subtitlesOf,
 });
 
-/// What [candidates] of [subject] offer a filter: how many releases each
-/// group, quality and subtitle choice has, a group under its most common
-/// spelling with its traditional and simplified spellings counted together;
-/// the single-episode releases, the earliest published first; and their
-/// subtitles read across each group's series.
+/// What [candidates] offer a filter: how many releases each choice has, a group
+/// under its most common spelling with its traditional and simplified ones
+/// counted together, and the single-episode `files`, the earliest published
+/// first.
 ReleaseSurvey surveyReleases(
   Subject subject,
   Iterable<ReleaseCandidate> candidates,
@@ -553,7 +529,6 @@ ReleaseSurvey surveyReleases(
     names.sort((a, b) => b.value.compareTo(a.value));
     groups[names.first.key] = names.fold(0, (sum, entry) => sum + entry.value);
   }
-  // Undated releases sort first.
   found.sort((a, b) => (a.$2 ?? DateTime(0)).compareTo(b.$2 ?? DateTime(0)));
   return (
     groups: groups,
@@ -564,8 +539,8 @@ ReleaseSurvey surveyReleases(
   );
 }
 
-/// How soon after airing the first of [records]' releases of an episode
-/// usually comes out: what subscribing to all of them waits.
+/// How long after airing the first of [records]' releases of an episode usually
+/// comes out: what subscribing to all of them waits.
 Duration? fastestLag(Iterable<GroupRecord> records) {
   final firsts = <int, Duration>{};
   for (final record in records) {
@@ -577,15 +552,13 @@ Duration? fastestLag(Iterable<GroupRecord> records) {
   return _median(firsts.values);
 }
 
-/// Groups whose releases usually come later than this are not worth
-/// following.
+/// Groups usually later than this are not worth following.
 const slowGroupLag = Duration(days: 7);
 
-/// The groups worth following of [records], at most three, the best first:
-/// those scoring close to the best on how soon after airing they release,
-/// how many of the show's episodes they released and whether they are among
-/// [preferredGroups]. Speed weighs most, as a group days late misses the
-/// week's talk of an episode; groups usually a week late are left out.
+/// At most three, the best first: those scoring close to the best on speed, on
+/// how many of the episodes they released and on being among [preferredGroups].
+/// Speed weighs most, as a group days late misses the week's talk of an
+/// episode.
 List<GroupRecord> smartGroups(
   Iterable<GroupRecord> records,
   List<String> preferredGroups,
@@ -622,8 +595,8 @@ Duration? _median(Iterable<Duration> values) {
   return sorted.isEmpty ? null : sorted[sorted.length ~/ 2];
 }
 
-/// When a release was published, from the site's ISO or RSS date. A date
-/// without a zone, as Mikan gives, is China time.
+/// From the site's ISO or RSS date. A date without a zone, as Mikan gives, is
+/// China time.
 DateTime? releasePublished(String? value) {
   if (value == null) return null;
   final text = value.trim();

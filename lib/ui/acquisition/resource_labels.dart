@@ -4,9 +4,8 @@ import '../../features/appearance/appearance.dart';
 import '../../features/subscriptions/subscription_matcher.dart';
 import '../core/selection_controls.dart';
 
-/// The subtitle filter's sections: either script may meet a selection,
-/// while 中日双语 and 内封 each narrow it further. [option] makes a choice's
-/// option, with the label and help it shows.
+/// Either script may meet a selection, while 中日双语 and 内封 each narrow it
+/// further.
 List<MelonFilterSection<String>> subtitleFilterSections(
   MelonFilterOption<String> Function(String value, String label, String? help)
   option,
@@ -26,12 +25,10 @@ List<MelonFilterSection<String>> subtitleFilterSections(
   ], title: '只看'),
 ];
 
-/// The subtitle filter's selection, such as `简体、中日双语、内封`.
+/// Such as `简体、中日双语、内封`.
 String subtitleFilterSummary(Set<String> selected) =>
     resourceSubtitleChoices.where(selected.contains).join('、');
 
-/// A site's search progress beside its name in the 资源站 menu: `12 条`,
-/// `搜索中 2/5`.
 String resourceProviderStatus(SourceProgress source) => switch (source.status) {
   SearchStatus.loading => '搜索中 ${source.completed}/${source.total}',
   SearchStatus.error => '搜索失败',
@@ -48,14 +45,13 @@ String resourceSizeLabel(TorrentRelease release, ByteUnits units) {
 String resourceBytesLabel(int bytes, ByteUnits units) =>
     bytes <= 1 ? '—' : units.format(bytes);
 
-/// The day [release] was published, in the viewer's zone.
+/// In the viewer's zone.
 String resourceDateLabel(TorrentRelease release) {
   final published = releasePublished(release.publishedAt);
   if (published == null) return '—';
   return published.toLocal().toIso8601String().substring(0, 10);
 }
 
-/// Site release groups, else the group the title credits.
 String resourceGroupLabel(ResourceTitleInfo info) => info.sourceGroups.isEmpty
     ? info.credit ?? ''
     : info.sourceGroups.join(' & ');

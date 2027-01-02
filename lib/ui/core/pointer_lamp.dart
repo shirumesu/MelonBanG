@@ -6,11 +6,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// Where the mouse is in the window, for [PointerLamp]s: null while it is
-/// outside or the last pointer was not a mouse. A mouse reports moves faster
-/// than frames are drawn, so panels measure once per frame, at its start;
-/// it also notifies, a frame late, when the page scrolls under a resting
-/// pointer.
+/// Where the mouse is in the window; null while it is outside or the last
+/// pointer was not a mouse. A mouse moves faster than frames are drawn, so it
+/// notifies once per frame, and when the page scrolls under a resting pointer.
 class LampPointer extends ChangeNotifier {
   LampPointer._();
   static final instance = LampPointer._();
@@ -67,10 +65,9 @@ class LampTracker extends StatelessWidget {
         lamp._nudge();
         return false;
       },
-      // Left [MouseRegion.opaque], as nothing lies behind the root: a region
-      // that is not reports no hit to its ancestors, and the tap region
-      // surface above it then never learns of a tap, so text fields would
-      // keep their focus and popovers stay open on a click outside.
+      // Left opaque: a region that is not reports no hit to its ancestors,
+      // and the tap region surface above would miss taps, leaving text
+      // fields focused and popovers open on a click outside.
       child: MouseRegion(
         hitTestBehavior: HitTestBehavior.translucent,
         onHover: lamp._move,
@@ -100,10 +97,8 @@ class _Glow extends ChangeNotifier {
   }
 }
 
-/// The edge of [child] catches a little light where the pointer comes
-/// near, from 240 px off to brightest inside, and its face a faint wash:
-/// barely there, following the pointer at once without trailing it. The
-/// light is [panelLamp]. Touch and pens show nothing.
+/// Lights the edge of [child], and faintly its face, where the mouse comes
+/// within 240 px. Touch and pens show nothing.
 class PointerLamp extends StatefulWidget {
   const PointerLamp({super.key, required this.child, required this.radius});
   final Widget child;
@@ -155,9 +150,8 @@ class _PointerLampState extends State<PointerLamp> {
         child: RepaintBoundary(child: CustomPaint(painter: painter)),
       ),
     );
-    // The face's wash lies over the content as light would, so what covers
-    // the panel's face, such as the fade at a list's edge, catches it too
-    // rather than cutting a shadow through it.
+    // Over the content, so what covers the panel's face, such as the fade at
+    // a list's edge, catches the light too.
     return Stack(
       fit: StackFit.passthrough,
       children: [
@@ -169,10 +163,8 @@ class _PointerLampState extends State<PointerLamp> {
   }
 }
 
-/// Light that fades from [alpha] at the center to nothing at the rim of
-/// the circle it is drawn in, along a cosine bell. A straight ramp left a
-/// crease where it ends, and at the center, that the eye reads as a ring
-/// following the pointer; the bell leaves both flat.
+/// Fades along a cosine bell: a straight ramp leaves a crease at the rim and
+/// the center that reads as a ring following the pointer.
 RadialGradient _softLight(Color color, double alpha) {
   const steps = 16;
   return RadialGradient(

@@ -16,14 +16,10 @@ import '../core/theme.dart';
 import '../core/tone.dart';
 import 'danmaku_filter_editor.dart';
 
-/// The side panel's 弹幕 tab: each source with its match, a place to change
-/// that match, and blocking rules. Display options are in the
-/// transport's popover.
 class PlayerDanmakuPane extends StatefulWidget {
   const PlayerDanmakuPane({super.key, required this.playback, this.title});
   final Playback playback;
 
-  /// The subject's title, searched when a source's matching opens.
   final String? title;
 
   @override
@@ -33,11 +29,10 @@ class PlayerDanmakuPane extends StatefulWidget {
 class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
   final query = TextEditingController();
 
-  /// The source whose match is being changed.
   String? editing;
 
-  /// What the open matching waits for: a search, a group being opened or a
-  /// pick being loaded. The next one asked for replaces it.
+  /// A search, a group being opened or a pick being loaded; the next replaces
+  /// it.
   RequestCancellation? _request;
   bool searching = false;
   String? searchError;
@@ -76,8 +71,7 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     super.dispose();
   }
 
-  /// Lets go of what the open matching waits for. A pick goes on loading,
-  /// and only no longer closes the matching.
+  /// A pick goes on loading, and only no longer closes the matching.
   void _stop() {
     _request?.cancel();
     searching = false;
@@ -100,8 +94,6 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     if (opening && danmaku.searchable(source)) unawaited(search(source));
   }
 
-  /// Loads [locator], which closes the matching once its comments are in;
-  /// it stays open to pick another when they cannot be loaded.
   Future<void> pick(String provider, String locator) async {
     final request = _begin();
     await danmaku.load(provider, locator);
@@ -118,9 +110,8 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     await reveal(provider, null, () => danmaku.search(provider, keyword));
   }
 
-  /// Shows [fetch]'s rows as search results ([group] null) or as the opened
-  /// [group]. A lone group opens at once, and an opened group holding a
-  /// single episode loads it.
+  /// The rows are search results while [group] is null. A lone group opens at
+  /// once, and an opened group holding a single episode loads it.
   Future<void> reveal(
     String provider,
     String? group,
@@ -163,8 +154,8 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     final sources = playback.session == null
         ? const <DanmakuSourceState>[]
         : danmaku.sources;
-    // The rows of sources stand further out for their highlight, their words
-    // level with the rest.
+    // Source rows stand further out for their highlight, their words level
+    // with the rest.
     Widget inset(Widget child) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
       child: child,
@@ -279,7 +270,6 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     );
   }
 
-  /// The opened group's [title], with a way back while one is open.
   Widget levelHeader(String title) => Padding(
     padding: const EdgeInsets.only(top: Gap.sm),
     child: Row(
@@ -306,7 +296,6 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
     ),
   );
 
-  /// Suggested episodes and a manual search, for one source.
   Widget matching(DanmakuSourceState source) {
     Widget choice(DanmakuCandidate match) => ListTile(
       dense: true,
@@ -360,7 +349,6 @@ class _PlayerDanmakuPaneState extends State<PlayerDanmakuPane> {
   }
 }
 
-/// A source's name over how its match stands.
 class _SourceLabel extends StatelessWidget {
   const _SourceLabel({required this.source, required this.searchable});
   final DanmakuSourceState source;

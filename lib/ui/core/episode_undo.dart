@@ -6,14 +6,13 @@ import '../../domain/catalog.dart';
 import 'motion.dart';
 import 'theme.dart';
 
-/// The last episode mark, while it can be taken back.
-/// [EpisodeUndoLine] shows it.
+/// The last episode mark, while it can be taken back; [EpisodeUndoLine]
+/// shows it.
 class EpisodeUndo extends ChangeNotifier {
   ({String text, VoidCallback undo})? _offer;
   Timer? _timer;
 
-  /// Says that [episodes] were marked as [status], in place of the mark
-  /// before; [undo] puts back the statuses they had.
+  /// Replaces the offer before; [undo] puts back the statuses [episodes] had.
   void offer(
     List<Episode> episodes,
     EpisodeStatus status, {
@@ -29,7 +28,6 @@ class EpisodeUndo extends ChangeNotifier {
     _timer = Timer(Linger.undo, withdraw);
   }
 
-  /// Takes the offer away, as when another show takes its place.
   void withdraw() => _show(null);
 
   void _show(({String text, VoidCallback undo})? offer) {
@@ -46,8 +44,7 @@ class EpisodeUndo extends ChangeNotifier {
   }
 }
 
-/// What [undo] offers to take back, with the button; takes no room while
-/// there is nothing.
+/// Takes no room while there is nothing to undo.
 class EpisodeUndoLine extends StatelessWidget {
   const EpisodeUndoLine(this.undo, {super.key, required this.padding});
   final EpisodeUndo undo;

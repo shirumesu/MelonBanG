@@ -11,9 +11,8 @@ final _tencentVid = RegExp(r'^(?:vid=)?([0-9a-z]{11})$');
 final _htmlTag = RegExp('<[^>]+>');
 final _spaces = RegExp(r'\s+');
 
-/// Tencent Video: automatic matching takes a series of the same title and
-/// season, dubs aside; locators are video ids (`vid=…`). Comments of a whole
-/// episode, members-only ones included, are public.
+/// Locators are video ids (`vid=…`). Comments are public, those of members-only
+/// episodes included.
 class TencentDanmaku implements DanmakuSearch {
   TencentDanmaku(this.api);
   final ApiClient api;
@@ -83,9 +82,8 @@ class TencentDanmaku implements DanmakuSearch {
       DanmakuCandidate(title: title, subtitle: year, open: () => _listed(cid)),
   ];
 
-  /// The series a search for [query] finds: 15-character cids playing on
-  /// Tencent itself, not short clips nor `sdp` links to other sites.
-  /// Films (video type 1) are included for manual search.
+  /// A playable cid has 15 characters: others are short clips, and `sdp` ones
+  /// link to other sites. Video type 1 is a film.
   Future<List<({String cid, String title, String? year})>> _search(
     String query, {
     RequestCancellation? cancel,
@@ -137,8 +135,6 @@ class TencentDanmaku implements DanmakuSearch {
     ];
   }
 
-  /// The episodes of series [cid], from the tab holding episode [around]
-  /// when the list is split into tabs.
   Future<List<({String vid, String title})>> _episodes(
     String cid, {
     double? around,
@@ -158,7 +154,6 @@ class TencentDanmaku implements DanmakuSearch {
     return page.rows;
   }
 
-  /// Series [cid]'s episodes, or its tabs when the list is split.
   Future<List<DanmakuCandidate>> _listed(String cid) async {
     final page = await _page(cid, '');
     List<DanmakuCandidate> episodes(List<({String vid, String title})> rows) =>
@@ -255,8 +250,7 @@ class TencentDanmaku implements DanmakuSearch {
       Uri.https('dm.video.qq.com', '/barrage/base/$vid'),
       cancel: cancel,
     );
-    // Thirty-second segments over the whole episode, a film's hundreds of
-    // them a few at a time.
+    // Thirty-second segments: a film has hundreds.
     final names = [
       for (final segment in object(base['segment_index']).values)
         '${object(segment)['segment_name']}',
@@ -277,12 +271,9 @@ class TencentDanmaku implements DanmakuSearch {
   }
 }
 
-/// [text] with highlight tags removed and spaces collapsed.
 String _plain(String text) =>
     text.replaceAll(_htmlTag, '').replaceAll(_spaces, ' ').trim();
 
-/// Decodes the segments in one isolate, sorted. A segment that does not
-/// decode is lost on its own; when none does, the last failure is thrown.
 /// Top-level, so the isolate gets only the bytes.
 Future<List<DanmakuComment>> _decodeTencent(
   List<TransferableTypedData> payloads,
@@ -311,8 +302,6 @@ Future<List<DanmakuComment>> _decodeTencent(
   return decodedParts('腾讯视频', comments, failure);
 }
 
-/// The comments of [segments], each with its time in milliseconds and a
-/// style that may set its colour.
 List<DanmakuComment> _comments(List<Json> segments) {
   final parsed = <DanmakuComment?>[];
   for (final segment in segments) {
@@ -335,7 +324,7 @@ List<DanmakuComment> _comments(List<Json> segments) {
   return sortedComments(parsed);
 }
 
-/// A comment's style; a malformed one only loses its colour.
+/// A malformed style costs the comment only its colour.
 Json _style(String text) {
   try {
     return object(jsonDecode(text));

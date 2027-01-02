@@ -8,8 +8,7 @@ param(
   # PEM private key for the manifest signature; without it the release cannot
   # be offered to the in-app updater.
   [string]$SigningKey,
-  # Standard NSIS install (winget install NSIS.NSIS) and the OpenSSL bundled
-  # with Git for Windows, on developer machines and GitHub runners alike.
+  # NSIS from winget install NSIS.NSIS, OpenSSL from Git for Windows.
   [string]$Makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe",
   [string]$OpenSsl = "$env:ProgramFiles\Git\usr\bin\openssl.exe"
 )

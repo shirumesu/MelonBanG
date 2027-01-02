@@ -2,7 +2,6 @@ import 'chinese_script.dart';
 import 'release_traits.dart';
 import 'sources.dart';
 
-/// Read-only release annotations. These never establish episode/file identity.
 class ResourceTitleInfo {
   const ResourceTitleInfo({
     required this.title,
@@ -35,37 +34,33 @@ class ResourceTitleInfo {
   final List<String> sourceGroups;
   final List<String> titleCredits;
 
-  /// Whether the release covers a range of episodes.
   bool get batch => episodeLabel?.contains('–') ?? false;
 
   /// Doubts about the title's annotations, such as several qualities.
   final List<String> warnings;
   final bool episodeConflict;
 
-  /// Subtitle languages (简体, 繁体, 日文) and forms (内封, 内嵌, 外挂) the
-  /// title states.
+  /// 简体, 繁体, 日文, and the forms 内封, 内嵌, 外挂, as far as the title states
+  /// them.
   final Set<String> languages;
   final Set<String> subtitleForms;
 
-  /// Whether Japanese lines come beside Chinese ones, as in 简日, 简繁日
-  /// and 中日双语 releases; the last leave the script unstated.
+  /// Japanese lines beside Chinese ones, as in 简日, 简繁日 and 中日双语; the last
+  /// leaves the script unstated.
   final bool bilingual;
 
-  /// Whether the title says it carries no Chinese subtitles: 无中文字幕,
-  /// 生肉, 【生】. Nothing else tells: a streaming platform's rips differ by
-  /// title and region (Crunchyroll and B-Global rips carry Chinese for some
-  /// shows, not others), so a rip naming its platform alone stays unstated.
+  /// The title says so: 无中文字幕, 生肉, 【生】. A platform's name does not tell,
+  /// since its rips carry Chinese for some shows and not others.
   final bool noChinese;
 
-  /// Which of [resourceSubtitleChoices] the release meets.
   List<String> get subtitleChoices => [
     ...resourceLanguages.where(languages.contains),
     if (bilingual) resourceBilingual,
     ...resourceSubtitleForms.where(subtitleForms.contains),
   ];
 
-  /// The number of a single-episode release as written, and the number in
-  /// parentheses some groups add across seasons: `03(51)`.
+  /// As written, and the number some groups add in parentheses across seasons:
+  /// `03(51)`.
   final double? episode;
   final double? absoluteEpisode;
 
@@ -75,55 +70,47 @@ class ResourceTitleInfo {
   /// The leading bracket crediting the release: `[北宇治字幕组]`.
   final String? credit;
 
-  /// The groups of the release: the site's, else those the title credits,
-  /// as sites without group pages, or whose pages have not arrived, leave
-  /// only the title to go by.
+  /// The site's, else the title's, since sites without group pages, or whose
+  /// pages have not arrived, leave only that.
   List<String> get groups => sourceGroups.isNotEmpty
       ? sourceGroups
       : titleCredits.isNotEmpty
       ? titleCredits
       : [?credit];
 
-  /// What releases of one series by one group share across episodes: the
-  /// credited group, else the site's, and the season. Quality, platform and
-  /// encoding are left out, as groups release several of them side by side
-  /// and change encoding mid-season; a group's batches share it with its
-  /// single episodes. Null for titles without a group, episode or range.
+  /// What one group's releases of a series share across episodes, batches
+  /// included. Quality, platform and encoding are left out, as groups release
+  /// several side by side and change encoding mid-season. Null without a group,
+  /// or without an episode or range.
   final String? series;
 
-  /// The streaming platforms the title names as ripped from, such as `Baha`;
-  /// one group's rips of a series from several differ by them.
+  /// The platforms the title names as ripped from, such as `Baha`; one group's
+  /// rips of a series differ by them.
   final List<String> platforms;
 
-  /// The subtitle languages, forms and wording the title states, empty when
-  /// it states none; a series' releases share it where stated.
+  /// The subtitle wording of the title; empty when it states none.
   final String subtitles;
 }
 
-/// The quality filter's choices, in display order.
 const resourceQualities = ['4K', '1080p', '720p'];
 
-/// The Chinese scripts of subtitles; a selection of both takes either, and
-/// 简繁 releases meet both.
+/// Selecting both takes either, and 简繁 releases meet both.
 const resourceLanguages = ['简体', '繁体'];
 
-/// Chinese subtitles with Japanese lines beside them, selected among the
-/// languages but met on its own, besides the scripts.
+/// Selected among the languages but met on its own, besides the scripts.
 const resourceBilingual = '中日双语';
 
-/// Subtitles in a track of their own the player can turn off. External
-/// files are left out: streams from a torrent do not load them.
+/// External files are left out: streams from a torrent do not load them.
 const resourceSubtitleForms = ['内封'];
 
-/// The subtitle filter's choices, in display order.
 const List<String> resourceSubtitleChoices = [
   ...resourceLanguages,
   resourceBilingual,
   ...resourceSubtitleForms,
 ];
 
-/// A saved subtitle selection in today's choices: 日文 reads as 中日双语, and
-/// choices no longer offered (内嵌, 外挂) are dropped.
+/// A saved selection in today's choices: 日文 reads as 中日双语, 内嵌 and 外挂
+/// are dropped.
 Set<String> resourceSubtitleSelection(Iterable<String> saved) => {
   for (final value in saved)
     if (value == '日文')
@@ -154,7 +141,6 @@ final Map<String, List<RegExp>> _languagePatterns = {
 RegExp _token(String pattern) =>
     RegExp('(?<![a-z0-9])(?:$pattern)(?![a-z0-9])', caseSensitive: false);
 
-/// A title saying it has no Chinese subtitles, in simplified script:
 /// `[无中文字幕]`, `(1080P 无中文 多国字幕)`, `生肉`, `无字幕`, `【生】`.
 final _noChinese = RegExp(r'无中文|生肉|无字幕|[\[【(（]生[\]】)）]');
 
@@ -170,7 +156,6 @@ final List<RegExp> _seasons = [
   ),
 ];
 
-/// The season [text] names, such as 第二季, 第3期, S2 or 2nd Season.
 int? resourceSeason(String text) {
   final normalized = simplifiedChinese(text);
   for (final pattern in _seasons) {
@@ -185,8 +170,6 @@ int? resourceSeason(String text) {
   return null;
 }
 
-/// Streaming platforms releases are ripped from; two rips of one episode by
-/// one group differ by them.
 const _platforms = [
   'ABEMA',
   'Baha',
@@ -266,8 +249,8 @@ final _technical = RegExp(
   caseSensitive: false,
 );
 
-/// Parsed titles by title and release groups. A search ranks and filters its
-/// results again on every update, so each title is parsed once.
+/// A search ranks and filters its results again on every update, so each
+/// title is parsed once.
 final _described = <String, ResourceTitleInfo>{};
 
 ResourceTitleInfo describeResource(
@@ -285,8 +268,7 @@ String _describedKey(String original, Iterable<String> releaseGroups) =>
     ? original
     : [original, ...releaseGroups].join('\u0000');
 
-/// Parsed titles of [releases], worked out where they were parsed, off the
-/// UI isolate, for that isolate to [keepDescribed].
+/// Worked out off the UI isolate, for that isolate to [keepDescribed].
 Map<String, ResourceTitleInfo> describeReleases(
   Iterable<TorrentRelease> releases,
 ) => {
@@ -315,7 +297,6 @@ ResourceTitleInfo _describe(String original, Iterable<String> releaseGroups) {
   final quality = qualities.length == 1 ? qualities.single : null;
   final noChinese = _noChinese.hasMatch(normalized);
   final languages = _languages(normalized, noChinese: noChinese);
-  // The forms describe Chinese subtitles, which it has none of.
   final subtitleForms = {
     if (!noChinese)
       for (final form in const ['内封', '内嵌', '外挂'])
@@ -449,7 +430,6 @@ void _assumeBahaSubtitles(
   if (stated.isNotEmpty) subtitleLabels.add(stated.join());
 }
 
-/// The first bracket of [title] past repost markers.
 RegExpMatch? _leadBlock(String title) {
   final blocks = _brackets.allMatches(title).toList();
   // Reposts lead with a marker before the group's own title: [搬運][ANi].
@@ -607,12 +587,9 @@ List<String> _platformsOf(String normalized) => {
     _platformByLower[match.group(0)!.toLowerCase()]!,
 }.toList()..sort();
 
-/// What a title leaves unstated of the selections: each non-empty selection
-/// must overlap its annotations or find none stated; [resourceBilingual]
-/// among [languages] is a selection of its own. Null when it fails one;
-/// otherwise the names of the selections it states nothing for, so such
-/// titles can follow confirmed ones. Every subtitle choice is of Chinese
-/// subtitles, so a title saying it has none fails any.
+/// The names of the selections [info] states nothing for, so such titles can
+/// follow confirmed ones; null when it fails one. Every subtitle choice is of
+/// Chinese subtitles, so a title saying it has none fails any.
 List<String>? resourceSelectionGaps(
   ResourceTitleInfo info, {
   Set<String> qualities = const {},
@@ -648,8 +625,7 @@ List<String>? resourceSelectionGaps(
     ('字幕', subtitleForms, info.subtitleForms),
   ]) {
     if (selected.isEmpty) continue;
-    // Group names are compared as preferred groups are, so a typed 喵萌
-    // finds 喵萌奶茶屋.
+    // So a typed 喵萌 finds 喵萌奶茶屋.
     if (name == '字幕组'
         ? groupsMatch(values, selected)
         : values.any(selected.contains)) {
@@ -661,8 +637,7 @@ List<String>? resourceSelectionGaps(
   return gaps.toList();
 }
 
-/// `简繁内封`, as [info]'s title words its subtitles; `未标明字幕` when it
-/// states none.
+/// `简繁内封`, as the title words it, or `未标明字幕`.
 String subtitleName(ResourceTitleInfo info) {
   final stated = info.subtitles.split('|').toSet();
   final words = info.labels.where(stated.contains);
@@ -671,8 +646,7 @@ String subtitleName(ResourceTitleInfo info) {
   return named.isEmpty ? '未标明字幕' : named.join();
 }
 
-/// [info]'s display title without the episode it releases: the title a
-/// series of its group's releases shares.
+/// The display title without its episode, shared by a series' releases.
 String resourceSeriesTitle(ResourceTitleInfo info) => info.displayTitle
     .replaceFirst(_episodeSuffix, ' ')
     .replaceAll(_spaces, ' ')
@@ -684,11 +658,10 @@ final _episodeSuffix = RegExp(
 );
 final _spaces = RegExp(r'\s+');
 
-/// Reads subtitles across [releases]: a group leaves them out of some titles
-/// of a series (`ASSx2` against `[简繁内封字幕]`), so a release stating none
-/// takes what the group's other releases of the series from the same
-/// platform state, where they agree. The release returned stands for the
-/// given one's subtitles only.
+/// A group leaves subtitles out of some titles of a series (`ASSx2` beside
+/// `[简繁内封字幕]`), so a release stating none takes what the group's other
+/// releases of the series from the same platform state, where they agree. The
+/// release returned stands for the given one's subtitles only.
 ResourceTitleInfo Function(ResourceTitleInfo) seriesSubtitles(
   Iterable<ResourceTitleInfo> releases,
 ) {

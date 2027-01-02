@@ -18,8 +18,8 @@ final _compiledRegex = <String, RegExp>{};
 
 List<Object?> array(Object? value) => value is List<Object?> ? value : [];
 
-/// Shared HTTP mechanics of declarative rules: ordered base-URL fallback,
-/// `{field}` templates, verification detection, extraction and decoding.
+/// What declarative rules share: mirrors, `{field}` templates, challenge
+/// detection, extraction and decoding.
 abstract class HttpRuleEngine implements SourceEngine {
   HttpRuleEngine(this.api, this.instance);
   final ApiClient api;
@@ -36,10 +36,9 @@ abstract class HttpRuleEngine implements SourceEngine {
     (match) => Uri.encodeComponent('${values[match[1]] ?? ''}'),
   );
 
-  /// Rejects a response body that does not carry the expected payload, so
-  /// the next base URL is tried.
+  /// Throws for a body without the expected payload, so the next base URL is
+  /// tried.
   void validate(String body) {
-    // Subclasses override to reject invalid response bodies.
     return;
   }
 
@@ -96,7 +95,6 @@ abstract class HttpRuleEngine implements SourceEngine {
     return await _mirrors.read(read, cancel: cancel);
   }
 
-  /// [address] through the rule's decode chain.
   String decoded(String address) {
     var current = address;
     for (final decoder in array(config['decode'])) {
@@ -111,7 +109,6 @@ abstract class HttpRuleEngine implements SourceEngine {
     return current;
   }
 
-  /// The stream at [address], once checked to be a direct media address.
   ResolvedStream stream(String address, StreamRef ref) {
     final uri = Uri.tryParse(address);
     if (uri == null || !['https', 'http'].contains(uri.scheme)) {
@@ -209,7 +206,6 @@ abstract class HttpRuleEngine implements SourceEngine {
         : values.firstOrNull;
   }
 
-  /// What one `.token` of a JSON path reaches from [value].
   static Iterable<Object?> _jsonStep(Object? value, String token) {
     if (token == '*') {
       return value is List
@@ -226,10 +222,9 @@ abstract class HttpRuleEngine implements SourceEngine {
   }
 }
 
-/// A title search that, finding nothing, retries with whitespace removed,
-/// which some sites need for spaced names such as `FX 战士久留美`, then with
-/// the [titleStem]: sites search their own title only, and translate a
-/// show's title differently.
+/// Some sites find a spaced name such as `FX 战士久留美` only without its spaces,
+/// and some translate a show's title differently, which its [titleStem] may
+/// still find.
 Future<List<SourceSubject>> searchWithFallbacks(
   String name,
   Future<List<SourceSubject>> Function(String) query,
@@ -242,14 +237,13 @@ Future<List<SourceSubject>> searchWithFallbacks(
   return const [];
 }
 
-/// The words a Chinese title starts with, before its first 与, 和, 的, 之,
-/// 及 or punctuation: `黑猫与魔女的教室` is `黑猫和魔女的课堂` on some sites,
-/// and searching `黑猫` finds it. Null without such a lead of two or more
-/// characters.
+/// The words before a Chinese title's first 与, 和, 的, 之, 及 or punctuation: some
+/// sites call `黑猫与魔女的教室` `黑猫和魔女的课堂`, and `黑猫` finds both. Null when fewer than
+/// two characters come before it.
 String? titleStem(String name) => _titleStemPattern.firstMatch(name.trim())?[0];
 
-/// [link] as found on the page at [page]. Null when it is empty, which would
-/// lead back to the page itself, or no address.
+/// Null for an empty [link], which would lead back to [page] itself, or an
+/// invalid one.
 Uri? resolveLink(Uri page, String link) {
   final uri = link.trim().isEmpty ? null : Uri.tryParse(link.trim());
   return uri == null ? null : page.resolveUri(uri);

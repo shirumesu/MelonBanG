@@ -28,7 +28,6 @@ class Ledge {
       ),
       _wait = random.nextDouble() * _rest;
 
-  /// Whether [surface] is one snow can lie on at the size of [rect].
   static bool holds(RenderSkinSurface surface, Rect rect) =>
       surface.role != SkinRole.floating &&
       rect.height >= 14 &&
@@ -63,7 +62,6 @@ class Ledge {
   bool get outer =>
       surface.role == SkinRole.panel || surface.role == SkinRole.headedPanel;
 
-  /// Whether the edge is in sight, not scrolled away.
   bool get inSight =>
       !hidden && rect.top >= clip.top - .5 && rect.top < clip.bottom;
 
@@ -85,7 +83,6 @@ class Ledge {
     pile.stale = true;
   }
 
-  /// Whether something at [x] falling from [from] to [to] lands on it.
   bool catches(double x, double from, double to) {
     if (!inSight || x < rect.left + 2 || x > rect.right - 2) return false;
     if (x < clip.left || x > clip.right) return false;
@@ -96,8 +93,7 @@ class Ledge {
   /// How far under the edge, and over the snow, the pointer still touches it.
   static const _reach = 4.0;
 
-  /// The pointer went from [from] to [to]: sweeps the snow in its way, telling
-  /// [loose]. True when there was any.
+  /// True when there was snow in the pointer's way.
   bool sweep(Offset from, Offset to, Loosened loose) {
     if (!inSight || !clip.contains(to)) return false;
     final high = math.min(from.dy, to.dy);
@@ -110,8 +106,7 @@ class Ledge {
     return true;
   }
 
-  /// Builds up the snow and moves what is loose. True while it needs every
-  /// beat.
+  /// True while it needs every beat.
   bool move(
     double dt, {
     required bool snowing,
@@ -192,7 +187,6 @@ class Ledge {
     if (cut) canvas.restore();
   }
 
-  /// Draws the snow afresh, as in other colours.
   void redraw() => pile.stale = true;
 
   void dispose() => _picture?.dispose();

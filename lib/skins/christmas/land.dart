@@ -7,8 +7,6 @@ import 'colors.dart';
 /// The ends and the handles of a curve, as shares of the land's height.
 typedef _Heights = (double, double, double, double);
 
-/// Two snowy slopes, the far one wooded, under a pale sky that fades out
-/// upward.
 class LandPainter extends CustomPainter {
   const LandPainter(
     this.colors, {
@@ -57,7 +55,6 @@ class LandPainter extends CustomPainter {
       color: colors.nearFir,
     );
     canvas.drawPath(_slope(width, near), Paint()..color = colors.nearHill);
-    // What the fir's lights throw on the snow.
     if (lamp case final lamp?) {
       _glow(canvas, Offset(width - lamp, tall - 40), 74, colors.lamplight);
     }
@@ -85,8 +82,7 @@ class LandPainter extends CustomPainter {
     );
   }
 
-  /// Firs of all sizes along the top of a slope, the same every time. Their
-  /// [height] is a share of [tall].
+  /// The same firs every time. [height] is a share of [tall].
   void _wood(
     Canvas canvas,
     double width,
@@ -123,7 +119,6 @@ class LandPainter extends CustomPainter {
         along * along * along * end;
   }
 
-  /// The ground under a curve through these heights, as shares of [tall].
   Path _slope(double width, _Heights heights) {
     final (start, first, second, end) = heights;
     return Path()
@@ -161,7 +156,6 @@ class LandPainter extends CustomPainter {
       ).createShader(bounds),
   );
 
-  /// A fir in outline, three tiers standing on [foot].
   void _fir(Canvas canvas, Offset foot, double height, Color color) {
     final path = Path();
     for (final (top, bottom, half) in const [

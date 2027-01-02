@@ -21,8 +21,6 @@ import 'snow/flake.dart';
 import 'snow/snow_layer.dart';
 import 'timeline.dart';
 
-/// The Christmas skin while it is worn: what stands where, and what of it
-/// is on.
 class ChristmasSkin implements Skin {
   ChristmasSkin(this._settings) {
     _unwatch = _settings.watch([
@@ -42,7 +40,6 @@ class ChristmasSkin implements Skin {
 
   bool _on(BoolSetting option) => _settings.get(option);
 
-  /// [builder] again whenever an option changes.
   Widget _optional(WidgetBuilder builder) => ListenableBuilder(
     listenable: _options,
     builder: (context, _) => builder(context),

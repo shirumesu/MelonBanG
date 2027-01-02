@@ -17,9 +17,7 @@ import '../core/theme.dart';
 import 'release_labels.dart';
 import 'schedule_week_panel.dart';
 
-/// What the chart shows: the week the page shows and its chart, and how to
-/// step to the weeks either side; the page keeps it current while the full
-/// chart is open.
+/// The page keeps it current while the full chart is open.
 class ChartView {
   const ChartView({
     required this.monday,
@@ -38,23 +36,20 @@ class ChartView {
   /// Whether the week before has heat, so moves can be shown.
   final bool comparable;
 
-  /// Whether the chart is still to come: the week or its heat is loading,
-  /// or the Melon API is still fetching its shows.
+  /// The week or its heat is loading, or the Melon API is still fetching its
+  /// shows.
   final bool waiting;
 
-  /// Why the heat could not load, while there is none to show.
   final String? error;
 
-  /// When the Melon API last computed this week's heat; null for other
-  /// weeks, whose heat no longer moves much.
+  /// When the Melon API last computed the heat; null for weeks other than this
+  /// one, whose heat hardly moves.
   final DateTime? updatedAt;
   final VoidCallback onRetry;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
 }
 
-/// The week's top ten shows by heat, with 完整榜单 for all of them. Rows
-/// glide to their new places as the heat updates.
 class WeeklyChartPanel extends StatelessWidget {
   const WeeklyChartPanel({
     super.key,
@@ -64,7 +59,7 @@ class WeeklyChartPanel extends StatelessWidget {
   });
   final ChartView view;
 
-  /// [view] as the page keeps it, for the full chart.
+  /// [view] as the page keeps it current, for the full chart.
   final ValueListenable<ChartView> full;
   final ValueChanged<Subject> onOpen;
 
@@ -127,8 +122,7 @@ class WeeklyChartPanel extends StatelessWidget {
   }
 }
 
-/// What a chart shows in place of its rows, or null when it has rows: grey
-/// rows while it is still to come, why it failed, or why it is empty.
+/// Null when the chart has rows to show.
 Widget? _placeholder(ChartView view, Widget skeleton) {
   if (view.entries.isNotEmpty) return null;
   if (view.error case final error?) {
@@ -148,7 +142,6 @@ Widget? _placeholder(ChartView view, Widget skeleton) {
   return EmptyState.compact(text: _emptyText(view.monday));
 }
 
-/// When the heat was last computed, as 10:15 更新.
 class _Updated extends StatelessWidget {
   const _Updated({required this.at, required this.style});
   final DateTime at;
@@ -174,7 +167,7 @@ const _chartHelp =
     '每项先按这周最高的一部折算；名次变化对比上一周。\n'
     '本周的热度每 15 分钟更新一次';
 
-/// The week starting [monday], as 11/23 – 11/29 or 11月23日 – 11月29日.
+/// Such as 11/23 – 11/29 when [short], else 11月23日 – 11月29日.
 String _range(String monday, {bool short = false}) {
   final start = DateTime.parse('${monday}T00:00:00Z');
   final end = start.add(const Duration(days: 6));
@@ -183,7 +176,6 @@ String _range(String monday, {bool short = false}) {
       : '${start.month}月${start.day}日 – ${end.month}月${end.day}日';
 }
 
-/// Why the chart of the week starting [monday] is empty.
 String _emptyText(String monday) =>
     DateTime.now().isBefore(
       DateTime.parse('${monday}T00:00:00Z').subtract(const Duration(hours: 8)),
@@ -191,7 +183,6 @@ String _emptyText(String monday) =>
     ? '这一周还没开始'
     : '这一周还没有热度数据';
 
-/// How a show's rank moved since the week before, and its colour.
 (String, Color) _move(BuildContext context, ChartEntry entry, bool comparable) {
   final scheme = Theme.of(context).colorScheme;
   return switch (entry.move) {
@@ -202,8 +193,6 @@ String _emptyText(String monday) =>
   };
 }
 
-/// A show's episode in the chart's week and, unless [comments] is false,
-/// the comments its heat counted; or that it took the week off.
 String _episodeLine(ChartEntry entry, {bool comments = true}) => [
   if (entry.slot.episode case final episode?)
     '第 ${episode.round()} 话'
@@ -212,9 +201,6 @@ String _episodeLine(ChartEntry entry, {bool comments = true}) => [
   if (comments && entry.heat.comments > 0) '${entry.heat.comments} 条吐槽',
 ].join('  ');
 
-/// Every show of the week's chart in a table, a week at a time: rank,
-/// move, the show and its episode, then heat and what it is made of, and
-/// the score.
 class _ChartDialog extends StatelessWidget {
   const _ChartDialog({required this.view, required this.onOpen});
   final ValueListenable<ChartView> view;
@@ -326,7 +312,6 @@ class _ChartDialogTitle extends StatelessWidget {
   }
 }
 
-/// The names over the full chart's columns.
 class _ChartDialogColumns extends StatelessWidget {
   const _ChartDialogColumns();
 
@@ -449,7 +434,6 @@ class _ChartDialogRow extends StatelessWidget {
   }
 }
 
-/// How a show's rank moved, switching as it changes.
 class _ChartDialogMove extends StatelessWidget {
   const _ChartDialogMove({required this.entry, required this.comparable});
   final ChartEntry entry;
@@ -473,7 +457,6 @@ class _ChartDialogMove extends StatelessWidget {
   }
 }
 
-/// A show's heat, rolling to its new value as it updates.
 class _ChartHeat extends StatelessWidget {
   const _ChartHeat(this.heat);
   final double heat;
@@ -488,7 +471,6 @@ class _ChartHeat extends StatelessWidget {
   );
 }
 
-/// A show's title and episode in the full chart.
 class _ChartDialogShow extends StatelessWidget {
   const _ChartDialogShow(this.entry);
   final ChartEntry entry;
@@ -518,7 +500,6 @@ TextStyle _chartNumber(
   fontFeatures: tabularFigures,
 );
 
-/// A number in the full chart, right-aligned in its column.
 class _ChartCell extends StatelessWidget {
   const _ChartCell(this.width, this.child);
   final double width;
@@ -531,8 +512,6 @@ class _ChartCell extends StatelessWidget {
   );
 }
 
-/// A count in the full chart; it rolls to its new value as the heat
-/// updates.
 class _ChartCount extends StatelessWidget {
   const _ChartCount(this.value, {this.quiet = true});
   final int? value;
@@ -601,7 +580,6 @@ class _ChartRow extends StatelessWidget {
   }
 }
 
-/// [_ChartRow]s in grey while the chart is still to come.
 class _ChartRowsSkeleton extends StatelessWidget {
   const _ChartRowsSkeleton({required this.rows});
   final int rows;
@@ -634,7 +612,6 @@ class _ChartRowsSkeleton extends StatelessWidget {
   );
 }
 
-/// The full chart's rows in grey while it is still to come.
 class _DialogRowsSkeleton extends StatelessWidget {
   const _DialogRowsSkeleton();
 
@@ -679,7 +656,6 @@ class _DialogRowsSkeleton extends StatelessWidget {
   );
 }
 
-/// A table cell's number in grey, at its right edge.
 class _SkeletonNumber extends StatelessWidget {
   const _SkeletonNumber({required this.width});
   final double width;
@@ -694,7 +670,6 @@ class _SkeletonNumber extends StatelessWidget {
   );
 }
 
-/// A show's title over its detail, in grey, the title [share] of the width.
 class _SkeletonLines extends StatelessWidget {
   const _SkeletonLines({required this.share});
   final double share;
@@ -713,7 +688,6 @@ class _SkeletonLines extends StatelessWidget {
   );
 }
 
-/// The week's final episodes, each with its day and time.
 class WeekFinalesPanel extends StatelessWidget {
   const WeekFinalesPanel({
     super.key,
@@ -745,8 +719,6 @@ class WeekFinalesPanel extends StatelessWidget {
   );
 }
 
-/// A show in a side panel: [leading], its cover and title over [detail],
-/// then [trailing].
 class _SideRow extends StatelessWidget {
   const _SideRow({
     required this.onTap,

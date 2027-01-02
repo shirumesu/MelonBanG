@@ -4,16 +4,14 @@ import 'motion.dart';
 import 'pointer_lamp.dart';
 import 'theme.dart';
 
-/// [showDialog] whose dialog settles in from slightly smaller as it fades.
-/// The page behind only dims: moving or blurring the whole window to set a
-/// dialog off read as the window lurching.
+/// [showDialog] that settles in from slightly smaller. The page behind only
+/// dims: moving or blurring the whole window reads as it lurching.
 Future<T?> showMelonDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
 }) => _pushDialog<T>(context: context, builder: builder, preview: false);
 
-/// A window opened by clicking content: grows a little from the click
-/// point as it fades in.
+/// A window opened by clicking content, growing a little from [origin].
 Future<T?> showMelonPreviewDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -46,10 +44,8 @@ Future<T?> _pushDialog<T>({
   );
 }
 
-/// A sheet that slides in from the window's right edge over a light
-/// barrier, such as the collection editor: in over 280 ms, settling without
-/// a bounce, and out over 180 ms, gathering speed. Under reduced motion it
-/// fades.
+/// A sheet that slides in from the window's edge, such as the collection
+/// editor.
 Future<T?> showMelonDrawer<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -104,7 +100,6 @@ class _MelonDrawerRoute<T> extends _WindowRoute<T> {
               child: child,
             );
           }
-          // Out: still at first, then faster and faster.
           final shown = motionReversing(animation)
               ? 1 - MotionCurves.exitForward.transform(1 - t)
               : MotionCurves.drawer.transform(t);
@@ -119,8 +114,7 @@ class _MelonDrawerRoute<T> extends _WindowRoute<T> {
   );
 }
 
-/// Staggers a preview window's own floating actions 60ms after the window,
-/// from scale 0.7 on a softer spring.
+/// A preview window's own floating actions, appearing just after it.
 class PreviewActionAppear extends StatelessWidget {
   const PreviewActionAppear({super.key, required this.child});
   final Widget child;
@@ -152,9 +146,8 @@ class PreviewActionAppear extends StatelessWidget {
   }
 }
 
-/// Asks to confirm [title], with [message] or [content]; [show] completes
-/// with true only when confirmed. [destructive] is for what cannot be undone:
-/// confirming is red and cancelling takes the focus, so Enter changes nothing.
+/// [show] completes with true only when confirmed. [destructive] is for what
+/// cannot be undone: cancelling takes the focus, so Enter changes nothing.
 class ConfirmDialog extends StatelessWidget {
   const ConfirmDialog({
     required this.title,
@@ -205,8 +198,6 @@ class ConfirmDialog extends StatelessWidget {
   );
 }
 
-/// A dialog's title row with a close button at its end; what follows it
-/// stands [dialogInset] from the sides.
 class DialogHeader extends StatelessWidget {
   const DialogHeader(
     this.title, {
@@ -216,7 +207,7 @@ class DialogHeader extends StatelessWidget {
   });
   final String title;
 
-  /// Closes the dialog; popping its route by default.
+  /// Pops the route when null.
   final VoidCallback? onClose;
 
   /// Before the close button.
@@ -252,8 +243,7 @@ class _DialogStyle {
   final Offset? origin;
 }
 
-/// A window over the page, a dialog or a drawer, built in the themes of
-/// the page that opened it and dismissed by a click on the dimmed page.
+/// A dialog or a drawer, built in the themes of the page that opened it.
 abstract class _WindowRoute<T> extends PopupRoute<T> {
   _WindowRoute({
     required this.builder,

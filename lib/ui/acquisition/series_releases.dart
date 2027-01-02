@@ -6,13 +6,10 @@ import '../../features/acquisition/resource_results.dart';
 import '../../features/playback/play_ranking.dart';
 import 'resource_labels.dart';
 
-/// How the releases of one version of a result series line up with the
-/// subject's episodes.
 extension SeriesReleases on ResourceResults {
-  /// Releases in episode order, a batch of episodes released only in it
-  /// where its range starts (1、2、合集 03–05、6); a batch holding any
-  /// episode released singly too follows them all, as another way to get
-  /// them.
+  /// A batch stands where its range starts (1、2、合集 03–05、6), but after all
+  /// the rest when it holds an episode also released singly, as another way to
+  /// get them.
   List<ResourceMember> inEpisodeOrder(List<ResourceMember> members) {
     final single = {
       for (final member in members)
@@ -42,9 +39,9 @@ extension SeriesReleases on ResourceResults {
     });
   }
 
-  /// Each episode number with the best-ranked single release holding it
-  /// and the subject's episode, else the best-ranked batch holding it: a
-  /// group's batches fill in what it released no single episode of.
+  /// The best-ranked single release holding each episode number, else the
+  /// best-ranked batch: a group's batches fill in what it released no single
+  /// episode of.
   Map<double, (PlayCandidate, Episode?)> releasesByEpisode(
     List<ResourceMember> members,
   ) {
@@ -64,15 +61,14 @@ extension SeriesReleases on ResourceResults {
     return found;
   }
 
-  /// The release to download for each of the subject's episode ids.
+  /// By the subject's episode ids.
   Map<int, PlayCandidate> downloadOptions(List<ResourceMember> members) => {
     for (final (candidate, episode) in releasesByEpisode(members).values)
       if (episode != null) episode.id: candidate,
   };
 }
 
-/// The total size of the distinct releases among [candidates] that state
-/// one; null when none does.
+/// Of the distinct releases that state one; null when none does.
 int? totalReleaseBytes(Iterable<PlayCandidate> candidates) {
   final bytes = [
     for (final candidate in candidates.toSet())
@@ -84,7 +80,6 @@ int? totalReleaseBytes(Iterable<PlayCandidate> candidates) {
   return bytes.isEmpty ? null : bytes.reduce((a, b) => a + b);
 }
 
-/// The latest publish date among the releases of [members] that state one.
 String? latestReleaseDate(List<ResourceMember> members) => ([
   for (final (candidate, _, _) in members)
     if (candidate.target case ReleaseTarget(
@@ -93,9 +88,8 @@ String? latestReleaseDate(List<ResourceMember> members) => ([
       resourceDateLabel(release),
 ].where((date) => date != '—').toList()..sort()).lastOrNull;
 
-/// The labels of a series shown in several versions: its best release's,
-/// less what the version names already say, such as the quality of
-/// `CR 1080p` against `CR AI 4K`, then the version names.
+/// The best release's labels, less what the version names already say, such as
+/// the quality of `CR 1080p` against `CR AI 4K`, then the version names.
 List<String> seriesVersionLabels(
   ResourceTitleInfo info,
   Iterable<String> versions,

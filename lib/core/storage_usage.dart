@@ -42,8 +42,7 @@ StorageUsage _measureStorageUsage(String data, String media) {
   return StorageUsage(dataBytes: dataBytes, mediaBytes: mediaBytes);
 }
 
-/// Walks nested folders in a single pass on Windows so default `<data>/downloads`
-/// is never traversed twice.
+/// Walks nested folders, such as the default `<data>/downloads`, only once.
 StorageUsage _measureWindows(String dataPath, String mediaPath) {
   final measurer = _WindowsDirectoryMeasurer();
   if (p.equals(dataPath, mediaPath)) {
@@ -72,7 +71,7 @@ int _directoryBytesPosix(String path) {
     throw FileSystemException('存储位置不是文件夹', path);
   }
   // du counts allocated blocks, including sparse downloads, without following
-  // links inside the tree. Run off the UI isolate and never through a shell.
+  // links inside the tree.
   final result = Process.runSync('/usr/bin/du', ['-skP', path]);
   final match = RegExp(r'^\s*(\d+)\s').firstMatch('${result.stdout}');
   if (result.exitCode != 0 || match == null) {
@@ -81,9 +80,8 @@ int _directoryBytesPosix(String path) {
   return int.parse(match.group(1)!) * 1024;
 }
 
-/// Fast single-pass Windows folder size via `FindFirstFileExW`, reading file
-/// sizes straight from `WIN32_FIND_DATAW` and invoking `GetCompressedFileSizeW`
-/// only for sparse or NTFS-compressed files.
+/// Sizes come straight from `WIN32_FIND_DATAW`; only sparse and NTFS-compressed
+/// files need `GetCompressedFileSizeW`.
 class _WindowsDirectoryMeasurer {
   static const _invalidHandle = -1;
   static const _fileAttrDirectory = 0x10;
@@ -238,7 +236,7 @@ class _WindowsDirectoryMeasurer {
   }
 }
 
-/// The volume a folder is on and the space left on it for this user.
+/// [free] is the space left for this user.
 class DiskSpace {
   const DiskSpace(this.volume, this.free);
 
@@ -246,13 +244,12 @@ class DiskSpace {
   final String volume;
   final int free;
 
-  /// Whether this is the Windows system drive, which slows the whole system
-  /// down once it fills up.
+  /// Filling it up slows the whole system down.
   bool get system =>
       Platform.isWindows &&
       p.equals(volume, '${Platform.environment['SystemDrive']}\\');
 
-  /// The volume of [path], which need not exist yet.
+  /// [path] need not exist yet.
   static Future<DiskSpace> of(String path) =>
       Isolate.run(() => _diskSpace(path));
 }

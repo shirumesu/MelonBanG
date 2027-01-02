@@ -6,9 +6,8 @@ import '../core/overlay_glass.dart';
 import '../core/theme.dart';
 import 'player_progress_bar.dart';
 
-/// The position over the duration. Hovering lights it up; a click turns the
-/// position into a field where a typed time and Enter jump there. Escape or
-/// a click elsewhere leaves it as it was.
+/// A click turns the position into a field where a typed time and Enter jump
+/// there; Escape or a click elsewhere calls it off.
 class PlayerTimeField extends StatefulWidget {
   const PlayerTimeField({
     super.key,

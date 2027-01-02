@@ -9,8 +9,7 @@ import '../core/content_cache.dart';
 import '../core/image_sample.dart';
 import '../core/json.dart';
 
-/// Theme colours taken from subject covers, read from the shared image
-/// cache and kept in a bounded LRU for the rest of the run.
+/// Theme colours taken from subject covers.
 class CoverColors {
   CoverColors(this.cache);
   final ContentCache cache;
@@ -18,8 +17,7 @@ class CoverColors {
   final _seeds = <String, Future<Color?>>{};
   int _generation = -1;
 
-  /// The cover's most representative colour, or null when the cover cannot
-  /// be read.
+  /// Null when the cover cannot be read.
   Future<Color?> seed(String? coverUrl) {
     final address = coverAddress(coverUrl);
     if (address == null) return Future.value();
@@ -40,9 +38,8 @@ class CoverColors {
 
   Future<Color?> _compute(String address) async {
     try {
-      // What ColorScheme.fromImageProvider does, but decoding and
-      // quantizing off the UI isolate, where it takes long enough to
-      // drop frames.
+      // What ColorScheme.fromImageProvider does, but off the UI isolate, where
+      // it takes long enough to drop frames.
       final source = await sampleImage(
         await cache.image(address),
         96,
@@ -50,7 +47,7 @@ class CoverColors {
       );
       return ColorScheme.fromSeed(seedColor: Color(source)).primary;
     } on Object catch (error) {
-      // A failed read can succeed on the next visit.
+      // A later visit may read it.
       if (error is! MissingImage) appLog.ignored('读取封面颜色', error);
       unawaited(_seeds.remove(address));
       return null;
@@ -58,7 +55,6 @@ class CoverColors {
   }
 }
 
-/// The best theme source colour among [rgba] pixels.
 Future<int> _sourceColor(Uint8List rgba) async {
   final pixels = rgba.buffer.asUint32List(
     rgba.offsetInBytes,
@@ -66,7 +62,6 @@ Future<int> _sourceColor(Uint8List rgba) async {
   );
   final quantized = await QuantizerCelebi().quantize(pixels, 128);
   return Score.score({
-    // Little-endian RGBA bytes read as ABGR words; Score takes ARGB.
     for (final MapEntry(key: abgr, :value) in quantized.colorToCount.entries)
       (abgr & 0xff00ff00) | (abgr & 0xff) << 16 | (abgr >> 16) & 0xff: value,
   }, desired: 1).first;

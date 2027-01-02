@@ -16,7 +16,6 @@ const _manifestKey =
     '04c9e5d6daccf8aa367d38e103c1f27dd70e8643c741f7f0aa49f0e9c9c7eae179'
     '4bc9445978d49ed1fd6adbdecc42bc41627b83d8a1360a1c818eb5eb24ee0b89';
 
-/// One downloadable file of a release, as listed in its signed manifest.
 class ReleaseFile {
   const ReleaseFile(this.urls, this.sha256, this.size);
   final List<Uri> urls;
@@ -29,28 +28,24 @@ class AppRelease {
   final String version;
   final String notes;
 
-  /// The update package for this platform.
   final ReleaseFile package;
 }
 
-/// Published releases on GitHub, read from the public release feed and files
-/// rather than the REST API, which allows 60 unauthenticated requests per IP
-/// an hour and runs out on shared proxy exits. Each release carries
-/// `manifest.json`, signed in `manifest.json.sig`, naming every package with
-/// its digest; the app trusts a package only through that signature.
+/// Reads the public release feed and files rather than the REST API, which
+/// allows 60 unauthenticated requests per IP an hour and runs out on shared
+/// proxy exits. A package is trusted only through the signed `manifest.json`
+/// that names it.
 class AppReleases {
   AppReleases(this.api);
   final ApiClient api;
 
-  /// The newest release after [current] with a package for [platform];
-  /// prereleases only with [prereleases].
+  /// Null when nothing is newer or the newest has no package for [platform].
   Future<AppRelease?> newerThan(
     String current,
     String platform, {
     required bool prereleases,
   }) async {
     final installed = SemanticVersion.parse(current);
-    // The feed lists the latest published releases; drafts are not public.
     final feed = await _text(
       Uri.https('github.com', '/$releaseRepository/releases.atom'),
     );
@@ -71,8 +66,7 @@ class AppReleases {
       'github.com',
       '/$releaseRepository/releases/download/$tag/$name',
     );
-    // Release CI makes the notes from this file without its heading. The
-    // raw file host is blocked on some networks where GitHub itself is not;
+    // The raw file host is blocked on some networks where GitHub itself is not;
     // the update is offered without notes there.
     final notes = _text(
       Uri.https(
@@ -80,7 +74,7 @@ class AppReleases {
         '/$releaseRepository/$tag/CHANGELOG.md',
       ),
     ).then<String?>((text) => text, onError: (Object _) => null);
-    // Future.wait fails with the request's own error, which names its cause.
+    // Not `.wait`, whose error would hide the request's own.
     final [manifestBytes, signature] = await Future.wait([
       _download(asset('manifest.json')),
       _download(asset('manifest.json.sig')),
@@ -123,11 +117,9 @@ class AppReleases {
   }
 }
 
-/// The part of [latest]'s notes that [installed] lacks: the sections of the
-/// releases after it. A stable release merges its prereleases into one
-/// section and ships the last of them unchanged, so a copy running that
-/// one has it all: [newer], every published release after [installed]
-/// whatever the channel, holds no later prerelease of the version.
+/// The sections [installed] lacks. A stable release ships its last prerelease
+/// unchanged, so a copy running that one has it all: [newer] then holds no
+/// later prerelease of the version.
 String _unseenNotes(
   String changelog,
   SemanticVersion installed,
@@ -154,8 +146,7 @@ bool _verify(Uint8List message, Uint8List signature) {
     ]),
     curve,
   );
-  // OpenSSL writes the signature as a DER sequence of r and s; anything
-  // else is no valid signature.
+  // OpenSSL writes the signature as a DER sequence of r and s.
   final List<ASN1Integer> values;
   try {
     values = (ASN1Parser(signature).nextObject() as ASN1Sequence).elements!

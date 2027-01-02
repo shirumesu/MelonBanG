@@ -16,8 +16,6 @@ import 'download_labels.dart';
 // Shared by the cache page and the player's cache list, so a task reads and
 // acts the same in both.
 
-/// Status and origin badges, progress and speed of a task, with a progress
-/// bar until it completes.
 class DownloadTaskStatus extends StatelessWidget {
   const DownloadTaskStatus({
     super.key,
@@ -27,7 +25,7 @@ class DownloadTaskStatus extends StatelessWidget {
   });
   final DownloadTask task;
 
-  /// The status shows the BT counters on hover; [size] adds the size of a
+  /// [details] shows the BT counters on hover; [size] adds the size of a
   /// finished task.
   final bool details;
   final bool size;
@@ -89,9 +87,7 @@ class DownloadTaskStatus extends StatelessWidget {
   }
 }
 
-/// Watches the task's video, or lets the user choose one of several; while
-/// none can play it stays visible, disabled, and says why. An icon button,
-/// for rows of a list.
+/// While no video can play it stays visible, disabled, and says why.
 class DownloadPlayButton extends StatelessWidget {
   const DownloadPlayButton({
     super.key,
@@ -122,9 +118,8 @@ class DownloadPlayButton extends StatelessWidget {
   }
 }
 
-/// Pauses or resumes the download, or stops or resumes seeding; hidden when
-/// the task has nothing to toggle. An icon button in rows of a list;
-/// [labelled], an outlined button beside a task's watch button.
+/// An icon button in rows of a list; [labelled], an outlined button beside a
+/// task's watch button.
 class DownloadToggleButton extends StatelessWidget {
   const DownloadToggleButton({
     super.key,
@@ -172,7 +167,6 @@ class DownloadToggleButton extends StatelessWidget {
   }
 }
 
-/// The task's videos with their size and progress, each playable.
 Future<void> chooseDownloadVideo(
   BuildContext context,
   DownloadTask task,
@@ -228,16 +222,12 @@ Future<void> chooseDownloadVideo(
   ),
 );
 
-/// A task's status in the failure colour when it failed, blue once complete,
-/// else the accent; nothing for a finished task that does not seed.
 class DownloadStatusBadge extends StatelessWidget {
   const DownloadStatusBadge(this.task, {super.key, this.details = false});
   final DownloadTask task;
-
-  /// Shows the BT counters behind the status on hover.
   final bool details;
 
-  /// Whether [task] has a status worth a badge.
+  /// Not for a finished task that does not seed.
   static bool shows(DownloadTask task) =>
       task.status != DownloadStatus.completed || task.seeds;
 

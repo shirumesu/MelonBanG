@@ -3,8 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'scroll_edge_fade.dart';
 import 'theme.dart';
 
-/// Monospace text on each desktop system, its Chinese in the interface's
-/// typeface.
+/// Each desktop system's own, with Chinese in the interface's typeface.
 const monospace = TextStyle(
   fontFamily: 'Menlo',
   fontFamilyFallback: ['Consolas', 'monospace', 'Resource Han Rounded'],
@@ -12,8 +11,7 @@ const monospace = TextStyle(
 
 const _blockGap = EdgeInsets.symmetric(vertical: Gap.xs);
 
-/// A block of code in rich text (BBCode, Markdown): monospace on a tinted
-/// panel, scrolling sideways rather than wrapping.
+/// A block of code in rich text, scrolling sideways rather than wrapping.
 class CodeBlock extends StatelessWidget {
   const CodeBlock(this.text, {super.key, required this.style});
   final String text;
@@ -48,8 +46,7 @@ class CodeBlock extends StatelessWidget {
   }
 }
 
-/// A quotation in rich text (BBCode, Markdown): a tinted panel with a bar
-/// on its left. Its text takes [quoteColor].
+/// A quotation in rich text; its words take [quoteColor].
 class QuoteBlock extends StatelessWidget {
   const QuoteBlock({super.key, required this.child});
   final Widget child;

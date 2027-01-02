@@ -52,11 +52,9 @@ class SemanticVersion implements Comparable<SemanticVersion> {
   String toString() => text;
 }
 
-/// CHANGELOG.md: the heading `# MelonBanG <version>`, then one
-/// `## <version>` section per release of the current cycle, newest first,
-/// each with `### 功能`, `### 优化` and `### 修复`; `## Unreleased` sits on
-/// top while changes wait for a release. Release CI checks this shape
-/// before publishing.
+/// CHANGELOG.md: `# MelonBanG <version>`, then one `## <version>` section per
+/// release of the current cycle, newest first, with `## Unreleased` on top
+/// while changes wait. Release CI checks this shape before publishing.
 class Changelog {
   Changelog._(this.sections);
 
@@ -67,8 +65,7 @@ class Changelog {
 
   final List<ChangelogSection> sections;
 
-  /// The sections of the releases after [after] up to [through], newest
-  /// first, as Markdown.
+  /// The releases after [after] up to [through], as Markdown.
   String notes({SemanticVersion? after, required SemanticVersion through}) => [
     for (final section in sections)
       if (section.version case final version?
@@ -96,6 +93,6 @@ class ChangelogSection {
   /// Null for the changes not released yet.
   final SemanticVersion? version;
 
-  /// The section as Markdown, its `## ` heading included.
+  /// Markdown, its `## ` heading included.
   final String text;
 }

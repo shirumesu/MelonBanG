@@ -236,8 +236,7 @@ class _AboutCard extends StatelessWidget {
   }
 }
 
-/// The version, a beta badge and the update status as one paragraph, so the
-/// version and the smaller status share a baseline.
+/// One paragraph, so the version and the smaller status share a baseline.
 class _VersionLine extends StatelessWidget {
   const _VersionLine({required this.status, required this.failed});
   final String? status;
@@ -345,9 +344,7 @@ class _AboutLink extends StatelessWidget {
   );
 }
 
-/// The notes of this version and the earlier ones of its cycle, from the
-/// bundled CHANGELOG.md; a build made before release leaves out what is not
-/// released yet.
+/// A build made before release leaves out what is not released yet.
 void _showChangelog(BuildContext context) => showMelonDialog<void>(
   context: context,
   builder: (context) => Dialog(

@@ -9,53 +9,43 @@ import 'settings_file.dart';
 
 export 'labeled.dart';
 
-/// Whether a setting follows the account to other devices.
 enum SettingSync {
-  /// A preference that means the same on another device: uploaded and
-  /// merged by settings sync.
+  /// A preference that means the same on another device.
   synced,
 
   /// Tied to this device (paths, proxy, ports, hardware), or state the app
-  /// keeps for itself (recent searches, the last volume): never uploaded.
+  /// keeps for itself (recent searches, the last volume).
   local,
 }
 
-/// One persisted setting: its key, its value when unset, and whether it
-/// syncs. Every setting is declared once next to the feature that owns it
-/// and listed in the app's catalog; [Settings] refuses keys it was not given.
-///
-/// Credentials never live here: they are in the keychain (`Credentials`).
+/// Declared next to the feature that owns it and listed in the app's catalog.
 sealed class Setting<T> {
   const Setting(this.key, this.fallback, {required this.sync, this.label});
 
   final String key;
 
-  /// The value while nothing is saved.
   final T fallback;
   final SettingSync sync;
 
-  /// What the setting is called where it is changed, shown when a sync
-  /// conflict asks which side to keep; without one the dialog shows [key].
+  /// Shown when a sync conflict asks which side to keep; without one, [key] is.
   final String? label;
 
   T read(SettingsFile storage);
 
   Future<void> write(SettingsFile storage, T value);
 
-  /// The saved value as JSON for sync; null while unset.
+  /// As JSON for sync; null while unset.
   Object? exported(SettingsFile storage) =>
       storage.get(key) == null ? null : _export(storage);
   Object? _export(SettingsFile storage);
 
-  /// What [value] from sync is saved as; null when it is not of this
-  /// setting's type.
+  /// What [value] from sync is saved as; null when it is of the wrong type.
   Object? imported(SettingsFile storage, Object value);
 
-  /// A synced [value] as the conflict dialog shows it.
+  /// For the conflict dialog.
   String describe(Object? value) => describeValue(value);
 }
 
-/// A JSON value as people read it: 开 / 关, numbers, text, or a count.
 String describeValue(Object? value) => switch (value) {
   null => '默认',
   true => '开',
@@ -149,7 +139,7 @@ class StringSetting extends Setting<String> {
     this.valueLabels = const {},
   });
 
-  /// Names of the values offered, as the settings page shows them.
+  /// The names the settings page shows for the values.
   final Map<String, String> valueLabels;
   @override
   String describe(Object? value) =>
@@ -169,7 +159,7 @@ class StringSetting extends Setting<String> {
       value is String ? value : null;
 }
 
-/// A choice saved by its enum name; an unknown name reads as [fallback].
+/// Saved by its enum name; an unknown name reads as [fallback].
 class EnumSetting<T extends Enum> extends Setting<T> {
   const EnumSetting(
     super.key,
@@ -192,7 +182,7 @@ class EnumSetting<T extends Enum> extends Setting<T> {
   @override
   T read(SettingsFile storage) => readOrNull(storage) ?? fallback;
 
-  /// The saved choice, null while unset or unknown.
+  /// Null while unset or unknown.
   T? readOrNull(SettingsFile storage) {
     final name = storage.get(key);
     if (name is! String) return null;
@@ -237,9 +227,8 @@ class StringListSetting extends Setting<List<String>> {
   }
 }
 
-/// A JSON object or list saved as text. Sync merges an object field by
-/// field; [localFields] stay on this device and keep their value when a
-/// synced copy arrives.
+/// Saved as text. Sync merges an object field by field; [localFields] stay on
+/// this device and keep their value when a synced copy arrives.
 class JsonSetting extends Setting<Object?> {
   const JsonSetting(
     String key, {
@@ -252,11 +241,11 @@ class JsonSetting extends Setting<Object?> {
   }) : super(key, fallback, sync: sync, label: label);
   final Set<String> localFields;
 
-  /// Names of an object's fields for the conflict dialog, by field.
+  /// For the conflict dialog, by field.
   final Map<String, String> fieldLabels;
 
-  /// How a field's value reads in the conflict dialog, for fields that
-  /// [describeValue] cannot put in words; given [Settings.sourceName].
+  /// For fields that [describeValue] cannot put in words; given
+  /// [Settings.sourceName].
   final Map<String, FieldDescription> fieldDescriptions;
 
   @override
@@ -305,16 +294,14 @@ typedef FieldDescription = String Function(
   String Function(String id) sourceName,
 );
 
-/// Settings named by a prefix and an id, one per source or episode:
-/// `source-enabled-<id>`.
+/// One setting per id, such as `source-enabled-<id>`.
 class SettingFamily<T> {
   const SettingFamily(this.prefix, this.make, {required this.sync, this.label});
   final String prefix;
   final Setting<T> Function(String key) make;
   final SettingSync sync;
 
-  /// What a member is called in a sync conflict, given its id and
-  /// [Settings.sourceName].
+  /// For a sync conflict, given the id and [Settings.sourceName].
   final String Function(String id, String Function(String id) sourceName)?
   label;
 
@@ -324,9 +311,7 @@ class SettingFamily<T> {
       key.startsWith(prefix) ? key.substring(prefix.length) : null;
 }
 
-/// Every setting the app saves, behind one [SettingsFile]: reads and
-/// writes go through declared [Setting]s, and listeners learn which keys
-/// changed and whether the change came from sync.
+/// Listeners learn which keys changed and whether the change came from sync.
 class Settings extends ChangeNotifier {
   Settings(
     this.storage, {
@@ -342,8 +327,8 @@ class Settings extends ChangeNotifier {
 
   final SettingsFile storage;
 
-  /// The name of a video or danmaku source by its id, for a sync conflict
-  /// about it; set by the app once the sources are built.
+  /// The name of a video or danmaku source by its id; set once the sources are
+  /// built.
   late String Function(String id) sourceName;
 
   final Map<String, Setting<Object?>> _settings;
@@ -351,18 +336,17 @@ class Settings extends ChangeNotifier {
   final _keyWatchers = <String, Set<VoidCallback>>{};
   final _prefixWatchers = <(String, VoidCallback)>[];
 
-  /// Keys changed by the latest notification.
+  /// By the latest notification.
   Set<String> changed = const {};
 
-  /// Whether the latest notification came from sync rather than this device.
   bool changedBySync = false;
 
   final _local = StreamController<Set<String>>.broadcast(sync: true);
 
-  /// Keys of synced settings changed on this device, as they change.
+  /// Keys of synced settings only.
   Stream<Set<String>> get localChanges => _local.stream;
 
-  /// The declared setting behind [key], a family member included.
+  /// Null for a key not declared.
   Setting<Object?>? declaration(String key) {
     if (_settings[key] case final setting?) return setting;
     for (final family in _families) {
@@ -407,13 +391,11 @@ class Settings extends ChangeNotifier {
     await saving;
   }
 
-  /// The keys saved on this device that [where] accepts.
   List<String> savedWhere(bool Function(String key) where) => [
     for (final key in storage.keys)
       if (declaration(key) != null && where(key)) key,
   ];
 
-  /// Forgets every saved setting [where] accepts, as [remove] does for one.
   Future<void> removeWhere(bool Function(String key) where) async {
     final keys = savedWhere(where).toSet();
     if (keys.isEmpty) return;
@@ -450,7 +432,7 @@ class Settings extends ChangeNotifier {
     }
   }
 
-  /// Calls [listener] when any of [keys] changes; returns the remover.
+  /// Returns the remover.
   VoidCallback watch(Iterable<String> keys, VoidCallback listener) {
     final watched = keys.toList();
     for (final key in watched) {
@@ -465,14 +447,12 @@ class Settings extends ChangeNotifier {
     };
   }
 
-  /// Like [watch], for every key starting with [prefix].
   VoidCallback watchPrefix(String prefix, VoidCallback listener) {
     final entry = (prefix, listener);
     _prefixWatchers.add(entry);
     return () => _prefixWatchers.remove(entry);
   }
 
-  /// Every synced setting saved on this device, as JSON values by key.
   Map<String, Object?> syncedValues() => {
     for (final setting in _settings.values)
       if (setting.sync == SettingSync.synced)
@@ -483,10 +463,9 @@ class Settings extends ChangeNotifier {
         key: ?family.make(key).exported(storage),
   };
 
-  /// Saves values that arrived by sync, null removing a setting. Keys that
-  /// are not synced settings here, or values of the wrong type, are left
-  /// alone; returns the other keys. A failed write throws, after telling
-  /// listeners about them as [set] does.
+  /// Null removes a setting. Keys that are not synced settings here, or values
+  /// of the wrong type, are left alone; returns the other keys. A failed write
+  /// throws after telling listeners, as [set] does.
   Future<Set<String>> applySynced(Map<String, Object?> values) async {
     final saved = <String, Object?>{};
     for (final MapEntry(:key, :value) in values.entries) {
@@ -503,8 +482,7 @@ class Settings extends ChangeNotifier {
     return keys;
   }
 
-  /// What [key] (and its [field], for an object) is called where it is
-  /// changed, for a sync conflict.
+  /// For a sync conflict; [field] is one of an object's.
   String labelOf(String key, [String? field]) {
     if (familyOf(key) case final family?) {
       return family.label?.call(family.idOf(key)!, sourceName) ?? key;
@@ -517,8 +495,6 @@ class Settings extends ChangeNotifier {
     return field == null ? name : '$name › $field';
   }
 
-  /// How [value] of [key] (and its [field], for an object) reads in a sync
-  /// conflict.
   String describe(String key, String? field, Object? value) {
     final setting = declaration(key);
     if (field == null) return setting?.describe(value) ?? describeValue(value);

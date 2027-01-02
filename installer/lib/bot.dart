@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// What the character is doing; each mode is a motion, not an expression.
 enum BotMode { idle, spin, error, pause, cheer, shrink, hop }
 
 enum BotTone {
@@ -16,9 +15,8 @@ enum BotTone {
   final Color colour;
 }
 
-/// MelonBanG's mark as a character: the melon ring around the play arrow
-/// (assets/brand/icon-bare.svg). It eases between modes and turns toward
-/// the pointer.
+/// MelonBanG's mark (assets/brand/icon-bare.svg) as a character, which turns
+/// toward the pointer.
 class Bot extends StatefulWidget {
   const Bot({
     super.key,
@@ -90,8 +88,7 @@ Path _polar(double Function(double angle) radius) {
 final Path _ringOuter = _polar((a) => _radius + _lumps(a, 8, 92, 15 * _k));
 final Path _fleshEdge = _polar((a) => _flesh + _lumps(a, 22, 92, 9 * _k));
 
-/// The play arrow, a chevron with a notched back, centred on its area at
-/// the origin; corners rounded by quadratic curves.
+/// A chevron with a notched back, its centroid at the origin.
 final Path _arrow = () {
   const notch = 0.22;
   final points = [
@@ -138,8 +135,8 @@ class _Pose {
   double turn = 0;
   double scale = 1;
 
-  /// How far the dashes have travelled round the ring, in degrees, and
-  /// how fast they travel in degrees per second.
+  /// How far the dashes have travelled round the ring, in degrees, and how
+  /// fast, in degrees per second.
   double spin = 0;
   double spinSpeed = 0;
 
@@ -154,8 +151,7 @@ class _Pose {
   double sweep = 1;
 }
 
-/// The pose [mode] asks for [t] seconds into the mode and [life] seconds
-/// after the character first appeared.
+/// [t] is seconds into the mode, [life] seconds since the character appeared.
 _Pose _target(
   BotMode mode,
   double t,
@@ -374,7 +370,6 @@ class _BotPainter extends CustomPainter {
     final colour = pose.colour;
     final ringBounds = Rect.fromCircle(center: centre, radius: _radius);
 
-    // The ring unwinds clockwise from the top while shrinking.
     canvas.save();
     if (pose.sweep < 0.999) {
       canvas.clipPath(

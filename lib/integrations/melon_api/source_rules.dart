@@ -7,7 +7,6 @@ import 'bundled_source_rules.dart';
 
 const melonApiOrigin = 'https://melonapi.konataizumi.com';
 
-/// Reads the maintained rule snapshot with conditional requests.
 class SourceRulesClient implements SourceRules {
   SourceRulesClient(this.api);
   final ApiClient api;

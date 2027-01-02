@@ -15,9 +15,8 @@ import 'system_settings.dart';
 
 export 'network_routes.dart';
 
-/// How requests find their way out. There is no "off": automatic detection
-/// connects direct when it finds no proxy, and a saved `off` reads as
-/// automatic.
+/// There is no "off": automatic detection connects direct when it finds no
+/// proxy, and a saved `off` reads as automatic.
 enum ProxyMode {
   auto('自动检测'),
   system('使用系统代理'),
@@ -29,7 +28,6 @@ enum ProxyMode {
 
 enum ProxyScheme { http, https, socks5 }
 
-/// An HTTP, HTTPS or SOCKS5 proxy server; `user:password@` is optional.
 class ProxyServer {
   ProxyServer(
     this.host,
@@ -49,8 +47,8 @@ class ProxyServer {
   static final _schemePattern = RegExp('^([a-zA-Z][a-zA-Z0-9+.-]*)://');
   static final _portPattern = RegExp(r':\d+$');
 
-  /// `host:port`, `http://…`, `https://…`, `socks5://…`, `socks5h://…` or
-  /// `socks://…` (with optional `user:pass@`); throws a [FormatException]
+  /// `host:port`, or an address with `http`, `https`, `socks5`, `socks5h` or
+  /// `socks`, each with an optional `user:pass@`; throws a [FormatException]
   /// with the reason otherwise.
   static ProxyServer parse(String text) {
     var value = text.trim();
@@ -111,7 +109,6 @@ class ProxyServer {
     }
   }
 
-  /// The user name and password, decoded.
   late final (String, String) decodedCredentials = _decodeCredentials();
 
   (String, String) _decodeCredentials() {
@@ -136,8 +133,8 @@ class ProxyServer {
 
   String get _hostPort => '${host.contains(':') ? '[$host]' : host}:$port';
 
-  /// The proxy as Dart's [HttpClient.findProxy] names it, with the account
-  /// decoded: Dart sends it as written.
+  /// For [HttpClient.findProxy], with the account decoded: Dart sends it as
+  /// written.
   late final String directive = _buildDirective();
 
   String _buildDirective() {
@@ -146,8 +143,7 @@ class ProxyServer {
     return 'PROXY $user:$password@$_hostPort';
   }
 
-  /// The proxy as mpv's `http-proxy` option takes it; FFmpeg decodes the
-  /// percent-encoded account itself.
+  /// For mpv's `http-proxy` option; FFmpeg decodes the account itself.
   String get url =>
       '${scheme.name}://${userInfo.isEmpty ? '' : '$userInfo@'}$_hostPort';
 
@@ -162,32 +158,27 @@ enum AutoRoute {
   /// Not looked yet: requests go direct meanwhile.
   detecting,
 
-  /// The system proxy is set: requests follow it as [ProxyMode.system].
+  /// Requests follow the system proxy as with [ProxyMode.system].
   system,
 
   /// A TUN adapter takes every connection, so direct ones reach it too.
   tun,
 
-  /// A proxy app listens on one of its usual ports without being made the
-  /// system proxy.
+  /// A proxy app listens on one of its usual ports without being the system
+  /// proxy.
   local,
 
-  /// None of these.
   direct,
 }
 
-/// Routes the app's HTTP requests and online playback through the chosen
-/// proxy. Every `HttpClient` made after [install] asks it per request, so
-/// a changed setting applies to the next connection; `RoutedClient`s also
-/// send a site direct once it connects only that way. BT peers go direct.
+/// Every `HttpClient` made after [install] asks it per request, so a changed
+/// setting applies to the next connection. BT peers go direct.
 class NetworkProxy extends ChangeNotifier {
   NetworkProxy(this.settings) : routes = NetworkRoutes(settings);
   final Settings settings;
 
-  /// The sites that answer only through the proxy.
   final NetworkRoutes routes;
 
-  /// The proxy the app's clients route by, set by [install] / [initialize].
   static NetworkProxy? get installed => _installed;
   static NetworkProxy? _installed;
 
@@ -212,7 +203,6 @@ class NetworkProxy extends ChangeNotifier {
     return value;
   }
 
-  /// The custom proxy address as typed.
   String? _cachedAddress;
   String get address {
     if (_cachedAddress case final value?) return value;
@@ -229,29 +219,24 @@ class NetworkProxy extends ChangeNotifier {
   ProxyServer? _systemSocks;
   List<_ExceptionRule> _systemExceptions = const [];
 
-  /// What automatic mode found the last time it looked, and the local proxy
-  /// when that is what it found.
   AutoRoute _autoRoute = AutoRoute.detecting;
   ProxyServer? _local;
 
-  /// The proxy that was set, by the user or in the system, did not answer
-  /// the last time it was looked for, and the one found here to use until it
-  /// does.
+  /// The proxy set by the user or in the system did not answer the last look;
+  /// [_standIn] is one found here to use until it does.
   bool _absent = false;
   ProxyServer? _standIn;
   Future<void>? _refreshing;
 
-  /// Why the last look at the system and local proxies failed, until one
-  /// succeeds; startup does not wait on that look, so the settings page
-  /// shows it.
+  /// Until a look succeeds. Startup does not wait on it, so the settings page
+  /// shows this.
   Object? _lookFailed;
   late final ProxyBridge _bridge = ProxyBridge(_bridgedUpstream);
 
-  /// Whether a proxy needs the bridge and it could not start, so that
-  /// requests go direct.
+  /// The bridge could not start, so requests that need it go direct.
   bool _bridgeFailed = false;
 
-  /// The custom server, or null while [address] is invalid.
+  /// Null while [address] is invalid.
   ProxyServer? get custom {
     if (!_customParsed) {
       _customParsed = true;
@@ -278,8 +263,7 @@ class NetworkProxy extends ChangeNotifier {
     ];
   }
 
-  /// Starts the bridge once a proxy needs it; true when whether it failed
-  /// changed.
+  /// Returns whether [_bridgeFailed] changed.
   Future<bool> _syncBridge() async {
     var failed = false;
     if (_bridgedUpstream('https') != null) {
@@ -295,31 +279,27 @@ class NetworkProxy extends ChangeNotifier {
     return changed;
   }
 
-  /// The proxy the bridge passes requests of [scheme] on to. mpv sends
-  /// everything a video needs to the one proxy it was given, so those whose
-  /// own proxy needs no bridge go where the others do.
+  /// mpv sends everything a video needs to the one proxy it was given, so
+  /// requests whose own proxy needs no bridge go where the others do.
   ProxyServer? _bridgedUpstream(String scheme) => switch (mode) {
     ProxyMode.custom => [?custom],
     ProxyMode.auto when _autoRoute != AutoRoute.system => <ProxyServer>[],
     _ => _systemServers(scheme),
   }.where((server) => server.needsBridge).firstOrNull;
 
-  /// Installs this proxy globally without blocking on network probes.
   void install() {
     _installed = this;
     HttpOverrides.global = _ProxyOverrides(this);
   }
 
-  /// Looks for the proxy after [install]; requests sent before it is found
-  /// go direct.
+  /// Requests sent before the proxy is found go direct.
   Future<void> initialize() async {
     await _syncBridge();
     await refresh();
   }
 
-  /// Rereads the system proxy and, in automatic mode, looks again for a TUN
-  /// and a local proxy when [probeLocal] is true. A look that fails is in
-  /// the log and in [describe].
+  /// In automatic mode, [probeLocal] also looks for a TUN and a local proxy. A
+  /// look that fails is in the log and in [describe].
   Future<void> refresh({bool probeLocal = true}) =>
       _refreshing ??= _refresh(probeLocal: probeLocal)
           .whenComplete(() => _refreshing = null);
@@ -373,8 +353,7 @@ class NetworkProxy extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether the proxy that was set answers, and what stands in for it when
-  /// it does not; true when either changed.
+  /// Returns whether [_absent] or [_standIn] changed.
   Future<bool> _checkNamed() async {
     final named = _named;
     final absent = named != null && !await _listens(named);
@@ -385,7 +364,7 @@ class NetworkProxy extends ChangeNotifier {
     return changed;
   }
 
-  /// The proxy the user or the system names, null when neither does.
+  /// Null when neither the user nor the system names one.
   ProxyServer? get _named => switch (mode) {
     ProxyMode.custom => custom,
     ProxyMode.auto when _autoRoute != AutoRoute.system => null,
@@ -414,15 +393,13 @@ class NetworkProxy extends ChangeNotifier {
     await _refreshAgain();
   }
 
-  /// [refresh] for a setting just changed, which one already under way may
-  /// not have seen.
+  /// A [refresh] already under way may not have seen the setting just changed.
   Future<void> _refreshAgain() async {
     await _refreshing;
     await refresh();
   }
 
-  /// The host a TUN's fake address and a local proxy's tunnel are tried
-  /// with: the one the app needs most.
+  /// The host the app needs most.
   static const _probeHost = 'api.bgm.tv';
 
   /// Where proxy apps listen by default, the most common first: Clash and
@@ -442,7 +419,7 @@ class NetworkProxy extends ChangeNotifier {
     6152,
   ];
 
-  /// Addresses a detected local proxy is not used for: the LAN.
+  /// The LAN, for which a detected local proxy is not used.
   static final List<_ExceptionRule> _privateExceptions = [
     for (final rule in const [
       '<local>',
@@ -459,8 +436,8 @@ class NetworkProxy extends ChangeNotifier {
   )!;
 
   /// A TUN wins over a local port, which a TUN-mode proxy also opens. Its
-  /// adapter is listed in milliseconds, so the slower probes only run when
-  /// it is absent.
+  /// adapter is listed in milliseconds, so the slower probes only run without
+  /// one.
   static Future<(AutoRoute, ProxyServer?)> _detect() async {
     if (await _hasTunAdapter()) return (AutoRoute.tun, null);
     final (fakeIp, local) = await (_hasFakeIpDns(), _localProxy()).wait;
@@ -518,8 +495,8 @@ class NetworkProxy extends ChangeNotifier {
     return null;
   }
 
-  /// Whether a proxy listens on [port] here: it opens a tunnel when asked,
-  /// which any other server listening there refuses.
+  /// A proxy opens a tunnel when asked, which any other server listening there
+  /// refuses.
   static Future<bool> _answersAsProxy(int port) async {
     final Socket socket;
     try {
@@ -553,7 +530,7 @@ class NetworkProxy extends ChangeNotifier {
     }
   }
 
-  /// Saves a custom address; throws a [FormatException] for an invalid one.
+  /// Throws a [FormatException] for an invalid address.
   Future<void> setAddress(String value) async {
     final parsed = ProxyServer.parse(value);
     final trimmed = value.trim();
@@ -566,15 +543,13 @@ class NetworkProxy extends ChangeNotifier {
     unawaited(_refreshAgain());
   }
 
-  /// The server requests to [uri] go through, or null for a direct one:
-  /// direct by default, and the configured proxy for a site that answers
-  /// only there.
+  /// Null for a direct request, which is the default unless the site answers
+  /// only through the proxy.
   ProxyServer? serverFor(Uri uri) =>
       routes.prefersProxy(uri.host) ? configuredFor(uri) : null;
 
-  /// The server the proxy setting names for [uri], whatever was learned.
-  /// HTTPS and SOCKS5 proxies resolve through the local loopback HTTP
-  /// bridge; until it has started, requests go direct.
+  /// By the setting alone, whatever was learned. HTTPS and SOCKS5 proxies
+  /// resolve to the loopback bridge; until it has started, requests go direct.
   ProxyServer? configuredFor(Uri uri) {
     final raw = _rawConfiguredFor(uri);
     if (raw == null || !raw.needsBridge) return raw;
@@ -599,7 +574,6 @@ class NetworkProxy extends ChangeNotifier {
     return named != null && _standIn != null ? _found(_standIn!, host) : named;
   }
 
-  /// [server], found here rather than set by anyone, for all but the LAN.
   static ProxyServer? _found(ProxyServer server, String host) =>
       _matchesAny(_privateExceptions, host) ? null : server;
 
@@ -608,7 +582,6 @@ class NetworkProxy extends ChangeNotifier {
     return _systemServers(uri.scheme).firstOrNull;
   }
 
-  /// The system's proxies in the order requests of [scheme] take them.
   List<ProxyServer> _systemServers(String scheme) => scheme == 'https'
       ? [?_systemHttps, ?_systemHttp, ?_systemSocks]
       : [?_systemHttp, ?_systemHttps, ?_systemSocks];
@@ -622,11 +595,10 @@ class NetworkProxy extends ChangeNotifier {
     return false;
   }
 
-  /// Whether automatic mode found a TUN: every connection then goes to the
-  /// proxy app, whose rules alone pick direct or proxy for each site.
+  /// Every connection then goes to the proxy app, whose rules alone pick direct
+  /// or proxy for each site.
   bool get throughTun => mode == ProxyMode.auto && _autoRoute == AutoRoute.tun;
 
-  /// What the current setting means, for the settings page.
   String describe() {
     final systemLabel = system.https ?? system.http ?? system.socks;
     if (_lookFailed case final error? when mode != ProxyMode.custom) {
@@ -667,8 +639,8 @@ class NetworkProxy extends ChangeNotifier {
   }
 }
 
-/// Precompiled proxy exception rule (`<local>`, CIDR, wildcard or domain
-/// suffix) so per-request routing performs zero regex compilations.
+/// `<local>`, a CIDR range, a wildcard or a domain suffix, parsed once since
+/// every request is matched.
 sealed class _ExceptionRule {
   const _ExceptionRule();
 

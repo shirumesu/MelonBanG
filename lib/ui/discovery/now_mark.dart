@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 
-/// The present moment on the line of a timeline.
 class NowDot extends StatelessWidget {
   const NowDot({super.key});
 
@@ -20,7 +19,6 @@ class NowDot extends StatelessWidget {
   );
 }
 
-/// From [NowDot] across the timeline, between what aired and what has not.
 class NowRule extends StatelessWidget {
   const NowRule({super.key});
 

@@ -2,9 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-/// [name] with the characters Windows, macOS and Linux refuse in a file
-/// name replaced by spaces, and without the dots and spaces Windows drops
-/// from its ends.
+/// Without the characters Windows, macOS and Linux refuse in a file name, and
+/// the dots and spaces Windows drops from its ends.
 String safeFileName(String name) {
   final cleaned = name
       .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), ' ')
@@ -13,15 +12,13 @@ String safeFileName(String name) {
   return cleaned.isEmpty ? 'MelonBanG' : cleaned;
 }
 
-/// What the system's file manager is called where a button opens it.
 final String showInFileManagerLabel = Platform.isMacOS
     ? '在访达中显示'
     : Platform.isWindows
     ? '在资源管理器中显示'
     : '在文件管理器中显示';
 
-/// Opens [path] in the system's file manager: with it selected in its
-/// folder when [select], else the folder itself.
+/// Opens the folder at [path], or with [select] the folder holding it.
 Future<void> showInFileManager(String path, {bool select = false}) async {
   if (Platform.isMacOS) {
     final opened = await Process.run('open', [if (select) '-R', path]);

@@ -1,8 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Text that ends in an ellipsis past [maxLines]. Pointing at it then shows
-/// the whole of it; text that fits shows nothing.
+/// Text with an ellipsis past [maxLines], shown whole on hover when it is cut.
 class CutText extends StatefulWidget {
   const CutText(
     this.data, {
@@ -23,9 +22,7 @@ class CutText extends StatefulWidget {
 class _CutTextState extends State<CutText> {
   bool _cut = false;
 
-  /// Read from the laid out text as the pointer comes in and moves over it,
-  /// which can change under it, so a list pays nothing for the rows nobody
-  /// points at.
+  /// Checked on hover, so a list pays nothing for rows nobody points at.
   void _check() {
     RenderParagraph? paragraph;
     void visit(RenderObject child) {

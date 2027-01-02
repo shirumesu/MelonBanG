@@ -18,8 +18,6 @@ import '../core/text_blocks.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 
-/// Shows what went wrong lately, the latest first, each with the technical
-/// side the rest of the interface leaves out.
 void showAppLog(BuildContext context) => unawaited(
   showMelonDialog<void>(
     context: context,
@@ -39,10 +37,9 @@ class _AppLogView extends StatefulWidget {
 class _AppLogViewState extends State<_AppLogView> {
   final Future<List<LogEntry>> _entries = Future(appLog.read);
 
-  /// The one level listed, null for all.
+  /// Null for all.
   LogLevel? _level;
 
-  /// The entries whose detail shows.
   final _open = <LogEntry>{};
 
   Future<void> _showFolder(String folder) async {
@@ -185,8 +182,6 @@ class _AppLogViewState extends State<_AppLogView> {
 /// From a row's edge to its content, which lines up with the header's title.
 const double _inset = dialogInset - Gap.sm;
 
-/// One entry: when, how much it matters and what happened, with its detail
-/// under it when [open].
 class _EntryRow extends StatelessWidget {
   const _EntryRow(this.entry, {required this.open, required this.onTap});
   final LogEntry entry;
@@ -223,8 +218,8 @@ class _EntryRow extends StatelessWidget {
                   style: text.bodySmall?.copyWith(fontFeatures: tabularFigures),
                 ),
                 const SizedBox(width: Gap.sm),
-                // Without a baseline it starts at the top; this centres it
-                // on the first line.
+                // An icon has no baseline and starts at the top; this centres
+                // it on the first line.
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Icon(

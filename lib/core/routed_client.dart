@@ -7,8 +7,8 @@ import 'package:http/io_client.dart';
 import 'proxy.dart';
 import 'proxy_bridge.dart';
 
-/// A request that can be aborted. [repeatable] when it only asks, whatever
-/// its method: sending it twice does no harm.
+/// [repeatable] when it only asks, whatever its method: sending it twice does
+/// no harm.
 class RoutedRequest extends http.Request with http.Abortable {
   RoutedRequest(
     super.method,
@@ -21,11 +21,9 @@ class RoutedRequest extends http.Request with http.Abortable {
   final bool repeatable;
 }
 
-/// An HTTP client that reaches each site whichever way works for it: direct,
-/// or through the proxy the proxy setting names. The way that last worked
+/// Reaches each site directly or through the proxy. The way that last worked
 /// goes first; the other starts as soon as it fails or stays silent for a
-/// moment, and the first usable answer wins ([_Race]). What was learned is
-/// kept in [NetworkRoutes].
+/// moment, and the first usable answer wins ([_Race]).
 ///
 /// A write is sent once: only when it never left is it sent the other way,
 /// and a site not reached yet is asked something harmless first.
@@ -44,14 +42,13 @@ class RoutedClient extends http.BaseClient {
     }
 
     _direct = IOClient(open((_) => 'DIRECT'));
-    // Asked only once a request is sent through the proxy; the setting can
-    // drop it in between, and then the request goes direct.
+    // The setting can drop the proxy before a request goes through it, and then
+    // the request goes direct.
     _proxied = IOClient(
       open((uri) => _proxy?.configuredFor(uri)?.directive ?? 'DIRECT'),
     );
   }
 
-  /// How long a connection may take to open.
   static const connectTimeout = Duration(seconds: 5);
 
   /// How long a way may stay silent before the other is tried beside it: a
@@ -60,9 +57,8 @@ class RoutedClient extends http.BaseClient {
   static const _patience = Duration(milliseconds: 1500);
   static const _firstPatience = Duration(milliseconds: 400);
 
-  /// Whether both ways may run side by side; off where a second connection
-  /// counts against a limit per link, and then only a failure tries the
-  /// other way.
+  /// Off where a second connection counts against a limit per link; then only
+  /// a failure tries the other way.
   final bool race;
 
   final NetworkProxy? _proxy;
@@ -115,9 +111,8 @@ class RoutedClient extends http.BaseClient {
     ).run();
   }
 
-  /// The proxy to reach [uri]'s site through, null for a direct connection,
-  /// found out now unless it is known: for what cannot try both ways itself,
-  /// such as a write or the player.
+  /// Null for a direct connection. Found out now unless known, for what cannot
+  /// try both ways itself, such as a write or the player.
   Future<ProxyServer?> findWay(
     Uri uri, {
     Map<String, String> headers = const {},
@@ -155,8 +150,7 @@ class RoutedClient extends http.BaseClient {
     proxied ? _sendProxied(request) : _direct.send(request),
   );
 
-  /// Through the proxy, or through another one found here when the one that
-  /// is set does not answer.
+  /// Goes through another proxy found here when the one set does not answer.
   Future<http.StreamedResponse> _sendProxied(http.BaseRequest request) async {
     final proxy = _proxy!;
     final spare = _copy(request);
@@ -175,8 +169,7 @@ class RoutedClient extends http.BaseClient {
     }
   }
 
-  /// [response], its failure naming the site: a failed TLS handshake does
-  /// not say whose it was.
+  /// Names the site, as a failed TLS handshake does not say whose it was.
   static Future<T> _named<T>(Uri url, Future<T> response) async {
     try {
       return await response;
@@ -185,8 +178,8 @@ class RoutedClient extends http.BaseClient {
     }
   }
 
-  /// Holds further requests to [host] while a failover finds the way it
-  /// answers; null when one already does.
+  /// Further requests to [host] wait while a failover finds the way it answers.
+  /// Null when one already does.
   Completer<void>? _holdHost(String host) =>
       _failingOver.containsKey(host) ? null : _failingOver[host] = Completer();
 
@@ -201,16 +194,14 @@ class RoutedClient extends http.BaseClient {
       request.method == 'HEAD' ||
       request is RoutedRequest && request.repeatable;
 
-  /// Statuses that indicate the current route is blocked or its gateway failed.
   static bool _blocked(int status) =>
       status == 403 || status == 451 || _gatewayDown(status);
 
   static bool _gatewayDown(int status) =>
       status == 502 || status == 503 || status == 504;
 
-  /// Whether [error] left the request unanswered: no connection, a refused
-  /// tunnel or a reset before the response began. A cancelled request is
-  /// not.
+  /// No connection, a refused tunnel or a reset before the response began. A
+  /// cancelled request does not count.
   static bool _unreachable(Object error) => switch (error) {
     http.RequestAbortedException() => false,
     http.ClientException() || SocketException() || TlsException() => true,
@@ -218,8 +209,7 @@ class RoutedClient extends http.BaseClient {
     _ => false,
   };
 
-  /// Whether [error] is that of a connection that never opened, so that the
-  /// request was not sent.
+  /// The connection never opened.
   static bool neverSent(Object error) => switch (error) {
     HandshakeException() => true,
     SocketException(:final message, :final osError) =>
@@ -232,10 +222,10 @@ class RoutedClient extends http.BaseClient {
     _ => false,
   };
 
-  /// Whether [error], from a request through the proxy, is the proxy itself
-  /// not answering (its app closed while the system still points at it): the
-  /// socket opens to the proxy alone, so a refused or timed-out connection is
-  /// its, while a reset or refused tunnel is it failing to reach the site.
+  /// The proxy itself does not answer, as when its app closed while the system
+  /// still points at it. The socket opens to the proxy alone, so a refused or
+  /// timed-out connection is its, while a reset or refused tunnel is it failing
+  /// to reach the site.
   static bool _proxyDown(Object error) => switch (error) {
     SocketException(:final message, :final osError) =>
       _noConnection.contains(osError?.errorCode) ||
@@ -248,7 +238,6 @@ class RoutedClient extends http.BaseClient {
 
   static const _connectTimedOut = 'HTTP connection timed out';
 
-  /// Errors of a connection that never opened, by system.
   static const _noConnection = {
     // Windows: refused (1225 for this machine's ports), timed out, network
     // and host unreachable.
@@ -259,7 +248,7 @@ class RoutedClient extends http.BaseClient {
     61, 60, 51, 65,
   };
 
-  /// [request] as a second one to send, when its body is known.
+  /// Null when the body is not known.
   static http.Request? _copy(http.BaseRequest request) {
     if (request is! http.Request) return null;
     final abortTrigger = switch (request) {
@@ -280,13 +269,13 @@ class RoutedClient extends http.BaseClient {
     return copy;
   }
 
-  /// Closes a response nobody reads without downloading its body.
+  /// Closes it without downloading its body.
   static void _discard(http.StreamedResponse? response) {
     if (response != null) unawaited(response.stream.listen(null).cancel());
   }
 
-  /// Takes no more requests and closes as those under way end: the way that
-  /// lost a race still finds out whether it works.
+  /// Closes as the requests under way end: the way that lost a race still
+  /// finds out whether it works.
   void retire() {
     for (final sockets in _sockets) {
       sockets.close();
@@ -300,7 +289,6 @@ class RoutedClient extends http.BaseClient {
   }
 }
 
-/// A failed TLS handshake with the site at [uri].
 class _SiteHandshakeException extends http.ClientException
     implements HandshakeException {
   _SiteHandshakeException(this.cause, Uri uri) : super(cause.message, uri);
@@ -312,28 +300,25 @@ class _SiteHandshakeException extends http.ClientException
   OSError? get osError => cause.osError;
 }
 
-/// One of the two ways a request can go.
 class _Way {
   _Way(this.request, {required this.proxied});
   final http.BaseRequest request;
   final bool proxied;
   bool started = false;
 
-  /// Whether it ended without a usable answer, and what it ended with.
+  /// Ended without a usable answer, with [blocked] or [error].
   bool failed = false;
   http.StreamedResponse? blocked;
   (Object, StackTrace)? error;
 
-  /// It failed because the proxy itself is not there, which says nothing
-  /// about the site.
+  /// The proxy itself is not there, which says nothing about the site.
   bool proxyDown = false;
 }
 
-/// Sends a request by [first] and, once that fails, answers with a blocked
-/// status or stays silent past [patience], by [second] too; the first usable
-/// answer wins. A site is learned as needing one way only once the other has
-/// failed, even if that comes after the answer: a slow way is not a blocked
-/// one.
+/// Sends by [first] and, once that fails, answers with a blocked status or
+/// stays silent past [patience], by [second] too. A site is learned as needing
+/// one way only once the other has failed, even after the answer: a slow way
+/// is not a blocked one.
 class _Race {
   _Race({
     required this.client,
@@ -355,10 +340,9 @@ class _Race {
   /// Null to start [second] only once [first] has failed.
   final Duration? patience;
 
-  /// Whether the request may arrive twice.
   final bool repeatable;
 
-  /// Whether a refusal from the site is an answer as well.
+  /// A refusal from the site is an answer as well.
   final bool anyAnswer;
 
   final _winner = Completer<http.StreamedResponse>();
@@ -444,8 +428,8 @@ class _Race {
     _next(way);
   }
 
-  /// [way] has failed. Further requests to the site wait for which way it
-  /// answers; while a way is only slow, nothing is held up.
+  /// Further requests to the site only wait for the way it answers once a way
+  /// has failed; while one is only slow, nothing is held up.
   void _next(_Way way) {
     final other = _other(way);
     if (_winner.isCompleted) {

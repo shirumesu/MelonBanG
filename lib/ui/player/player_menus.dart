@@ -11,8 +11,6 @@ import '../core/overlay_glass.dart';
 import '../core/theme.dart';
 import 'player_popovers.dart';
 
-/// Mute button; hovering it raises a vertical volume slider above it, and the
-/// wheel adjusts volume anywhere over either.
 class PlayerVolumeControl extends StatelessWidget {
   const PlayerVolumeControl({
     super.key,
@@ -99,7 +97,6 @@ class PlayerVolumeControl extends StatelessWidget {
   );
 }
 
-/// A text control in the transport, such as the speed.
 class _TextAction extends StatelessWidget {
   const _TextAction({
     required this.label,
@@ -163,9 +160,6 @@ class SpeedMenu extends StatelessWidget {
   );
 }
 
-/// Anime4K super-resolution: clicking turns it on or off, and the label
-/// names the resolution it renders unless [compact]. Hovering shows the
-/// exact sizes and the chain.
 class SuperResolutionMenu extends StatelessWidget {
   const SuperResolutionMenu({
     super.key,
@@ -242,8 +236,7 @@ class SuperResolutionMenu extends StatelessWidget {
   }
 }
 
-/// Subtitle tracks of the file; audio follows the language preference in
-/// settings and has no menu here.
+/// Audio follows the language preference in settings and has no menu here.
 class SubtitleMenu extends StatelessWidget {
   const SubtitleMenu({
     super.key,

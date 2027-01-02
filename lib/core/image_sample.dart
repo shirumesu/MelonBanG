@@ -6,15 +6,12 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
-/// Decodes [bytes] on the CPU in a reusable background worker isolate, scales
-/// the first frame to [width] pixels wide and hands its RGBA bytes to [read],
-/// which runs in that isolate too.
+/// Scales the first frame to [width] pixels wide and hands its RGBA bytes to
+/// [read], both in a worker isolate.
 ///
-/// Pixels are never read back with `ui.Image.toByteData`: Impeller on
-/// Windows copies them off the GPU on the IO thread while holding ANGLE's
-/// global lock, so frames stall behind every read, and that extra GPU work
-/// made Flutter 3.50's race between the IO and raster threads
-/// (flutter/flutter#196618) crash the GPU driver far more often.
+/// Pixels are never read back with `ui.Image.toByteData`: Impeller on Windows
+/// holds ANGLE's global lock to copy them off the GPU, which stalls frames and
+/// makes the GPU driver crash of flutter/flutter#196618 far more frequent.
 Future<T> sampleImage<T>(
   Uint8List bytes,
   int width,
@@ -23,15 +20,11 @@ Future<T> sampleImage<T>(
   _SampleJob<T>(TransferableTypedData.fromList([bytes]), width, read),
 );
 
-/// Whether [bytes] decodes to a single flat colour (such as Bangumi's plain
-/// white "no artwork" placeholder), judged on a 24-pixel-wide thumbnail in
-/// the worker pool.
+/// A single flat colour, such as Bangumi's plain white "no artwork" image.
 Future<bool> isBlankImage(Uint8List bytes) =>
     _pool.run(_BlankJob(TransferableTypedData.fromList([bytes])));
 
-/// Reusable worker pool (at most 2 isolates) that spawns lazily and shuts
-/// down workers after 20 seconds of inactivity so idle RAM and thread count
-/// drop back to zero.
+/// Spawned lazily, and shut down when idle to give their memory back.
 final _pool = _ImageWorkerPool(2);
 
 sealed class _Job<T> {
@@ -112,7 +105,6 @@ class _ImageWorkerPool {
   }
 }
 
-/// One isolate that decodes jobs sent to it, one at a time.
 class _Worker {
   _Worker._(this._isolate, this._send, this._receive) {
     _receive.listen(_onMessage);
@@ -173,7 +165,7 @@ class _Worker {
     completer.completeError(error, StackTrace.fromString(stack));
   }
 
-  /// The isolate died with jobs in flight, as [Isolate.run] reports it.
+  /// The isolate died with jobs in flight.
   void _exited() {
     closed = true;
     cancelIdle();
@@ -184,7 +176,6 @@ class _Worker {
     _pending.clear();
   }
 
-  /// Ends an idle worker.
   void close() {
     if (closed) return;
     closed = true;
@@ -219,8 +210,6 @@ Uint8List _sample(Uint8List bytes, int width) {
       .getBytes(order: img.ChannelOrder.rgba);
 }
 
-/// Compares 8-bit RGBA of the averaged thumbnail, so every pixel counts
-/// whatever the source's bit depth.
 bool _isFlatImage(Uint8List bytes) {
   final pixels = _sample(bytes, 24);
   for (var channel = 0; channel < 4; channel++) {
@@ -235,9 +224,8 @@ bool _isFlatImage(Uint8List bytes) {
   return true;
 }
 
-/// JPEGs, nearly every cover, decode straight at the smallest of 1/8, 1/4
-/// or 1/2 size still at least [width] wide, several times faster than in
-/// full.
+/// JPEGs, nearly every cover, decode straight at the smallest of 1/8, 1/4 or
+/// 1/2 size at least [width] wide, several times faster than in full.
 img.Image? _decode(Uint8List bytes, int width) {
   final isJpeg = bytes.length >= 2 && bytes[0] == 0xff && bytes[1] == 0xd8;
   if (!isJpeg) return img.decodeImage(bytes, frame: 0);

@@ -11,8 +11,7 @@ import 'flake.dart';
 import 'snowfall.dart';
 import 'sprites.dart';
 
-/// The snow in front of a stage; see [Snowfall]. It hears the pointer over
-/// what is under it and lets everything through.
+/// Hears the pointer over what is under it and lets everything through.
 class SnowLayer extends StatefulWidget {
   const SnowLayer({
     super.key,
@@ -45,7 +44,6 @@ class _SnowLayerState extends State<SnowLayer> {
   late ChristmasColors _colors;
   ScrollNotificationObserverState? _scrolls;
 
-  /// Whether this frame drew the snow.
   bool _drawn = false;
 
   @override

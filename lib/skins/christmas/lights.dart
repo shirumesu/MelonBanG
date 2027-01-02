@@ -9,8 +9,8 @@ import '../../ui/core/pointer_lamp.dart';
 import 'clock.dart';
 import 'colors.dart';
 
-/// Paints one bulb hanging from [Offset.zero], [size] times the string's
-/// own, lit by [glow] from 0 to 1.
+/// One bulb hanging from [Offset.zero], [size] times the string's own; [glow]
+/// goes from 0 to 1.
 void paintBulb(
   Canvas canvas,
   ChristmasColors colors,
@@ -68,8 +68,8 @@ class _Bulb {
   double speed = 0;
 }
 
-/// The string of lights along the top of the pages. It chases while the app
-/// is busy, flashes when something is done, and otherwise only breathes.
+/// Chases while the app is busy, flashes when something is done, and otherwise
+/// only breathes.
 class Lights extends ChangeNotifier implements Moving {
   Lights(this.clock);
   final SkinClock clock;
@@ -124,13 +124,11 @@ class Lights extends ChangeNotifier implements Moving {
     }
   }
 
-  /// Something the app is busy with has begun, or [end]ed.
   void busy({required bool end}) {
     _busy += end ? -1 : 1;
     clock.wake();
   }
 
-  /// Something is done.
   void cheer() {
     if (_still || _calm) return;
     _cheer = 1.2;
@@ -148,7 +146,6 @@ class Lights extends ChangeNotifier implements Moving {
     );
   }
 
-  /// Turns the bulb at [at] on or off.
   void press(Offset at) {
     for (final (index, bulb) in _bulbs.indexed) {
       if ((_hang(index) + const Offset(0, 6) - at).distance > 10) continue;
@@ -164,8 +161,6 @@ class Lights extends ChangeNotifier implements Moving {
     }
   }
 
-  /// The pointer went from [from] to [to], which sets the bulbs in its way
-  /// swinging.
   void brush(Offset from, Offset to) {
     if (_still) return;
     final way = to.dx - from.dx;
@@ -233,7 +228,6 @@ class _LightStringState extends State<LightString> {
   _BulbSprites? _sprites;
   ChristmasColors? _colors;
 
-  /// Where the pointer last was.
   Offset? _last;
 
   @override
@@ -284,7 +278,6 @@ class _LightStringState extends State<LightString> {
   );
 }
 
-/// A bulb of each colour, dark and lit, drawn once.
 class _BulbSprites {
   _BulbSprites(ChristmasColors colors, this.ratio)
     : image = _draw(colors, ratio);

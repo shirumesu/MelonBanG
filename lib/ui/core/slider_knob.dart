@@ -2,15 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'skin.dart';
 
-/// The thumb of every slider: a knob raised off its track on a close
-/// shadow, with a hairline so a white knob keeps its edge on a pale track.
-/// Under the pointer or while dragged it swells a little along the track,
-/// and settles back when let go.
+/// The thumb of every slider, with a hairline so a white knob keeps its edge
+/// on a pale track.
 class SliderKnob extends SliderComponentShape {
   const SliderKnob({this.radius = 8, this.face});
   final double radius;
-
-  /// What a skin draws on the knob.
   final KnobFace? face;
 
   static final _contact = Paint()
@@ -70,7 +66,6 @@ class SliderKnob extends SliderComponentShape {
         knob.deflate(.25),
         _hairline..color = Colors.black.withValues(alpha: .1),
       );
-    // Rolls along its track.
     if (enabled == 1) face?.call(canvas, knob, color, value * 4);
   }
 }

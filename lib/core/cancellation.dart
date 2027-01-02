@@ -9,7 +9,7 @@ class RequestCancelled implements Exception {
 class RequestCancellation {
   RequestCancellation({this.onStarted});
 
-  /// Hears that a request under this one leaves the queue of its host.
+  /// A request under this one left the queue of its host.
   final void Function()? onStarted;
   bool _cancelled = false;
   final _listeners = <void Function()>{};
@@ -22,7 +22,6 @@ class RequestCancellation {
     if (_cancelled) {
       listener();
       return () {
-        // Already cancelled; nothing to unregister.
         return;
       };
     }
@@ -30,8 +29,7 @@ class RequestCancellation {
     return () => _listeners.remove(listener);
   }
 
-  /// [work], or [RequestCancelled] as soon as this is cancelled: for work
-  /// that cannot be stopped itself and then ends unheard.
+  /// For [work] that cannot be stopped itself and then ends unheard.
   Future<T> race<T>(Future<T> work) async {
     final cancelled = Completer<T>();
     final stop = listen(

@@ -7,8 +7,7 @@ final _lineBreak = RegExp(r'\r?\n');
 final _resolution = RegExp(r'RESOLUTION=(\d+)x(\d+)');
 final _uriAttr = RegExp('URI="([^"]+)"');
 
-/// The lines of a playlist that say something: blank ones mean nothing, and
-/// some sites indent theirs, which would read as a segment.
+/// Trimmed, as some sites indent their lines, which would read as a segment.
 Iterable<String> _linesOf(String text) => text
     .split(_lineBreak)
     .map((line) => line.trim())
@@ -28,9 +27,9 @@ Future<String> _read(
   return text;
 }
 
-/// Follows master playlists to a media playlist and rewrites every URI as
-/// absolute. With [filter], drops discontinuity blocks served from a foreign
-/// directory (inserted advertisements).
+/// Follows master playlists to a media playlist and makes every URI absolute.
+/// [filter] drops discontinuity blocks served from a foreign directory, which
+/// are inserted advertisements.
 Future<(String, Uri)> fetchPlaylist(
   ApiClient api,
   Uri uri,
@@ -58,9 +57,8 @@ Future<(String, Uri)> fetchPlaylist(
   throw StateError('视频源返回的播放清单无效');
 }
 
-/// The picture size a master playlist states for its first variant, the
-/// one [fetchPlaylist] follows; null for a media playlist, which states
-/// none.
+/// Of a master playlist's first variant, the one [fetchPlaylist] follows; null
+/// for a media playlist, which states none.
 Future<({int width, int height})?> playlistResolution(
   ApiClient api,
   Uri uri,

@@ -11,7 +11,6 @@ import 'skin.dart';
 import 'theme.dart';
 import 'tone.dart';
 
-/// Gives the pages the window's [Notices], so any of them can show one.
 class NoticesScope extends InheritedWidget {
   const NoticesScope({super.key, required this.notices, required super.child});
   final Notices notices;
@@ -24,9 +23,7 @@ class NoticesScope extends InheritedWidget {
       oldWidget.notices != notices;
 }
 
-/// Shows [text] as a notice, with a way back or onward when [actionLabel]
-/// and [onAction] are given; the one place for messages that have no place
-/// of their own on the page.
+/// For messages that have no place of their own on the page.
 void showMessage(
   Notices notices,
   String text, {
@@ -44,15 +41,9 @@ void showMessage(
   ),
 );
 
-/// The notices as a column of cards, the newest at the bottom, nearest the
-/// corner they sit in. Cards slide in from the side, a line along each one's
-/// foot runs down the time it has left, and the others close up when one
-/// goes. A card swiped toward the window's edge, by a drag or two fingers on
-/// a trackpad, is dismissed as by its close button. Over the video they are the player's dark glass ([glass]);
-/// elsewhere raised panels.
-///
-/// It may sit above the navigator, so it uses nothing that needs an
-/// [Overlay]: no tooltips.
+/// The notices as cards, the newest nearest the corner they sit in; [glass] is
+/// for the video. It may sit above the navigator, so it uses nothing that needs
+/// an [Overlay]: no tooltips.
 class NoticeStack extends StatefulWidget {
   const NoticeStack({super.key, required this.notices, this.glass = false});
   final Notices notices;
@@ -99,7 +90,6 @@ class _NoticeStackState extends State<NoticeStack> {
 
   void _sync() => setState(_diff);
 
-  /// Marks the cards no longer shown as leaving and adds the new ones.
   void _diff() {
     final ids = {for (final entry in widget.notices.shown) entry.id};
     for (final item in _items) {
@@ -167,8 +157,8 @@ class _NoticeTileState extends State<_NoticeTile>
     with TickerProviderStateMixin {
   late final controller = AnimationController(vsync: this);
 
-  /// The share of its time the card has left, run down while it runs. It
-  /// stands for the time itself, so reduced motion does not hurry it.
+  /// The share of its time the card has left. It stands for the time itself,
+  /// so reduced motion does not hurry it.
   late final countdown = AnimationController(
     vsync: this,
     value: 1,
@@ -176,7 +166,7 @@ class _NoticeTileState extends State<_NoticeTile>
   );
   bool started = false;
 
-  /// How far the card has been swiped toward the window's right edge.
+  /// In pixels, toward the window's right edge.
   late final swipe = AnimationController.unbounded(vsync: this);
 
   void _drag(DragUpdateDetails details) {
@@ -184,8 +174,6 @@ class _NoticeTileState extends State<_NoticeTile>
     swipe.value = math.max(0, swipe.value + details.delta.dx);
   }
 
-  /// Dismisses the card when it was swiped a third of its width or flung;
-  /// otherwise it springs back.
   void _release(double velocity) {
     if (widget.leaving) return;
     final width = context.size!.width;
@@ -237,8 +225,7 @@ class _NoticeTileState extends State<_NoticeTile>
         }),
       );
     } else if (!widget.leaving) {
-      // The stack rebuilds whenever a card's time stops, runs again or
-      // starts over.
+      // Every change to a card's time rebuilds the stack.
       syncCountdown();
     }
   }
@@ -290,7 +277,6 @@ class _NoticeTileState extends State<_NoticeTile>
               actions: notice.actions,
               onOpen: notice.onOpen,
               onClose: widget.onClose,
-              // A card waiting on a decision has no time to run down.
               remaining: notice.sticky ? null : countdown,
               glass: widget.glass,
             ),
@@ -335,10 +321,9 @@ class _NoticeTileState extends State<_NoticeTile>
   }
 }
 
-/// A message card: [tone]'s icon, [title], [detail] and [actions]; an action
-/// or a tap on the card ([onOpen]) also calls [onClose]. [remaining] runs a
-/// line down its foot. Needs a bounded width ([NoticeStack.width]); shows no
-/// tooltips, so it works outside any [Overlay]. [glass] is for the video.
+/// An action or a tap on the card ([onOpen]) also calls [onClose]. Needs a
+/// bounded width, and shows no tooltips, so it works outside any [Overlay].
+/// [glass] is for the video.
 class NoticeCard extends StatelessWidget {
   const NoticeCard({
     super.key,
@@ -356,8 +341,6 @@ class NoticeCard extends StatelessWidget {
   final NoticeTone tone;
   final List<NoticeAction> actions;
   final VoidCallback? onOpen;
-
-  /// Null for a card without a close button.
   final VoidCallback? onClose;
 
   /// From 1 to 0; null for no line.
@@ -475,7 +458,6 @@ class _NoticeContent extends StatelessWidget {
     ),
   );
 
-  /// The first action is filled, the way on; any other is quiet.
   ButtonStyle _actionStyle(BuildContext context, {required bool primary}) {
     final scheme = Theme.of(context).colorScheme;
     final style = glass

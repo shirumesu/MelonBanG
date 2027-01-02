@@ -23,9 +23,8 @@ String _playable(String locator) => switch (bilibiliId(locator)) {
   _ => throw const FormatException('请输入 BV 号、EP 号或播放链接'),
 };
 
-/// Bilibili: automatic matching takes official `media_bangumi` matches
-/// only; manual search is the resource search's, over official seasons and
-/// uploads. Locators are EP ids or BV ids with their part as `p`.
+/// Automatic matching takes official seasons only; manual search is the
+/// resource search's, uploads included. Locators are `ep…` or `BV…?p=…`.
 class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
   BilibiliDanmaku(this.api, [BilibiliAccount? account])
     : _engine = BilibiliEngine(
@@ -149,7 +148,6 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
       ),
   ];
 
-  /// An upload's parts, then the collection it belongs to.
   Future<List<DanmakuCandidate>> _video(String bvid) async {
     await _engine.guest(null);
     final value = await _engine.request('/x/web-interface/view', {
@@ -173,8 +171,6 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
     ];
   }
 
-  /// A collection's videos, under its sections when it has several; a
-  /// multi-part video opens to its parts.
   List<DanmakuCandidate> _collection(Json collection) {
     List<DanmakuCandidate> videos(Json section) => [
       for (final video in objects(section['episodes']))
@@ -202,8 +198,7 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
           ];
   }
 
-  /// A video's parts; a single part takes the video's title and, when
-  /// known, its [comments] count. Bilibili counts comments per video only.
+  /// [comments] is the whole video's count; Bilibili has none per part.
   List<DanmakuCandidate> _parts(Json video, {int? comments}) {
     final pages = objects(video['pages']);
     return [
@@ -253,8 +248,6 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
       }, cancel: cancel);
       final data = object(value['data']);
       final pages = objects(data['pages']);
-      // A multi-part video's parts, else the single-part videos of the
-      // collection it belongs to.
       rows = pages.length > 1
           ? [
               for (final page in pages)
@@ -371,9 +364,8 @@ class BilibiliDanmaku implements DanmakuSearch, DanmakuFollower {
               ? Error.throwWithStackTrace(error, stackTrace)
               : null,
         );
-    // Six-minute segments over the whole episode, two at a time: Bilibili
-    // turns away clients asking much faster. A guest gets a fraction of
-    // each; an account up to some ten thousand.
+    // Six-minute segments, two at a time: Bilibili turns away clients asking
+    // much faster.
     final segments =
         fetchParts(segmentCount, width: 2, cancel: cancel, (index) async {
           final response = await api.send(
@@ -425,9 +417,8 @@ class _BiliMeta {
   final DateTime at;
 }
 
-/// Decodes the XML and every segment in one isolate, sorted, with how many
-/// segments decoded and the last failure. Top-level, so the
-/// isolate gets only the bytes.
+/// The comments, how many segments decoded and the last failure. Top-level, so
+/// the isolate gets only the bytes.
 Future<(List<DanmakuComment>, int, (Object, StackTrace)?)> _decodeBilibili(
   (TransferableTypedData, bool)? xml,
   List<TransferableTypedData> segments,
@@ -441,7 +432,6 @@ Future<(List<DanmakuComment>, int, (Object, StackTrace)?)> _decodeBilibili(
           _decodeXml((data.materialize().asUint8List(), deflated)),
         );
       } on Object catch (error, stackTrace) {
-        // The segments can still hold the comments.
         failure = (error, '$stackTrace');
       }
     }
@@ -469,7 +459,6 @@ Future<(List<DanmakuComment>, int, (Object, StackTrace)?)> _decodeBilibili(
   );
 }
 
-/// "856 条弹幕", "1.2 万条弹幕".
 String _comments(int count) =>
     count < 10000 ? '$count 条弹幕' : '${(count / 10000).toStringAsFixed(1)} 万条弹幕';
 
@@ -500,7 +489,7 @@ List<DanmakuComment?> _decodeXml((List<int>, bool) payload) {
   }).toList();
 }
 
-/// Decode only the fields needed from DmSegMobileReply / DanmakuElem.
+/// Reads only the fields needed of DmSegMobileReply and DanmakuElem.
 List<DanmakuComment?> _parseSegment(Uint8List bytes) {
   final rows = <DanmakuComment?>[];
   final outer = CodedBufferReader(bytes);

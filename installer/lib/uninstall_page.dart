@@ -49,7 +49,6 @@ class _UninstallPageState extends State<UninstallPage> {
     if (!mounted) return;
     if (running) {
       setState(() => step = _Step.waiting);
-      // Continues by itself once the program has exited.
       waiting = Timer.periodic(
         const Duration(seconds: 1),
         (timer) => unawaited(_removeOnceExited(timer)),
@@ -306,7 +305,6 @@ String _size(int bytes) => bytes >= 1 << 30
     ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
     : '${(bytes / (1 << 20)).ceil()} MB';
 
-/// One of the two data choices, drawn as a radio card.
 class _Choice extends StatelessWidget {
   const _Choice({
     required this.title,

@@ -21,7 +21,6 @@ import '../core/theme.dart';
 import 'cleanup_dialog.dart';
 import 'setting_rows.dart';
 
-/// Where the data and the media are now.
 typedef StorageFolders = ({String data, String media});
 
 SettingsSection storageSection({
@@ -50,11 +49,10 @@ SettingsSection storageSection({
   ],
 );
 
-/// The folder to use for the [chosen] one. A drive's root or a folder that
-/// already holds files gets a subfolder of its own, as Steam and Windows do
-/// for their libraries. Updates replace the install directory and uninstalling
-/// removes it, so media there goes to its downloads folder, which neither
-/// touches, and data cannot go there.
+/// A drive's root gets a subfolder of its own, and for data so does a folder
+/// that already holds files. Updates replace the install directory and uninstalling removes it, so
+/// media there goes to its downloads folder, which neither touches, and data
+/// cannot go there.
 Future<String> _storageTarget(String chosen, {required bool media}) async {
   var target = p.normalize(chosen);
   final root =
@@ -79,10 +77,8 @@ Future<String> _storageTarget(String chosen, {required bool media}) async {
       : downloads;
 }
 
-/// A season's usual length, for how many shows still fit.
 const _seasonEpisodes = 12;
 
-/// What an episode usually takes, while none is cached to go by.
 const int _usualEpisodeBytes = 600 * 1000 * 1000;
 
 const _syncedNote = '此位置在网盘同步文件夹中，下载时会占用网络并可能损坏文件，建议更换';
@@ -100,10 +96,8 @@ class _StorageSettings extends StatefulWidget {
   final VoidCallback onRelaunch;
   final StorageFolders folders;
 
-  /// The caches there are, for what an episode takes.
   final List<DownloadTask> Function() readTasks;
 
-  /// All there is to clean, anew for each window.
   final Cleanup Function() cleanup;
   @override
   State<_StorageSettings> createState() => _StorageSettingsState();
@@ -184,8 +178,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
     return '已用 ${ByteUnitsScope.of(context).format(bytes!)}';
   }
 
-  /// The space left where media goes and about how much it still takes; null
-  /// while it is read.
+  /// Null while the space is measured.
   String? get spaceLabel {
     if (measuring) return null;
     if (spaceIssue case final issue?) return '无法读取剩余空间：$issue';
@@ -199,7 +192,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
     return '所在磁盘可用 ${ByteUnitsScope.of(context).format(free)}，$room';
   }
 
-  /// What an episode takes: the mean of the videos cached, else a usual one.
+  /// The mean of the videos cached, else a usual size.
   ({int bytes, bool cached}) get episodeBytes {
     var videos = 0;
     var bytes = 0;
@@ -254,7 +247,6 @@ class _StorageSettingsState extends State<_StorageSettings> {
     }
   }
 
-  /// Where [picked] moves the data or media to, checked that it can.
   Future<_MovePlan> _planMove(String picked, {required bool media}) async {
     final current = media ? widget.folders.media : widget.folders.data;
     final selected = await _storageTarget(picked, media: media);
@@ -388,8 +380,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Usage is measured on opening, after cleaning and after moving;
-        // this catches files changed outside the app.
+        // For files changed outside the app.
         IconButton(
           tooltip: '刷新空间用量',
           visualDensity: VisualDensity.compact,
@@ -398,8 +389,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
         ),
         const SizedBox(width: Gap.xs),
         OutlinedButton.icon(
-          // Without location management (a data folder given at launch)
-          // there is nothing to move.
+          // A data folder given at launch leaves nothing to move.
           onPressed:
               busy || widget.storage == null || widget.storage!.pending != null
               ? null
@@ -470,8 +460,7 @@ class _StorageSettingsState extends State<_StorageSettings> {
   }
 }
 
-/// A move of the app data or media to [selected], the folder [picked]
-/// resolves to.
+/// [selected] is the folder [picked] resolves to.
 class _MovePlan {
   const _MovePlan({
     required this.picked,
@@ -487,7 +476,7 @@ class _MovePlan {
   final bool nonEmpty;
   final DiskSpace space;
 
-  /// What the copy takes on the new disk; null when the folder is renamed.
+  /// Null when nothing is copied.
   final int? needed;
 
   bool get short => needed != null && needed! > space.free;
@@ -562,7 +551,6 @@ class _MoveConfirmation extends StatelessWidget {
   }
 }
 
-// The first launch: where downloaded episodes go, before anything is stored.
 class StorageSetup extends StatefulWidget {
   const StorageSetup({super.key, required this.storage, required this.onDone});
   final StorageLocations storage;

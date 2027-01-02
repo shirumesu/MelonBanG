@@ -40,9 +40,7 @@ import 'resource_widgets.dart';
 import 'series_releases.dart';
 
 /// The resource search shared by the resources page, the player's resource
-/// sheet and the source picker: a search form, pinned local filters and one
-/// table of online, BT and PikPak candidates. Hosts key it by subject and
-/// chapter.
+/// sheet and the source picker. Hosts key it by subject and chapter.
 class ResourceSearchView extends StatefulWidget {
   static String formStorageId(int? subjectId, int? episodeId) =>
       'resource-form:$subjectId:$episodeId';
@@ -57,22 +55,18 @@ class ResourceSearchView extends StatefulWidget {
     this.actions = const [],
   });
   final ResourceSearchController search;
-
-  /// Plays a candidate as the episode given.
   final Future<void> Function(PlayCandidate candidate, Episode episode) onPlay;
 
-  /// Opens the Sources page, where a search with none enabled leads.
+  /// Where a search with no source enabled leads.
   final VoidCallback onOpenSources;
 
-  /// While active, a context that was never searched is searched with the
-  /// form.
+  /// While active, a context never searched is searched with the form.
   final bool active;
 
-  /// Opens the cache page, from the notice of what was added to it; by then
-  /// the view may be gone.
+  /// From the notice of what was added; by then the view may be gone.
   final VoidCallback onOpenDownloads;
 
-  /// Trailing actions of the heading row, such as open-in-page and close.
+  /// Such as open-in-page and close.
   final List<Widget> actions;
   @override
   State<ResourceSearchView> createState() => _ResourceSearchViewState();
@@ -95,8 +89,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   final adding = <String>{};
   final downloadErrors = <String, String>{};
 
-  /// The download list by what its tasks save, and what each result looked
-  /// up in it would save, by candidate id.
+  /// Tasks by what they save, and what each result looked up in them would
+  /// save, by candidate id.
   late Map<SavedContent, DownloadTask> saved = tasksByContent(
     controller.downloads.snapshot(),
   );
@@ -275,7 +269,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     super.dispose();
   }
 
-  /// Starts a search with the form's terms, replacing one still running.
   Future<void> search() async {
     setState(() {
       parts.clear();
@@ -340,12 +333,11 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         : '${selected.length} 项';
   }
 
-  /// The task saving [candidate], whichever page or run added it.
   DownloadTask? taskOf(PlayCandidate candidate) =>
       saved[contents[candidate.id] ??= savedContent(candidate)];
 
-  /// Downloads [candidate] as [episode] of [subject], by default the searched
-  /// one; why it could not be added, or null once it is in the download list.
+  /// As [episode] of [subject], by default the searched one. Returns why it
+  /// could not be added, or null once it is in the download list.
   Future<String?> download(
     PlayCandidate candidate,
     Subject subject, {
@@ -383,8 +375,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     }
   }
 
-  /// A single download failing says so on its own row, or in a notice once
-  /// that is out of sight.
+  /// A failure shows on its row, or in a notice once that is out of sight.
   Future<void> downloadOne(PlayCandidate candidate, {Episode? episode}) async {
     final subject = this.subject!;
     final label = (episode ?? searched)?.label ?? '';
@@ -396,9 +387,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     }
   }
 
-  /// Says that episodes of [subject] joined the cache, with the way there;
-  /// [failure] is why others did not. Those added one after another share a
-  /// card.
+  /// [failure] is why some episodes did not join. Those added one after another
+  /// share a card.
   void tellAdded(String text, Subject subject, {String? failure}) =>
       notices.show(
         Notice(
@@ -419,8 +409,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         ),
       );
 
-  /// How many of [candidates] could not be added, for the row of their
-  /// series: their own rows, which say why, may be folded away.
+  /// For the row of their series: their own rows, which say why, may be
+  /// folded away.
   List<String> failedNote(Iterable<PlayCandidate> candidates) => [
     if (candidates.where((e) => downloadErrors.containsKey(e.id)).length
         case final count when count > 0)
@@ -438,7 +428,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
   Future<void> play(PlayCandidate candidate, Episode target) async {
     // A possible match plays without asking: its row is marked, and a
     // wrong episode is one step back. One picked while another opens
-    // replaces it, so what becomes of the other no longer shows.
+    // replaces it.
     final play = ++_plays;
     setState(() => opening = candidate.id);
     try {
@@ -456,10 +446,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     }
   }
 
-  /// Lets the user choose one of [versions], each the episode ids of the
-  /// subject with the result that holds each, starting at [version], and a
-  /// range of it, and downloads them in order; [onVersion] learns the
-  /// version chosen.
+  /// [versions] hold, by the subject's episode ids, the result for each;
+  /// [onVersion] learns the one chosen.
   Future<void> downloadRange(
     Map<String, Map<int, PlayCandidate>> versions, {
     required String title,
@@ -536,7 +524,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     }
   }
 
-  /// Cached annotations, renewed when site metadata adds release groups.
+  /// Renewed when site metadata adds release groups.
   ResourceTitleInfo annotate(PlayCandidate candidate) {
     final previous = annotations[candidate.id];
     final releaseGroups = switch (candidate.target) {
@@ -567,8 +555,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     if (candidate.health < 0) '最近播放失败',
   ];
 
-  /// Reads an online subject's entries and downloads a range of the line
-  /// holding the most episodes; a failed read shows in its expanded row.
+  /// Takes the line holding the most episodes; a failed read shows in the
+  /// expanded row.
   Future<void> downloadOnline(PlayCandidate parent) async {
     final id = parent.id;
     late final Future<List<SourceEpisode>> future;
@@ -679,7 +667,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
             ),
             sliver: SliverList.builder(
               itemCount: entries.length + 2,
-              // Rows keep their state when new results reorder the list.
               findChildIndexCallback: (key) => entryIndexByKey[key],
               itemBuilder: (context, index) {
                 if (index == 0) {
@@ -704,9 +691,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  /// Rows joining the list, the first results and those a filter brings
-  /// back included, rise in one after another while the rows already there
-  /// glide to their new places, so a burst of results reads as it loads.
+  /// Joining rows, those a filter brings back included, rise in one after
+  /// another, so a burst of results reads as it loads.
   Map<String, int> _arrivals(List<ResourceEntry> entries) {
     final arriving = <String, int>{};
     for (final entry in entries) {
@@ -842,8 +828,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
                   sourceRegistry.status(rule.id) == SourceHealth.update))
             rule,
       // A BT index waiting on verification is left out of searches, so
-      // nothing else on the page says so; its other failures show among
-      // the sources searched.
+      // nothing else on the page says so.
       if (state.terms != null && kind != ResourceFamily.online)
         for (final rule in sourceRegistry.instancesOf(SourceKind.torrent))
           if (sourceRegistry.isEnabled(rule.id) &&
@@ -886,7 +871,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  /// Several failing sites share one line that opens to each.
   List<Widget> _failures(List<SourceInstance> failingSites) => [
     if (failingSites.length == 1)
       _failingSite(failingSites.single)
@@ -916,7 +900,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     ],
   ];
 
-  /// Whether each failing site shows on its own line.
   bool failuresOpen = false;
 
   Widget _searchFields(Widget aliasMenu) => LayoutBuilder(
@@ -955,7 +938,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     controller: keyword,
     focusNode: queryFocus,
     onChanged: (_) => setState(() {
-      // Recompute alias list against the updated keyword.
+      // The alias list follows the keyword.
       return;
     }),
     onSubmitted: (_) => search(),
@@ -973,7 +956,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     controller: episodeQuery,
     focusNode: episodeFocus,
     onChanged: (_) => setState(() {
-      // Refresh button labels against the updated episode query.
+      // What an empty result offers follows the episode.
       return;
     }),
     onSubmitted: (_) => search(),
@@ -985,8 +968,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     ),
   );
 
-  /// Searching again stops the running search, so a mistyped keyword or
-  /// episode never has to wait it out.
   Widget _searchButton() => Tooltip(
     message: searchBusy ? '停止当前搜索，按新的关键词重新搜索' : '搜索资源',
     child: FilledButton(
@@ -1018,8 +999,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
           children: [
             _filterHeading(context, results),
             const SizedBox(height: Gap.sm),
-            // What undoes the filters stays in reach when the menus are too
-            // wide to show at once.
+            // What undoes the filters stays in reach when the menus do not all
+            // fit.
             Row(
               children: [
                 Flexible(
@@ -1049,7 +1030,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  /// The kind switch, the filtered count and batch download.
   Widget _filterHeading(BuildContext context, ResourceResults results) {
     final small = Theme.of(context).textTheme.bodySmall;
     return Row(
@@ -1232,7 +1212,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
       ),
   ];
 
-  /// The column headings of the result table, shown when it is wide.
   Widget _tableHeader(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
@@ -1282,7 +1261,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  /// Why no result shows, with the action that brings some back.
   Widget _emptyResults(ResourceResults results) {
     final candidates = state.candidates;
     final sources = state.sites;
@@ -1303,7 +1281,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
         (allProvidersExcluded || !searchBusy || candidates.isNotEmpty)) {
       return _noResults(results, allProvidersExcluded: allProvidersExcluded);
     }
-    // Rows in the table's shape hold the place of results to come.
     if (results.visible.isEmpty && candidates.isEmpty) {
       return DelayedBusy(
         busy: true,
@@ -1317,9 +1294,8 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     return const SizedBox.shrink();
   }
 
-  /// Every site turned off on the Sources page: nothing was searched. A
-  /// site waiting on verification or an update is on, and shows its own
-  /// row above.
+  /// Nothing was searched, as every site is turned off. One waiting on
+  /// verification or an update is on, and shows its own row above.
   bool get _noSources =>
       state.terms != null &&
       !searchBusy &&
@@ -1418,7 +1394,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  /// A release of an expanded series, showing what sets it apart.
   Widget _memberRow(ResourceMember member, bool wide) {
     final (candidate, info, target) = member;
     final release = (candidate.target as ReleaseTarget).candidate.release;
@@ -1543,7 +1518,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  /// Lets the user download a range of [entry], starting at [version].
   Future<void> _downloadSeries(
     ResourceResults results,
     ResourceEntry entry, {
@@ -1575,8 +1549,7 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  /// An online subject: its entries, read when first needed, are its
-  /// episodes, by line.
+  /// Its entries, read when first needed, are its episodes, by line.
   Widget _onlineRow(ResourceResults results, ResourceMember member) {
     final candidate = member.$1;
     final id = candidate.id;
@@ -1665,8 +1638,6 @@ class _ResourceSearchViewState extends State<ResourceSearchView> {
     );
   }
 
-  /// The expanded rows of an online subject: why it has none yet, or its
-  /// entries under each line's name.
   List<Widget> _onlineEntries(
     PlayCandidate candidate,
     AsyncSnapshot<List<SourceEpisode>> snapshot,
@@ -1801,8 +1772,6 @@ MelonFilterOption<String> _countedOption(
   enabled: (counts[value] ?? 0) > 0,
 );
 
-/// The subject's cover and title with the episode searched, then the
-/// host's actions.
 class _SubjectHeading extends StatelessWidget {
   const _SubjectHeading({
     required this.subject,
@@ -1868,7 +1837,6 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
   @override
   double get maxExtent => height;
 
-  /// Results scrolled under the bar draw a line and a soft shadow under it.
   /// A pinned header only reports [overlaps] under another pinned header, so
   /// its own scrolled-past offset tells too.
   @override
@@ -1908,7 +1876,6 @@ class _PinnedBar extends SliverPersistentHeaderDelegate {
       height != oldDelegate.height || child != oldDelegate.child;
 }
 
-/// Result rows still loading: title, tags and the table's columns in grey.
 class _ResultsSkeleton extends StatelessWidget {
   const _ResultsSkeleton();
 

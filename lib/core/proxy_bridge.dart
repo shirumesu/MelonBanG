@@ -6,14 +6,13 @@ import 'dart:typed_data';
 import 'app_log.dart';
 import 'proxy.dart';
 
-/// Local loopback HTTP proxy that forwards requests to an upstream HTTPS or
-/// SOCKS5 proxy, so both Dart's [HttpClient] and mpv (which only speak plain
-/// HTTP proxies) work transparently with HTTPS and SOCKS5 proxies.
+/// A loopback HTTP proxy in front of an HTTPS or SOCKS5 one, since Dart's
+/// [HttpClient] and mpv only speak plain HTTP proxies.
 class ProxyBridge {
   ProxyBridge(this._upstream);
 
-  /// Where a request goes on to, by the scheme of its address: both kinds
-  /// come in through the one [port], and each can have a proxy of its own.
+  /// By the scheme of a request's address: both kinds come in through the one
+  /// [port], and each can have a proxy of its own.
   final ProxyServer? Function(String scheme) _upstream;
 
   ServerSocket? _server;
@@ -23,11 +22,11 @@ class ProxyBridge {
 
   int? get port => _server?.port;
 
-  /// What a request is told when no connection to the upstream proxy opens,
-  /// rather than the proxy failing to reach the site.
+  /// Answered when no connection to the upstream proxy opens, rather than the
+  /// proxy failing to reach the site.
   static const notAnswering = 'Proxy Not Answering';
 
-  /// Listens on [port] from now on; once closed it stays closed.
+  /// Once closed it stays closed.
   Future<void> ensureStarted() async {
     if (_server != null || _closed) return;
     await (_starting ??= _start().whenComplete(() => _starting = null));
@@ -55,7 +54,6 @@ class ProxyBridge {
     _sockets.clear();
   }
 
-  /// Relays each chunk as it arrives instead of holding small writes back.
   static void _tuneSocket(Socket socket) =>
       socket.setOption(SocketOption.tcpNoDelay, true);
 
@@ -120,7 +118,6 @@ class ProxyBridge {
     }
   }
 
-  /// Opens a tunnel to the CONNECT [target] and tells the client so.
   Future<(Socket, _SocketReader)?> _openTunnel(
     Socket client,
     ProxyServer upstream,
@@ -136,8 +133,8 @@ class ProxyBridge {
     return route;
   }
 
-  /// Forwards a plain HTTP request: with its target as written to an HTTPS
-  /// proxy, or made origin-form to the site itself through SOCKS5.
+  /// The target goes as written to an HTTPS proxy, or in origin-form to the
+  /// site itself through SOCKS5.
   Future<(Socket, _SocketReader)?> _openRequest(
     Socket client,
     ProxyServer upstream,
@@ -170,7 +167,6 @@ class ProxyBridge {
   static const _connectTimeout = Duration(seconds: 10);
   static const _headerEnd = [13, 10, 13, 10]; // \r\n\r\n
 
-  /// What a proxy's reply begins with once it opened a tunnel.
   static final tunnelOpened = RegExp(r'^HTTP/1\.[01] 200\b');
 
   static Future<void> _replyError(
@@ -195,8 +191,8 @@ class ProxyBridge {
       ? _dialSocks5(upstream, host, port)
       : _dialHttpsConnect(upstream, host, port);
 
-  /// Where an absolute-form [target] points, else the Host header; null when
-  /// neither says.
+  /// From an absolute-form [target], else the Host header; null when neither
+  /// says.
   static _Origin? _origin(String target, List<String> lines) {
     final uri = Uri.tryParse(target);
     if (uri != null && uri.host.isNotEmpty) {
@@ -217,10 +213,9 @@ class ProxyBridge {
     );
   }
 
-  /// The head of a request: [requestLine], the headers in [lines] without
-  /// those for this proxy, and [added]. It asks for the connection to close
-  /// after the answer: a client keeps one to its proxy for every site, and
-  /// what it sends next is passed on as it is, to where this request went.
+  /// Drops the headers meant for this proxy and asks to close after the answer:
+  /// a client reuses its proxy connection for every site, and what it sends
+  /// next would be passed on to where this request went.
   static Uint8List _requestHead(
     String requestLine,
     List<String> lines,
@@ -242,8 +237,7 @@ class ProxyBridge {
     caseSensitive: false,
   );
 
-  /// A connection to [upstream]; a failure up to here is the proxy's, not
-  /// the site's.
+  /// A failure up to here is the proxy's, not the site's.
   static Future<Socket> _dial(ProxyServer upstream) async {
     final ProxyServer(:host, :port, :scheme) = upstream;
     try {
@@ -488,8 +482,7 @@ class ProxyBridge {
 
 typedef _Origin = ({String host, int port, String path});
 
-/// Incremental byte reader over a [Socket] that preserves unread bytes for
-/// handoff into backpressure-aware raw stream piping.
+/// Keeps the bytes read but not consumed, to hand them off to raw piping.
 class _SocketReader {
   _SocketReader(Socket socket) {
     _controller = StreamController<Uint8List>(

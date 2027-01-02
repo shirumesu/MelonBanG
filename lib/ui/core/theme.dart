@@ -25,16 +25,14 @@ class MelonAccent extends ThemeExtension<MelonAccent> {
     required this.lampStrength,
   });
 
-  /// Progress, highlighted badges and section icons; [mint] by default.
+  /// Progress and highlighted badges.
   final Color accent;
 
-  /// The selected sidebar entry and the text on it: the colour of other
-  /// selections, fading a little toward the surface, so the sidebar does
-  /// not outshine the page.
+  /// The selected sidebar entry and the text on it, fading a little toward the
+  /// surface, so the sidebar does not outshine the page.
   final LinearGradient navigation;
   final Color onNavigation;
 
-  /// Precomputed pointer lamp tint and strength for [panelLamp].
   final Color lampColor;
   final double lampStrength;
 
@@ -70,8 +68,8 @@ MelonAccent accentOf(BuildContext context) =>
 
 final _badgeInkCache = <(int, bool), Color>{};
 
-/// [tint] at one perceived lightness, so badges of every hue read alike:
-/// yellow and blue otherwise come out paler than red and green.
+/// At one perceived lightness, so badges of every hue read alike: yellow and
+/// blue otherwise come out paler than red and green.
 Color badgeInk(Color tint, bool dark) {
   final argb = tint.toARGB32();
   final key = (argb, dark);
@@ -82,12 +80,10 @@ Color badgeInk(Color tint, bool dark) {
   return computed;
 }
 
-/// Coral as text, such as 现在 on the schedule: deepened in light mode to
-/// 4.5:1 on a panel.
 Color coralInk(bool dark) => dark ? coral : const Color(0xffce3d59);
 
-/// [a] mixed into [b] by [t] in OKLab, as CSS `color-mix(in oklab, …)`:
-/// the mix keeps a hue between the two instead of greying as sRGB does.
+/// As CSS `color-mix(in oklab, …)`: the mix keeps a hue between the two
+/// instead of greying as sRGB does.
 Color mixOklab(Color a, Color b, double t) {
   List<double> lab(Color c) {
     double lin(double v) =>
@@ -129,14 +125,12 @@ Color mixOklab(Color a, Color b, double t) {
   );
 }
 
-/// The light a panel's edge catches from the pointer, precomputed once per
-/// theme in [MelonAccent].
 ({Color color, double strength}) panelLamp(BuildContext context) {
   final accent = accentOf(context);
   return (color: accent.lampColor, strength: accent.lampStrength);
 }
 
-/// Shade in the light theme: a green cast lifts it off the grey-green page.
+/// A green cast lifts it off the light theme's grey-green page.
 const shadowTint = Color(0xff1e322a);
 
 final _darkPanelShadows = <BoxShadow>[
@@ -167,8 +161,7 @@ final _lightPanelShadows = <BoxShadow>[
   ),
 ];
 
-/// A raised panel's outline and lift: a half-pixel hairline, then a tight
-/// and a soft shadow, both faint.
+/// The first draws the panel's outline, a half-pixel hairline.
 List<BoxShadow> panelShadows(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
     ? _darkPanelShadows
@@ -190,15 +183,12 @@ final _darkLiftShadows = [
   ),
 ];
 
-/// The deeper shade under a panel lifted toward the pointer, on top of its
-/// [panelShadows].
+/// On top of [panelShadows], for a panel lifted toward the pointer.
 List<BoxShadow> liftShadows(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
     ? _darkLiftShadows
     : _lightLiftShadows;
 
-/// A tight contact shadow under a wide ambient one, both cast downward;
-/// [raised] lifts the poster under the pointer by deepening the ambient one.
 List<BoxShadow> posterShadows(BuildContext context, {bool raised = false}) {
   final dark = Theme.of(context).brightness == Brightness.dark;
   final base = dark ? Colors.black : shadowTint;
@@ -223,15 +213,13 @@ List<BoxShadow> posterShadows(BuildContext context, {bool raised = false}) {
   ];
 }
 
-/// The hairline inside a cover's edge, so a pale cover keeps its outline on
-/// a pale page.
 Color coverEdgeColor(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
     ? Colors.white.withValues(alpha: .08)
     : Colors.black.withValues(alpha: .07);
 
-/// The home page's spotlight: a dark ground under its blurred cover, then
-/// a shade over it, in either theme.
+/// The home page's spotlight, dark in either theme: the ground under its
+/// blurred cover, and the shade over it.
 const spotlightGround = Color(0xff1d2a30);
 const spotlightShade = LinearGradient(
   colors: [Color(0xb3101a1e), Color(0x80101a1e)],
@@ -253,10 +241,8 @@ Color lightContainerInk(Color accent) {
   ).onPrimaryContainer;
 }
 
-/// The surfaces between a panel and the window's floating layers, one step
-/// each way: a trough sunk into the panel, a thumb raised out of it, and the
-/// fill of menus and bars that float over the page. The player's overlay
-/// theme has its own.
+/// Steps between a panel and the layers that float over the page; the player's
+/// overlay theme has its own.
 @immutable
 class MelonSurfaces extends ThemeExtension<MelonSurfaces> {
   const MelonSurfaces({
@@ -268,14 +254,11 @@ class MelonSurfaces extends ThemeExtension<MelonSurfaces> {
     required this.edgeLight,
   });
 
-  /// Below the panel in either theme: the hero of 继续观看, a resource
-  /// group's episodes.
+  /// A trough sunk into the panel.
   final Color inset;
 
   /// Above a control's fill in either theme: a segmented control's thumb.
   final Color raised;
-
-  /// The selected label on [raised].
   final Color onRaised;
 
   /// Menus, suggestion lists, floating bars and drawers.
@@ -320,10 +303,8 @@ class MelonSurfaces extends ThemeExtension<MelonSurfaces> {
 MelonSurfaces surfacesOf(BuildContext context) =>
     Theme.of(context).extension<MelonSurfaces>()!;
 
-/// A block sunk into a panel: [MelonSurfaces.inset].
 Color insetSurface(BuildContext context) => surfacesOf(context).inset;
 
-/// The fill of menus and other floating layers: [MelonSurfaces.floating].
 Color menuSurface(BuildContext context) => surfacesOf(context).floating;
 
 final _lightControlShadows = <BoxShadow>[
@@ -352,8 +333,7 @@ final _darkControlShadows = <BoxShadow>[
   ),
 ];
 
-/// Under a thumb or knob resting on its track: a contact shadow and a
-/// slightly wider one, both close.
+/// Under a thumb or knob resting on its track.
 List<BoxShadow> controlShadows(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
     ? _darkControlShadows
@@ -394,14 +374,11 @@ void paintEdge(
   }
 }
 
-/// The light falling on a raised edge from above: a panel's top in dark
-/// mode, a prominent button's top.
+/// The light falling on a raised edge from above, as on a panel in dark mode.
 class EdgeLight extends CustomPainter {
   const EdgeLight({required this.color, required this.radius, this.depth = 12});
   final Color color;
   final BorderRadius radius;
-
-  /// How far down the sides the light runs before it fades out.
   final double depth;
 
   @override
@@ -431,14 +408,12 @@ LinearGradient sidebarTopFade(BuildContext context) => LinearGradient(
   ],
 );
 
-/// The ring on whatever the keyboard reached, drawn just inside its edge so
-/// it fits inside a button's clip as well as round a cover; the pointer
-/// shows none. `FocusRing` draws it round anything that is not a button.
+/// Drawn just inside the edge, so it fits inside a button's clip as well as
+/// round a cover. `FocusRing` draws it round anything that is not a button.
 BorderSide focusRingSide(ColorScheme scheme) =>
     BorderSide(color: scheme.primary, width: 2);
 
-/// [focusRingSide] on a button reached from the keyboard, fading in with
-/// the button's own animation. [rest] is the button's own outline.
+/// [focusRingSide] on a focused button; [rest] is the button's own outline.
 WidgetStateBorderSide focusRing(ColorScheme scheme, [BorderSide? rest]) =>
     WidgetStateBorderSide.resolveWith(
       (states) =>
@@ -449,8 +424,8 @@ WidgetStateBorderSide focusRing(ColorScheme scheme, [BorderSide? rest]) =>
           : rest ?? focusRingSide(scheme).copyWith(color: Colors.transparent),
     );
 
-/// A text button that fits inside a line of text or a card's last line,
-/// such as 重试 beside a failure: as high as its words, tight sides.
+/// Fits inside a line of text or a card's last line, such as 重试 beside a
+/// failure.
 final ButtonStyle compactTextButtonStyle = TextButton.styleFrom(
   minimumSize: const Size(0, ControlHeight.compact),
   padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
@@ -458,9 +433,8 @@ final ButtonStyle compactTextButtonStyle = TextButton.styleFrom(
   visualDensity: VisualDensity.compact,
 );
 
-/// A text button [Gap.xs] inside a filled box of [controlBorderRadius], such
-/// as 重试 in an issue banner; its highlight follows the box's corner and its
-/// words end [Gap.md] from the box's edge.
+/// For [Gap.xs] inside a filled box of [controlBorderRadius], such as 重试 in
+/// an issue banner: its words end [Gap.md] from the box's edge.
 final ButtonStyle insetTextButtonStyle = TextButton.styleFrom(
   padding: const EdgeInsets.symmetric(horizontal: Gap.sm),
   shape: RoundedRectangleBorder(
@@ -468,27 +442,19 @@ final ButtonStyle insetTextButtonStyle = TextButton.styleFrom(
   ),
 );
 
-/// The confirming [FilledButton] of something that cannot be undone, such as
-/// deleting files.
 ButtonStyle destructiveButtonStyle(ColorScheme scheme) =>
     FilledButton.styleFrom(
       backgroundColor: scheme.error,
       foregroundColor: scheme.onError,
     );
 
-/// The [TextButton] that starts something undone only with effort, such as
-/// deleting a comment, beside the buttons that do not.
 ButtonStyle destructiveTextButtonStyle(ColorScheme scheme) =>
     TextButton.styleFrom(foregroundColor: scheme.error);
 
-/// The theme last built for each brightness: the window rebuilds on every
-/// service change and must not build an identical theme each time.
+/// The window rebuilds on every service change and must not build an identical
+/// theme each time.
 final _themes = <bool, ({Color accent, SkinLook? skin, ThemeData theme})>{};
 
-/// The application theme. [accent] seeds the primary roles; the one its
-/// palette is tuned for keeps the hand-tuned values, other colours take
-/// Material's tones while surfaces stay as they are. [skin] brings a palette
-/// of its own.
 ThemeData appTheme(bool dark, {Color accent = mint, SkinLook? skin}) {
   final saved = _themes[dark];
   if (saved != null && saved.accent == accent && saved.skin == skin) {
@@ -516,13 +482,10 @@ ThemeData _appTheme(bool dark, Color accent, SkinLook? skin) {
     scaffoldBackgroundColor: palette.page,
     fontFamily: appFont.fontFamily,
     fontFamilyFallback: appFont.fontFamilyFallback,
-    // A green cast lifts the light theme's shadows off its grey-green page;
-    // on the dark blue-grey one only black reads as shade.
+    // On the dark theme's blue-grey page only black reads as shade.
     shadowColor: dark
         ? Colors.black.withValues(alpha: .3)
         : shadowTint.withValues(alpha: .06),
-    // Desktop feedback without Material's ripple: neutral washes for hover
-    // and press.
     splashFactory: NoSplash.splashFactory,
     hoverColor: scheme.onSurface.withValues(alpha: .04),
     highlightColor: scheme.onSurface.withValues(alpha: .08),
@@ -587,7 +550,6 @@ MelonSurfaces _surfaces(ColorScheme scheme, MelonPalette palette) =>
     scheme.brightness == Brightness.dark
     ? MelonSurfaces(
         inset: palette.inset,
-        // Above the controls' surfaceContainerHigh fill.
         raised: scheme.surfaceContainerHighest,
         onRaised: scheme.primary,
         floating: scheme.surfaceContainerHigh,
@@ -673,8 +635,6 @@ PopupMenuThemeData _popupMenuTheme(_MenuSurface menu) => PopupMenuThemeData(
   shape: menu.shape,
 );
 
-// Menus are panels: items inset by Gap.xs keep controlBorderRadius,
-// which is panelBorderRadius minus that inset.
 MenuThemeData _menuTheme(_MenuSurface menu) => MenuThemeData(
   style: MenuStyle(
     backgroundColor: WidgetStatePropertyAll(menu.color),
@@ -695,10 +655,8 @@ final _menuButtonTheme = MenuButtonThemeData(
   ),
 );
 
-// Fields are filled like the other controls on a panel, with no outline
-// at rest; focused, a ring with a soft halo, in the error colour when the
-// text is refused. The ring keeps its width while clear, so the text does
-// not move when it shows.
+// The focus ring keeps its width while clear, so the text does not move when it
+// shows.
 InputDecorationTheme _inputDecorationTheme(ColorScheme scheme) =>
     InputDecorationTheme(
       isDense: true,
@@ -765,14 +723,13 @@ OutlinedButtonThemeData _outlinedButtonTheme(ColorScheme scheme) =>
 TextButtonThemeData _textButtonTheme(ColorScheme scheme) => TextButtonThemeData(
   style:
       TextButton.styleFrom(
-        // As wide as its words: a least width would leave a short label such
-        // as 清除 away from the edge that longer ones end on.
+        // A least width would leave a short label such as 清除 away from the
+        // edge that longer ones end on.
         minimumSize: const Size(0, ControlHeight.regular),
         shape: const RoundedRectangleBorder(borderRadius: controlBorderRadius),
-        // Bold CJK at 12 px fills in dense strokes; links stay Regular.
         textStyle: appFont.merge(TextRole.body),
-        // The same at both ends with an icon too, so its words end where
-        // those of the button without one do.
+        // Equal with an icon too, so its words end where those of a button
+        // without one do.
         padding: const EdgeInsets.symmetric(
           horizontal: Gap.md,
           vertical: Gap.sm,
@@ -783,8 +740,6 @@ TextButtonThemeData _textButtonTheme(ColorScheme scheme) => TextButtonThemeData(
       ),
 );
 
-// Icon buttons take the rounded square of the other controls, so their
-// hover and keyboard focus fit the title bar and toolbars.
 IconButtonThemeData _iconButtonTheme(ColorScheme scheme) => IconButtonThemeData(
   style: ButtonStyle(
     iconSize: const WidgetStatePropertyAll(IconSize.large),
@@ -796,7 +751,6 @@ IconButtonThemeData _iconButtonTheme(ColorScheme scheme) => IconButtonThemeData(
   ),
 );
 
-// A switch is on in the accent, as progress is; its knob stays white.
 SwitchThemeData _switchTheme(ColorScheme scheme, Color accent) =>
     SwitchThemeData(
       trackColor: WidgetStateProperty.resolveWith(
@@ -808,7 +762,6 @@ SwitchThemeData _switchTheme(ColorScheme scheme, Color accent) =>
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
     );
 
-// A thin track filled in the accent, as progress is, under a raised knob.
 SliderThemeData _sliderTheme(
   ColorScheme scheme,
   Color accent,
@@ -830,7 +783,6 @@ SliderThemeData _sliderTheme(
 );
 
 ScrollbarThemeData _scrollbarTheme(ColorScheme scheme) => ScrollbarThemeData(
-  // Thicker under the pointer, where it is there to be grabbed.
   thickness: WidgetStateProperty.resolveWith(
     (states) =>
         states.contains(WidgetState.dragged) ||
@@ -864,8 +816,6 @@ ChipThemeData _chipTheme(ColorScheme scheme) => ChipThemeData(
   showCheckmark: false,
 );
 
-// Hints wait for the pointer to rest instead of flashing up while it
-// passes over toolbars; once one shows, its neighbours show at once.
 TooltipThemeData _tooltipTheme(ColorScheme scheme, Color shadow) =>
     TooltipThemeData(
       waitDuration: const Duration(milliseconds: 500),

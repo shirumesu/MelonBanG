@@ -9,10 +9,9 @@ import 'uninstall.dart';
 /// main.cpp and the winget manifest name the same one.
 const appRunning = 10;
 
-/// Installs or uninstalls as [arguments] say, without a window, for package
-/// managers. A failure leaves its reason in `%TEMP%\MelonBanG-setup.log`,
-/// besides the exit code: nobody sees the one of an uninstall, whose caller
-/// started the program that handed over to this copy.
+/// For package managers. A failure leaves its reason in
+/// `%TEMP%\MelonBanG-setup.log` too: nobody sees the exit code of an uninstall,
+/// whose caller started the program that handed over to this copy.
 Future<void> runSilently(List<String> arguments) async {
   var code = 0;
   try {
@@ -30,8 +29,7 @@ Future<void> runSilently(List<String> arguments) async {
   }
 }
 
-/// Installs where the window would suggest. The media folder stays unset, so
-/// the app asks for it on its first launch.
+/// The media folder stays unset, so the app asks for it on its first launch.
 Future<void> _install(Installer installer) async {
   final location = await installer.target(await installer.defaultLocation());
   final updating = installer.isInstalled(location);
@@ -44,7 +42,6 @@ Future<void> _install(Installer installer) async {
   );
 }
 
-/// Removes the program and keeps all data.
 Future<void> _uninstall(Uninstaller uninstaller) async {
   if (await isRunning(uninstaller.location)) throw const AppRunningError();
   final left = await uninstaller.uninstall(wipe: false);

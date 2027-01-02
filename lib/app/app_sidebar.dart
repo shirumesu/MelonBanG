@@ -32,22 +32,20 @@ class AppSidebar extends StatelessWidget {
   final String? username;
   final String? avatarUrl;
 
-  /// Why the signed-in account cannot sync, shown in place of its handle.
+  /// Shown in place of the account's handle.
   final String? accountIssue;
   final String? selectedRoute;
   final int watchingCount;
   final int downloadCount;
 
-  /// Subscriptions waiting on the user, marked on 缓存 where they show:
-  /// failed when one of them failed, a warning when episodes are only late.
+  /// Subscriptions waiting on the user, marked on 缓存 where they show. Failed
+  /// when one of them failed, otherwise episodes are only late.
   final int attentionCount;
   final bool attentionFailed;
   final bool sourcesWarning;
   final ValueChanged<String> onNavigate;
   final VoidCallback onOpenAccount;
 
-  /// The entry standing for the current page; detail pages reached from
-  /// 首页 keep it selected.
   String? get _selected {
     final active = selectedRoute ?? route;
     if (const ['subject', 'calendar', 'search', 'resources'].contains(active)) {
@@ -56,7 +54,6 @@ class AppSidebar extends StatelessWidget {
     return _entries.containsKey(active) ? active : null;
   }
 
-  /// Each entry's label and icon, by the route it leads to.
   static const _entries = <String, (String, IconData)>{
     'home': ('首页', Icons.explore_outlined),
     'tracking': ('追番', Icons.favorite_border),
@@ -71,8 +68,6 @@ class AppSidebar extends StatelessWidget {
     child: Stack(
       fit: StackFit.expand,
       children: [
-        // The top edge fades into the title bar the way the right edge
-        // fades into the page.
         Positioned(
           top: 0,
           left: 0,
@@ -84,7 +79,6 @@ class AppSidebar extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.all(Gap.md),
-          // One highlight glides between entries instead of each lighting up.
           child: MotionSelection<String>(
             selected: _selected,
             highlight: sidebarHighlight(context),
@@ -136,7 +130,7 @@ class AppSidebar extends StatelessWidget {
     String target, {
     String? count,
 
-    /// What the dot marking something to deal with says; null for no dot.
+    /// The tooltip of the dot marking something to deal with; null for no dot.
     String? alert,
     NoticeTone tone = NoticeTone.failed,
   }) {
@@ -199,7 +193,6 @@ class _SidebarEntry extends StatelessWidget {
     required this.tone,
   });
 
-  /// The [MotionSelection] key that places the highlight on this entry.
   final Key tileKey;
   final String label;
   final IconData icon;
@@ -233,8 +226,6 @@ class _SidebarEntry extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Fades as the count comes and goes, such as when the last
-            // download finishes.
             MotionSwap(
               value: count != null,
               scale: .6,
@@ -269,7 +260,6 @@ class _SidebarEntry extends StatelessWidget {
   }
 }
 
-/// The signed-in account at the sidebar's foot, opening 设置.
 class _AccountCard extends StatelessWidget {
   const _AccountCard({
     required this.nickname,
@@ -286,7 +276,7 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    // The sidebar's own ground, which fades into the page beside it.
+    // Shows the sidebar's own ground, which fades into the page beside it.
     color: Colors.transparent,
     borderRadius: controlBorderRadius,
     clipBehavior: Clip.antiAlias,
@@ -336,8 +326,8 @@ class _AccountCard extends StatelessWidget {
   );
 }
 
-// Swells a sidebar count for a moment when it grows, such as a download
-/// just added from another page, so the eye finds where it went.
+/// Swells a count for a moment when it grows, so the eye finds where a
+/// download added from another page went.
 class _CountBump extends StatefulWidget {
   const _CountBump({required this.count, required this.child});
   final String count;
@@ -370,15 +360,13 @@ class _CountBumpState extends State<_CountBump>
     ),
   ]).animate(_controller);
 
-  /// When the first count showed: counts restored as the app starts
-  /// appear without a swell.
+  /// Counts restored as the app starts appear without a swell.
   static DateTime? _firstShown;
 
   @override
   void initState() {
     super.initState();
     final first = _firstShown ??= DateTime.now();
-    // A count appearing later went from none to one or more.
     if (DateTime.now().difference(first) > const Duration(seconds: 3)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _bump());
     }

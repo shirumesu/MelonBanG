@@ -4,15 +4,12 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 
-/// What the desktop does for the app while its window is closed to the
-/// background: keeping macOS from napping, Windows efficiency mode, and the
-/// runner's requests to quit or to end the session.
 abstract final class Background {
   static const _channel = MethodChannel('org.melonbang/system');
 
-  /// Takes the runners' requests: [onQuit] for any macOS quit (Command-Q,
-  /// Dock, menu bar, log out, shut down), [onEndSession] while Windows logs
-  /// out or shuts down, which ends the process once it returns.
+  /// [onQuit] serves any macOS quit (Command-Q, Dock, menu bar, log out, shut
+  /// down); [onEndSession] Windows logging out or shutting down, which ends
+  /// the process once it returns.
   static void listen({
     required void Function() onQuit,
     required Future<void> Function() onEndSession,
@@ -30,18 +27,16 @@ abstract final class Background {
     });
   }
 
-  /// Keeps macOS App Nap from stretching timers to minutes while [on];
-  /// the computer may still sleep.
+  /// Keeps macOS App Nap from stretching timers to minutes; the computer may
+  /// still sleep.
   static Future<void> keepAwake(bool on) async {
     if (!Platform.isMacOS) return;
     await _channel.invokeMethod<void>('keepAwake', on);
   }
 
-  /// On Windows, runs the process in efficiency mode (EcoQoS) at background
-  /// CPU, disk and memory priority while [on], so games and other foreground
-  /// apps come first; downloads continue, only slower when contended.
-  /// Entering background also trims the working set so idle tray sessions hold
-  /// minimal resident memory.
+  /// Windows efficiency mode (EcoQoS) at background priority, so games and
+  /// other foreground apps come first; downloads only slow down when contended.
+  /// Turning it on also trims the working set.
   static void yieldResources(bool on) {
     if (!Platform.isWindows || _yielding == on) return;
     _yielding = on;
@@ -77,9 +72,8 @@ abstract final class Background {
         int Function(int, int, int)
       >('SetProcessWorkingSetSize');
 
-  /// Quits the macOS or Windows runner, once the services are closed. The
-  /// runner quits after this call returns, since closing the window shuts
-  /// the engine down, which cannot happen while Dart runs.
+  /// The runner quits after this call returns: closing the window shuts the
+  /// engine down, which cannot happen while Dart runs.
   static Future<void> quit() async {
     if (!Platform.isMacOS && !Platform.isWindows) return;
     await _channel.invokeMethod<void>('quit');

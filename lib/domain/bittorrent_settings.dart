@@ -1,7 +1,6 @@
 import '../core/json.dart';
 import 'transfer.dart';
 
-/// Persistent download policy; independent of the streaming engine's cache knobs.
 class BitTorrentSettings {
   const BitTorrentSettings({
     this.seedMode = 'limited',
@@ -35,7 +34,7 @@ class BitTorrentSettings {
   final bool ipv6;
   final bool forceEncryption;
 
-  /// Saved settings; a value missing or of the wrong type takes the default.
+  /// A value missing or of the wrong type takes the default.
   factory BitTorrentSettings.fromJson(Json data) {
     const fallback = BitTorrentSettings();
     T read<T>(String key, T value) => switch (data[key]) {

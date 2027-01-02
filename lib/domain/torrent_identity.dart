@@ -31,9 +31,8 @@ String magnetInfoHash(Uri uri) {
   throw const FormatException('磁力链接无效');
 }
 
-/// Deduplication key of a search result: its infohash when the locator has
-/// one, else the locator. Kept, since every update of a search reads each
-/// result's identity again and parsing a magnet with its trackers is slow.
+/// The infohash when the locator has one, else the locator. Kept, as every
+/// update of a search reads it and parsing a magnet with its trackers is slow.
 String torrentIdentity(String locator) {
   if (_identities[locator] case final identity?) return identity;
   if (_identities.length >= 8192) _identities.clear();
@@ -42,8 +41,7 @@ String torrentIdentity(String locator) {
 
 final _identities = <String, String>{};
 
-/// Identities of [locators], worked out off the UI isolate for that isolate
-/// to [keepIdentities].
+/// Worked out off the UI isolate, for that isolate to [keepIdentities].
 Map<String, String> torrentIdentities(Iterable<String> locators) => {
   for (final locator in locators) locator: torrentIdentity(locator),
 };
@@ -86,8 +84,8 @@ String _identity(String locator) {
   return uri.toString();
 }
 
-/// The SHA-1 of the info dictionary's bytes as stored: trackers and comments
-/// do not change a torrent's identity, and re-encoding could reorder it.
+/// The SHA-1 of the info dictionary's bytes as stored, since re-encoding could
+/// reorder it.
 String torrentInfoHash(Uint8List bytes) {
   final reader = _BencodeReader(bytes);
   if (reader.take() != 100) throw const FormatException('种子文件格式无效');
@@ -105,7 +103,7 @@ String torrentInfoHash(Uint8List bytes) {
   throw const FormatException('种子文件格式无效');
 }
 
-/// The torrent's own name: its single file's name, or its root folder's.
+/// The single file's name, or the root folder's.
 String torrentName(Uint8List bytes) {
   final reader = _BencodeReader(bytes);
   if (reader.take() != 100) throw const FormatException('种子文件格式无效');
@@ -160,8 +158,8 @@ class _BencodeReader {
     return value;
   }
 
-  /// Passes over one value. Lists and dictionaries are counted rather than
-  /// recursed into: a file can nest them deeper than the stack goes.
+  /// Counts nesting rather than recursing: a file can nest deeper than the
+  /// stack goes.
   void skip() {
     var depth = 0;
     do {

@@ -34,13 +34,12 @@ double? episodeNumber(String value) {
   return match == null ? null : double.tryParse(match[1]!);
 }
 
-/// The row named for episode [to] the way [anchor] is named for episode
-/// [from]: the same text before a number moved by [to] − [from], punctuation
-/// aside. Numbers equal to [from] are the anchor's episode number; without
-/// one, any number may be (a series numbered apart from the catalogue).
-/// Where several rows match, as in an uploader's collection of a season's
-/// shows all titled `『第7话 …』`, the one whose text after the number reads
-/// most like the anchor's wins. Null unless one row is the closest.
+/// The row named for episode [to] the way [anchor] is named for [from]: the
+/// same text before a number moved by the difference. When none of the anchor's
+/// numbers is [from], any may be the episode's (a series numbered apart from
+/// the catalogue). Of several matches, as in an uploader's collection of a
+/// season's shows all titled `『第7话 …』`, the one reading most like the anchor
+/// after the number wins; null when that is a tie.
 T? followRow<T>(
   Iterable<T> rows,
   String Function(T) name,
@@ -88,9 +87,9 @@ int _sharedStart(String a, String b) {
   return length;
 }
 
-/// Each number in [title], in digits or Chinese up to 99, with the
-/// normalized text before and after it. Both ends of a range such as "1-3"
-/// are left out: such a row holds several episodes, or one episode's part.
+/// Each number in [title], digits or Chinese up to 99, with the normalized text
+/// around it. Both ends of a range such as "1-3" are left out: such a row holds
+/// several episodes, or one episode's part.
 List<({String before, int value, String after})> _numbers(String title) {
   final matches = _numberToken.allMatches(title).toList();
   bool joined(int i) =>
@@ -118,7 +117,7 @@ int _value(String number) {
       (ten == number.length - 1 ? 0 : digits.indexOf(number[ten + 1]) + 1);
 }
 
-/// Trimmed, distinct titles; empty when the episode cannot be searched.
+/// Empty when the episode cannot be searched.
 Set<String> searchTitles(DanmakuEpisode episode) {
   if (!episode.number.isFinite || episode.number <= 0) return const {};
   return {
@@ -135,10 +134,9 @@ DanmakuMode? danmakuMode(int value) => switch (value) {
   _ => null,
 };
 
-/// A platform's series [title] as compared with the catalogue's: normalized,
-/// without its season, with the season it states (1 when none) and
-/// bracketed marks such as `[日语版]`. `间谍过家家 第2季` and `间谍过家家
-/// 第二季` are both (间谍过家家, 2).
+/// [title] without its season and bracketed marks such as `[日语版]`, and that
+/// season, 1 when it states none: `间谍过家家 第2季` and `间谍过家家 第二季`
+/// both give (间谍过家家, 2).
 (String, int) seasonedTitle(String title) {
   var text = title.replaceAll(_bracketed, ' ');
   final season = _seasonPattern.firstMatch(text);
@@ -147,13 +145,11 @@ DanmakuMode? danmakuMode(int value) => switch (value) {
   return (normalizedTitle(text), number == null ? 1 : _value(number));
 }
 
-/// Mandarin, Cantonese and other dubs, which platforms list as their own
-/// series and are not the catalogue's.
+/// Platforms list dubs as series of their own, apart from the catalogue's.
 final dubbedTitle = RegExp('普通话|国语|粤语|中配|配音版');
 
-/// The [comments] an isolate read from the parts of [source], null when it
-/// could read none, and its last [failure], which is thrown then and else
-/// only noted: one broken part does not cost the rest.
+/// [comments] read from the parts of [source]. Null, when none could be read,
+/// throws the last [failure], which is else only noted.
 List<DanmakuComment> decodedParts(
   String source,
   List<DanmakuComment>? comments,
@@ -167,10 +163,8 @@ List<DanmakuComment> decodedParts(
   return comments!;
 }
 
-/// Parts 0 to [count] − 1 of an episode's comments, up to [width] in flight
-/// via a sliding worker pool, returned in index order. A failed part is left
-/// out, so one lost file does not cost the rest; the last failure is thrown
-/// only when every part failed.
+/// Parts 0 to [count] − 1, [width] at a time, in index order. A failed part is
+/// left out; the last failure is thrown only when every part failed.
 Future<List<T>> fetchParts<T>(
   int count,
   Future<T> Function(int index) part, {

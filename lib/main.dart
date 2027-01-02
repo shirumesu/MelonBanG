@@ -21,12 +21,12 @@ import 'core/window_placement.dart';
 import 'features/playback/playback.dart';
 import 'features/update/app_update.dart';
 
-/// Every failure the user should know of is shown where it happens; one that
+/// Failures the user should know of are shown where they happen; one that
 /// escapes goes to the log.
 void _logEscaped() {
   FlutterError.onError = (details) {
     if (kDebugMode) FlutterError.presentError(details);
-    // What a listener handles, such as a picture that cannot be read.
+    // A listener handles it, such as a picture that cannot be read.
     if (details.silent) return;
     appLog.failed('显示界面', details.exception, details.stack);
   };
@@ -50,8 +50,6 @@ void _logEscaped() {
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Cap decoded image memory so long browsing sessions stay compact while
-  // keeping ~300 resized covers warm.
   PaintingBinding.instance.imageCache
     ..maximumSize = 300
     ..maximumSizeBytes = 96 << 20;
@@ -59,9 +57,8 @@ Future<void> main(List<String> arguments) async {
   appLog.note('启动 ${AppUpdate.description}');
   _logEscaped();
   if (kDebugMode && (Platform.isWindows || Platform.isMacOS)) {
-    // Hot restart replaces Dart isolates, but keeps the native video plugin.
-    // Release its old outputs, then let media_kit send quit to the old
-    // players, which it does when it initializes.
+    // Hot restart keeps the native video plugin. Release its old outputs, then
+    // let media_kit's initialization send quit to the old players.
     await const MethodChannel('com.alexmercerind/media_kit_video')
         .invokeMethod<void>('VideoOutputManager.Reset');
     Playback.ensureMediaKitInitialized();
@@ -78,13 +75,12 @@ Future<void> main(List<String> arguments) async {
     try {
       await adoptEarlierFiles(settingsFile);
     } on Object catch (error, stack) {
-      // They apply all the same, and the next one changed saves them all.
+      // They apply all the same, and the next change saves them all.
       appLog.failed('把设置移到数据文件夹', error, stack);
     }
   }
   final settings = openSettings(settingsFile);
-  // Install HTTP overrides synchronously before any client exists; probe local
-  // proxies concurrently with app startup rather than stalling the first frame.
+  // The HTTP overrides must be in place before any client exists.
   final proxy = NetworkProxy(settings)..install();
   unawaited(proxy.initialize());
   // Taken now, while it is the app's only window: a later lookup can find the
@@ -102,10 +98,9 @@ Future<void> main(List<String> arguments) async {
       ..center();
   }
   final placement = WindowPlacement(settings, window)..restore();
-  // Started at sign-in, the window waits until the app knows whether it has
-  // subscriptions to keep in the background. On Windows, the runner reveals
-  // the window on the first rendered frame (SetNextFrameCallback), avoiding a
-  // blank flash before runApp().
+  // At sign-in the app first checks for subscriptions to keep in the
+  // background. On Windows the runner shows the window with the first frame,
+  // which avoids a blank flash.
   final atLogin = arguments.contains(LaunchAtLogin.argument);
   if (!atLogin && !Platform.isWindows) {
     window

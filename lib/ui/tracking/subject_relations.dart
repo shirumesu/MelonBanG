@@ -11,7 +11,6 @@ import '../core/page_widgets.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
 
-/// Related subjects grouped by relation, as a compact list.
 class SubjectRelations extends StatefulWidget {
   const SubjectRelations({
     super.key,
@@ -185,7 +184,6 @@ class _RelationRow extends StatelessWidget {
   }
 }
 
-/// A group of rows in grey while the relations load, after [busyDelay].
 class _RelationsSkeleton extends StatelessWidget {
   const _RelationsSkeleton();
 

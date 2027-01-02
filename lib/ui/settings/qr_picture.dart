@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
-/// [data] as a QR code, black on white whatever the theme, as phone cameras
-/// read it.
+/// Black on white whatever the theme, as phone cameras read it.
 class QrPicture extends StatefulWidget {
   const QrPicture(
     this.data, {
@@ -13,7 +12,6 @@ class QrPicture extends StatefulWidget {
   final String data;
   final double size;
 
-  /// What a screen reader says for the picture.
   final String label;
 
   @override

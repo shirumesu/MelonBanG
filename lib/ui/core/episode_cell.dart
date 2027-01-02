@@ -3,13 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/catalog.dart';
 import 'theme.dart';
 
-/// What an episode's cell says by its colours, wherever a grid of episodes
-/// stands: done with (watched, or added already), open to be picked, or not
-/// there yet.
+/// An episode's cell in any grid: watched or added already, open to be
+/// picked, or not there yet.
 enum EpisodeCellTone { done, open, closed }
 
-/// The colours of a cell in [tone]. A [cached] one takes a stronger outline,
-/// which says so in any tone.
 ({Color fill, Color ink, BorderSide side}) episodeCellLook(
   ColorScheme scheme,
   EpisodeCellTone tone, {
@@ -44,7 +41,6 @@ enum EpisodeCellTone { done, open, closed }
   );
 }
 
-/// A cell of [tone] in small, with what it means.
 class EpisodeLegendEntry extends StatelessWidget {
   const EpisodeLegendEntry(
     this.text, {
@@ -82,8 +78,7 @@ class EpisodeLegendEntry extends StatelessWidget {
   }
 }
 
-/// What a screen reader says of an episode's cell, whose state sighted users
-/// read from its colours.
+/// For screen readers: what the cell shows only by its colours.
 String episodeCellLabel(
   Episode episode, {
   required bool watched,
@@ -93,11 +88,9 @@ String episodeCellLabel(
     '${episode.placedLabel} ${watched ? '已看' : (aired ? '未看' : '未更新')}'
     '${cached ? ' 已缓存' : ''}';
 
-/// Explains the specials under the main episodes.
 const specialsHelp = '番外与特别篇\n小字为放送位置，17.5 表示在第 17、18 话之间播出';
 
-/// An episode's number in a grid cell, with where a special aired beneath
-/// it in smaller type.
+/// A special's number has where it aired beneath, in smaller type.
 class EpisodeNumber extends StatelessWidget {
   const EpisodeNumber(this.episode, {super.key});
   final Episode episode;

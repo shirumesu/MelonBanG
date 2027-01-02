@@ -6,7 +6,6 @@ import '../../domain/catalog.dart';
 import '../../domain/episode_release.dart';
 import 'schedule_week.dart';
 
-/// What the schedule shows of R18 shows.
 enum AdultFilter {
   show('显示'),
   hide('隐藏'),
@@ -16,10 +15,10 @@ enum AdultFilter {
   final String label;
 }
 
-/// Bangumi's R18 mark, or 里番, R18 and 18禁 tags counting at least 5 and
-/// 30% of the leading tag. Bangumi keeps R18-marked subjects out of TV
-/// schedules, so the tags tell a schedule's R18 shows apart; 卖肉
-/// (fanservice) does not count, as it marks ordinary series.
+/// Bangumi's R18 mark, or 里番, R18 and 18禁 tags counting at least 5 and 30% of
+/// the leading tag: Bangumi keeps R18-marked subjects out of TV schedules, so
+/// only the tags tell them apart there. 卖肉 (fanservice) does not count, as it
+/// marks ordinary series.
 bool isAdult(Subject subject) {
   if (subject.nsfw) return true;
   final lead = subject.tags.fold(0, (most, tag) => _max(most, tag.count));
@@ -31,8 +30,7 @@ bool isAdult(Subject subject) {
 
 int _max(int a, int? b) => b != null && b > a ? b : a;
 
-/// A show of 40 episodes or more, or one airing for over a year: the
-/// children's and family shows that air all year (柯南, 宝可梦, 光之美少女).
+/// The children's and family shows that air all year (柯南, 宝可梦, 光之美少女).
 bool isLongRunning(Subject subject, DateTime now) {
   if ((subject.episodeTotal ?? 0) >= 40) return true;
   final began = DateTime.tryParse(subject.airDate ?? '');
@@ -40,15 +38,14 @@ bool isLongRunning(Subject subject, DateTime now) {
       began.isBefore(now.subtract(const Duration(days: 365)));
 }
 
-/// A show that began in an earlier season and is still airing. Premieres
-/// in the last three weeks before a season are that season's.
+/// Premieres in the last three weeks before a season are that season's.
 bool isFromPastSeason(Subject subject, DateTime now) {
   final began = DateTime.tryParse(subject.airDate ?? '');
   return began != null &&
       began.isBefore(seasonStart(now).subtract(const Duration(days: 21)));
 }
 
-/// TV, WEB or 其他 (OVA, films): how a show airs.
+/// 其他 is OVA and films.
 String scheduleKind(Subject subject) =>
     switch (subject.platform?.toUpperCase()) {
       'TV' || null => 'TV',
@@ -56,7 +53,7 @@ String scheduleKind(Subject subject) =>
       _ => '其他',
     };
 
-/// 日本, 中国 or 其他 by Bangumi's meta tags; null without any.
+/// Null without any meta tags.
 String? scheduleRegion(Subject subject) {
   final tags = {...subject.metaTags};
   if (tags.contains('日本')) return '日本';
@@ -85,7 +82,6 @@ const _notTopics = {
 List<String> scheduleTopics(Subject subject) =>
     subject.metaTags.where((tag) => !_notTopics.contains(tag)).toSet().toList();
 
-/// [scheduleTopics] but the source: the genres.
 Iterable<String> scheduleGenres(Subject subject) =>
     scheduleTopics(subject).where((tag) => !scheduleSources.contains(tag));
 
@@ -93,9 +89,7 @@ Set<String> _names(Object? value) => {
   ...(value as List? ?? const []).whereType<String>(),
 };
 
-/// The schedule's filter: kinds, regions, sources and genres to list (all
-/// while empty), what to hide, a score below which rated shows are hidden,
-/// which quiet shows fold to the end of their day, and R18 shows.
+/// Empty [kinds], [regions], [sources] and [genres] list all.
 @immutable
 class ScheduleFilter {
   const ScheduleFilter({
@@ -142,8 +136,8 @@ class ScheduleFilter {
   final bool hideLongRunning;
   final bool hidePastSeasons;
 
-  /// Shows rated below it are hidden; 0 hides none. Shows without a score
-  /// yet stay.
+  /// Shows rated below it are hidden, those without a score are not; 0 hides
+  /// none.
   final double minScore;
   final Set<ScheduleFold> folds;
   final AdultFilter adult;
@@ -177,8 +171,7 @@ class ScheduleFilter {
     adult,
   );
 
-  /// Whether [subject] is listed. A show whose tags name no country passes
-  /// any region.
+  /// A show whose tags name no country passes any region.
   bool accepts(Subject subject, DateTime now) {
     final region = scheduleRegion(subject);
     return (kinds.isEmpty || kinds.contains(scheduleKind(subject))) &&
@@ -195,13 +188,11 @@ class ScheduleFilter {
         };
   }
 
-  /// Whether [subject] is rated below [minScore].
   bool scoredBelow(Subject subject) {
     final score = subject.score;
     return minScore > 0 && score != null && score > 0 && score < minScore;
   }
 
-  /// Why [subject] folds under the chosen [folds], or null to list it.
   /// Shows in the user's collection never fold.
   ScheduleFold? fold(Subject subject, DateTime now, {required bool collected}) {
     if (collected) return null;
@@ -244,7 +235,6 @@ class ScheduleFilter {
   };
 }
 
-/// The saved [ScheduleFilter]; R18 shows are hidden until changed.
 class SchedulePreference extends ChangeNotifier {
   SchedulePreference(this._settings) {
     _settings.watch([setting.key], notifyListeners);

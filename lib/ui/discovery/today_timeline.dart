@@ -28,7 +28,7 @@ class TodayTimeline extends StatefulWidget {
   });
   final List<Subject> items;
 
-  /// Shows the skeleton from the first frame, following the startup's.
+  /// Follows the startup's skeleton without a break.
   final bool skeletonAtOnce;
 
   /// How many of today's shows the schedule's filter leaves out of [items].
@@ -104,7 +104,7 @@ class _TodayTimelineState extends State<TodayTimeline> {
     );
   }
 
-  /// Brings the row of [nowIndex] near the top, two rows below it.
+  /// Leaves two rows above the one of [nowIndex].
   void _scrollNear(int nowIndex) {
     if (!scroll.hasClients) return;
     scroll.jumpTo(
@@ -160,7 +160,6 @@ class _TodayTimelineState extends State<TodayTimeline> {
   }
 }
 
-/// [_TimelineEntry] rows in grey while today's shows load.
 class _TodayTimelineSkeleton extends StatelessWidget {
   const _TodayTimelineSkeleton();
 
@@ -222,7 +221,6 @@ class _TodayTimelineSkeleton extends StatelessWidget {
   }
 }
 
-/// Half of the line beside a row, and whether its time has passed.
 typedef _RailHalf = ({Color color, bool passed});
 
 class _TimelineRail extends StatelessWidget {
@@ -238,7 +236,7 @@ class _TimelineRail extends StatelessWidget {
   final _RailHalf? below;
   final Widget dot;
 
-  /// Tells rows apart for a skin; null for rows that stand in for others.
+  /// Tells rows apart for a skin; null for a skeleton's rows.
   final int? seed;
 
   @override
@@ -284,7 +282,6 @@ class _TimelineEntry extends StatelessWidget {
   });
   final Subject item;
 
-  /// Its place in the day.
   final int index;
   final bool aired;
   final bool first;

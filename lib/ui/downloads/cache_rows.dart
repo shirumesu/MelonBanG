@@ -13,11 +13,10 @@ import '../core/theme.dart';
 import 'download_labels.dart';
 import 'download_task_widgets.dart';
 
-/// Where the rows of a show sit inside its panel.
 final BorderRadius _rowRadius = insetRadius(panelBorderRadius, Gap.sm);
 
-/// Opens the menu of [child], a row or card, from the keyboard too while the
-/// focus is in it: at its middle, as no pointer says where.
+/// Opens the menu of [child] from the keyboard too, at its middle, as no
+/// pointer says where.
 class MenuKeys extends StatelessWidget {
   const MenuKeys({super.key, required this.onMenu, required this.child});
   final ValueChanged<Offset> onMenu;
@@ -40,8 +39,6 @@ class MenuKeys extends StatelessWidget {
   }
 }
 
-/// The ground of a cache row: tinted while picked, a click picks it and a
-/// secondary click opens its menu; without [onTap] it cannot be picked.
 class _RowGround extends StatelessWidget {
   const _RowGround({
     required this.selected,
@@ -72,7 +69,7 @@ class _RowGround extends StatelessWidget {
   );
 }
 
-/// Room for one icon button, kept while it has none.
+/// Kept while empty, so the buttons line up down the list.
 class _ButtonSlot extends StatelessWidget {
   const _ButtonSlot(this.child);
   final Widget? child;
@@ -82,10 +79,8 @@ class _ButtonSlot extends StatelessWidget {
       SizedBox(width: 40, child: Center(child: child));
 }
 
-/// One task of a show: its episode, release, where it comes from, its state
-/// and size, with its controls. Until it finishes a progress line runs
-/// beneath it; what stops it shows under that. A batch has no play button,
-/// its videos follow it as rows of their own.
+/// One task of a show. A batch has no play button: its videos follow it as
+/// rows of their own.
 class CacheTaskRow extends StatelessWidget {
   const CacheTaskRow({
     super.key,
@@ -107,11 +102,9 @@ class CacheTaskRow extends StatelessWidget {
   final ValueChanged<DownloadTask> onToggle;
   final void Function(String id, String? fileId) onPlay;
   final VoidCallback onRemove;
-
-  /// Settings › 网络, offered when a BT download finds no peer.
   final VoidCallback onOpenNetworkSettings;
 
-  /// The file's name where it differs from the release title shown.
+  /// Empty where it is the release title already shown.
   String get _fileName {
     final name = (task.videos.singleOrNull ?? task.files.firstOrNull)?.name;
     return name == null || name == task.title ? '' : name;
@@ -119,8 +112,6 @@ class CacheTaskRow extends StatelessWidget {
 
   double get _progress => task.progress.clamp(0.0, 1.0);
 
-  /// The task's episode, title, origin, state and progress or size, with
-  /// its buttons.
   Widget _heading(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
@@ -162,7 +153,6 @@ class CacheTaskRow extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Slots of their own, so the buttons line up down the list.
               _ButtonSlot(
                 DownloadToggleButton(task: task, onToggle: onToggle, size: 20),
               ),
@@ -233,9 +223,7 @@ class CacheTaskRow extends StatelessWidget {
   }
 }
 
-/// One video of a batch, under the batch's row: its episode, file name,
-/// size and progress, to watch and, once the batch is finished, to pick or
-/// delete on its own.
+/// One video of a batch, under the batch's row.
 class CacheVideoRow extends StatelessWidget {
   const CacheVideoRow({
     super.key,

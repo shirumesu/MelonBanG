@@ -5,8 +5,6 @@ import 'package:flutter/foundation.dart';
 import '../../core/app_log.dart';
 import '../../domain/catalog.dart';
 
-/// One catalogue search: the query, the pages received so far, and where the
-/// next request starts.
 class SearchResults {
   const SearchResults({
     this.query = const SubjectQuery(),
@@ -28,12 +26,10 @@ class SearchResults {
   /// Offset of the latest request, retried on failure.
   final int requestOffset;
 
-  /// [items] are the previous filters' results, kept in place until the
-  /// first page of [query] replaces them.
+  /// [items] are the previous filters' results, kept until the first page of
+  /// [query] replaces them.
   final bool stale;
 
-  /// These results while the page at [offset] loads, or after it failed
-  /// with [error].
   SearchResults requesting(int offset, {String? error}) => SearchResults(
     query: query,
     items: items,
@@ -46,7 +42,6 @@ class SearchResults {
   );
 }
 
-/// Home feeds, the weekly calendar and catalogue search.
 class DiscoveryController extends ChangeNotifier {
   DiscoveryController(this.catalog);
   final Catalog catalog;
@@ -67,12 +62,10 @@ class DiscoveryController extends ChangeNotifier {
   int _homeTicket = 0;
   int _calendarTicket = 0;
 
-  /// Whether [today] is a day that has ended.
   bool get dayPassed => todayDate != null && todayDate != catalog.scheduleDate;
 
-  /// Loads trending and today's schedule, showing cached values first, and
-  /// returns a message when either failed. A newer load drops the results
-  /// and failures of one still running.
+  /// Shows cached values first, and returns a message when trending or today
+  /// failed. A newer load drops the results and failures of one still running.
   Future<String?> loadHome({bool refresh = false}) async {
     final ticket = ++_homeTicket;
     bool current() => ticket == _homeTicket;
@@ -136,8 +129,6 @@ class DiscoveryController extends ChangeNotifier {
       (trendingError != null && trending.isNotEmpty) ||
       (todayError != null && today.isNotEmpty);
 
-  /// Loads the weekly calendar, showing cached days first; a failure stays
-  /// in [calendarError] for the calendar page to show.
   Future<void> loadCalendar() async {
     final ticket = ++_calendarTicket;
     calendarLoading = true;
@@ -165,8 +156,7 @@ class DiscoveryController extends ChangeNotifier {
     }
   }
 
-  /// The Monday of the schedule week shown, `yyyy-MM-dd`; this week's until
-  /// another is chosen.
+  /// `yyyy-MM-dd`; this week's until another is chosen.
   String get weekMonday => _weekMonday ?? mondayOf(catalog.scheduleDate);
   String? _weekMonday;
   ScheduleWeek? week;
@@ -185,10 +175,8 @@ class DiscoveryController extends ChangeNotifier {
         .substring(0, 10);
   }
 
-  /// Loads the schedule week starting [monday], by default the one shown,
-  /// showing a cached copy first; a failure stays in [weekError]. While the
-  /// Melon API is still fetching some shows' details, the week loads again
-  /// a little later, a few times.
+  /// Shows a cached copy first. While the Melon API is still fetching some
+  /// shows' details, the week loads again a little later, a few times.
   Future<void> loadWeek([String? monday]) async {
     final target = monday ?? weekMonday;
     final ticket = ++_weekTicket;
@@ -231,7 +219,6 @@ class DiscoveryController extends ChangeNotifier {
     }
   }
 
-  /// The shown week's heat, once loaded; a failure stays in [heatError].
   WeekHeat? heat;
   bool heatLoading = false;
   String? heatError;
@@ -245,7 +232,6 @@ class DiscoveryController extends ChangeNotifier {
     if (_followingHeat == on) return;
     _followingHeat = on;
     final expires = heat?.expiresAt;
-    // Back on the schedule after the heat expired, it loads at once.
     if (on &&
         !heatLoading &&
         expires != null &&
@@ -256,7 +242,6 @@ class DiscoveryController extends ChangeNotifier {
     }
   }
 
-  /// Loads the shown week's heat, showing a cached copy first.
   Future<void> loadHeat() async {
     final target = weekMonday;
     final ticket = ++_heatTicket;
@@ -289,8 +274,8 @@ class DiscoveryController extends ChangeNotifier {
     }
   }
 
-  /// Asks for the heat again just after it expires on the server, at most
-  /// once a minute; a failed load waits a minute too.
+  /// Loads again just after the heat expires on the server, at most once a
+  /// minute; a failed load waits a minute too.
   void _pollHeat() {
     _heatPoll?.cancel();
     if (!_followingHeat || heatLoading) return;
@@ -311,9 +296,9 @@ class DiscoveryController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Starts a new search for [query]. With [keepShown], as when only the
-  /// filters or the order change, the results shown stay until the new
-  /// ones arrive, so the page neither empties nor jumps.
+  /// With [keepShown], as when only the filters or the order change, the
+  /// results shown stay until the new ones arrive, so the page neither empties
+  /// nor jumps.
   Future<void> searchSubjects(SubjectQuery query, {bool keepShown = false}) {
     search = keepShown && search.items.isNotEmpty
         ? SearchResults(query: query, items: search.items, stale: true)
@@ -328,13 +313,11 @@ class DiscoveryController extends ChangeNotifier {
 
   Future<void> retrySearch() => _loadSearchPage(search.requestOffset);
 
-  /// Stops delivering the running search page.
   void cancelSearch() {
     _searchTicket++;
     searching = false;
   }
 
-  /// Shows an earlier search again, reloading it when it was unfinished.
   void restoreSearch(SearchResults value, {required bool reload}) {
     cancelSearch();
     search = value;

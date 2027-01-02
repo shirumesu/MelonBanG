@@ -13,9 +13,7 @@ enum PlayerGlyphKind {
   settings,
 }
 
-/// Player icons Material lacks: the danmaku box (struck through when off,
-/// with a cog for its settings), the frame steps (a chevron with a dot) and
-/// a solid six-tooth cog, plainer and smaller than Material's settings.
+/// Player icons Material lacks, and a cog plainer and smaller than its own.
 class PlayerGlyph extends StatelessWidget {
   const PlayerGlyph(this.kind, {super.key});
   final PlayerGlyphKind kind;
@@ -29,8 +27,7 @@ class PlayerGlyph extends StatelessWidget {
         child: CustomPaint(painter: _GlyphPainter(kind, theme.color!)),
       );
     }
-    // Only the small cog turns, a quarter turn to its next spoke, as
-    // [IconGesture.turn] does for the whole settings cog.
+    // Only the small cog turns, a quarter turn to its next spoke.
     final hover = IconHover.of(context);
     return SizedBox.square(
       dimension: theme.size,
@@ -53,7 +50,7 @@ class _GlyphPainter extends CustomPainter {
   final PlayerGlyphKind kind;
   final Color color;
 
-  /// The small cog's angle in radians, in the danmaku settings glyph.
+  /// The small cog's angle in radians.
   final double turn;
 
   @override
@@ -132,7 +129,6 @@ class _GlyphPainter extends CustomPainter {
     }
   }
 
-  /// Six teeth around a ring, centred on the origin.
   static final Path _cog = () {
     var cog = Path()
       ..addOval(Rect.fromCircle(center: Offset.zero, radius: 6.4));

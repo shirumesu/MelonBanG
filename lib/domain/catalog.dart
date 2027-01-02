@@ -1,5 +1,3 @@
-/// Catalogue subjects, episodes and personal collection state.
-///
 /// `fromJson` reads the Melon API shapes and the locally stored collection
 /// rows; stored JSON keeps its original field names.
 library;
@@ -13,7 +11,6 @@ String? _text(Object? value) => value is String ? value : null;
 List<String> _strings(Object? value) =>
     value is List ? value.whereType<String>().toList() : [];
 
-/// The first non-blank of [values], or 未命名.
 String displayTitle(Iterable<String?> values) =>
     values
         .whereType<String>()
@@ -125,8 +122,7 @@ class Credit {
   );
 }
 
-/// A character's or person's own page: profile, the anime they appear in or
-/// worked on, and the voice parts linking characters and actors.
+/// A character's or person's own page.
 class CreditProfile {
   const CreditProfile({
     required this.name,
@@ -145,10 +141,10 @@ class CreditProfile {
   /// Profile rows such as birthday or aliases.
   final List<({String key, String value})> facts;
 
-  /// Anime, each with the role in it as [Subject.relation].
+  /// Each with the role in it as [Subject.relation].
   final List<Subject> works;
 
-  /// A character's voice actors, or the characters a person voices with the
+  /// A character's voice actors, or the characters a person voices, with the
   /// anime as [Credit.role].
   final List<Credit> parts;
 }
@@ -193,13 +189,11 @@ class Episode {
   /// often use instead of [sort]: season 2 episode 1 can be episode 29.
   final double? absolute;
 
-  /// False for a special: an SP, OVA, 番外 or 总集篇 that Bangumi lists
-  /// apart from the main episodes. Subjects list episodes in broadcast
-  /// order, so a special sits where it aired.
+  /// False for a special (SP, OVA, 番外, 总集篇), which subjects list among the
+  /// main episodes where it aired.
   final bool main;
 
-  /// For a special aired between main episodes, the number of the one
-  /// before it: 17 for SP1 aired between episodes 17 and 18.
+  /// The main episode a special aired after: 17 for SP1 between 17 and 18.
   final double? follows;
   final String? name;
   final String? nameCn;
@@ -208,32 +202,28 @@ class Episode {
   final EpisodeStatus status;
   String get title => displayTitle([nameCn, name]);
 
-  /// The episode number as shown: `12`, or `12.5`.
   String get number =>
       sort == sort.roundToDouble() ? '${sort.toInt()}' : '$sort';
 
-  /// A special whose number main episodes also use (SP1 beside episode 1),
-  /// so it is named and matched as a special rather than by its number.
+  /// A main episode also has the number (SP1 beside episode 1), so the special
+  /// is named and matched as one.
   bool get numberedApart => !main && sort == sort.roundToDouble();
 
-  /// `第 12 话`, or `SP1` for a special.
   String get label => main ? '第 $number 话' : 'SP$number';
 
-  /// [label] with where a special aired: `SP1（17.5）`.
+  /// `SP1（17.5）` for a special that aired between 17 and 18.
   String get placedLabel => between == null ? label : '$label（$between）';
 
-  /// Where a special aired among the main episodes, `17.5` for one
-  /// between 17 and 18; null when that is its own number (SP 11.5).
+  /// Null when the place is the special's own number (SP 11.5).
   String? get between {
     final value = follows == null ? null : follows! + .5;
     if (value == null || value == sort) return null;
     return value == value.roundToDouble() ? '${value.toInt()}' : '$value';
   }
 
-  /// A recap or a programme about the show rather than part of it, which
-  /// autoplay can pass over. Specials are judged by name (総集編,
-  /// 振り返り特番, 放送直前特番, トーク); a main episode only when it is
-  /// named a recap, since story titles use words such as 配信 and イベント.
+  /// A recap or a programme about the show, which autoplay can pass over. A
+  /// main episode only counts when named a recap, since a story title can hold
+  /// the other words.
   bool get extra =>
       (main ? _mainExtra : _specialExtra).hasMatch('$name $nameCn');
   static final _mainExtra = RegExp('総集|总集|總集');
@@ -259,7 +249,6 @@ class Episode {
   );
 }
 
-/// The signed-in user's collection entry for a subject.
 class SubjectCollection {
   const SubjectCollection({
     this.status,
@@ -275,8 +264,8 @@ class SubjectCollection {
   final List<String> tags;
   final String comment;
 
-  /// When the entry was collected or its status last changed, as Bangumi
-  /// records it; entries collected here keep the local time until a pull.
+  /// When the status last changed, as Bangumi records it; the local time until
+  /// a pull.
   final DateTime? collectedAt;
 
   SubjectCollection apply(CollectionChange change) => SubjectCollection(
@@ -288,7 +277,7 @@ class SubjectCollection {
   );
 }
 
-/// Fields to change on a collection entry; null fields stay as they are.
+/// Null fields stay as they are.
 class CollectionChange {
   const CollectionChange({
     this.status,
@@ -306,8 +295,7 @@ class CollectionChange {
   /// Marks every main episode watched; only with [CollectionStatus.completed].
   final bool completeEpisodes;
 
-  /// Episodes to set to the status given each: what an undo puts back of
-  /// those [completeEpisodes] marked.
+  /// What an undo puts back of the episodes [completeEpisodes] marked.
   final Map<int, EpisodeStatus> episodes;
   bool get isEmpty =>
       status == null &&
@@ -317,7 +305,6 @@ class CollectionChange {
       !completeEpisodes &&
       episodes.isEmpty;
 
-  /// This change, also putting [previous] episodes back as they were.
   CollectionChange restoring(Map<int, EpisodeStatus> previous) =>
       CollectionChange(
         status: status,
@@ -329,8 +316,7 @@ class CollectionChange {
       );
 }
 
-/// A catalogue subject: a list card, a schedule entry, a related subject, a
-/// collection row, or a full detail with episodes and credits.
+/// Anything from a list card to a full detail with episodes and credits.
 class Subject {
   const Subject({
     required this.id,
@@ -432,8 +418,7 @@ class Subject {
               comment: _text(collection['comment']) ?? '',
             )
           : _collectionRow(value),
-      // Bangumi as its pages show it: progress another client set beyond
-      // the episode count reads as the count.
+      // As on Bangumi's pages, progress beyond the episode count reads as it.
       watchedEpisodes: switch ((
         intOrNull(value['watchedEpisodes']),
         episodeTotal,
@@ -474,7 +459,7 @@ class Subject {
   /// In broadcast order, specials included ([Episode.main]).
   final List<Episode> episodes;
 
-  /// Whether the detail (with an episode list) has been received.
+  /// Received in full, with an episode list.
   final bool detailed;
 
   /// Detail parts still streaming in, or failed when loading has ended.
@@ -482,22 +467,19 @@ class Subject {
   final SubjectCollection? collection;
   final int? watchedEpisodes;
 
-  /// Schedule entries: when the episode airs.
+  /// When a schedule entry's episode airs.
   final DateTime? airingAt;
 
-  /// Related subjects: how this one relates.
+  /// How a related subject relates, or the role a credit has in this one.
   final String? relation;
 
-  /// Marked R18 on Bangumi.
   final bool nsfw;
 
   String get title => displayTitle([nameCn, displayName, name]);
   CollectionStatus? get status => collection?.status;
 
-  /// Whether every main episode has aired: as many are listed as the count
-  /// says, each dated, and the last one's day is over. A show still
-  /// listing episodes, or with one undated, is airing, and so is one whose
-  /// count is not known: more episodes may come.
+  /// Every main episode has aired. False while one is missing or undated, or
+  /// the count is not known, since more may come.
   bool finished({DateTime? now}) {
     final total = episodeTotal;
     final main = episodes.where((episode) => episode.main).toList();
@@ -512,8 +494,7 @@ class Subject {
   Episode? episode(int id) =>
       episodes.where((episode) => episode.id == id).firstOrNull;
 
-  /// The episode broadcast after [id], specials included, passing over
-  /// recaps and programmes ([Episode.extra]) when [skipExtras].
+  /// In broadcast order, specials included.
   Episode? after(int id, {required bool skipExtras}) {
     final index = episodes.indexWhere((episode) => episode.id == id);
     if (index < 0) return null;
@@ -523,7 +504,6 @@ class Subject {
         .firstOrNull;
   }
 
-  /// The episode broadcast before [id], chosen the way [after] chooses.
   Episode? before(int id, {required bool skipExtras}) {
     final index = episodes.indexWhere((episode) => episode.id == id);
     if (index < 0) return null;
@@ -533,10 +513,8 @@ class Subject {
         .lastOrNull;
   }
 
-  /// The episodes the progress has watched: by the episode records once
-  /// any episode has one, else the first [counted] main episodes, Bangumi's
-  /// count while the records are yet to be pulled. Bangumi counts every
-  /// recorded episode, specials included, so 9 watched specials and 2 main
+  /// By the episode records once any episode has one, else the first [counted]
+  /// main episodes. Bangumi's count includes specials: 9 of them and 2 main
   /// episodes count 11, which says nothing of main episode 3.
   Set<int> watchedIds(int counted) =>
       episodes.any((e) => e.status != EpisodeStatus.unwatched)
@@ -546,8 +524,7 @@ class Subject {
         }
       : {for (final e in episodes.where((e) => e.main).take(counted)) e.id};
 
-  /// This card with the sections [detail] has received so far, shown until
-  /// the detail's own base metadata arrives.
+  /// Shown until the detail's own base metadata arrives.
   Subject withSections(Subject detail) => copyWith(
     aliases: detail.aliases,
     characters: detail.characters,
@@ -601,7 +578,7 @@ class Subject {
   );
 }
 
-/// A stored collection row keeps its fields at the top level.
+/// Stored rows keep these fields at the top level.
 SubjectCollection? _collectionRow(Map<String, dynamic> value) {
   final status = CollectionStatus.tryParse(value['status']);
   return status == null
@@ -627,7 +604,6 @@ class ScheduleDay {
   final List<Subject> items;
 }
 
-/// A Monday-to-Sunday schedule: each day's broadcasts by air time.
 class ScheduleWeek {
   const ScheduleWeek({
     required this.monday,
@@ -649,8 +625,7 @@ class ScheduleWeek {
       start.add(Duration(days: day)).toIso8601String().substring(0, 10);
 }
 
-/// One broadcast of a show in a [ScheduleWeek]; [subject] carries its
-/// [Subject.airingAt].
+/// [subject] carries its [Subject.airingAt].
 class ScheduleSlot {
   const ScheduleSlot({
     required this.subject,
@@ -671,7 +646,7 @@ class ScheduleSlot {
 
   final Subject subject;
 
-  /// The main episode it airs, matched by Bangumi's air dates.
+  /// The main episode, matched by Bangumi's air dates.
   final double? episode;
   final bool finale;
 
@@ -680,9 +655,8 @@ class ScheduleSlot {
   final DateTime? breakUntil;
 }
 
-/// A schedule week's heat from the Melon API, which recomputes it every 15
-/// minutes: each show's, 0 to 100 among the week's shows, weighing new
-/// collections, episode comments and Bangumi users watching.
+/// Each show's heat, 0 to 100 among the week's, which the Melon API weighs
+/// from new collections, episode comments and Bangumi users watching.
 class WeekHeat {
   const WeekHeat({
     required this.monday,
@@ -705,19 +679,17 @@ class WeekHeat {
     },
   );
 
-  /// `yyyy-MM-dd`, the week's Monday.
+  /// `yyyy-MM-dd`.
   final String monday;
   final Map<int, ShowHeat> shows;
 
   /// Shows still waiting for details or episodes, so without heat yet.
   final int incomplete;
 
-  /// When the Melon API computed it, and when it computes it again.
   final DateTime? generatedAt;
   final DateTime? expiresAt;
 }
 
-/// A show's heat in a [WeekHeat] and what it is made of.
 class ShowHeat {
   const ShowHeat({
     required this.heat,
@@ -735,15 +707,13 @@ class ShowHeat {
     watching: intOrNull(value['watching']),
   );
 
-  /// The week's, and the week before's for a show broadcast then.
   final double heat;
   final double? previousHeat;
 
-  /// The episode comments counted: the week's latest aired episode's, or
-  /// the one before's while that is new.
+  /// Of the week's latest aired episode, or the one before while that is new.
   final int comments;
 
-  /// Bangumi users who collected the show in the week, once counted, and
+  /// Bangumi users who collected it in the week, once counted, and who are
   /// watching it now.
   final int? gain;
   final int? watching;
@@ -761,8 +731,6 @@ enum SubjectSort {
 
 const _same = Object();
 
-/// A catalogue search: a title keyword or a Bangumi tag, narrowed by
-/// Bangumi's public tags (kind, source, region, genres) and air time.
 class SubjectQuery {
   const SubjectQuery({
     this.keyword = '',
@@ -794,8 +762,7 @@ class SubjectQuery {
     );
   }
 
-  /// A tag clicked on a subject: one of Bangumi's public tags offered below
-  /// becomes that filter, any other searches by tag.
+  /// One of Bangumi's public tags offered below becomes that filter.
   factory SubjectQuery.ofTag(String name) => kinds.contains(name)
       ? SubjectQuery(kind: name)
       : sources.contains(name)
@@ -806,8 +773,8 @@ class SubjectQuery {
       ? SubjectQuery(genres: {name})
       : SubjectQuery(tag: name);
 
-  /// Bangumi's public tags offered as filters, as bgm.tv's browser lists
-  /// them, without ones that match almost nothing.
+  /// Bangumi's public tags as bgm.tv's browser lists them, without ones that
+  /// match almost nothing.
   static const kinds = ['TV', 'WEB', 'OVA', '剧场版', '动态漫画'];
   static const sources = ['原创', '漫画改', '小说改', '游戏改', '影视改'];
   static const regions = ['日本', '中国', '欧美', '韩国'];
@@ -834,10 +801,9 @@ class SubjectQuery {
   /// Aired before [year] instead of within it.
   final bool before;
 
-  /// Bangumi `air_date` conditions for the chosen time. Shows premiering in
-  /// the last week of the month before belong to a season (葬送的芙莉莲,
-  /// 2023-09-29, is an October show), so a quarter starts on the 25th of that
-  /// month; a year spans its four quarters.
+  /// Bangumi `air_date` conditions. Shows premiering in the last week of the
+  /// month before belong to a season (葬送的芙莉莲, 2023-09-29, is an October
+  /// show), so a quarter starts on the 25th of that month.
   List<String> get airDates {
     final year = this.year;
     if (year == null) return const [];
@@ -858,7 +824,6 @@ class SubjectQuery {
       ? (sort == null || sort == SubjectSort.match ? SubjectSort.heat : sort!)
       : sort ?? SubjectSort.match;
 
-  /// The text the search field shows for this query.
   String get text => keyword.isNotEmpty
       ? keyword
       : tag == null
@@ -907,7 +872,6 @@ class SubjectQuery {
     sort: sort ?? this.sort,
   );
 
-  /// The same keyword, tag and order without filters.
   SubjectQuery get unfiltered =>
       SubjectQuery(keyword: keyword, tag: tag, sort: sort);
 }
@@ -944,24 +908,20 @@ class AccountProfile {
   final String? avatarUrl;
 }
 
-/// Cover addresses known for subjects, shared across pages.
 abstract interface class SubjectCovers {
   String? coverFor(int id);
 
-  /// Resolves the cover for [id] from cached or basic catalogue metadata.
   Future<void> resolveCover(int id);
 
   /// Ids whose cover became known.
   Stream<int> get coverUpdates;
 }
 
-/// Public catalogue reads. An `onCached` callback receives the cached value
-/// before the request completes.
+/// `onCached` receives the cached value before the request completes.
 abstract interface class Catalog implements SubjectCovers {
   /// A list card or stored row; remembers its cover for other pages.
   Subject card(Map<String, dynamic> value);
 
-  /// The locally cached detail, without a request.
   Future<Subject?> cached(int id);
   Future<SubjectResults> search(
     SubjectQuery query, {
@@ -969,7 +929,7 @@ abstract interface class Catalog implements SubjectCovers {
     void Function(SubjectResults)? onCached,
   });
 
-  /// The first [limit] trending subjects, at most 50.
+  /// [limit] is at most 50.
   Future<List<Subject>> trending({
     required int limit,
     bool refresh = false,
@@ -986,14 +946,12 @@ abstract interface class Catalog implements SubjectCovers {
     void Function(List<ScheduleDay>)? onCached,
   });
 
-  /// The Monday-to-Sunday schedule starting [monday], `yyyy-MM-dd`.
+  /// [monday] is `yyyy-MM-dd`.
   Future<ScheduleWeek> week(
     String monday, {
     void Function(ScheduleWeek)? onCached,
   });
 
-  /// The heat of the week starting [monday], as fresh as the Melon API has
-  /// it.
   Future<WeekHeat> weekHeat(String monday, {void Function(WeekHeat)? onCached});
   Future<Subject> subject(
     int id, {
@@ -1001,15 +959,14 @@ abstract interface class Catalog implements SubjectCovers {
     bool forPlayback = false,
   });
 
-  /// The page of the character or person [id].
   Future<CreditProfile> credit(int id, {required bool character});
 }
 
-/// The account collection edits sync to; `local` while signed out.
+/// [userId] is `local` while signed out.
 abstract interface class Account {
   String get userId;
 
-  /// Present while signed in.
+  /// Null while signed out.
   AccountProfile? get profile;
 
   /// Saved credentials must be unlocked before requests are authorized.

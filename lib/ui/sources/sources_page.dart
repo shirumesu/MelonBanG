@@ -27,10 +27,8 @@ import '../settings/network_settings.dart' show ProbeStatus;
 /// The page width that holds a source's details beside the list.
 const _splitWidth = 820.0;
 
-/// Every source of data the app reads, by kind: online video sites, BT
-/// indexes, the PikPak drive and danmaku providers. Built for many of each:
-/// the list searches, filters by kind or by problems and folds its groups,
-/// and each source has its own details and connection test.
+/// Every source the app reads: online video sites, BT indexes, the PikPak
+/// drive and danmaku providers.
 class SourcesPage extends StatefulWidget {
   const SourcesPage({
     super.key,
@@ -47,14 +45,12 @@ class SourcesPage extends StatefulWidget {
   final DanmakuController danmaku;
   final ConnectivityCheck connectivity;
 
-  /// The accounts some sources use; signing in is in Settings › 账户与同步.
+  /// Signing in is in Settings › 账户与同步.
   final PikPakTransfer pikpak;
   final BilibiliAccount bilibili;
   final Future<void> Function(ResolvedStream) onPlay;
 
   final VoidCallback onOpenUpdates;
-
-  /// Opens Settings › 账户与同步.
   final VoidCallback onOpenAccounts;
   @override
   State<SourcesPage> createState() => _SourcesPageState();
@@ -63,9 +59,8 @@ class SourcesPage extends StatefulWidget {
 class _SourcesPageState extends State<SourcesPage> {
   final _update = ActionFeedback();
 
-  /// Trying a source out: a search, then a subject's episodes, then an
-  /// episode's stream. Each shows its own progress and failure, and doing
-  /// one again replaces the one under way.
+  /// The steps of trying a source out, each with its own progress and failure;
+  /// doing one again replaces the one under way.
   var _search = _Step();
   var _reading = _Step();
   var _resolve = _Step();
@@ -76,7 +71,7 @@ class _SourcesPageState extends State<SourcesPage> {
   bool _searched = false;
   List<SourceSubject> _subjects = [];
 
-  /// What a BT index's manual search found; null before one.
+  /// Of a BT index's manual search; null before one.
   List<TorrentRelease>? _releases;
 
   /// The subject chosen and its episodes; null until read.
@@ -88,8 +83,7 @@ class _SourcesPageState extends State<SourcesPage> {
   _Kind? _kind;
   bool _problemsOnly = false;
 
-  /// Folded groups; all start folded, keeping a list of several sources of
-  /// each kind short.
+  /// All start folded, keeping a list of several sources of each kind short.
   final Set<_Kind> _folded = {..._Kind.values};
   SourceRegistry get registry => widget.registry;
   DanmakuController get danmaku => widget.danmaku;
@@ -193,7 +187,6 @@ class _SourcesPageState extends State<SourcesPage> {
     }),
   );
 
-  /// Does the step of trying [entry] out that failed again, if one did.
   void _retryTrial(_Entry entry) {
     if (_resolve.feedback.issue != null) {
       _resolveEpisode(_episode!);
@@ -210,10 +203,9 @@ class _SourcesPageState extends State<SourcesPage> {
   void initState() {
     super.initState();
     _tests = _watchTests();
-    // A failed refresh shows as the registry's updateIssue under the title.
     unawaited(
       registry.refreshRules().catchError((Object _) {
-        // Error is reported via registry.updateIssue.
+        // Shown under the title, as [SourceRegistry.updateIssue].
         return;
       }),
     );
@@ -253,7 +245,6 @@ class _SourcesPageState extends State<SourcesPage> {
     SourceHealth.disabled => '已停用',
   };
 
-  /// Only a problem has a tone; a source simply on or off has none.
   static NoticeTone? _tone(SourceHealth status) => switch (status) {
     SourceHealth.error => NoticeTone.failed,
     SourceHealth.verification || SourceHealth.update => NoticeTone.warning,
@@ -274,7 +265,6 @@ class _SourcesPageState extends State<SourcesPage> {
     });
   }
 
-  /// Turns to [site] of the subjects found, or to none.
   void _choose(SourceSubject? site) {
     _reading.stop();
     _reading = _Step();
@@ -283,7 +273,6 @@ class _SourcesPageState extends State<SourcesPage> {
     _open(null);
   }
 
-  /// Turns to [episode] of those read, or to none.
   void _open(SourceEpisode? episode) {
     _resolve.stop();
     _resolve = _Step();
@@ -292,8 +281,7 @@ class _SourcesPageState extends State<SourcesPage> {
     _changes = _mergeChanges();
   }
 
-  /// Runs [read] of the keyword as the search, replacing one under way, and
-  /// shows its result with [show].
+  /// Replaces a search under way.
   void _startSearch<T>(
     String missing,
     Future<T> Function(String query, RequestCancellation cancel) read,
@@ -314,7 +302,6 @@ class _SourcesPageState extends State<SourcesPage> {
     });
   }
 
-  /// Searches BT index [id] as resource search would, to try it out.
   void _torrentSearch(String id) => _startSearch(
     '请输入关键词',
     (query, cancel) => registry.searchTorrents(id, query, cancel: cancel),
@@ -387,7 +374,6 @@ class _SourcesPageState extends State<SourcesPage> {
     },
   );
 
-  /// The title with the rule update and what it last found.
   Widget _heading(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -432,8 +418,6 @@ class _SourcesPageState extends State<SourcesPage> {
     ],
   );
 
-  /// The list beside the selected source's details, or, when narrow, one
-  /// of them.
   Widget _body(List<_Entry> all, _Entry? selected, {required bool narrow}) {
     if (narrow) {
       return _narrowDetail && selected != null
@@ -459,8 +443,6 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  /// Search, kind and problem filters over the folding groups, [right] away
-  /// from what is beside them.
   Widget _list(List<_Entry> all, _Entry? selected, {required double right}) =>
       ListenableBuilder(
         listenable: _filter,
@@ -507,8 +489,8 @@ class _SourcesPageState extends State<SourcesPage> {
                 )
               : BackToTop(
                   child: ListView(
-                    // Each scrolling area keeps its own offset; without keys
-                    // the list and the details would share one.
+                    // Without keys the list and the details would share one
+                    // offset.
                     key: const PageStorageKey('data-source-list'),
                     padding: EdgeInsets.fromLTRB(
                       pageGutter - Gap.xs,
@@ -524,7 +506,6 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  /// A kind's folding header and its sources.
   List<Widget> _group(
     _Kind kind,
     List<_Entry> members,
@@ -578,7 +559,6 @@ class _SourcesPageState extends State<SourcesPage> {
     ];
   }
 
-  /// The search field and the kind and problem chips.
   Widget _filters(
     List<_Entry> all, {
     required String query,
@@ -639,7 +619,6 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  /// The source's address with a link and a connection test of its own.
   Widget _connection(_Entry entry, String address, String? website) {
     final probe = widget.connectivity;
     final result = probe.results[entry.probe];
@@ -742,8 +721,6 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  /// Who the source signs in as, and the way to Settings, where signing in
-  /// and out happens.
   Widget _account(String status, {required bool signedIn, Widget? badge}) =>
       MelonPanel(
         padding: const EdgeInsets.fromLTRB(Gap.lg, Gap.md, Gap.xs, Gap.md),
@@ -786,7 +763,6 @@ class _SourcesPageState extends State<SourcesPage> {
     },
   );
 
-  /// Nothing while the source is simply on, or off by its own switch.
   Widget? _badge(_Entry entry) => entry.quiet
       ? null
       : MelonBadge(
@@ -881,8 +857,6 @@ class _SourcesPageState extends State<SourcesPage> {
     signedIn: widget.pikpak.accountName != null,
   );
 
-  /// A manual search on online source [id], down to the subject's episodes
-  /// and the stream one resolves to.
   List<Widget> _onlineTrial(String id, {required bool manual}) => [
     const SectionTitle(title: '手动搜索', top: Gap.lg),
     Row(
@@ -1009,8 +983,6 @@ class _SourcesPageState extends State<SourcesPage> {
     ),
   );
 
-  /// A keyword searched on BT index [id]: how many releases it lists and
-  /// the first few, each opening its page.
   List<Widget> _torrentTrial(String id) {
     final small = Theme.of(context).textTheme.bodySmall;
     final releases = _releases;
@@ -1125,7 +1097,6 @@ class _SourcesPageState extends State<SourcesPage> {
   );
 }
 
-/// One step of trying a source out: its progress and what stops it.
 class _Step {
   final feedback = ActionFeedback();
   final cancel = RequestCancellation();
@@ -1178,8 +1149,8 @@ final class _Entry {
   /// Needs attention: failing, asking for verification or for an update.
   final bool problem;
 
-  /// Null while the switch cannot change, such as a source the maintainer
-  /// disabled.
+  /// Null while the switch cannot change, such as for a source the
+  /// maintainer disabled.
   final ValueChanged<bool>? onToggle;
 
   /// The connectivity target checking this source.
@@ -1189,15 +1160,11 @@ final class _Entry {
   final SourceInstance? instance;
   final DanmakuMatcher? danmaku;
 
-  /// Simply on, or off by its own switch, which already shows it, so the
-  /// list shows no status and the details no badge. A state the switch
-  /// cannot change, such as a source the maintainer disabled or one not
-  /// configured, still says so.
+  /// Its switch already says its state, so the list shows no status and the
+  /// details no badge.
   bool get quiet => !problem && (enabled || onToggle != null);
 }
 
-/// A source in the list: status dot, name, status when its switch does not
-/// already say it, and its switch.
 class _SourceRow extends StatelessWidget {
   const _SourceRow({
     required this.entry,

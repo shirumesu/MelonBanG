@@ -24,8 +24,7 @@ Duration motionOpacityDuration(
 int motionStaggerDelay(int index, {int step = 30, int cap = 8}) =>
     math.min(index, cap) * step;
 
-/// Whether [animation] runs back or rests at its start, when builders play
-/// the exit curves instead of the entrance ones.
+/// Also true at rest at its start; builders play the exit curves while it is.
 bool motionReversing(Animation<double> animation) =>
     animation.status == AnimationStatus.reverse ||
     animation.status == AnimationStatus.dismissed;
@@ -59,33 +58,26 @@ class SpringCurve extends Curve {
 
 /// The app's curves, by what moves; pages use these rather than [Curves].
 abstract final class MotionCurves {
-  /// Something moving, growing or arriving: quick, then settling softly.
+  /// Something moving, growing or arriving.
   static const Curve standard = Cubic(0.22, 1, 0.36, 1);
 
   /// A fade, and the colour of a control changing state.
   static const Curve fade = Curves.easeOut;
-
-  /// A press sinking in.
   static const Curve press = Curves.easeOut;
 
-  /// A press let go, played in reverse: straight back, a slight overshoot,
-  /// then still.
+  /// Played in reverse: straight back, a slight overshoot, then still.
   static const Curve release = Curves.easeInBack;
 
-  /// A selection gliding to another item, or a knob to its other side: a
-  /// spring damped to about 1.5% overshoot.
+  /// A selection gliding to another item, or a knob to its other side.
   static const Curve selection = SpringCurve(
     stiffness: 800,
     damping: 45,
     durationSeconds: 0.3,
   );
 
-  /// A drawer sliding in from the edge: fast, then settling with no bounce.
   static const Curve drawer = Cubic(0.32, 0.72, 0, 1);
   static const Curve menuBounce = Cubic(0.2, 1.45, 0.35, 1);
   static const Curve gentleBounce = Cubic(0.2, 1.22, 0.35, 1);
-
-  /// An icon turning where it stands.
   static const Curve turn = Curves.easeInOutCubic;
 
   /// Something leaving, or running back to where it was.
@@ -248,20 +240,16 @@ const busyDelay = Duration(milliseconds: 300);
 /// How long a loader stays once shown, so it never flickers.
 const busyMinimum = Duration(milliseconds: 500);
 
-/// How long words shown in place stay before they go by themselves; notice
-/// cards time themselves by their length.
+/// How long words shown in place stay; notice cards time themselves by their
+/// length.
 abstract final class Linger {
-  /// That something worked, such as 已清理 on its button.
   static const success = Duration(seconds: 3);
-
-  /// An offer to take back what was just done.
   static const undo = Duration(seconds: 8);
 }
 
-/// Builds with whether a loader shows for [busy]: only once it has lasted
-/// [busyDelay], then for [busyMinimum] at least, even past the end of the
-/// wait. Until then, the caller shows what it had or the space the content
-/// will take.
+/// Tells [builder] to show a loader for [busy] only once it has lasted
+/// [busyDelay], then for [busyMinimum] at least, even past the end of the wait.
+/// Until then, show what was there or the space the content will take.
 class DelayedBusy extends StatefulWidget {
   const DelayedBusy({
     super.key,
@@ -272,8 +260,7 @@ class DelayedBusy extends StatefulWidget {
   final bool busy;
   final Widget Function(BuildContext context, bool shown) builder;
 
-  /// Shows the loader from the first frame, for a wait that continues one
-  /// already shown elsewhere, as the home page's after the startup's.
+  /// For a wait that continues one already shown elsewhere: no [busyDelay].
   final bool immediate;
 
   @override
@@ -340,8 +327,7 @@ class _DelayedBusyState extends State<DelayedBusy> {
   Widget build(BuildContext context) => widget.builder(context, _shown);
 }
 
-/// A spinner for a wait in progress, [size] square, or a still hourglass
-/// under reduced motion; primary unless [color] is given.
+/// A spinner, or a still hourglass under reduced motion.
 class BusyIndicator extends StatelessWidget {
   const BusyIndicator({super.key, this.size = 16, this.color});
   final double size;
@@ -366,9 +352,9 @@ class BusyIndicator extends StatelessWidget {
   }
 }
 
-/// Builds on an animation that follows [shown]: forward over [enter]
-/// milliseconds and back over [exit], 100 either way under reduced motion.
-/// With [appear], a child shown from the start still plays its entrance.
+/// Drives [builder] forward over [enter] milliseconds and back over [exit] as
+/// [shown] changes. With [appear], a child shown from the start still plays its
+/// entrance.
 class MotionToggle extends StatefulWidget {
   const MotionToggle({
     super.key,
@@ -442,9 +428,8 @@ class _MotionToggleState extends State<MotionToggle>
   );
 }
 
-/// Unfolds its child along [axis] while fading it in; folded away, the child
-/// leaves the tree. [childBuilder] instead of [child] builds nothing until
-/// first unfolded. Under reduced motion it only fades.
+/// Unfolds its child along [axis]; folded away, the child leaves the tree.
+/// [childBuilder] instead of [child] builds nothing until first unfolded.
 class MotionReveal extends StatefulWidget {
   const MotionReveal({
     super.key,
@@ -471,8 +456,7 @@ class MotionReveal extends StatefulWidget {
 }
 
 class _MotionRevealState extends State<MotionReveal> {
-  /// What [MotionReveal.childBuilder] built the last time it was visible,
-  /// kept to fold away.
+  /// Kept to fold away.
   Widget? _built;
 
   @override
@@ -521,8 +505,7 @@ class _MotionRevealState extends State<MotionReveal> {
         final offset = axis == Axis.vertical
             ? Offset(0, -shift)
             : Offset(alignment == Alignment.centerRight ? shift : -shift, 0);
-        // Clipped only while unfolding: settled, a child may paint past its
-        // box, as a progress ring's stroke does by half its width.
+        // Settled, a child may paint past its box, as a progress ring does.
         return ClipRect(
           clipBehavior: sizeFactor < 1 ? Clip.hardEdge : Clip.none,
           child: Align(
@@ -540,8 +523,6 @@ class _MotionRevealState extends State<MotionReveal> {
   }
 }
 
-/// A page arriving: it fades in and rises 8 pixels, on the compositor
-/// alone; under reduced motion it only fades.
 class PageEntrance extends StatelessWidget {
   const PageEntrance({super.key, required this.child});
   final Widget child;
@@ -572,9 +553,8 @@ class PageEntrance extends StatelessWidget {
   }
 }
 
-/// Fades its child in once, rising [offset] pixels into place, when it is
-/// first built. [delay] keeps brief states, such as a short buffering, from
-/// flashing.
+/// Fades its child in when it is first built. [delay] keeps brief states, such
+/// as a short buffering, from flashing.
 class MotionAppear extends StatelessWidget {
   const MotionAppear({
     super.key,
@@ -623,8 +603,7 @@ class MotionAppear extends StatelessWidget {
   }
 }
 
-/// Cross-fades to a new child whenever [value] changes, the incoming one
-/// growing from [scale] like one symbol replacing another.
+/// Cross-fades to the new child whenever [value] changes.
 class MotionSwap extends StatelessWidget {
   const MotionSwap({
     super.key,
@@ -668,8 +647,7 @@ class MotionSwap extends StatelessWidget {
   }
 }
 
-/// Switches views along a horizontal travel [direction] (-1 or +1): outgoing
-/// fades in 120ms moving 8px away, incoming enters 8px from travel over 240ms.
+/// Switches views along a horizontal travel [direction], -1 or +1.
 class MotionDirectionalSwitch extends StatelessWidget {
   const MotionDirectionalSwitch({
     super.key,
@@ -729,11 +707,10 @@ class MotionDirectionalSwitch extends StatelessWidget {
   }
 }
 
-/// A list row, or an item of a wrap, that glides to its new place when the
-/// ones around it are added or reordered, as when results arrive from
-/// several sites. Only a change of [index] starts a glide, so rows pushed by
-/// a resize or a row unfolding above follow at once. [enter] fades in a row
-/// added after the first build.
+/// A list row or wrap item that glides to its new place when [index] changes,
+/// as when results arrive from several sites; rows pushed by a resize or a row
+/// unfolding above follow at once. [enter] fades in a row added after the first
+/// build.
 class MotionSlide extends StatefulWidget {
   const MotionSlide({
     super.key,
@@ -745,8 +722,7 @@ class MotionSlide extends StatefulWidget {
   final int index;
   final bool enter;
 
-  /// Milliseconds an entering row waits, so rows joining together arrive
-  /// one after another.
+  /// Milliseconds an entering row waits, to stagger rows joining together.
   final int delay;
   final Widget child;
 
@@ -809,9 +785,8 @@ class _RenderSlide extends RenderProxyBox {
   Duration? _start;
   int? _frame;
 
-  /// [contentOffset] at the end of the last frame. A reorder cannot measure
-  /// it: the list forgets the place of each row it moves before rebuilding
-  /// it.
+  /// [contentOffset] at the end of the last frame: on a reorder the list has
+  /// forgotten the place of each row it moves before rebuilding it.
   Offset? _settled;
   bool _settling = false;
 
@@ -903,9 +878,9 @@ class _RenderSlide extends RenderProxyBox {
   }
 }
 
-/// Glides to each new [value] instead of jumping, e.g. a progress bar.
-/// [from] animates the first value in too, once per page: such a bar needs a
-/// [PageStorageKey], so one scrolled out of view and back does not replay.
+/// Glides to each new [value] instead of jumping. [from] animates the first
+/// value in too, once per page: such a bar needs a [PageStorageKey], so one
+/// scrolled out of view and back does not replay.
 class MotionValue extends StatefulWidget {
   const MotionValue({
     super.key,
@@ -946,10 +921,8 @@ class _MotionValueState extends State<MotionValue> {
   );
 }
 
-/// One [highlight] behind the selected child that slides from item to item.
-/// [builder] marks each selectable child with `key: keyOf(value)`; the
-/// highlight follows that child's bounds and fades out when nothing is
-/// selected.
+/// One [highlight] that slides behind the selected child. [builder] marks each
+/// selectable child with `key: keyOf(value)`.
 class MotionSelection<T> extends StatefulWidget {
   const MotionSelection({
     super.key,
@@ -1085,11 +1058,9 @@ class _ReflowFadeState extends State<_ReflowFade>
       FadeTransition(opacity: _opacity, child: widget.child);
 }
 
-/// Shakes [child] side to side once whenever [trigger] changes to a new
-/// value other than null, as a field does when what was typed is refused:
-/// 4 pixels each way, dying out over 260 ms without a bounce. A count of
-/// refusals shakes on every one; an error's text, whenever it changes. Still
-/// under reduced motion.
+/// Shakes [child] once whenever [trigger] changes to a new value other than
+/// null. A count of refusals shakes on every one; an error's text, whenever it
+/// changes.
 class MotionShake extends StatefulWidget {
   const MotionShake({super.key, required this.trigger, required this.child});
   final Object? trigger;
@@ -1133,7 +1104,6 @@ class _MotionShakeState extends State<MotionShake>
   );
 }
 
-/// An expand arrow that turns over while [open].
 class ExpandChevron extends StatelessWidget {
   const ExpandChevron({super.key, required this.open, this.size, this.color});
   final bool open;
@@ -1149,13 +1119,11 @@ class ExpandChevron extends StatelessWidget {
   );
 }
 
-/// How an icon answers the pointer arriving: [turn] advances a six-tooth cog
-/// by one tooth, [back] and [forward] nudge toward where the button leads,
-/// [swell] grows briefly outward. Each ends where it began.
+/// How an icon answers the pointer arriving; [turn] moves a six-tooth cog on
+/// by one tooth, so it looks as it began.
 enum IconGesture { turn, back, forward, swell }
 
-/// Plays the [GestureIcon] inside [child] each time the pointer enters it, so
-/// the whole button, not just its glyph, starts the motion.
+/// Plays the [GestureIcon] in [child] as the pointer enters any of it.
 class IconHover extends StatefulWidget {
   const IconHover({super.key, required this.child});
   final Widget child;
@@ -1183,7 +1151,6 @@ class _IconHoverState extends State<IconHover>
     opaque: false,
     onEnter: (_) {
       final duration = motionDuration(context, 420);
-      // A pass over the button mid-motion lets the motion finish.
       if (duration == Duration.zero || _controller.isAnimating) return;
       _controller.duration = duration;
       _controller.forward(from: 0);
@@ -1200,7 +1167,6 @@ class _IconHoverScope extends InheritedWidget {
   bool updateShouldNotify(_IconHoverScope old) => false;
 }
 
-/// An icon that moves by [gesture] when its [IconHover] is entered.
 class GestureIcon extends StatelessWidget {
   const GestureIcon(this.gesture, {super.key, required this.child});
   final IconGesture gesture;
@@ -1212,7 +1178,6 @@ class GestureIcon extends StatelessWidget {
     child: child,
     builder: (context, child) {
       final t = IconHover.of(context).value;
-      // Out and back for the nudges and the swell.
       final bump = math.sin(math.pi * Curves.easeOutCubic.transform(t));
       return switch (gesture) {
         IconGesture.turn => Transform.rotate(
@@ -1236,9 +1201,9 @@ class GestureIcon extends StatelessWidget {
   );
 }
 
-/// An [Image.frameBuilder] body: the picture fades in over [placeholder]
-/// once decoded, and shows at once when it was already in memory. Until then
-/// the placeholder keeps the pointer, so its tooltip and tap handling apply.
+/// An [Image.frameBuilder] body: fades in over [placeholder] once decoded, or
+/// shows at once when already in memory. Until then the placeholder keeps the
+/// pointer, so its tooltip and tap handling apply.
 class ImageFadeIn extends StatelessWidget {
   const ImageFadeIn({
     super.key,

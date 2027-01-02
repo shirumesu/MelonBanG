@@ -2,8 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// The highlight a `MotionSelection` glides under the selected
-/// [SidebarTile].
+/// Under the selected [SidebarTile], moved by a `MotionSelection`.
 Widget sidebarHighlight(BuildContext context) => DecoratedBox(
   decoration: BoxDecoration(
     borderRadius: controlBorderRadius,
@@ -11,8 +10,7 @@ Widget sidebarHighlight(BuildContext context) => DecoratedBox(
   ),
 );
 
-/// An entry of the main sidebar or the settings contents column, drawn over
-/// a [sidebarHighlight] when selected.
+/// An entry of the main sidebar or the settings contents column.
 class SidebarTile extends StatelessWidget {
   const SidebarTile({
     super.key,

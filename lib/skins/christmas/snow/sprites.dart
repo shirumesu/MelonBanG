@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../colors.dart';
 
-/// What snow is drawn from. [radius] is how large it is on its cell.
+/// [radius] is how large it is on its cell.
 enum SnowSprite {
   dot(5),
 
@@ -22,8 +22,7 @@ enum SnowSprite {
   final double radius;
 }
 
-/// Every [SnowSprite] drawn once into one picture, so that a frame of snow
-/// is a single call.
+/// Drawn once into one picture, so that a frame of snow is a single call.
 class SnowSprites {
   SnowSprites(ChristmasColors colors, this.ratio)
     : image = _draw(colors, ratio);
@@ -85,14 +84,12 @@ class SnowSprites {
     );
   }
 
-  /// Six arms, each with a pair of twigs at every (place, length) of [twigs].
   static void _crystal(
     Canvas canvas,
     double radius,
     List<(double, double)> twigs,
   ) => paintCrystal(canvas, radius, const Color(0xffffffff), 1.3, twigs);
 
-  /// Snow that broke off a pile: a few lumps stuck together.
   static void _clump(Canvas canvas, double radius, ChristmasColors colors) {
     const lumps = [(-.36, .12, .58), (.34, .2, .52), (.04, -.3, .6)];
     // Its rim shows it before a white panel.
@@ -151,8 +148,7 @@ void paintCrystal(
   canvas.drawPath(path, paint);
 }
 
-/// The sprites of one frame, drawn together. Its lists are kept from frame to
-/// frame.
+/// Its lists are kept from frame to frame.
 class SpriteBatch {
   var _places = Float32List(4 * 128);
   var _sources = Float32List(4 * 128);
@@ -162,7 +158,6 @@ class SpriteBatch {
 
   static final _paint = Paint()..filterQuality = FilterQuality.low;
 
-  /// Starts a frame drawn from [sprites].
   void begin(SnowSprites sprites) {
     _sprites = sprites;
     _count = 0;
@@ -204,7 +199,6 @@ class SpriteBatch {
     _colors = Int32List(_colors.length * 2)..setAll(0, _colors);
   }
 
-  /// Draws what was added since [begin].
   void draw(Canvas canvas) {
     if (_count == 0) return;
     canvas.drawRawAtlas(

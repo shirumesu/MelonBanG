@@ -13,12 +13,10 @@ import '../core/scroll_edge_fade.dart';
 import '../core/theme.dart';
 import 'resource_widgets.dart';
 
-/// One version of a resource, such as its 简日 subtitles or Baha rip: the
-/// episodes it holds and those already added from it.
+/// One version of a resource, such as its 简日 subtitles or Baha rip, by
+/// episode ids.
 typedef BatchVersion = ({Set<int> available, Set<int> added});
 
-/// A resource to download episodes of: its name and source, the subject's
-/// episodes and the versions it comes in.
 class ResourceBatch {
   const ResourceBatch({
     required this.title,
@@ -33,17 +31,16 @@ class ResourceBatch {
   final List<Episode> episodes;
   final Map<String, BatchVersion> versions;
 
-  /// The version offered first; null for the first of [versions].
+  /// Offered first; null for the first of [versions].
   final String? version;
 
   /// Episodes with a cache task from elsewhere.
   final Set<int> cached;
 }
 
-/// Lets the user pick the episodes of [batch] to download, by range text
-/// (`1-3, 5, 8-12`) or by cells; Shift-click selects a run. A resource in
-/// several versions offers them by name, starting at its version. Returns
-/// the chosen version and episodes in order, or null when cancelled.
+/// Lets the user pick a version of [batch] and its episodes, by range text
+/// (`1-3, 5, 8-12`) or by cells. Returns the episodes in order, or null when
+/// cancelled.
 Future<(String, List<Episode>)?> showResourceBatchDialog(
   BuildContext context,
   ResourceBatch batch,
@@ -87,7 +84,6 @@ class _BatchDialogState extends State<_BatchDialog> {
 
   BatchVersion get current => batch.versions[version]!;
 
-  /// Episodes that can be chosen, in order.
   List<Episode> get choices => [
     for (final episode in batch.episodes)
       if (current.available.contains(episode.id) &&
@@ -105,8 +101,8 @@ class _BatchDialogState extends State<_BatchDialog> {
     writeRange();
   }
 
-  /// Switches to [value], keeping the selected episodes it holds and
-  /// selecting those only it holds as a fresh dialog would.
+  /// Keeps the selected episodes [value] holds too, and selects those only it
+  /// holds as a fresh dialog would.
   void choose(String value) => setState(() {
     final before = {for (final episode in choices) episode.id};
     version = value;
@@ -126,8 +122,8 @@ class _BatchDialogState extends State<_BatchDialog> {
     super.dispose();
   }
 
-  /// Shows the selection as spans over the choosable episodes, so a gap the
-  /// resource does not hold stays inside one span.
+  /// Spans run over the choosable episodes, so a gap the resource does not
+  /// hold stays inside one.
   void writeRange() {
     final choices = this.choices;
     final spans = <String>[];
@@ -258,7 +254,6 @@ class _BatchDialogState extends State<_BatchDialog> {
     );
   }
 
-  /// The resource's name and source, with its versions when several.
   List<Widget> _heading(TextStyle? small) => [
     Text(
       batch.title,
@@ -319,8 +314,6 @@ class _BatchDialogState extends State<_BatchDialog> {
   }
 }
 
-/// One episode's cell: selected, already added, held by the resource or
-/// not; a dot marks a cache task from elsewhere.
 class _EpisodeCell extends StatelessWidget {
   const _EpisodeCell({
     required this.episode,

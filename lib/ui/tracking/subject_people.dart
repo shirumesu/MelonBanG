@@ -15,9 +15,7 @@ import '../core/scroll_edge_fade.dart';
 import '../core/theme.dart';
 import 'credit_profile.dart';
 
-/// A subject's characters with their voice actors, or its staff with one
-/// row per person holding all their positions; the first few show here and
-/// the rest in a dialog. A person opens their own page in the app.
+/// Staff are one row per person, holding all their positions.
 class SubjectPeoplePanel extends StatelessWidget {
   const SubjectPeoplePanel({
     super.key,
@@ -35,7 +33,7 @@ class SubjectPeoplePanel extends StatelessWidget {
   /// Characters, else staff.
   final bool characters;
 
-  /// Still loading; with no people and not loading, the load failed.
+  /// With no people and not loading, the load failed.
   final bool loading;
   final VoidCallback onRetry;
 
@@ -157,8 +155,7 @@ class SubjectPeoplePanel extends StatelessWidget {
     return result;
   }
 
-  /// [person]'s page; one Bangumi gives no id for is only on the subject's
-  /// list there.
+  /// A person Bangumi gives no id for is only on the subject's list there.
   void _open(BuildContext context, Credit person, {required bool character}) =>
       person.id > 0
       ? showCreditProfile(
@@ -326,8 +323,7 @@ class SubjectPeoplePanel extends StatelessWidget {
   }
 }
 
-/// The columns of people across [maxWidth], each a hair under its share so
-/// that rounding never wraps the last one.
+/// A hair under an even share, so rounding never wraps the last column.
 ({int columns, double width, double gap}) _columns(
   double maxWidth, {
   required bool characters,
@@ -338,8 +334,6 @@ class SubjectPeoplePanel extends StatelessWidget {
   return (columns: columns, width: math.max(0, share - .01), gap: gap);
 }
 
-/// The panel's people in grey while they load, once the wait has lasted
-/// [busyDelay].
 class _PeopleSkeleton extends StatelessWidget {
   const _PeopleSkeleton({required this.characters});
   final bool characters;
@@ -446,9 +440,7 @@ class _PeopleSkeleton extends StatelessWidget {
       );
 }
 
-/// A missing or loading portrait of a character or person: the "invisible"
-/// Akkarin line drawing tinted to the theme, so empty slots stay neutral
-/// instead of adding colour.
+/// Tinted to the theme, so a missing or loading portrait stays neutral.
 class _ArtPlaceholder extends StatelessWidget {
   const _ArtPlaceholder({required this.label});
   final String label;

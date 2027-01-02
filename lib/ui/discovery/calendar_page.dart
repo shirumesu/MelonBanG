@@ -18,8 +18,6 @@ import 'schedule_side.dart';
 import 'schedule_timeline.dart';
 import 'schedule_week_panel.dart';
 
-/// The weekly schedule: Monday to Sunday with a cell for each day, the
-/// chosen day's shows on a timeline, and the week's chart and finales.
 class CalendarPage extends StatefulWidget {
   const CalendarPage({
     super.key,
@@ -39,15 +37,14 @@ class CalendarPage extends StatefulWidget {
     this.collectedIds = const {},
   });
 
-  /// The week starting [monday] once loaded; another week's is ignored.
+  /// Ignored unless it is the week starting [monday].
   final ScheduleWeek? week;
   final String monday;
   final String thisMonday;
   final bool loading;
   final String? error;
 
-  /// The heat of the week starting [monday] once loaded, for the chart;
-  /// another week's is ignored.
+  /// Ignored unless it is of the week starting [monday].
   final WeekHeat? heat;
   final String? heatError;
   final ValueChanged<String> onWeek;
@@ -56,14 +53,13 @@ class CalendarPage extends StatefulWidget {
   final ValueChanged<Subject> onOpenSubject;
   final SchedulePreference filter;
 
-  /// The shows the user is watching, marked 在追.
   final Set<int> watchingIds;
 
-  /// Every show in the user's collection; none of them folds.
+  /// Shows in the user's collection never fold.
   final Set<int> collectedIds;
 
-  /// Weeks browsable before and after this one: the Melon API keeps a
-  /// show's episodes for about six weeks back and three ahead.
+  /// The Melon API keeps a show's episodes for about six weeks back and three
+  /// ahead.
   static const weeksBack = 4;
   static const weeksAhead = 1;
 
@@ -82,18 +78,18 @@ class _CalendarPageState extends State<CalendarPage> {
   bool foldOpen = false;
   int _switchDirection = 1;
 
-  /// Whether the week panel has scrolled under the compact bar, which then
-  /// stands in for it. Kept in a notifier so scrolling never rebuilds the page.
+  /// Whether the compact bar stands in for the week panel. A notifier, so
+  /// scrolling never rebuilds the page.
   final _compact = ValueNotifier<bool>(false);
   final _scroll = ScrollController();
   final GlobalKey<State<StatefulWidget>> _panelKey = GlobalKey();
   final GlobalKey<State<StatefulWidget>> _bodyKey = GlobalKey();
 
-  /// Where the compact bar ends, from the top of the page.
+  /// From the top of the page.
   static const double _compactBottom = Gap.sm + ScheduleCompactBar.height;
 
-  /// The chart as last built, for the full chart's dialog, which lives in
-  /// its own route and steps through weeks with the page.
+  /// For the full chart's dialog, which lives in its own route and steps
+  /// through weeks with the page.
   ValueNotifier<ChartView>? _chartView;
 
   @override
@@ -129,8 +125,8 @@ class _CalendarPageState extends State<CalendarPage> {
     super.dispose();
   }
 
-  /// Hands [view] to an open full chart once this frame is built: the
-  /// dialog cannot be marked to rebuild while the page builds.
+  /// Waits for the frame: an open full chart cannot be marked to rebuild while
+  /// the page builds.
   void _showChart(ChartView view) {
     final notifier = _chartView;
     if (notifier == null) {
@@ -142,8 +138,7 @@ class _CalendarPageState extends State<CalendarPage> {
     });
   }
 
-  /// The week panel's height when last laid out: scrolled far enough, the
-  /// list lets go of it.
+  /// As last laid out: scrolled far enough, the list lets go of the panel.
   double? _panelHeight;
 
   void _onScrolled() {
@@ -156,8 +151,8 @@ class _CalendarPageState extends State<CalendarPage> {
     if (hidden != _compact.value) _compact.value = hidden;
   }
 
-  /// After a choice in the compact bar, brings the chosen day's first show
-  /// up under the bar, unless the page is above it already.
+  /// After a choice in the compact bar, brings the chosen day's first show up
+  /// under it, unless the page is above it already.
   void _revealBody() => WidgetsBinding.instance.addPostFrameCallback((_) {
     final body = _bodyKey.currentContext?.findRenderObject();
     if (body == null || !_scroll.hasClients) return;
@@ -192,7 +187,7 @@ class _CalendarPageState extends State<CalendarPage> {
         ?.writeState(context, value, identifier: 'calendar-scope');
   }
 
-  /// The Monday [weeks] from the one shown, when browsable.
+  /// Null for a week that cannot be browsed to.
   String? _monday(int weeks) {
     final thisWeek = DateTime.parse('${widget.thisMonday}T00:00:00Z');
     final target = DateTime.parse('${widget.monday}T00:00:00Z')
@@ -285,8 +280,6 @@ class _CalendarPageState extends State<CalendarPage> {
     );
   }
 
-  /// Each day's shows the filter lets through: listed ones, and those it
-  /// folds away with why.
   _DaySlots _daySlots(ScheduleWeek? week, ScheduleFilter filter, DateTime now) {
     final listed = <List<ScheduleSlot>>[];
     final folded = <List<(ScheduleSlot, ScheduleFold)>>[];
@@ -521,7 +514,6 @@ class _CalendarPageState extends State<CalendarPage> {
     );
   }
 
-  /// 在追 on a day without the user's shows: the next day that has one.
   Widget _nothingWatched(int selected, List<List<ScheduleSlot>> listed) {
     final label = weekdayLabels[selected];
     for (var i = selected + 1; i < 7; i++) {
@@ -545,8 +537,8 @@ class _CalendarPageState extends State<CalendarPage> {
     return EmptyState(text: '$label没有在追的番剧更新');
   }
 
-  /// The day when the filter leaves nothing. Clearing it hides R18 shows as
-  /// the menu's 清除筛选 does, unless only R18 shows air that day.
+  /// Clearing the filter hides R18 shows, as the menu's 清除筛选 does, unless only
+  /// R18 shows air that day.
   Widget _filteredOut(ScheduleFilter filter, List<ScheduleSlot> day) {
     final onlyAdult = day.every((slot) => isAdult(slot.subject));
     if (onlyAdult && filter.adult == AdultFilter.hide) {
@@ -568,7 +560,6 @@ class _CalendarPageState extends State<CalendarPage> {
   }
 }
 
-/// The chart beside the day, and the week's finales under it.
 class _WeekSide extends StatelessWidget {
   const _WeekSide({
     required this.view,

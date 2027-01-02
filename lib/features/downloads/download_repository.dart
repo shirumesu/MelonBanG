@@ -7,8 +7,6 @@ import '../../core/error_message.dart';
 import '../../domain/sources.dart';
 import '../../domain/transfer.dart';
 
-/// What a new torrent task is cached for: the show and episode it plays as,
-/// the cover the cache list shows and the release groups of its release.
 class TaskContext {
   const TaskContext({
     this.subjectId,
@@ -22,9 +20,8 @@ class TaskContext {
   final List<String> releaseGroups;
 }
 
-/// Download tasks across transfers: torrents go to the chosen [CacheMethod]
-/// and nowhere else when it declines them, online entries to the online
-/// transfer, task operations to the transfer that owns the task.
+/// Torrents go to the chosen [CacheMethod] and nowhere else when it declines
+/// them.
 class DownloadRepository {
   DownloadRepository(this.transfers);
   final List<Transfer> transfers;
@@ -38,12 +35,10 @@ class DownloadRepository {
   Future<void> initialize() => _restoring ??= _restore();
 
   /// Why a transfer could not start. Its tasks stay listed, but using one
-  /// reports this; the other transfers work on. Only when none starts does
-  /// [ready] fail.
+  /// reports this. Only when none starts does [ready] fail.
   final _failures = <Transfer, (Object, StackTrace)>{};
 
-  /// What cannot be cached now and why, such as the BT engine failing to
-  /// start, by method.
+  /// What cannot be cached now and why.
   Map<CacheMethod, String> get failures => {
     for (final MapEntry(key: transfer, value: (error, _)) in _failures.entries)
       transfer.method: '${_name(transfer.method)}无法启动：${errorMessage(error)}',
@@ -74,7 +69,6 @@ class DownloadRepository {
     _emit();
   }
 
-  /// [transfer], unless it could not start, which is then the error.
   T _usable<T extends Transfer>(T transfer) {
     if (_failures.containsKey(transfer)) {
       throw StateError(failures[transfer.method]!);
@@ -82,9 +76,7 @@ class DownloadRepository {
     return transfer;
   }
 
-  /// Counts structural/availability changes (task added, removed, status,
-  /// completion, file count, subject or episode changed), ignoring
-  /// progress/speed ticks.
+  /// Counts changes to what is playable, ignoring progress and speed.
   int get availabilityRevision => _availabilityRevision;
   int _availabilityRevision = 0;
   String _availabilitySignature = '';
@@ -213,7 +205,6 @@ class DownloadRepository {
     }
   }
 
-  /// Deletes [fileIds] of a finished BT or PikPak task.
   Future<void> removeFiles(String id, Set<String> fileIds) async {
     await ready;
     await (_owner(id) as TorrentTransfer).removeFiles(id, fileIds);
@@ -233,8 +224,7 @@ class DownloadRepository {
     }
   }
 
-  /// What the transfer of task [id] has on disk of its stream [streamId];
-  /// null once the task or the stream is gone.
+  /// Null once the task or the stream is gone.
   List<(int, int)>? streamedRanges(String id, int streamId) => transfers
       .where((transfer) => transfer.contains(id))
       .firstOrNull

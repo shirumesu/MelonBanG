@@ -10,12 +10,9 @@ import 'notice_cards.dart';
 import 'skin.dart';
 import 'theme.dart';
 
-/// [child], a page's scroll view, with a button in its lower right corner
-/// that goes back to the top. It shows from the second page on.
-///
-/// It stands beside the notice cards while there are any, which take the
-/// window's corner, and [lift] above its place while something else stands
-/// along the foot.
+/// A button in the lower right corner of [child], a page's scroll view, that
+/// goes back to the top; shown from the second page on. It makes room for the
+/// notice cards, and stands [lift] higher over what is along the foot.
 class BackToTop extends StatefulWidget {
   const BackToTop({super.key, required this.child, this.lift = 0});
   final Widget child;
@@ -31,8 +28,6 @@ class _BackToTopState extends State<BackToTop> {
     Radius.circular(_size / 2),
   );
 
-  /// Tells of the scroll view without a build of its own while it is laid
-  /// out.
   final ValueNotifier<bool> _shown = ValueNotifier(false);
   ScrollPosition? _position;
   Notices? _notices;
@@ -58,7 +53,6 @@ class _BackToTopState extends State<BackToTop> {
     super.dispose();
   }
 
-  /// Steps aside for the notice cards, as far as they reach over this.
   void _makeRoom() {
     var right = pageGutter;
     final box = context.findRenderObject() as RenderBox?;
@@ -93,7 +87,6 @@ class _BackToTopState extends State<BackToTop> {
       position.jumpTo(top);
       return;
     }
-    // Longer from further down, but never a wait.
     final pages = position.extentBefore / position.viewportDimension;
     unawaited(
       position.animateTo(
@@ -147,7 +140,6 @@ class _BackToTopState extends State<BackToTop> {
     ],
   );
 
-  /// Comes up from the foot, and leaves the way the page went.
   Widget _appearing(
     BuildContext context,
     Animation<double> animation,

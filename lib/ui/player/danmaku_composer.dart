@@ -13,8 +13,7 @@ import '../core/selection_controls.dart';
 import '../core/theme.dart';
 import 'player_popovers.dart';
 
-/// The comment field: its look on the left, sending on the right. Enter
-/// sends, an empty Enter or Escape gives the keys back to the video.
+/// An empty Enter or Escape gives the keys back to the video.
 class DanmakuComposer extends StatefulWidget {
   const DanmakuComposer({
     super.key,
@@ -34,21 +33,19 @@ class DanmakuComposer extends StatefulWidget {
   final ValueChanged<bool> onPopupChanged;
   final ValueChanged<String> onFeedback;
 
-  /// The text that went out, which can be after this has gone.
+  /// The text that went out, possibly after this was disposed.
   final ValueChanged<String> onSent;
   final VoidCallback onDone;
 
-  /// The empty field's line while it can send.
   final String hint;
 
-  /// The small window's: the field and sending only, the look kept as set
-  /// in the full window.
+  /// The small window's: the field and sending only.
   final bool compact;
 
-  /// The narrowest it is shown at; the field keeps about eight characters.
+  /// Leaves the field about eight characters.
   static const minWidth = 220.0;
 
-  /// The narrowest the [compact] one is shown at, about six characters.
+  /// Leaves the field about six characters.
   static const compactMinWidth = 136.0;
 
   @override
@@ -56,13 +53,11 @@ class DanmakuComposer extends StatefulWidget {
 }
 
 class _DanmakuComposerState extends State<DanmakuComposer> {
-  /// The session whose comment is still going out: it holds up the next one
-  /// of its episode only.
+  /// The session whose comment is still going out; only its own next one waits.
   String? _sendingFor;
   bool get _sending =>
       _sendingFor != null && _sendingFor == widget.playback.session?.id;
 
-  /// Counts down the wait between comments.
   Timer? _tick;
 
   @override
@@ -71,7 +66,6 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
     super.dispose();
   }
 
-  /// Whole seconds until the next comment may go.
   int get _wait {
     final after = widget.playback.danmaku.sendAfter;
     if (after == null) return 0;
@@ -84,7 +78,7 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
     if (_wait == 0) return;
     _tick = Timer.periodic(const Duration(milliseconds: 250), (timer) {
       setState(() {
-        // Refresh the remaining cooldown countdown.
+        // Only the seconds in [_wait] change.
         return;
       });
       if (_wait == 0) timer.cancel();
@@ -127,8 +121,7 @@ class _DanmakuComposerState extends State<DanmakuComposer> {
     final danmaku = widget.playback.danmaku;
     final blocked = danmaku.sendBlocked;
     final wait = _wait;
-    // The wait can come from sending or from the quota read when a source
-    // loads; either way it counts down here.
+    // The wait can also come from the quota read when a source loads.
     if (wait > 0 && !(_tick?.isActive ?? false)) _countDown();
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -207,7 +200,6 @@ class _DraftField extends StatelessWidget {
   final TextEditingController draft;
   final FocusNode focusNode;
 
-  /// Why it cannot send, shown in place of [hint].
   final String? blocked;
   final String hint;
   final VoidCallback onSubmitted;
@@ -243,8 +235,6 @@ class _DraftField extends StatelessWidget {
   );
 }
 
-/// Sends while [onSend] is set; during a [wait] it counts the seconds left,
-/// and a send that takes a moment spins in its place.
 class _SendButton extends StatelessWidget {
   const _SendButton({
     required this.message,
@@ -310,8 +300,6 @@ class _SendButton extends StatelessWidget {
   }
 }
 
-/// How a sent comment looks: where it runs and its colour. The A shows the
-/// colour chosen.
 class _SendStyleMenu extends StatelessWidget {
   const _SendStyleMenu({
     required this.preferences,

@@ -5,8 +5,8 @@ import 'sources.dart';
 enum DanmakuMode { scroll, top, bottom }
 
 class DanmakuComment {
-  /// Works out what merging compares once, where comments are parsed: off
-  /// the UI isolate, and not again on every merge and filter.
+  /// Works out once what merging compares, off the UI isolate where comments
+  /// are parsed.
   factory DanmakuComment(
     double time,
     String text, {
@@ -39,7 +39,7 @@ class DanmakuComment {
     required this.mergeKey,
   });
 
-  /// A valid comment, or null when time/text/mode are unusable.
+  /// Null when time, text or mode is unusable.
   static DanmakuComment? parse({
     required String source,
     required Object? time,
@@ -71,12 +71,10 @@ class DanmakuComment {
   /// 0xRRGGBB.
   final int color;
 
-  /// Sent from this app in the current session; drawn framed and never
-  /// merged or filtered away.
+  /// Sent from this app in the current session; never merged or filtered away.
   final bool own;
 
-  /// [text] in simplified characters: copies synced from another source
-  /// match by it.
+  /// Copies synced from another source match by it.
   final String simplified;
 
   /// [simplified] with case, width, spacing and trailing punctuation
@@ -101,17 +99,16 @@ String _mergeKey(String simplified) {
   final key = buffer.toString().toLowerCase();
   final trimmed = key.replaceFirst(_trailingPunctuation, '');
   final result = trimmed.isEmpty ? key : trimmed;
-  // Most comments need no change; one string fewer for each of them.
+  // Shares the string, as most comments need no change.
   return result == simplified ? simplified : result;
 }
 
-/// `#rrggbb`, or null.
 int? hexColor(Object? value) => value is String && _hexColor.hasMatch(value)
     ? int.parse(value.substring(1), radix: 16)
     : null;
 final _hexColor = RegExp(r'^#[0-9a-fA-F]{6}$');
 
-/// Collapses equal comments of a source (colour ignored) and sorts by time.
+/// Drops repeats within a source, whatever their colour, and sorts by time.
 List<DanmakuComment> sortedComments(Iterable<DanmakuComment?> input) {
   final unique = <(String, double, DanmakuMode, String), DanmakuComment>{};
   for (final comment in input) {
@@ -122,9 +119,8 @@ List<DanmakuComment> sortedComments(Iterable<DanmakuComment?> input) {
   return unique.values.toList()..sort((a, b) => a.time.compareTo(b.time));
 }
 
-/// An episode offered for confirmation when matching is ambiguous, or a row
-/// of a manual search: an episode to load, or a group (series, version
-/// list, collection, multi-part video) to open.
+/// An episode to confirm or pick, or a group (series, version list,
+/// collection, multi-part video) to open.
 class DanmakuCandidate {
   const DanmakuCandidate({
     required this.title,
@@ -136,14 +132,12 @@ class DanmakuCandidate {
   final String title;
   final String? subtitle;
 
-  /// The resource search's entry a search row stands for, checked against
-  /// the playing subject the way resource search checks it.
+  /// The entry a search row stands for, checked as resource search checks it.
   final SourceSubject? site;
 
-  /// The episode to load; null for a group.
+  /// Null for a group.
   final String? locator;
 
-  /// A group's rows.
   final Future<List<DanmakuCandidate>> Function()? open;
 }
 
@@ -165,7 +159,7 @@ class DanmakuMatch {
   bool get empty => locator == null && candidates.isEmpty;
 }
 
-/// Matching cannot proceed; reported as unmatched rather than an error.
+/// Reported as unmatched rather than as an error.
 class DanmakuUnmatched implements Exception {
   const DanmakuUnmatched(this.message);
   final String message;
@@ -173,7 +167,6 @@ class DanmakuUnmatched implements Exception {
   String toString() => message;
 }
 
-/// The catalogue episode being played.
 class DanmakuEpisode {
   const DanmakuEpisode({
     required this.subjectId,
@@ -209,17 +202,15 @@ class DanmakuFile {
 class DanmakuQuery {
   const DanmakuQuery({required this.episode, this.episodeId, this.file});
 
-  /// The Bangumi episode being played, when the session is bound to one.
+  /// Null when the session is not bound to a Bangumi episode.
   final int? episodeId;
 
-  /// Resolved lazily and shared by providers; throws [DanmakuUnmatched] when
-  /// the episode is unknown.
+  /// Shared by providers; throws [DanmakuUnmatched] for an unknown episode.
   final Future<DanmakuEpisode> Function() episode;
   final DanmakuFile? file;
 }
 
-/// A source of comments addressed by a provider-specific locator: an episode
-/// id, a playback URL, or a local file path.
+/// A locator is an episode id, a playback URL or a local file path.
 abstract interface class DanmakuProvider {
   String get id;
   String get label;
@@ -233,26 +224,21 @@ abstract interface class DanmakuProvider {
 abstract interface class DanmakuMatcher implements DanmakuProvider {
   Future<DanmakuMatch> match(DanmakuQuery query, {RequestCancellation? cancel});
 
-  /// What the source holds and how it is matched, for the data sources page.
   String get description;
 
   /// Why this build cannot use the source at all; null when it can.
   String? get unconfigured;
 }
 
-/// A provider that takes comments for an episode it has loaded.
 abstract interface class DanmakuSender implements DanmakuProvider {
-  /// Why sending is impossible now, such as being signed out; null when
-  /// it can send.
+  /// Why sending is impossible now; null when it can send.
   String? get unavailable;
 
-  /// Sends [comment] and returns what may still be sent.
   Future<DanmakuQuota> send(String locator, DanmakuComment comment);
 
   Future<DanmakuQuota> quota();
 }
 
-/// How much one viewer may still send.
 class DanmakuQuota {
   const DanmakuQuota({
     required this.limit,
@@ -266,7 +252,6 @@ class DanmakuQuota {
   final Duration wait;
 }
 
-/// A send turned away for its pace or the daily limit.
 class DanmakuSendRejected implements Exception {
   const DanmakuSendRejected(this.message, this.quota);
   final String message;
@@ -275,17 +260,16 @@ class DanmakuSendRejected implements Exception {
   String toString() => message;
 }
 
-/// A matcher whose episode the viewer can also pick by hand, searching by
-/// title or pasted link; the playing episode alone decides other matchers.
+/// The viewer can also pick an episode by hand, by title or pasted link.
 abstract interface class DanmakuSearch implements DanmakuMatcher {
   Future<List<DanmakuCandidate>> search(String title);
 }
 
-/// A provider that carries an episode picked by hand over to the subject's
-/// other episodes, within the same multi-part video, collection or season.
+/// Carries an episode picked by hand over to the subject's other episodes,
+/// within the same multi-part video, collection or season.
 abstract interface class DanmakuFollower implements DanmakuProvider {
-  /// The episode numbered [to] beside [locator], which was picked for
-  /// episode [from]; null unless exactly one plausible episode is found.
+  /// [locator] was picked for episode [from]; null unless exactly one plausible
+  /// episode is found.
   Future<DanmakuCandidate?> follow(
     String locator,
     double from,

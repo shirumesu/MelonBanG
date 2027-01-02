@@ -4,12 +4,9 @@ import '../../core/notices.dart';
 import '../../domain/catalog.dart';
 import '../../domain/episode_release.dart';
 
-/// Tells when a new episode of a show being watched airs, by the weekly
-/// schedule's times, for the shows no running subscription caches: those
-/// tell once the episode is cached instead.
-///
-/// Only airings that pass while the app runs are told; one from before it
-/// started, or from more than [_late] ago when the computer wakes, is not.
+/// Tells when a new episode of a show being watched airs, for the shows no
+/// running subscription caches: those tell once the episode is cached instead.
+/// An airing from before the app started is not told.
 class AiringReminders {
   AiringReminders({
     required this.calendar,
@@ -22,25 +19,21 @@ class AiringReminders {
     required this.onOpen,
   });
 
-  /// The schedule's coming days, each show with the time it airs.
   final List<ScheduleDay> Function() calendar;
 
-  /// The shows marked 在看.
   final List<Subject> Function() watching;
 
-  /// Whether a running subscription caches the show of this id.
+  /// Whether a running subscription caches the show.
   final bool Function(int subjectId) subscribed;
 
-  /// The episodes of a show being watched, when its detail is known.
+  /// Null until the show's detail is known.
   final List<Episode>? Function(int subjectId) episodes;
   final bool Function() enabled;
 
-  /// Loads the schedule again; it covers seven days from the one it was
-  /// loaded on.
+  /// The schedule covers only seven days from the one it was loaded on.
   final Future<void> Function() reloadCalendar;
   final Notices notices;
 
-  /// Opens the show a reminder is about.
   final void Function(Subject subject) onOpen;
 
   /// How late a reminder may still come, as after the computer slept
@@ -56,8 +49,8 @@ class AiringReminders {
 
   void start() {
     _since = _loaded = DateTime.now();
-    // Wall-clock checks rather than one timer per airing: a timer stops
-    // while the computer sleeps, the clock does not.
+    // A timer per airing would stop while the computer sleeps; the clock does
+    // not.
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => check());
   }
 
@@ -97,7 +90,7 @@ class AiringReminders {
     }
   }
 
-  /// The main episode Bangumi dates nearest the day of [at], within a day.
+  /// The main episode dated nearest the day of [at], within a day.
   Episode? _episodeAt(int subjectId, DateTime at) {
     final day = shanghaiDay(at);
     Episode? nearest;

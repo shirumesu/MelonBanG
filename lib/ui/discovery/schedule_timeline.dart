@@ -15,14 +15,10 @@ import '../core/theme.dart';
 import 'now_mark.dart';
 import 'release_labels.dart';
 
-/// Width of the time column and the rail beside it, which folded shows and
-/// the 现在 line line up with.
+/// Folded shows and the 现在 line line up with the time column and its rail.
 const _timeWidth = 52.0;
 const _railWidth = 28.0;
 
-/// A day's broadcasts by air time: a card for each show listed, a 现在 line
-/// between aired and upcoming [today], and the [folded] shows gathered at
-/// the end.
 class ScheduleTimeline extends StatelessWidget {
   const ScheduleTimeline({
     super.key,
@@ -101,8 +97,6 @@ class ScheduleTimeline extends StatelessWidget {
   );
 }
 
-/// [ScheduleTimeline] cards in grey while the week loads, once the wait
-/// has lasted [busyDelay].
 class ScheduleTimelineSkeleton extends StatelessWidget {
   const ScheduleTimelineSkeleton({super.key});
 
@@ -158,13 +152,12 @@ class ScheduleTimelineSkeleton extends StatelessWidget {
   );
 }
 
-/// The rail's line: above the dot, below it, or both.
 class _Rail extends StatelessWidget {
   const _Rail({required this.above, required this.below, this.dot = 28});
   final bool above;
   final bool below;
 
-  /// Where the dot's centre sits from the top.
+  /// From the top to the dot's centre.
   final double dot;
 
   @override
@@ -325,9 +318,7 @@ class _ScheduleEntry extends StatelessWidget {
   }
 }
 
-/// Raises [child], a panel, a little toward the pointer while hovered or
-/// focused, its shadow deepening. Only the lift rebuilds; [child] is kept as
-/// built.
+/// Only the lift rebuilds; [child] is kept as built.
 class _HoverLift extends StatefulWidget {
   const _HoverLift({required this.child});
   final Widget child;
@@ -395,7 +386,6 @@ class _ScheduleCard extends StatelessWidget {
       onTap: () => onOpen(item),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // Narrow cards keep room for the text beside a smaller cover.
           final wide = constraints.maxWidth >= 480;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -450,7 +440,6 @@ class _ScheduleCard extends StatelessWidget {
   }
 }
 
-/// The title, with the show's place in the weekly chart and 在追.
 class _CardTitle extends StatelessWidget {
   const _CardTitle({
     required this.item,
@@ -482,7 +471,6 @@ class _CardTitle extends StatelessWidget {
   );
 }
 
-/// Score, rank, raters and collectors, as Bangumi counts them.
 class _Stats extends StatelessWidget {
   const _Stats({required this.item});
   final Subject item;
@@ -544,8 +532,6 @@ class _Stats extends StatelessWidget {
   }
 }
 
-/// Which episode airs, out of how many, and whether it is out yet; or that
-/// the show takes the week off.
 class _Progress extends StatelessWidget {
   const _Progress({
     required this.slot,
@@ -556,8 +542,6 @@ class _Progress extends StatelessWidget {
   final String? status;
   final bool aired;
 
-  /// Whether there is anything to say: an episode, a count, a status, a
-  /// week off.
   static bool shows(ScheduleSlot slot, String? status) =>
       slot.episode != null ||
       slot.subject.episodeTotal != null ||
@@ -625,7 +609,6 @@ class _Progress extends StatelessWidget {
 String _number(double value) =>
     value == value.roundToDouble() ? '${value.round()}' : '$value';
 
-/// The season it began, how it airs, what it is, and 长篇.
 class _Topics extends StatelessWidget {
   const _Topics({required this.item});
   final Subject item;
@@ -656,7 +639,6 @@ class _Topics extends StatelessWidget {
   }
 }
 
-/// The folded shows: how many and why, then each as a row once [open].
 class _FoldedShows extends StatelessWidget {
   const _FoldedShows({
     required this.folded,
@@ -823,8 +805,7 @@ class _FoldedRow extends StatelessWidget {
   }
 }
 
-/// Up to three covers overlapping, each ringed in [ring] to part it from
-/// the one under it.
+/// Each cover is ringed in [ring] to part it from the one under it.
 class ScheduleCoverStack extends StatelessWidget {
   const ScheduleCoverStack({
     super.key,

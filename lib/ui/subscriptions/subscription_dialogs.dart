@@ -26,8 +26,6 @@ import '../core/theme.dart';
 import '../core/tone.dart';
 import '../discovery/release_labels.dart';
 
-/// The detail page's way to subscribe to a show still airing, or to see
-/// and change its subscription.
 class SubscribeButton extends StatelessWidget {
   const SubscribeButton({
     super.key,
@@ -43,8 +41,7 @@ class SubscribeButton extends StatelessWidget {
   final ValueChanged<String> onError;
   final MarkWatching markWatching;
 
-  /// Whether [subject] airs now or soon: on the week's schedule, or with an
-  /// episode airing from two weeks ago on.
+  /// On the week's schedule, or with an episode airing from two weeks ago on.
   static bool airing(SubscriptionController controller, Subject subject) {
     if (controller.airingsOf(subject.id).isNotEmpty) return true;
     final since = DateTime.now().subtract(const Duration(days: 14));
@@ -92,7 +89,6 @@ class SubscribeButton extends StatelessWidget {
           onPressed: open,
           style: switch (issue) {
             null => null,
-            // An episode out late is something to know, not a failure.
             SubscriptionIssue(episode: _?) => toneButtonStyle(
               scheme,
               NoticeTone.warning,
@@ -110,9 +106,8 @@ class SubscribeButton extends StatelessWidget {
   );
 }
 
-/// A subscription's state in a few words: when the next episode airs, what
-/// it waits for, or what needs the user, with `warn` set for the last and
-/// `late` when that is an episode out later than usual, not a failure.
+/// `warn` is set for what needs the user, and `late` when that is an episode
+/// out later than usual: something to know, not a failure.
 ({String text, bool warn, bool late}) subscriptionStatus(
   SubscriptionController controller,
   Subscription subscription,
@@ -145,8 +140,8 @@ class SubscribeButton extends StatelessWidget {
   };
 }
 
-/// Whether subscribing can also mark the show 在看 on Bangumi: not offered
-/// while signed out, offered but off while syncing is paused.
+/// Whether subscribing can also mark the show 在看 on Bangumi; [paused] offers
+/// it, but off, while syncing is paused.
 enum MarkWatching { unavailable, paused, available }
 
 MarkWatching markWatchingFor(TrackingController personal) =>
@@ -156,8 +151,7 @@ MarkWatching markWatchingFor(TrackingController personal) =>
     ? MarkWatching.paused
     : MarkWatching.available;
 
-/// Subscribes to [subject], or shows and changes its subscription: the
-/// filter, what the user has to act on and what it did lately.
+/// Subscribes to [subject], or shows and changes its subscription.
 Future<void> showSubscription(
   BuildContext context, {
   required SubscriptionController controller,
@@ -199,14 +193,13 @@ class SubscriptionDialog extends StatefulWidget {
 
 enum _Part { groups, qualities, languages, forms }
 
-/// Menu values standing for every group, the preferred ones and the ones
-/// [smartGroups] picks.
+/// Menu values for every group, the preferred ones and those [smartGroups]
+/// picks.
 const _anyGroup = '\u0000any';
 const _preferred = '\u0000preferred';
 const _smart = '\u0000smart';
 
-/// What the filter takes for an episode: a group's release, or an online
-/// entry filling in for one.
+/// A group's release, or an online entry filling in for one.
 typedef _Pick = ({
   Episode episode,
   ReleaseJudgement? release,
@@ -214,9 +207,8 @@ typedef _Pick = ({
 });
 
 class _SubscriptionDialogState extends State<SubscriptionDialog> {
-  /// The subscription when the dialog opened. The dialog follows the live
-  /// one, which a check may end meanwhile; [earlier] and [cached] stay as
-  /// they were when it opened.
+  /// When the dialog opened; a check may end the live one meanwhile. [earlier]
+  /// and [cached] stay as they were then too.
   late final Subscription? opened =
       widget.controller.subscriptions[widget.subject.id];
   late SubscriptionFilter filter =
@@ -241,12 +233,10 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
   late bool cacheEarlier =
       opened == null && widget.controller.preferences.cacheEarlier;
   final cancel = RequestCancellation();
-
-  /// Every release the search found, and what they offer.
   List<ReleaseCandidate> releases = <ReleaseCandidate>[];
   late ReleaseSurvey survey = surveyReleases(widget.subject, const []);
 
-  /// Why the search found nothing: no site answered, or it failed.
+  /// No site answered, or the search failed.
   String? searchError;
 
   /// No site is turned on, so searching again finds nothing either.
@@ -254,7 +244,7 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
   bool searching = true;
   bool saving = false;
 
-  /// What the online sources list, searched once the filter includes them.
+  /// Searched once the filter includes the online sources.
   List<OnlineRelease> onlineFound = <OnlineRelease>[];
   bool onlineSearched = false;
   bool onlineSearching = false;
@@ -269,7 +259,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     if (filter.online) _searchOnline();
   }
 
-  /// Searches the online sources, once.
   void _searchOnline() {
     if (onlineSearched) return;
     onlineSearched = true;
@@ -350,7 +339,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     }
   }
 
-  /// Searches again what no site answered.
   void _searchAgain() {
     setState(() {
       searching = true;
@@ -364,8 +352,7 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     if (filter.online) _searchOnline();
   }
 
-  /// Runs [action], which the log calls [doing], and tells whether it
-  /// worked, or the user why it did not.
+  /// Tells whether [action] worked, and the user why it did not.
   Future<bool> _perform(String doing, Future<void> Function() action) async {
     try {
       await action();
@@ -376,8 +363,8 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     }
   }
 
-  /// [_perform]s [action] with the dialog's buttons off, then closes it
-  /// unless what [action] changes shows here.
+  /// With the dialog's buttons off; pass [close] false when what [action]
+  /// changes shows here.
   Future<void> _run(
     String doing,
     Future<void> Function() action, {
@@ -394,7 +381,7 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     }
   }
 
-  /// Ends [subscription], with a way back: its book and events go with it.
+  /// Gives a way back, as the subscription's book and events go with it.
   void _unsubscribe(Subscription subscription) {
     final notices = NoticesScope.of(context);
     final controller = widget.controller;
@@ -437,15 +424,12 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     };
   });
 
-  /// Whether group [name] counts: chosen by name, or among the preferred
-  /// groups while they count.
   bool _on(String name) =>
       groupsMatch(filter.groups, [name]) ||
       (filter.preferred && groupsMatch([name], widget.preferredGroups));
 
-  /// Turns group [name], one of the preferred ones, on or off. Turning one
-  /// off while all of them count keeps the others by name; naming every
-  /// preferred group counts them as the preferred groups again.
+  /// Turning one off while all of them count keeps the others by name; naming
+  /// every preferred group counts them as the preferred groups again.
   void _togglePreferred(String name, bool on) => setState(() {
     final preferred = widget.preferredGroups;
     final groups = {...filter.groups};
@@ -460,13 +444,11 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     filter = filter.copyWith(groups: groups, preferred: all, smart: false);
   });
 
-  /// Whether [info] meets the filter's quality and subtitles, or states
-  /// nothing for them.
+  /// Meets the filter's quality and subtitles, or states nothing for them.
   bool _meets(ResourceTitleInfo info) =>
       filter.gaps(info, survey.subtitlesOf) != null;
 
-  /// How long after its episode aired [file] came out, when both times
-  /// are known to the minute.
+  /// Null unless both times are known to the minute.
   Duration? _delay(ReleaseFile file) {
     final raw = file.candidate.release.publishedAt ?? '';
     // A bare date says nothing about the hour.
@@ -477,8 +459,8 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     return delay.isNegative ? null : delay;
   }
 
-  /// What [record]'s files meeting the quality and subtitles are like: how
-  /// soon after airing they come out, then the latest one's tags and size.
+  /// How soon after airing its files come out, then the latest one's tags and
+  /// size.
   String _groupSummary(GroupRecord record, ByteUnits units) {
     final latest = survey.files
         .where(
@@ -498,9 +480,8 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
   /// `1080p MP4 简日内嵌`.
   String _fileLabels(ReleaseFile file) => file.info.labels.take(4).join(' ');
 
-  /// The file the filter takes for each of the latest episodes, the
-  /// latest first: a group's, else an online entry as a check would fill
-  /// in with.
+  /// The latest episodes first: a group's file, else an online entry as a
+  /// check would fill in with.
   List<_Pick> _picks() {
     final chosen = judgeReleases(
       subject: widget.subject,
@@ -524,7 +505,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     ]..sort((a, b) => b.episode.sort.compareTo(a.episode.sort));
   }
 
-  /// [pick] in the preview; an online entry names its site and quality.
   Widget _pickRow(_Pick pick, ByteUnits units, TextStyle? style) =>
       switch (pick) {
         (release: final release?, online: _, :final episode) => MotionSwap(
@@ -603,7 +583,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
         ? '新一话播出后，自动缓存第一个符合筛选的文件'
         : null;
     return AlertDialog(
-      // A short window scrolls the filter, preview and events.
       scrollable: true,
       title: _title(context, subscription, ended: ended),
       content: SizedBox(
@@ -612,7 +591,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // How subscribing works is said before subscribing only.
             if (intro != null) ...[
               Text(intro, style: small),
               const SizedBox(height: Gap.lg),
@@ -679,7 +657,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
         : widget.controller.issueOf(subscription);
     return IssueBanner(
       issue: issue?.text,
-      // An episode out late is something to know, not a failure.
       tone: issue?.episode != null ? NoticeTone.warning : NoticeTone.failed,
       actions: [
         if (issue?.episode case final episode?)
@@ -757,8 +734,7 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
               ? searchError ?? '没有找到本作的字幕组'
               : [
                   '本作的字幕组',
-                  // The section title takes text only, so the hidden
-                  // count follows two spaces apart.
+                  // The section title takes text only, hence the two spaces.
                   if (hidden > 0) '已隐藏 $hidden 个',
                 ].join('  '),
         ),
@@ -775,8 +751,8 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     );
   }
 
-  /// The groups the menu lists, the preferred ones first and then by how
-  /// many files they have, and how many found ones it leaves out.
+  /// The preferred ones first, then by how many files they have; `hidden`
+  /// counts the found ones left out.
   ({List<String> names, int hidden}) _groupNames(
     Map<String, GroupRecord> records, {
     required bool judged,
@@ -804,7 +780,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     return (names: names, hidden: hidden);
   }
 
-  /// Every group, the smart choice and the preferred groups.
   MelonFilterSection<String> _groupChoices(
     Map<String, GroupRecord> records, {
     required bool judged,
@@ -956,7 +931,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     subtitle: subtitle == null ? null : Text(subtitle),
   );
 
-  /// Online sources, earlier episodes, 在看 and caching on this device.
   List<Widget> _options(Subscription? subscription) {
     final onlineSources = widget.controller.onlineSources;
     return [
@@ -995,8 +969,8 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
           title: '在 Bangumi 标成在看',
           subtitle: _canMark ? null : 'Bangumi 同步已暂停，可在 设置 › 账户与同步 中恢复',
         ),
-      // Per device and applied at once: the subscription itself, and
-      // whether other devices cache it, stay as they are.
+      // Per device and applied at once: whether other devices cache it
+      // stays as it is.
       if (subscription != null)
         _check(
           value: !subscription.paused,
@@ -1013,7 +987,6 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
     ];
   }
 
-  /// The latest events, with a way to check now.
   List<Widget> _activity(
     BuildContext context,
     Subscription subscription,
@@ -1108,8 +1081,8 @@ class _SubscriptionDialogState extends State<SubscriptionDialog> {
   ];
 }
 
-/// What the filter takes for the latest episodes already out, as it would
-/// for the next, or why there is nothing to show.
+/// What the filter takes for the latest episodes already out, as it would for
+/// the next.
 class _PicksPreview extends StatelessWidget {
   const _PicksPreview({
     required this.rows,
@@ -1118,7 +1091,7 @@ class _PicksPreview extends StatelessWidget {
     required this.onRetry,
   });
 
-  /// [_PickRow]s, the latest episode first.
+  /// The latest episode first.
   final List<Widget> rows;
 
   /// Some site, of releases or online, has yet to answer.
@@ -1139,8 +1112,8 @@ class _PicksPreview extends StatelessWidget {
           horizontal: Gap.md,
           vertical: Gap.sm,
         ),
-        // Sites answer one by one, so the preview changes as they
-        // do: it resizes and crossfades rather than jumping.
+        // Sites answer one by one, so the preview resizes and crossfades
+        // as they do.
         child: AnimatedSize(
           duration: motionDuration(context, 220),
           curve: MotionCurves.standard,
@@ -1237,7 +1210,6 @@ class _EventRow extends StatelessWidget {
   );
 }
 
-/// One episode's chosen file in the preview; the full title on hover.
 class _PickRow extends StatelessWidget {
   const _PickRow({
     required this.episode,
@@ -1285,7 +1257,6 @@ class _PickRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: Gap.sm),
-          // Sizes line up in a column of their own.
           SizedBox(
             width: 64,
             child: Text(size, textAlign: TextAlign.end, style: style),
@@ -1325,8 +1296,7 @@ String _eventTime(DateTime time) {
   };
 }
 
-/// Asks once, on the first close with subscriptions, whether closing the
-/// window keeps the app running in the background.
+/// Asked once, on the first close with subscriptions.
 Future<CloseAction?> askCloseAction(
   BuildContext context, {
   required int shows,

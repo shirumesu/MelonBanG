@@ -10,11 +10,9 @@ String resourceEpisodeKeyword(Episode? episode) {
       : sort.toString();
 }
 
-/// The episode an episode term names: [chapter] for its own keyword, else
-/// the one it names as a site names its entries ([sourceEpisode]), within
-/// or across seasons or a special by its own number (`03`, `S01E03`,
-/// `第3话`, `SP03`). Null for an empty or unrecognized term, which searches
-/// the whole subject.
+/// The episode an episode term names: [chapter] for its own keyword, else read
+/// as a site names its entries (`03`, `S01E03`, `第3话`, `SP03`). Null for an
+/// empty or unrecognized term, which searches the whole subject.
 Episode? keywordEpisode(Subject subject, String keyword, Episode? chapter) {
   final text = keyword.trim();
   if (text.isEmpty) return null;
@@ -43,8 +41,6 @@ List<String> resourceNames(Subject subject) {
       .toList();
 }
 
-/// What a resource search sends to the sources: the main keyword, catalogue
-/// aliases searched with it and the free-text episode term for torrents.
 class ResourceTerms {
   const ResourceTerms({
     required this.keyword,
@@ -52,7 +48,6 @@ class ResourceTerms {
     this.episodeKeyword = '',
   });
 
-  /// The catalogue title with every alias and the chapter's padded number.
   ResourceTerms.of(Subject subject, Episode? episode)
     : keyword = subject.title,
       names = resourceNames(subject),
@@ -62,7 +57,6 @@ class ResourceTerms {
   final String episodeKeyword;
   final List<String> names;
 
-  /// Distinct non-empty names, keyword first.
   List<String> get searchNames => {
     keyword.trim(),
     ...names.map((e) => e.trim()),

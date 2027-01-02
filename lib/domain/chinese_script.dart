@@ -1,8 +1,7 @@
 import 'package:pinyin/pinyin.dart' show ChineseHelper;
 
-/// [text] in simplified Chinese. Release titles repeat the same blocks
-/// (`[1080p]`, `[简繁内封]`) and the conversion is slow on long text, so
-/// results are kept.
+/// Release titles repeat the same blocks (`[1080p]`, `[简繁内封]`) and the
+/// conversion is slow on long text, so results are kept.
 String simplifiedChinese(String text) {
   if (!_hasCjk(text)) return text;
   if (_simplified.remove(text) case final value?) {
@@ -19,9 +18,8 @@ String simplifiedChinese(String text) {
 const _maxSimplifiedEntries = 4096;
 final _simplified = <String, String>{};
 
-/// [text] in simplified Chinese character by character, without
-/// [simplifiedChinese]'s phrase conversion, which costs several times more
-/// for the rare word it changes; [text] itself when nothing changes.
+/// Without [simplifiedChinese]'s phrase conversion, which costs several times
+/// more for the rare word it changes. Returns [text] itself when unchanged.
 String simplifiedCharacters(String text) {
   if (!_hasCjk(text)) return text;
   final buffer = StringBuffer();
@@ -48,8 +46,8 @@ bool _hasCjk(String text) {
   return false;
 }
 
-/// [text] in traditional Chinese as Taiwan writes it, for searches that
-/// match character for character, such as Bahamut's.
+/// As Taiwan writes it, for searches that match character for character, such
+/// as Bahamut's.
 String taiwanChinese(String text) => _hasCjk(text)
     ? _replace(ChineseHelper.convertToTraditionalChinese(text), _taiwanForms)
     : text;
@@ -74,9 +72,9 @@ Map<int, int> _forms(String from, String to) {
 }
 
 // The pinyin package's tables write some characters in older or Japanese
-// forms (爲, 録, 説), leave others out (弒) and turn a few traditional ones
-// into rare ones. These pairs, taken from OpenCC's STCharacters,
-// TSCharacters and TWVariants, set them right.
+// forms (爲, 録, 説), leave others out (弒) and turn a few into rare ones.
+// These pairs from OpenCC's STCharacters, TSCharacters and TWVariants set
+// them right.
 
 /// The package's traditional result → the Taiwan form.
 final Map<int, int> _taiwanForms = _forms(

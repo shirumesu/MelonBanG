@@ -8,8 +8,8 @@ import 'rule_engine.dart';
 final _aliasSeparators = RegExp('[,，/、|]');
 final _digits = RegExp(r'\d+');
 
-/// MacCMS collection API (`/api.php/provide/vod/`): JSON search and detail,
-/// with lines separated by `$$$` and entries by `#`.
+/// MacCMS collection API (`/api.php/provide/vod/`): lines are separated by
+/// `$$$`, their entries by `#`.
 class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
   MaccmsApiEngine(super.api, super.instance);
 
@@ -72,7 +72,6 @@ class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
   }) async {
     cancel?.throwIfCancelled();
     var raw = subject.data;
-    // Search rows that already carry episodes avoid a detail request.
     if ('${raw['vod_play_url'] ?? ''}'.isEmpty) {
       final (body, _) = await request(object(config['detail']), {
         'id': subject.id,
@@ -112,7 +111,6 @@ class MaccmsApiEngine extends HttpRuleEngine implements OnlineSourceEngine {
     StreamRef ref, {
     RequestCancellation? cancel,
   }) async {
-    // Read the current catalogue entry so expiring links are refreshed.
     final rows = await episodes(
       SourceSubject(id: '${ref.data['subjectId']}', title: ''),
       cancel: cancel,

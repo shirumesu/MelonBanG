@@ -1,5 +1,3 @@
-/// What the player opens: a downloaded (or streaming) file, or an online
-/// stream. [resumeKey] and the progress keys derived from it are stable.
 class PlaybackSession {
   const PlaybackSession({
     required this.id,
@@ -30,18 +28,16 @@ class PlaybackSession {
   /// An online stream's manifest, which replaces [url].
   final String? playlist;
 
-  /// An external audio track played with [url]: an online stream's, or the
-  /// saved copy of one.
+  /// A separate audio track played with [url].
   final String? audioUrl;
 
-  /// A danmaku locator supplied by the stream or its saved copy, as
-  /// (provider, locator).
+  /// (provider, locator), supplied by the stream or its saved copy.
   final (String, String)? danmaku;
 
-  /// Local path of a downloaded file.
   final String? path;
 
-  /// `download:<id>:<fileId>` or `online:<subject>:<episode>`.
+  /// `download:<id>:<fileId>` or `online:<subject>:<episode>`. It is saved, as
+  /// are the progress keys derived from it, so it must stay stable.
   final String? resumeKey;
 
   /// Set while an incomplete download is streamed.
@@ -55,8 +51,8 @@ class PlaybackSession {
   /// Not a complete local file.
   final bool remote;
 
-  /// Online playback outside a catalogue episode: no progress or danmaku
-  /// matching, no autoplay.
+  /// Online playback outside a catalogue episode: no progress, danmaku matching
+  /// or autoplay.
   final bool standalone;
 
   /// Overrides saved progress, e.g. when recovering mid-episode.

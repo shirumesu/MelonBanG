@@ -5,10 +5,10 @@ import '../../domain/transfer.dart';
 /// A row of the cache page: a task, or one video of a finished batch.
 typedef CachePick = ({String task, String? file});
 
-/// The cache rows picked to delete together, as in a file manager: a click
-/// picks one row, or lets go of it when it was the only one; a Ctrl or Cmd
-/// click adds or removes one; a Shift click picks the rows from the last
-/// clicked one, within the same show. A picked batch includes its videos.
+/// As in a file manager: a click picks one row, or lets go of it when it was
+/// the only one; a Ctrl or Cmd click adds or removes one; a Shift click picks
+/// the rows from the last clicked one, within the same show. A picked batch
+/// includes its videos.
 class CacheSelection {
   final _picks = <CachePick>{};
   CachePick? _anchor;
@@ -17,13 +17,11 @@ class CacheSelection {
   int get length => _picks.length;
   bool get isEmpty => _picks.isEmpty;
 
-  /// Whether [pick] is picked itself or through its batch.
   bool contains(CachePick pick) =>
       _picks.contains(pick) ||
       (pick.file != null && _picks.contains((task: pick.task, file: null)));
 
-  /// A click on [pick], one of [rows]: the picks of [entry], one show, in
-  /// the order they show.
+  /// [rows] are the picks of [entry], one show, in the order they show.
   void click(
     String entry,
     List<CachePick> rows,
@@ -65,7 +63,7 @@ class CacheSelection {
     _settle();
   }
 
-  /// Picks [pick] alone, for a menu opened on a row outside the picks.
+  /// For a menu opened on a row outside the picks.
   void only(String entry, CachePick pick) {
     _picks
       ..clear()
@@ -79,8 +77,6 @@ class CacheSelection {
     _anchor = _anchorEntry = null;
   }
 
-  /// Drops the picks [keep] refuses, such as rows that were deleted or
-  /// left the view.
   void retain(bool Function(CachePick pick) keep) {
     _picks.retainWhere(keep);
     if (_anchor case final anchor? when !keep(anchor)) {
@@ -94,8 +90,8 @@ class CacheSelection {
         pick.file != null && _picks.contains((task: pick.task, file: null)),
   );
 
-  /// What deleting the picks removes from [tasks]: whole tasks, and videos
-  /// of the others; a batch whose every video is picked goes whole.
+  /// Whole tasks, and videos of the others; a batch whose every video is picked
+  /// goes whole.
   ({Set<String> tasks, Map<String, Set<String>> files}) resolve(
     Map<String, DownloadTask> tasks,
   ) {
@@ -119,7 +115,6 @@ class CacheSelection {
     return (tasks: whole, files: files);
   }
 
-  /// The bytes deleting the picks frees.
   int bytes(Map<String, DownloadTask> tasks) {
     final removed = resolve(tasks);
     var sum = 0;

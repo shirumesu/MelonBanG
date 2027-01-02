@@ -6,7 +6,6 @@ import '../core/page_widgets.dart';
 import '../core/press.dart';
 import '../core/theme.dart';
 
-/// One searchable entry of a settings group: usually a [SettingRow].
 class SettingsItem {
   const SettingsItem(this.keywords, this.child);
 
@@ -15,14 +14,12 @@ class SettingsItem {
   final Widget child;
 }
 
-/// Items shown together on one card, under an optional caption.
 class SettingsGroup {
   const SettingsGroup(this.items, {this.title});
   final String? title;
   final List<SettingsItem> items;
 }
 
-/// A heading of the settings page and an entry of its contents column.
 class SettingsSection {
   const SettingsSection({
     required this.id,
@@ -32,8 +29,7 @@ class SettingsSection {
   }) : _build = null,
        listenable = null;
 
-  /// A section whose groups are built again when [listenable] changes, such
-  /// as settings that show once what they set is ready.
+  /// Builds its groups again when [listenable] changes.
   const SettingsSection.watching({
     required this.id,
     required this.title,
@@ -53,11 +49,9 @@ class SettingsSection {
   List<SettingsGroup> get groups => _build?.call() ?? _groups!;
 }
 
-/// Rebuilds [builder] when [listenable] changes while the page is shown.
 Widget watch(Listenable listenable, WidgetBuilder builder) =>
     ShownListenableBuilder(listenable: listenable, builder: builder);
 
-/// The search text, for rows to mark where it matches their labels.
 class SettingsSearchQuery extends InheritedWidget {
   const SettingsSearchQuery({
     super.key,
@@ -75,8 +69,7 @@ class SettingsSearchQuery extends InheritedWidget {
       text != oldWidget.text;
 }
 
-/// [text] with each match of the search marked; a row found by one of its
-/// other keywords marks nothing.
+/// A row found by its other keywords marks nothing.
 Widget _marked(BuildContext context, String text, TextStyle? style) {
   final query = SettingsSearchQuery.of(context).toLowerCase();
   final lower = text.toLowerCase();
@@ -109,8 +102,6 @@ Widget _marked(BuildContext context, String text, TextStyle? style) {
   return Text.rich(TextSpan(children: spans), style: style);
 }
 
-/// A settings line: label and explanation on the left, its control at the
-/// end, or under the label when the row is narrower than 520.
 class SettingRow extends StatelessWidget {
   const SettingRow({
     super.key,
@@ -130,12 +121,10 @@ class SettingRow extends StatelessWidget {
   final VoidCallback? onTap;
   final Color? subtitleColor;
 
-  /// A longer explanation behind a ? mark beside the title.
   final String? help;
 
-  /// Set when the row is a switch: the row takes the keyboard focus and
-  /// reads as one switch in this state, [trailing] only shows it and [help]
-  /// is read as the hint.
+  /// Set when the row is a switch: the whole row is then one switch for the
+  /// keyboard and screen readers, [trailing] only shows its state.
   final bool? toggled;
 
   Widget _label(BuildContext context) => Column(
@@ -228,8 +217,7 @@ class SettingRow extends StatelessWidget {
   }
 }
 
-/// A [SettingRow] that toggles [value]; tapping the row flips it too. Null
-/// [onChanged] holds it, such as while the system decides.
+/// Null [onChanged] holds it, such as while the system decides.
 class SettingSwitch extends StatelessWidget {
   const SettingSwitch({
     super.key,

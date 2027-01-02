@@ -22,7 +22,6 @@ class SearchPage extends StatefulWidget {
   final DiscoveryController discovery;
   final ValueChanged<Subject> onOpenSubject;
 
-  /// A filter or the order changed.
   final ValueChanged<SubjectQuery> onQuery;
 
   @override
@@ -114,12 +113,10 @@ class _SearchPageState extends State<SearchPage> {
     ),
   );
 
-  /// The results, or why there are none.
   Widget _body(SubjectQuery query) {
     final results = search.items;
     final error = search.error;
     if (results.isNotEmpty) {
-      // The previous filters' results, dimmed until the new ones arrive.
       return PageSliver(
         child: SliverAnimatedOpacity(
           opacity: search.stale ? Dim.stale : 1,
@@ -156,8 +153,7 @@ class _SearchPageState extends State<SearchPage> {
     return const EmptyState(text: '没有找到匹配的番剧', detail: '可用原名或别名搜索');
   }
 
-  /// Under the results: why more failed to load, or how to load more. The
-  /// previous filters' results, still shown, have neither.
+  /// None under the previous filters' results.
   Widget? _footer() {
     final busy = discovery.searching;
     final error = search.error;
@@ -193,8 +189,6 @@ class _SearchPageState extends State<SearchPage> {
   }
 }
 
-/// Bangumi's public tags and air time narrowing the results; each menu
-/// picks one value, genres combine.
 class _Filters extends StatelessWidget {
   const _Filters({required this.query, required this.onQuery});
   final SubjectQuery query;
@@ -235,7 +229,6 @@ class _Filters extends StatelessWidget {
   );
 }
 
-/// A menu picking one of [values], or none.
 class _SingleFilter extends StatelessWidget {
   const _SingleFilter({
     required this.label,
@@ -295,7 +288,6 @@ class _GenreFilter extends StatelessWidget {
   );
 }
 
-/// The year, a season of it, or before the years listed.
 class _TimeFilter extends StatelessWidget {
   const _TimeFilter({required this.query, required this.onQuery});
   final SubjectQuery query;

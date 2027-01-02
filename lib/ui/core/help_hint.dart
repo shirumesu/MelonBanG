@@ -7,9 +7,8 @@ import 'motion.dart';
 import 'theme.dart';
 
 /// A ? mark whose tooltip also opens on click, for how-to notes beside a
-/// title. The note shows to its right, so it never covers the subtitle under
-/// the title; write it as short lines. [size] is the mark's, in a button
-/// 10 wider.
+/// title. It opens to the side, so it never covers the subtitle under the
+/// title; write it as short lines.
 class HelpHint extends StatefulWidget {
   const HelpHint({super.key, required this.message, this.size = 14});
   final String message;
@@ -81,8 +80,7 @@ class _HelpHintState extends State<HelpHint>
       child: MouseRegion(
         onEnter: (_) => _scheduleShow(),
         onExit: (_) => _scheduleHide(),
-        // The note drawn in the overlay is hidden from screen readers; they
-        // read it here, as they did a tooltip's.
+        // Screen readers cannot see the note drawn in the overlay.
         child: Semantics(
           tooltip: widget.message,
           child: IconButton(
@@ -109,8 +107,7 @@ class _HelpHintState extends State<HelpHint>
       info.childPaintTransform,
       Offset.zero & info.childSize,
     );
-    // The side is settled on the widest note, so the entrance and the
-    // placement agree whatever the note's size.
+    // Settled on the widest note, so the entrance and the placement agree.
     final right =
         anchor.right + _BesideAnchor.gap + _maxWidth <=
         info.overlaySize.width - _BesideAnchor.margin;
@@ -142,7 +139,6 @@ class _HelpHintState extends State<HelpHint>
   }
 }
 
-/// Beside the mark on the [right] or left, vertically centred on it.
 class _BesideAnchor extends SingleChildLayoutDelegate {
   _BesideAnchor(this.anchor, {required this.right});
   final Rect anchor;

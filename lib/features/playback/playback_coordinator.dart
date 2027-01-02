@@ -20,7 +20,6 @@ import 'play_selection.dart';
 import 'playback.dart';
 import 'playback_library.dart';
 
-/// Window operations the coordinator drives; implemented by the app shell.
 abstract interface class PlaybackShell {
   bool get showingPlayer;
 
@@ -28,21 +27,19 @@ abstract interface class PlaybackShell {
   void enterPlayer();
   void showError(String issue);
 
-  /// Lets the user pick a source for [episode]; null when dismissed.
+  /// Null when dismissed.
   Future<PlayCandidate?> chooseCandidate(Subject subject, Episode episode);
 
-  /// Opens resource search for [episode]: the player's own sheet while the
-  /// player shows, else the resources page.
+  /// Opens the player's own sheet while the player shows, else the resources
+  /// page.
   Future<void> openResources(Subject subject, Episode episode);
 
-  /// Leaves for the cache page, where a notice leads.
   void openDownloads();
 
   /// Completes once the player's video texture is no longer drawn.
   Future<void> videoDetached();
 }
 
-/// A chosen source that could not be played; nothing else is tried for it.
 class PlaybackFailure {
   const PlaybackFailure(this.reason, this.episode);
   final String reason;
@@ -81,8 +78,6 @@ class PreparingPlayback {
   final Subject? subject;
   final Episode? episode;
 
-  /// The current step, such as searching, resolving an address or opening
-  /// the video.
   final String? status;
 
   final PlayCandidate? source;
@@ -111,10 +106,9 @@ class PreparingPlayback {
   );
 }
 
-/// Selects a source, opens it, checks for a first frame, refreshes a failed
-/// online address once, and prepares autoplay. A source that still fails
-/// stops with its reason; another one is never picked in its place. Request
-/// tickets and cancellation keep superseded work from reaching the player.
+/// Selects a source, opens it, checks for a first frame and prepares autoplay.
+/// Request tickets and cancellation keep superseded work from reaching the
+/// player.
 class PlaybackCoordinator extends ChangeNotifier {
   PlaybackCoordinator(
     this.playback,
@@ -163,8 +157,7 @@ class PlaybackCoordinator extends ChangeNotifier {
 
   Subject? _subject;
 
-  /// Subject of the player route, with its episode list; marks still being
-  /// saved show already.
+  /// Marks still being saved show already.
   Subject? get subject {
     final saved = _subject;
     if (saved == null || _marks.isEmpty) return saved;
@@ -249,7 +242,6 @@ class PlaybackCoordinator extends ChangeNotifier {
   /// The source last chosen for playback, shown beside the video.
   PlayCandidate? get activeCandidate => _activeCandidate;
 
-  /// The source the playing subject remembers for its next episodes.
   RememberedSource? remembered;
 
   /// The session whose next episode was considered for caching.
@@ -263,7 +255,6 @@ class PlaybackCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Stops preferring the playing subject's remembered source.
   Future<void> forgetSource() async {
     final id = _candidateSubject?.id;
     if (id == null) return;
@@ -282,7 +273,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     return ++_selectionRequest;
   }
 
-  /// Runs [action], which the log calls [doing], and shows its failure.
+  /// [doing] is what the log calls [action].
   Future<void> _perform(String doing, Future<void> Function() action) async {
     try {
       await action();
@@ -347,8 +338,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// Shows the progress saved for [subjectId] again: the subject may have
-  /// been read while a mark that then failed was written.
+  /// The subject may have been read while a mark that then failed was written.
   Future<void> _readProgress(int subjectId) async {
     final shown = _subject;
     if (shown == null || shown.id != subjectId) return;
@@ -416,7 +406,6 @@ class PlaybackCoordinator extends ChangeNotifier {
     ],
   );
 
-  /// Drops pending selection, checks and autoplay.
   void cancel() {
     playback.cancelAutoplay();
     _nextSelection();
@@ -424,15 +413,14 @@ class PlaybackCoordinator extends ChangeNotifier {
     _playbackRequest++;
   }
 
-  /// Leaves the player: [cancel]s and clears the preparing state.
   void leave() {
     cancel();
     _preparingTicket++;
     preparing = null;
   }
 
-  /// Closes the video after queued playback work, saving its place and
-  /// freeing what it held, then runs [afterwards]. Playing again reloads it.
+  /// Closes the video after queued playback work, then runs [afterwards].
+  /// Playing again reloads it.
   void stop(Future<void> Function() afterwards) {
     _operations = _operations.then(
       (_) => _perform('关闭视频', () async {
@@ -507,8 +495,6 @@ class PlaybackCoordinator extends ChangeNotifier {
     return operation;
   }
 
-  /// Plays [episode] of the subject on the player route, picking its source
-  /// as every other automatic start does.
   void playEpisode(Episode episode) {
     final current = _subject;
     if (current != null) {
@@ -518,9 +504,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// The cached copy of [episode] that plays first, if it has one. A cache
-  /// that cannot open is reported rather than replaced by another source
-  /// when [strict]; an unfinished one streams from its transfer.
+  /// The cached copy of [episode] that plays first. When [strict], a cache that
+  /// cannot open is reported rather than replaced by another source.
   Future<PlayCandidate?> _cached(
     Subject item,
     Episode episode, {
@@ -547,8 +532,6 @@ class PlaybackCoordinator extends ChangeNotifier {
     return local.firstOrNull;
   }
 
-  /// Plays a cached file when one exists, otherwise the source [_pick]
-  /// chooses; the preparing player shows the search and the choice.
   Future<void> selectEpisode(Subject item, Episode episode) async {
     playback.cancelAutoplay();
     final request = _nextSelection();
@@ -627,10 +610,9 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// Plays [item]'s cache from where it was left: the last played episode
-  /// while unfinished, else the first cached episode after it, else the first
-  /// cached one. An episode played to the automatic watched mark counts as
-  /// finished.
+  /// Plays the last played episode while unfinished, else the first cached one
+  /// after it, else the first cached one. An episode played to the automatic
+  /// watched mark counts as finished.
   Future<void> continueCache(Subject item) async {
     final available = await library.playableEpisodes(item.id);
     final last = await library.lastPlayed(item.id);
@@ -659,8 +641,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     await prepare(item, episode, () => selectEpisode(item, episode));
   }
 
-  /// Lets the user pick a source for [episode] and plays it; in a playing
-  /// player that is its own resource sheet.
+  /// In a playing player this opens its own resource sheet.
   Future<void> chooseSource(Subject item, Episode episode) async {
     cancel();
     if (shell.showingPlayer && preparing == null && playback.uri != null) {
@@ -681,9 +662,9 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// Enters the player on [value], which stands in for the video until
-  /// [_show] clears it or [_failPreparing] says why none plays; the ticket
-  /// says whether it is still the one shown.
+  /// [value] stands in for the video until [_show] clears it or
+  /// [_failPreparing] says why none plays; the ticket says whether it is still
+  /// the one shown.
   int _enterPreparing(
     PreparingPlayback value, {
     required Future<void> Function() retry,
@@ -699,8 +680,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     return ticket;
   }
 
-  /// Enters the player for [item], of which only its list entry is known,
-  /// and plays the episode [find] reads is next.
+  /// For an [item] of which only the list entry is known: plays the episode
+  /// [find] reads is next.
   Future<void> prepareNext(
     Subject item,
     Future<(Subject, Episode)> Function() find,
@@ -729,8 +710,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     await prepare(subject, episode, () => selectEpisode(subject, episode));
   }
 
-  /// Enters the player at once and keeps it in a preparing state until
-  /// [start] opens a session or fails.
+  /// Keeps the player in a preparing state until [start] opens a session or
+  /// fails.
   Future<void> prepare(
     Subject item,
     Episode episode,
@@ -778,8 +759,6 @@ class PlaybackCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Shows the step a preparing player is at, the source it picked and the
-  /// download it waits on.
   void _preparingStep({
     String? status,
     PlayCandidate? source,
@@ -795,8 +774,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Opens [candidate] as [episode]. [recoveryOf] is the request [_recover]
-  /// retries; it stays that request's, so a video started meanwhile wins.
+  /// [recoveryOf] is the request [_recover] retries; it stays that request's,
+  /// so a video started meanwhile wins.
   Future<void> playCandidate(
     PlayCandidate candidate,
     Subject item,
@@ -862,7 +841,6 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// Starts following a candidate of [item] as its [episode].
   void _beginCandidate(Subject item, Episode episode) {
     playback.cancelAutoplay();
     if (_candidateSubject?.id != item.id) {
@@ -886,9 +864,6 @@ class PlaybackCoordinator extends ChangeNotifier {
         ReleaseTarget() => '正在添加 BT 任务…',
       };
 
-  /// Follows up [candidate] opening as [session]: tells an automatic
-  /// choice, remembers the source and watches an online stream for its
-  /// first frame.
   void _opened(
     PlayCandidate candidate,
     Subject item,
@@ -986,9 +961,9 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// Plays [failed] again from where it was; null when that settles the
-  /// [request], which a video started meanwhile also does, else why it
-  /// failed again when it says.
+  /// Plays [failed] again from where it was. Null when that settles the
+  /// [request], which a video started meanwhile also does; else why it failed
+  /// again, when it says.
   Future<({String? failure})?> _reconnect(
     PlayCandidate failed,
     Subject item,
@@ -1019,8 +994,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// Stops on [candidate]'s failure: a preparing or empty player shows it
-  /// with retry and source choice, an open video pauses under it.
+  /// A preparing or empty player shows the failure with retry and source
+  /// choice; an open video pauses under it.
   void _fail(
     Subject item,
     Episode episode,
@@ -1043,8 +1018,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The episode broadcast after [currentId] once it has aired, specials
-  /// included, passing over recaps and programmes when the settings say so.
+  /// The episode after [currentId], null until it has aired.
   Episode? _nextAired(Subject item, int currentId) {
     final next = item.after(
       currentId,
@@ -1055,9 +1029,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     return next;
   }
 
-  /// Starts caching the next episode once the current one has played for a
-  /// while (two minutes, or 30% of a shorter one), so trying out sources
-  /// does not start downloads.
+  /// Waits until the episode has played for a while, so trying out sources does
+  /// not start downloads.
   void _considerCacheNext() {
     final current = playback.session;
     final playing = _activeCandidate;
@@ -1084,10 +1057,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     unawaited(_cacheNext(item, episode, playing));
   }
 
-  /// Adds the next aired episode from the playing source's family (BT,
-  /// PikPak or online): its release group or line when that has the
-  /// episode, else the best match of the family. Nothing is added when the
-  /// episode is cached, being cached, or has no such source.
+  /// Adds the next aired episode from the playing source's family (BT, PikPak
+  /// or online), preferring its release group or line.
   Future<void> _cacheNext(
     Subject item,
     Episode episode,
@@ -1157,8 +1128,7 @@ class PlaybackCoordinator extends ChangeNotifier {
     }
   }
 
-  /// Adds [source] to the cache as [episode] of [item]; false where it is
-  /// nothing to add, such as what is cached already.
+  /// False when there is nothing to add, such as what is cached already.
   Future<bool> _save(
     PlayCandidate source,
     Subject item,
@@ -1188,9 +1158,8 @@ class PlaybackCoordinator extends ChangeNotifier {
     return true;
   }
 
-  /// The next aired episode ([_nextAired]) and how it would play: its
-  /// cache, else the source a click on it would pick, opened in the
-  /// preparing player.
+  /// The next aired episode and how it would play: its cache, else the source a
+  /// click on it would pick.
   Future<AutoplayTarget?> _prepareAutoplay(
     PlaybackSession session,
     RequestCancellation lookup,
@@ -1264,7 +1233,6 @@ class PlaybackCoordinator extends ChangeNotifier {
     );
   }
 
-  /// Lets queued playback work finish, then closes the player.
   Future<void> close() => _closing ??= _close();
   Future<void> _close() async {
     _closed = true;
@@ -1281,7 +1249,6 @@ class PlaybackCoordinator extends ChangeNotifier {
   }
 }
 
-/// What a source search is waiting on, for the preparing player.
 String _searchStatus(Iterable<SourceProgress> sources) {
   final waiting = [
     for (final source in sources)

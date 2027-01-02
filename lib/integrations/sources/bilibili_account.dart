@@ -15,12 +15,10 @@ typedef BilibiliQr = ({String url, String key});
 
 enum BilibiliQrState { waiting, scanned, expired, signedIn }
 
-/// The Bilibili account the app reads as, signed in by scanning a QR code
-/// with the Bilibili app so no password passes through the app. Its cookies
-/// go with every Bilibili API request: a guest gets a fraction of an
-/// episode's comments, an account most of them, and 大会员 also members'
-/// episodes and higher quality. A sign-in Bilibili stops accepting lapses
-/// to a guest.
+/// The Bilibili account the app reads as, signed in by scanning a QR code with
+/// the Bilibili app so no password passes through this one. A guest gets a
+/// fraction of an episode's comments, an account most of them, and 大会员 also
+/// members' episodes and higher quality.
 class BilibiliAccount extends ChangeNotifier {
   BilibiliAccount(this.api, this.credentials);
   final ApiClient api;
@@ -32,12 +30,11 @@ class BilibiliAccount extends ChangeNotifier {
     'Referer': 'https://www.bilibili.com/',
   };
 
-  /// SESSDATA, bili_jct and DedeUserID, as Bilibili sets them.
   Map<String, String>? _cookies;
 
-  /// The account's name, and its membership: whether 大会员 is active and
-  /// what Bilibili calls it (年度大会员).
   String? name;
+
+  /// What Bilibili calls an active 大会员 (年度大会员).
   String? membership;
   bool vip = false;
 
@@ -46,7 +43,6 @@ class BilibiliAccount extends ChangeNotifier {
 
   bool get signedIn => _cookies != null;
 
-  /// The account's cookies for a request's `Cookie` header.
   String? get cookie => switch (_cookies) {
     final cookies? => [
       for (final MapEntry(:key, :value) in cookies.entries) '$key=$value',
@@ -54,8 +50,6 @@ class BilibiliAccount extends ChangeNotifier {
     null => null,
   };
 
-  /// Reads the saved sign-in, then checks it with Bilibili in the
-  /// background.
   Future<void> initialize() async {
     try {
       final saved = await credentials.read(_key, allowInteraction: false);
@@ -86,10 +80,9 @@ class BilibiliAccount extends ChangeNotifier {
     }
   }
 
-  /// Reads the account's name and membership again; a sign-in Bilibili no
-  /// longer accepts lapses. Offline, the account stays as it was. Any other
-  /// answer, such as risk control's -352 or a rate limit's, says nothing of
-  /// the sign-in, so it stays too and the call fails.
+  /// A refused sign-in lapses. Any other answer, such as risk control's -352 or
+  /// a rate limit's, says nothing of it, so it stays and the call fails;
+  /// offline it stays too.
   Future<void> refresh() async {
     final cookie = this.cookie;
     if (cookie == null) return;
@@ -129,7 +122,6 @@ class BilibiliAccount extends ChangeNotifier {
     await _save();
   }
 
-  /// Signs out a sign-in Bilibili turned down, saying so.
   Future<void> lapse() async {
     if (!signedIn) return;
     _clear();
@@ -138,7 +130,7 @@ class BilibiliAccount extends ChangeNotifier {
     await credentials.write(_key, null);
   }
 
-  /// A new login QR code, valid for three minutes.
+  /// Valid for three minutes.
   Future<BilibiliQr> startLogin() async {
     final value = await api.map(
       Uri.https(
@@ -154,9 +146,8 @@ class BilibiliAccount extends ChangeNotifier {
     return (url: data['url'] as String, key: '${data['qrcode_key']}');
   }
 
-  /// Where [qr] stands; signs in once the phone confirms it. The caller
-  /// reads the name and membership with [refresh] next, so failing to read
-  /// them leaves the sign-in standing.
+  /// After a sign-in the caller reads the name and membership with [refresh],
+  /// so failing to read them leaves the sign-in standing.
   Future<BilibiliQrState> poll(BilibiliQr qr) async {
     final response = await api.send(
       Uri.https('passport.bilibili.com', '/x/passport-login/web/qrcode/poll', {

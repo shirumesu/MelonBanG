@@ -41,24 +41,22 @@ final String support = p.join(
   'melonbang',
 );
 
-/// The app's storage.json bootstrap, empty before its first launch.
+/// Empty before the app's first launch.
 Future<Map<String, Object?>> storage() async {
   final bootstrap = File(p.join(support, 'storage.json'));
   if (!bootstrap.existsSync()) return <String, Object?>{};
   return jsonDecode(await bootstrap.readAsString()) as Map<String, Object?>;
 }
 
-/// Where downloaded media goes.
 String mediaIn(Map<String, Object?> storage) =>
     storage['media'] as String? ?? p.join(support, 'native', 'downloads');
 
-/// The app has stored nothing yet, so its media location can still be chosen,
-/// as its first launch would otherwise ask.
+/// Nothing is stored yet, so the media location can still be chosen, as the
+/// app's first launch would otherwise ask.
 bool fresh() =>
     !File(p.join(support, 'storage.json')).existsSync() &&
     !File(p.join(support, 'native', 'melonbang.sqlite')).existsSync();
 
-/// Registers the program's rounded font from its [directory] of font files.
 Future<void> loadFonts(String directory) async {
   final loader = FontLoader('Resource Han Rounded');
   for (final weight in ['Regular', 'Bold']) {
@@ -71,7 +69,6 @@ Future<void> loadFonts(String directory) async {
   await loader.load();
 }
 
-/// A problem shown to the person installing.
 class InstallError implements Exception {
   const InstallError(this.message);
   final String message;
@@ -79,12 +76,10 @@ class InstallError implements Exception {
   String toString() => message;
 }
 
-/// MelonBanG runs from the folder an install or uninstall would change.
 class AppRunningError extends InstallError {
   const AppRunningError() : super('MelonBanG 正在运行，请先关闭它再继续');
 }
 
-/// Installs the program archive the bootstrapper extracted next to this UI.
 class Installer {
   Installer(this.payload, {this.requested});
 
@@ -100,11 +95,9 @@ class Installer {
 
   final String payload;
 
-  /// The install location asked for on the command line.
   final String? requested;
 
-  /// Unpacks the program's fonts beside the archive, in the bootstrapper's
-  /// temporary directory, and returns their folder.
+  /// Unpacked beside the archive, in the bootstrapper's temporary directory.
   Future<String> fonts() async {
     final directory = p.dirname(payload);
     final unpacked = await Process.run(tar, [
@@ -118,7 +111,6 @@ class Installer {
     return p.join(directory, 'data', 'flutter_assets', 'assets', 'fonts');
   }
 
-  /// The archive's entries and the bytes they take once unpacked.
   late final Future<({int entries, int bytes})> contents = () async {
     // bsdtar lists "mode links owner group size date name".
     final listing = await Process.run(tar, ['-tvf', payload]);
@@ -133,8 +125,6 @@ class Installer {
     );
   }();
 
-  /// The [requested] location, the current installation, or the per-user
-  /// programs folder.
   Future<String> defaultLocation() async =>
       requested ??
       await channel.invokeMethod<String>('installedLocation') ??
@@ -158,10 +148,9 @@ class Installer {
     return channel.invokeMethod<String>('pickFolder', {'initial': initial});
   }
 
-  /// The folder to install into for [chosen], whether picked or typed. One
-  /// that already holds other files gets a MelonBanG subfolder, since
-  /// uninstalling removes the install folder as a whole; when that subfolder
-  /// holds other files too, the location is refused.
+  /// A folder that already holds other files gets a MelonBanG subfolder, since
+  /// uninstalling removes the install folder as a whole; when that holds other
+  /// files too, the location is refused.
   Future<String> target(String chosen) async {
     // Anything less than a full path would be taken from the bootstrapper's
     // temporary directory, which goes when it closes, or from its drive.
@@ -183,10 +172,9 @@ class Installer {
     throw const InstallError('MelonBanG 文件夹里已有其他文件，请选择其他位置');
   }
 
-  /// Whether [location] may become the install folder: a new or empty one,
-  /// an installation, or one holding only the [media] an uninstall kept
-  /// there, but never the media folder itself or a drive's root, which an
-  /// uninstall cannot remove.
+  /// A new or empty folder, an installation, or one holding only the [media] an
+  /// uninstall kept there; never the media folder itself or a drive's root,
+  /// which an uninstall cannot remove.
   Future<bool> _ownable(String location, String media) async {
     final folder = Directory(location);
     return p.dirname(location) != location &&
@@ -199,10 +187,9 @@ class Installer {
   bool isInstalled(String location) =>
       File(p.join(location, 'melonbang.exe')).existsSync();
 
-  /// The media folder for [chosen] next to an install at [location], by the
-  /// app's own rules (`storageTarget`): a drive's root or a folder that
-  /// already holds other files gets a MelonBanG Media subfolder, and the
-  /// install folder its downloads one, which updates leave in place.
+  /// By the app's own rules (`_storageTarget`): a drive's root gets a MelonBanG
+  /// Media subfolder, and the install folder a downloads one, which updates
+  /// leave in place.
   Future<String> mediaTarget(String chosen, String location) async {
     var media = p.normalize(chosen);
     if (p.dirname(media) == media) {
@@ -217,12 +204,11 @@ class Installer {
     return downloads;
   }
 
-  /// Whether [path] exists and holds files other than Explorer metadata.
   Future<bool> hasOtherFiles(String path) async =>
       Directory(path).existsSync() && !await _empty(path);
 
-  /// Whether [path] holds nothing but files Explorer leaves in folders it
-  /// shows, as the app's `isEmptyFolder` counts it.
+  /// Files Explorer leaves in folders it shows do not count, as in the app's
+  /// `isEmptyFolder`.
   Future<bool> _empty(String path) => Directory(path).list().every(
     (entry) => const {
       '.DS_Store',
@@ -297,7 +283,6 @@ class Installer {
 
   static const _unpackFailed = InstallError('解压程序文件失败，请重新运行安装程序');
 
-  /// Creates [folder] and makes sure it can be written to, or says [refusal].
   Future<void> _prepare(String folder, String refusal) async {
     try {
       await Directory(folder).create(recursive: true);
@@ -309,8 +294,7 @@ class Installer {
     }
   }
 
-  /// Writes the app's storage.json as its first launch would
-  /// (`StorageLocations.choose`), so it starts with this media folder.
+  /// As the app's first launch would write it (`StorageLocations.choose`).
   Future<void> _recordMedia(String media) async {
     final bootstrap = File(p.join(support, 'storage.json'));
     await bootstrap.parent.create(recursive: true);

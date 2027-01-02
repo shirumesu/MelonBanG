@@ -25,7 +25,6 @@ import 'qr_picture.dart';
 import 'setting_rows.dart';
 import 'sync_conflicts.dart';
 
-/// The Bangumi account and what the buttons on its row do.
 class BangumiAccountControls {
   const BangumiAccountControls({
     required this.personal,
@@ -46,8 +45,6 @@ class BangumiAccountControls {
       !personal.sessionExpired;
 }
 
-/// 账户与同步: the Bangumi account first, as everything personal follows
-/// it; other services get one compact row each whose sign-in opens in place.
 SettingsSection accountSection({
   required BangumiAccountControls bangumi,
   required SettingsSync sync,
@@ -292,8 +289,8 @@ class _SyncRow extends StatelessWidget {
         },
       };
       final busy = sync.status == SettingsSyncStatus.syncing;
-      // Tapping the row flips the switch, as a switch row does; the switch
-      // stays its own keyboard stop beside the other actions.
+      // The row flips the switch too, which stays its own keyboard stop beside
+      // the other actions.
       return SettingRow(
         title: '设置同步',
         subtitle: subtitle,
@@ -341,8 +338,6 @@ String _syncedAgo(DateTime at) {
   return '${at.month} 月 ${at.day} 日已同步';
 }
 
-/// A service's row with one action; its sign-in opens below the row instead
-/// of in a dialog.
 class _ServiceRow extends StatelessWidget {
   const _ServiceRow({
     required this.logo,
@@ -354,7 +349,7 @@ class _ServiceRow extends StatelessWidget {
     this.expanded,
   });
 
-  /// The service's own app icon, from `assets/images/services`.
+  /// An asset path.
   final String logo;
   final String name;
   final String status;
@@ -480,7 +475,6 @@ class _PikPakRowState extends State<_PikPakRow> {
     setState(() => open = false);
   });
 
-  /// Closes the form with what the last try left, dropping one under way.
   void cancelLogin() {
     setState(() {
       open = false;
@@ -635,7 +629,6 @@ class _BilibiliRowState extends State<_BilibiliRow> {
     unawaited(check());
   }
 
-  /// Reads the account's name and membership, showing why it could not.
   Future<void> check() async {
     try {
       await account.refresh();
@@ -772,7 +765,6 @@ class _BilibiliRowState extends State<_BilibiliRow> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Black on white whatever the theme, as phone cameras read it.
         Opacity(
           opacity: expired ? .25 : 1,
           child: ClipRRect(

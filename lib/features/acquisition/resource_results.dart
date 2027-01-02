@@ -3,8 +3,6 @@ import '../../domain/play_candidate.dart';
 import '../../domain/resource_title.dart';
 import 'title_matching.dart';
 
-/// The kind segment, like the Sources page groups: online entries, torrents
-/// over BT and torrents PikPak's index holds.
 enum ResourceFamily {
   all('全部'),
   online('在线'),
@@ -21,39 +19,33 @@ enum ResourceFamily {
   };
 }
 
-/// A result, with the episode a whole-subject search matched it to.
+/// With the episode a whole-subject search matched it to.
 typedef ResourceMember = (
   PlayCandidate candidate,
   ResourceTitleInfo info,
   Episode? episode,
 );
 
-/// One row of the list: a result, or a series of single-episode releases
-/// shown as one expandable entry.
+/// One row of the list: a result, or a series of single-episode releases.
 class ResourceEntry {
   ResourceEntry(this.key, this.members);
   final String key;
   final List<ResourceMember> members;
 
-  /// A series' releases by the subtitles they carry, as [subtitleName]
-  /// words them, and the platform they were ripped from and their quality
-  /// where those differ, the best-ranked first; one group often releases a
-  /// series in several, such as 简日 and 简繁, rips of Baha and CR, or
-  /// 1080p beside 4K.
+  /// A series' releases by what sets them apart: subtitles ([subtitleName]),
+  /// platform and quality, the best-ranked first. One group often releases a
+  /// series in several, such as 简日 and 简繁, rips of Baha and CR, or 1080p beside
+  /// 4K.
   final versions = <String, List<ResourceMember>>{};
   bool get series => members.length > 1;
   String get id => series ? key : members.single.$1.id;
 }
 
-/// The results as the filters show them, the counts the filter menus offer
-/// and the rows of the list.
 class ResourceResults {
-  /// [annotated] are the ranked results with their parsed titles. With
-  /// [grouping], one group's single-episode releases of a series form an
-  /// entry, in each subtitle version, platform rip and quality the group
-  /// made. Results not stating a selection show, after the rest, only with
-  /// [unstated]; releases holding none of [subject]'s episodes, such as an
-  /// earlier season's, follow the rest.
+  /// [annotated] are ranked. With [grouping], one group's single-episode
+  /// releases of a series form an entry. Results not stating a selection show,
+  /// after the rest, only with [unstated]; releases holding none of [subject]'s
+  /// episodes, such as an earlier season's, follow the rest.
   ResourceResults(
     List<(PlayCandidate, ResourceTitleInfo)> annotated, {
     required Set<String> excludedProviders,
@@ -110,8 +102,7 @@ class ResourceResults {
             ? matching.length
             : matching.where((e) => ResourceFamily.of(e.$1) == value).length,
     };
-    // Results are ranked, so the first shown confident match is the best of
-    // what the filters leave.
+    // Results are ranked, so the first shown confident match is the best.
     final recommended = visible.firstOrNull?.$1;
     recommendedId = recommended == null || recommended.possibleMatch
         ? null
@@ -164,14 +155,14 @@ class ResourceResults {
     return counts;
   }
 
-  /// Whether series entries are formed: a whole-subject search.
+  /// Set for a whole-subject search.
   final bool grouping;
 
   /// The filter selections each result does not state, by candidate id.
   late final Map<String, List<String>> _gaps;
 
-  /// Results of the shown sites passing the filters, confirmed ones first;
-  /// [visible] also passes the kind segment.
+  /// Results of the shown sites passing the filters, those stating every
+  /// selection first; [visible] also passes the kind segment.
   late final List<(PlayCandidate, ResourceTitleInfo)> matching;
   late final List<(PlayCandidate, ResourceTitleInfo)> visible;
   late final Map<String, int> qualityCounts;
@@ -179,15 +170,14 @@ class ResourceResults {
   late final Map<String, int> subtitleCounts;
   late final Map<ResourceFamily, int> kindCounts;
 
-  /// Results of the shown kind not stating a selection, shown or not.
+  /// Of the shown kind, whether they are shown or not.
   late final int unstatedCount;
 
-  /// Release groups, the most common first.
+  /// The most common first.
   late final List<String> groupNames;
   late final String? recommendedId;
   final entries = <ResourceEntry>[];
 
-  /// A note naming the selections [candidate] does not state.
   List<String> unstated(PlayCandidate candidate) => [
     if (_gaps[candidate.id]! case final missing when missing.isNotEmpty)
       '未标明${missing.join('、')}',
@@ -196,11 +186,9 @@ class ResourceResults {
   /// The subject's episodes a batch holds, by candidate id.
   final _batches = <String, List<Episode>>{};
 
-  /// The subject's episodes [member] holds: its own, or a batch's.
   List<Episode> episodesOf(ResourceMember member) =>
       _batches[member.$1.id] ?? [?member.$3];
 
-  /// Whether [member] holds one of the subject's episodes.
   bool belongs(ResourceMember member) =>
       !grouping ||
       member.$3 != null ||
@@ -209,11 +197,8 @@ class ResourceResults {
       member.$1.target is! ReleaseTarget;
 }
 
-/// A version of a series entry: the platform ripped from, the quality and
-/// the subtitles.
 typedef _Part = (String platform, String quality, String subtitles);
 
-/// The rows of [ResourceResults.entries], formed from its visible results.
 class _EntryBuilder {
   _EntryBuilder(
     this.visible, {
@@ -238,7 +223,6 @@ class _EntryBuilder {
   /// The episode each release plays as, by candidate id; releases only.
   final Map<String, Episode?> targets;
 
-  /// The subject's episodes a batch holds, by candidate id.
   final Map<String, List<Episode>> batches;
   late final Map<String, Set<String>> _stated;
   final _entries = <ResourceEntry>[];
@@ -322,11 +306,9 @@ class _EntryBuilder {
     }
   }
 
-  // A batch joins the version of the group's single episodes carrying its
-  // subtitles, from the same platform and in the same quality where both
-  // state them, the closest match first; only one matching none makes a
-  // version, which later batches like it share, so 5–8 and 10–13 of one
-  // rip are not each a version.
+  // A batch joins the version of the group's single episodes with its
+  // subtitles, platform and quality, where both state them, the closest match
+  // first. One matching none makes a version that later batches like it share.
   void _joinBatches() {
     for (final (entry, member, (platform, quality, name)) in _batched) {
       final parts = _split[entry] ??= {};

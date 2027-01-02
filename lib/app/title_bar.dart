@@ -48,12 +48,10 @@ class AppTitleBar extends StatelessWidget {
   final List<String> recentSearches;
   final ValueChanged<String> onRemoveRecentSearch;
 
-  /// Titles matching the typed text, offered under the field; null while
-  /// the catalogue cannot be asked.
+  /// Titles to offer while typing; null while the catalogue cannot be asked.
   final Future<List<Subject>> Function(String keyword)? suggest;
   final ValueChanged<Subject>? onOpenSubject;
 
-  /// Offers a restart while a downloaded update waits to be installed.
   final AppUpdate? update;
   final VoidCallback? onRestartToUpdate;
 
@@ -120,8 +118,7 @@ class AppTitleBar extends StatelessWidget {
             if (!immersive)
               Center(
                 child: SizedBox(
-                  // Both sides reserve room for the toolbar buttons; a
-                  // minimized window on Windows has none.
+                  // A minimized window on Windows has no width.
                   width: (constraints.maxWidth - 2 * 190).clamp(0.0, 420.0),
                   height: 32,
                   child: _CatalogueSearch(
@@ -160,7 +157,6 @@ class _SidebarToggle extends StatelessWidget {
   );
 }
 
-/// Slides in once a downloaded update waits to be installed.
 class _RestartToUpdate extends StatelessWidget {
   const _RestartToUpdate({required this.update, required this.onRestart});
   final AppUpdate update;
@@ -189,7 +185,6 @@ class _RestartToUpdate extends StatelessWidget {
   );
 }
 
-/// Maximises or restores the window; its tooltip names what a click does.
 class _MaximizeButton extends StatefulWidget {
   const _MaximizeButton({required this.window});
   final Window window;
@@ -235,7 +230,6 @@ class _MaximizeButtonState extends State<_MaximizeButton> {
   );
 }
 
-/// The theme switch's sun or moon, turning in as it replaces the other.
 class _ThemeGlyph extends StatelessWidget {
   const _ThemeGlyph({required this.dark});
   final bool dark;
@@ -303,18 +297,16 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
         .toList();
   }
 
-  /// Typed text can also be searched as a tag, written `#text`.
   bool get offersTag => typed.isNotEmpty && !typed.startsWith('#');
 
-  /// Titles the catalogue matched to the typed text, kept until the next
-  /// answer replaces them so the list does not flicker while typing.
+  /// Kept until the next answer replaces them, so the list does not flicker
+  /// while typing.
   List<Subject> _matches = const [];
   String? _matchIssue;
   Timer? _matchTimer;
   int _matchTicket = 0;
 
-  /// What each suggestion does, in the order shown: text searches, a
-  /// subject opens.
+  /// In the order shown: text searches, a subject opens.
   List<Object> get picks => [if (offersTag) '#$typed', ...options, ..._matches];
 
   void _choose(int index) {
@@ -326,8 +318,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     }
   }
 
-  /// Asks the catalogue for titles once typing rests, from two characters
-  /// on; a tag is not looked up, nor what an input method is still
+  /// Not for a single character, a tag, or what an input method is still
   /// composing, such as pinyin.
   void _askMatches() {
     _matchTimer?.cancel();
@@ -346,7 +337,6 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     );
   }
 
-  /// Shows what the catalogue matched to [text], unless typing went on.
   Future<void> _fetchMatches(
     Future<List<Subject>> Function(String keyword) suggest,
     String text,
@@ -365,8 +355,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     sync(force: true);
   }
 
-  /// The suggestion the arrow keys moved to; -1 leaves Enter to search the
-  /// typed text.
+  /// -1 leaves Enter to search the typed text.
   int highlight = -1;
 
   /// Closed with Esc; typing or ↓ opens the suggestions again.
@@ -448,8 +437,7 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     }
   }
 
-  /// Moves the highlight by [step], through the typed text after the last
-  /// suggestion; ↓ on closed suggestions opens them.
+  /// Passes through the typed text after the last suggestion.
   void _move(int step) {
     if (!open) {
       dismissed = false;
@@ -465,9 +453,8 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     sync(force: true);
   }
 
-  /// The arrow keys, Enter on a highlighted suggestion and Esc, only while
-  /// they act on the suggestions; otherwise the field keeps its own keys,
-  /// as it does for an input method choosing among its candidates.
+  /// Bound only while they act on the suggestions; otherwise the field keeps
+  /// its own keys, as for an input method choosing among its candidates.
   Map<ShortcutActivator, VoidCallback> get _keys {
     if (widget.controller.value.composing.isValid) return const {};
     return {
@@ -495,7 +482,6 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
     final highlighted = index == highlight;
     return Builder(
       builder: (context) {
-        // The highlighted row scrolls into view as the arrow keys reach it.
         if (highlighted) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (context.mounted) context.findRenderObject()?.showOnScreen();
@@ -602,7 +588,6 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
               style: const TextStyle(fontSize: FontSize.body, height: 1.25),
               onSubmitted: (value) => widget.onSearch(value.trim()),
               decoration: InputDecoration(
-                // On the page rather than a panel, it stands up off it.
                 fillColor: scheme.surface,
                 hintText: '搜索番剧或 #标签',
                 contentPadding: const EdgeInsets.symmetric(horizontal: Gap.md),
@@ -629,8 +614,6 @@ class _CatalogueSearchState extends State<_CatalogueSearch>
   }
 }
 
-/// The suggestions under the search field, drawn like the app's menus: a
-/// panel whose rows are inset by Gap.xs with controlBorderRadius corners.
 class _SuggestionPanel extends StatelessWidget {
   const _SuggestionPanel({required this.width, required this.children});
   final double width;
@@ -654,7 +637,6 @@ class _SuggestionPanel extends StatelessWidget {
   );
 }
 
-/// The caption over a kind of suggestion, with 清除 when [onClear] is set.
 class _PanelHeader extends StatelessWidget {
   const _PanelHeader(this.label, {this.onClear});
   final String label;
@@ -678,7 +660,6 @@ class _PanelHeader extends StatelessWidget {
   );
 }
 
-/// The search button while the field has focus, its shortcut otherwise.
 class _SearchSuffix extends StatelessWidget {
   const _SearchSuffix({required this.focused, required this.onSearch});
   final bool focused;
@@ -695,8 +676,7 @@ class _SearchSuffix extends StatelessWidget {
       alignment: Alignment.centerRight,
       child: focused
           // Out of the Tab order: it shows only while the field has the
-          // focus, so reaching it would hide it and hand the focus back to
-          // the field. Enter searches from the keyboard.
+          // focus, so reaching it would hide it. Enter searches instead.
           ? ExcludeFocus(
               child: IconHover(
                 child: IconButton(

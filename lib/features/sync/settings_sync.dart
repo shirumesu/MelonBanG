@@ -12,7 +12,6 @@ import 'settings_merge.dart';
 export 'settings_merge.dart' show SettingConflict;
 
 enum SettingsSyncStatus {
-  /// Turned off on this device.
   off,
 
   /// Waits for a Bangumi sign-in.
@@ -20,18 +19,16 @@ enum SettingsSyncStatus {
   idle,
   syncing,
 
-  /// Settings changed differently here and elsewhere; [SettingsSync.conflicts]
-  /// waits for the user to pick. Until then each side keeps its own value
-  /// of those, and everything else syncs as usual.
+  /// [SettingsSync.conflicts] waits for the user to pick. Until then each side
+  /// keeps its own value of those, and everything else syncs as usual.
   conflict,
   failed,
 }
 
-/// One kind of data in the synced document, by key: the settings, or the
-/// subscriptions and per-show records. Keys a part does not own, or a part
-/// turned off on this device, pass through the cloud copy untouched.
+/// One kind of data in the synced document, by key. Keys a part does not own,
+/// or of a part turned off on this device, pass through the cloud copy
+/// untouched.
 abstract interface class SyncPart {
-  /// Whether this device syncs the part now.
   bool get enabled;
   bool owns(String key);
 
@@ -41,7 +38,6 @@ abstract interface class SyncPart {
   /// Saves values that arrived by sync, null removing one.
   Future<void> apply(Map<String, Object?> changes);
 
-  /// Fires when this device changes something the part syncs.
   Stream<void> get changes;
 
   /// Fires [changes] now for a change it holds back, such as a place in an
@@ -55,16 +51,14 @@ abstract interface class SyncPart {
   /// for this device's, null to ask the user.
   bool? preferRemote(SettingConflict conflict);
 
-  /// Reads what [label] and [describe] need for [conflicts] before the
-  /// user is asked, such as the titles of the shows they are about.
+  /// Reads what [label] and [describe] need, such as the titles of the shows
+  /// [conflicts] are about.
   Future<void> prepare(List<SettingConflict> conflicts);
 
-  /// What a conflicting value is called, and how its values read.
   String label(SettingConflict conflict);
   String describe(SettingConflict conflict, Object? value);
 }
 
-/// The synced settings, as a [SyncPart].
 class SettingsPart implements SyncPart {
   SettingsPart(this.settings);
   final Settings settings;
@@ -83,7 +77,7 @@ class SettingsPart implements SyncPart {
   Stream<void> get changes => settings.localChanges;
   @override
   void flush() {
-    // Settings are persisted immediately; nothing buffered to flush.
+    // Settings save at once; nothing is held back.
     return;
   }
 
@@ -101,19 +95,16 @@ class SettingsPart implements SyncPart {
       settings.describe(conflict.key, conflict.field, value);
 }
 
-/// Keeps the synced settings, the subscriptions (unless this device opts
-/// out) and the per-show records the same on every device signed in to one
-/// Bangumi account, through Melon API.
+/// Keeps the parts the same on every device signed in to one Bangumi account,
+/// through Melon API.
 ///
 /// Each sync merges the cloud copy three ways with the copy this device last
-/// agreed on ([mergeSettings]), applies the result and uploads it if it
-/// differs, naming the revision it was based on; when another device got in
-/// first, the merge runs again on its copy. A conflict the user has not
-/// settled holds back only its own value: the cloud keeps its side, this
-/// device keeps its own, and the rest goes up. One account is expected on one
-/// device at a time, so it syncs at start, on sign-in, on each synced change
-/// and as the app quits ([flush]); nothing polls, and a failed upload is
-/// retried with the next sync.
+/// agreed on ([mergeSettings]) and uploads the result naming the revision it
+/// was based on; when another device got in first, the merge runs again on its
+/// copy. An unsettled conflict holds back only its own value.
+///
+/// One account is expected on one device at a time, so nothing polls, and a
+/// failed upload is retried with the next sync.
 class SettingsSync extends ChangeNotifier {
   SettingsSync({
     required this.api,
@@ -153,13 +144,12 @@ class SettingsSync extends ChangeNotifier {
   final Settings settings;
   final List<SyncPart> parts;
 
-  /// Melon API's address.
   final String origin;
 
   /// The Bangumi access token; throws while signed out.
   final Future<String> Function() token;
 
-  /// The signed-in Bangumi user, null while signed out.
+  /// Null while signed out.
   final String? Function() userId;
 
   /// Told when a setting changed here, or a conflict the user settled, could
@@ -171,9 +161,8 @@ class SettingsSync extends ChangeNotifier {
   Timer? _timer;
   Future<void>? _running;
 
-  /// The attempt under way: cancelled once what it began with no longer
-  /// holds, so that a slow or dead connection does not keep the next one
-  /// waiting.
+  /// Cancelled once what it began with no longer holds, so that a slow or dead
+  /// connection does not keep the next one waiting.
   RequestCancellation? _attempt;
   bool _again = false;
   bool _closed = false;
@@ -184,21 +173,18 @@ class SettingsSync extends ChangeNotifier {
   SettingsSyncStatus status = SettingsSyncStatus.off;
   String? error;
 
-  /// Settings waiting for the user to pick a side. The same list as long
-  /// as the same conflicts wait, so a sync that finds them again does not
-  /// ask again.
+  /// The same list as long as the same conflicts wait, so a sync that finds
+  /// them again does not ask again.
   List<SettingConflict> get conflicts => _pending ?? const [];
   List<SettingConflict>? _pending;
 
-  /// The sides the user picked, by conflict id, with the conflict as it
-  /// was shown. A pick settles that conflict in the following syncs while
-  /// both sides still hold the values it was picked between; kept until a
+  /// The sides the user picked, by conflict id. A pick settles that conflict
+  /// while both sides still hold the values it was picked between; kept until a
   /// sync goes through, so a failed one does not ask again.
   final _picked = <String, ({SettingConflict conflict, bool useRemote})>{};
 
   bool get enabled => settings.get(enabledSetting);
 
-  /// When this device last agreed with the cloud.
   DateTime? get syncedAt {
     final base = _base;
     if (base == null || base['user'] != userId()) return null;
@@ -219,7 +205,6 @@ class SettingsSync extends ChangeNotifier {
   String describe(SettingConflict conflict, Object? value) =>
       _partOf(conflict.key).describe(conflict, value);
 
-  /// Syncs once, as the app starts.
   void start() {
     _lastUser = userId();
     _refreshStatus();
@@ -232,12 +217,11 @@ class SettingsSync extends ChangeNotifier {
     if (value) await syncNow();
   }
 
-  /// Turns [part] on again after it was off: what this device and the cloud
-  /// agreed on back then no longer holds, so its keys merge as on a first
-  /// sync, keeping what either side has rather than removing anything.
+  /// For a [part] turned on again after it was off: what was agreed on back
+  /// then no longer holds, so its keys merge as on a first sync, keeping what
+  /// either side has rather than removing anything.
   Future<void> forgetBaseOf(SyncPart part) => forgetBase(part.owns);
 
-  /// [forgetBaseOf] for the [keys] alone.
   Future<void> forgetBase(bool Function(String key) keys) async {
     final base = _base;
     if (base == null) return;
@@ -266,10 +250,9 @@ class SettingsSync extends ChangeNotifier {
   }
 
   /// Settles the [shown] conflicts: the ids in [useRemote] take the cloud's
-  /// value, the rest keep this device's, then syncs them. The sync merges
-  /// what both sides hold by then: a change made here meanwhile stays, and a
-  /// conflict that changed on either side since it was shown, or appeared
-  /// after, is asked about rather than settled by this pick.
+  /// value, the rest keep this device's. A conflict that changed on either side
+  /// since it was shown, or appeared after, is asked about rather than settled
+  /// by this pick.
   Future<void> resolve(List<SettingConflict> shown, Set<String> useRemote) {
     for (final conflict in shown) {
       _picked[conflict.id] = (
@@ -282,8 +265,7 @@ class SettingsSync extends ChangeNotifier {
     return syncNow();
   }
 
-  /// Something synced changed here: upload after a short debounce so rapid
-  /// edits (sliders, batch toggles) go up together.
+  /// Debounced so rapid edits (sliders, batch toggles) go up together.
   void _changed({required bool report}) {
     _report |= report;
     _schedule(delay: const Duration(milliseconds: 1500));
@@ -326,9 +308,8 @@ class SettingsSync extends ChangeNotifier {
     _timer = Timer(delay, () => unawaited(_start()));
   }
 
-  /// As the app quits: uploads what still waits to go up, such as the place
-  /// an episode was just left at, for [limit] at most; what does not make it
-  /// goes up with the next start's sync.
+  /// As the app quits: uploads what still waits to go up, for [limit] at most;
+  /// what does not make it goes up with the next start's sync.
   Future<void> flush(Duration limit) async {
     for (final part in parts) {
       if (part.enabled) part.flush();
@@ -340,7 +321,6 @@ class SettingsSync extends ChangeNotifier {
     try {
       await _start().timeout(limit);
     } on TimeoutException {
-      // Left for the next start, as above.
       appLog.note('退出前没来得及同步设置，下次启动时继续');
     }
   }
@@ -406,7 +386,6 @@ class SettingsSync extends ChangeNotifier {
     onFailed?.call(error!);
   }
 
-  /// The values of the parts this device syncs.
   Future<Map<String, Object?>> _local() async => {
     for (final part in parts)
       if (part.enabled) ...await part.values(),
@@ -420,9 +399,9 @@ class SettingsSync extends ChangeNotifier {
       if (_owned(key)) key: value,
   };
 
-  /// Merges [user]'s cloud copy with this device's settings. The merge is
-  /// made for how things were when [attempt] began: once that is cancelled
-  /// this throws [RequestCancelled] rather than save or upload anything.
+  /// The merge is made for how things were when [attempt] began: once that is
+  /// cancelled this throws [RequestCancelled] rather than save or upload
+  /// anything.
   Future<void> _sync(String user, RequestCancellation attempt) async {
     for (var round = 0; round < 3; round++) {
       final base = _base?['user'] == user ? _base : null;
@@ -440,8 +419,8 @@ class SettingsSync extends ChangeNotifier {
         remote: _ownedOf(remote.data),
         atomic: (key) => _partOf(key).atomic(key),
       );
-      // Conflicts a part settles itself, such as the later of two places
-      // in an episode, never ask; nor do those the user picked a side of.
+      // Conflicts a part settles itself, or the user picked a side of, never
+      // ask.
       final settled = {
         for (final conflict in found.conflicts)
           conflict.id:
@@ -482,8 +461,7 @@ class SettingsSync extends ChangeNotifier {
     throw StateError('云端设置一直在变化，稍后再试');
   }
 
-  /// Leaves [conflicts] waiting for the user, keeping the list already
-  /// waiting when it holds the same ones.
+  /// Keeps the list already waiting when it holds the same [conflicts].
   void _wait(List<SettingConflict> conflicts) {
     final pending = _pending;
     final same =
@@ -516,8 +494,7 @@ class SettingsSync extends ChangeNotifier {
     return result;
   }
 
-  /// The side the user picked for [conflict], if they picked between these
-  /// very values; null to ask.
+  /// Null to ask, as when the values changed since the pick.
   bool? _pickFor(SettingConflict conflict) {
     final pick = _picked[conflict.id];
     if (pick == null ||
@@ -528,14 +505,12 @@ class SettingsSync extends ChangeNotifier {
     return pick.useRemote;
   }
 
-  /// Applies [merge] here and uploads it to the user's copy against
-  /// [remote]'s revision. Only what the merge changed from [local], the
-  /// values it was merged from, is applied: a change made here since
-  /// stays. A conflict still waiting keeps this device's value here and
-  /// the cloud's there, and is remembered with its value in [agreed]
-  /// (see [baseSetting]). Returns false when another device uploaded
-  /// first: [remote] becomes the base and the caller merges again with the
-  /// newer copy.
+  /// Applies [merge] here and uploads it against [remote]'s revision. Only what
+  /// it changed from [local], the values it was merged from, is applied: a
+  /// change made here since stays. A conflict still waiting keeps each side's
+  /// value, and is remembered with its value in [agreed] (see [baseSetting]).
+  /// Returns false when another device uploaded first: [remote] becomes the
+  /// base and the caller merges again with the newer copy.
   Future<bool> _finish(
     ({String user, RequestCancellation attempt}) run,
     Map<String, Object?> local,

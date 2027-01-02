@@ -3,9 +3,8 @@ import 'package:flutter/foundation.dart';
 import '../core/network.dart';
 import '../core/notices.dart';
 
-/// Tells of requests being sent again, all in one card, so that a wait says
-/// what it is for. One settled at once goes unmentioned: it went through, or
-/// its own error follows.
+/// Tells of requests being sent again, all in one card. One settled at once
+/// goes unmentioned: it went through, or its own error follows.
 class RetryNotice {
   RetryNotice(this._notices);
   final Notices _notices;
@@ -14,7 +13,7 @@ class RetryNotice {
   static const _noticeable = Duration(seconds: 1);
   static const _readable = Duration(milliseconds: 1500);
 
-  /// The service of each request under way, named once per request.
+  /// Once per request, so a service can be in it twice.
   final _services = <String>[];
   Set<String> _told = const {};
 

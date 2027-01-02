@@ -21,15 +21,14 @@ import 'uninstall.dart';
 
 enum UpdatePhase { idle, checking, available, downloading, ready, failed }
 
-/// Keeps the installed copy current: finds a newer release, downloads and
-/// unpacks it beside the program while the app runs, and swaps it in once the
-/// app has exited: `updater.exe` on Windows, a shell script on macOS and for
-/// the Linux AppImage.
+/// Keeps the installed copy current: a newer release is unpacked beside the
+/// program while the app runs and swapped in once it has exited, by
+/// `updater.exe` on Windows and a shell script on macOS and for the Linux
+/// AppImage.
 class AppUpdate extends ChangeNotifier {
   AppUpdate(this.api, this.settings) : releases = AppReleases(api);
   static const version = String.fromEnvironment('MELONBANG_VERSION');
 
-  /// This copy and the system it runs on, for the log and for reports.
   static String get description =>
       'MelonBanG ${version.isEmpty ? '开发版本' : version}（'
       '${Platform.operatingSystem} ${Platform.operatingSystemVersion}）';
@@ -45,7 +44,7 @@ class AppUpdate extends ChangeNotifier {
   UpdatePhase phase = UpdatePhase.idle;
   AppRelease? release;
 
-  /// The version unpacked and waiting for the next exit.
+  /// Unpacked and waiting for the next exit.
   String? readyVersion;
 
   /// How much of the package is here: what a failed download got stays for
@@ -57,7 +56,6 @@ class AppUpdate extends ChangeNotifier {
   /// Why this copy cannot update itself; null when it can.
   String? unavailable;
 
-  /// Updates are per installation: never synced.
   static const autoCheckSetting = BoolSetting(
     'update-auto-check',
     true,
@@ -77,12 +75,10 @@ class AppUpdate extends ChangeNotifier {
   bool get autoCheck => settings.get(autoCheckSetting);
   bool get autoDownload => settings.get(autoDownloadSetting);
 
-  /// Whether alpha and beta versions are offered.
   bool get beta => settings.get(betaSetting);
 
-  /// Whether [version] belongs to the channel chosen now. A prerelease found,
-  /// downloaded or waiting from before leaving the beta channel never
-  /// installs.
+  /// A prerelease found, downloaded or waiting from before leaving the beta
+  /// channel never installs.
   bool _onChannel(String version) =>
       beta || !SemanticVersion.parse(version).prerelease;
 
@@ -112,8 +108,7 @@ class AppUpdate extends ChangeNotifier {
       readyVersion = null;
       phase = UpdatePhase.idle;
     }
-    // One found but not downloaded is not offered again either, should the
-    // check below fail.
+    // Not offered again either, should the check below fail.
     if (!const [
           UpdatePhase.checking,
           UpdatePhase.downloading,
@@ -127,9 +122,9 @@ class AppUpdate extends ChangeNotifier {
     await check();
   }
 
-  /// On the program's volume, so the swap is a rename. A bundle cannot hold
-  /// it without breaking its signature, so macOS keeps it beside the bundle,
-  /// and Linux beside the AppImage.
+  /// On the program's volume, so the swap is a rename. Inside a macOS bundle it
+  /// would break the signature, so there it sits beside the bundle, as it does
+  /// beside the AppImage.
   Directory get _pending => Directory(
     !Platform.isWindows
         ? p.join(
@@ -160,15 +155,13 @@ class AppUpdate extends ChangeNotifier {
       unavailable = '请先把 MelonBanG 拖到“应用程序”文件夹再打开，才能自动更新';
       return;
     }
-    // Nothing here may keep the app from starting: an unreadable marker
-    // counts as no update, and what cannot be removed now is removed later.
+    // Nothing here may keep the app from starting: an unreadable marker counts
+    // as no update.
     try {
       if (_readyMarker.existsSync()) {
         final pending = SemanticVersion.tryParse(
           '${object(jsonDecode(await _readyMarker.readAsString()))['version']}',
         );
-        // A prerelease still here from before leaving the beta channel is
-        // cleared below too.
         if (pending != null &&
             pending.compareTo(SemanticVersion.parse(version)) > 0 &&
             _onChannel('$pending')) {
@@ -182,14 +175,13 @@ class AppUpdate extends ChangeNotifier {
       appLog.ignored('读取已下载的更新', error);
     }
     // Left by a finished swap or an older update; cleared before a check can
-    // start downloading into it again. Which release a package cut short is
-    // of shows only once that check is done.
+    // download into it again. Partial packages stay: which release they are of
+    // shows only once that check is done.
     await _tidy(keeps: (name) => name.endsWith(_partial));
     // Listing %TEMP% can take long; startup does not wait for it.
     unawaited(_sweepUpdaterCopies());
   }
 
-  /// Clears [_pending] of what is not worth keeping any more.
   Future<void> _tidy({bool Function(String name)? keeps}) async {
     try {
       await _clear(keeps: keeps);
@@ -226,7 +218,7 @@ class AppUpdate extends ChangeNotifier {
         }
       }
     } on FileSystemException catch (error) {
-      // %TEMP% could not be listed this time; the next start sweeps again.
+      // The next start sweeps again.
       appLog.ignored('清理更新程序的临时文件', error);
     }
   }
@@ -269,10 +261,9 @@ class AppUpdate extends ChangeNotifier {
     if (phase == UpdatePhase.available && autoDownload) await download();
   }
 
-  /// Whether a download that failed goes on from what it got.
+  /// Whether a failed download goes on from what it got.
   bool get resumes => phase == UpdatePhase.failed && progress > 0;
 
-  /// Does what failed again: the download, or else the check.
   Future<void> retry() => release == null ? check() : download();
 
   Future<void> download() async {
@@ -296,7 +287,6 @@ class AppUpdate extends ChangeNotifier {
       final staging = Directory(p.join(_pending.path, release.version));
       await staging.create();
       if (Platform.isLinux) {
-        // The AppImage is the package itself.
         await _fetch(release.package, part);
         final image = await part.rename(p.join(staging.path, _appImageName));
         final executable = await Process.run('chmod', ['755', image.path]);
@@ -307,8 +297,8 @@ class AppUpdate extends ChangeNotifier {
         await _fetch(release.package, part);
         await _unpack(part, staging);
       }
-      // Renamed into place so an interrupted write never leaves a marker
-      // that the next start cannot read.
+      // Renamed into place so an interrupted write never leaves a marker the
+      // next start cannot read.
       final marker = File('${_readyMarker.path}.tmp');
       await marker.writeAsString(
         jsonEncode({'version': release.version}),
@@ -337,7 +327,6 @@ class AppUpdate extends ChangeNotifier {
     if (switched) await check();
   }
 
-  /// Unpacks [archive] into [staging], after which it is not needed.
   Future<void> _unpack(File archive, Directory staging) async {
     // ditto keeps the bundle's symbolic links, which its signature covers.
     final unpacked = Platform.isMacOS
@@ -361,16 +350,15 @@ class AppUpdate extends ChangeNotifier {
     await archive.delete();
   }
 
-  /// Where [package] arrives. Its digest names it, so that whatever is here
-  /// is of that very file.
+  /// Named by its digest, so whatever is here is of that very file.
   File _partOf(ReleaseFile package) =>
       File(p.join(_pending.path, '${package.sha256}$_partial'));
 
   static double _share(int bytes, ReleaseFile package) =>
       package.size == 0 ? 0 : bytes / package.size;
 
-  /// Downloads [package] into [part], from each of its addresses in turn and
-  /// going on where the last try stopped, for as long as more of it arrives.
+  /// Tries each address in turn, going on where the last try stopped, for as
+  /// long as more of the package arrives.
   Future<void> _fetch(ReleaseFile package, File part) async {
     var furthest = bytesKept(part);
     while (true) {
@@ -442,8 +430,8 @@ class AppUpdate extends ChangeNotifier {
     throw ApiException(response.statusCode, url.host);
   }
 
-  /// Checks the whole [part] against what the signed manifest says of
-  /// [package]; one that differs is dropped, to be downloaded anew.
+  /// A package that differs from the signed manifest is dropped, to be
+  /// downloaded anew.
   Future<void> _verify(ReleaseFile package, File part) async {
     if (await part.length() == package.size &&
         await _digestOf(part.path) == package.sha256) {
@@ -458,7 +446,7 @@ class AppUpdate extends ChangeNotifier {
     () async => '${await sha256.bind(File(path).openRead()).single}',
   );
 
-  /// Starts the updater for an unpacked update; the caller exits right after.
+  /// The caller exits right after.
   Future<void> applyOnExit({required bool restart}) async {
     if (phase != UpdatePhase.ready) return;
     final staging = p.join(_pending.path, readyVersion);
@@ -488,8 +476,8 @@ class AppUpdate extends ChangeNotifier {
       ], mode: ProcessStartMode.detached);
       return;
     }
-    // The new updater handles the swap, and a temporary copy lets it replace
-    // the one inside the install directory.
+    // The new updater handles the swap; a temporary copy lets it replace the
+    // one inside the install directory.
     final temporary = await Directory.systemTemp.createTemp(
       'melonbang-updater-',
     );
@@ -514,8 +502,7 @@ class AppUpdate extends ChangeNotifier {
   }
 }
 
-/// Opens the app again once this process has exited, so every service starts
-/// afresh; the caller exits right after.
+/// Restarts so every service starts afresh; the caller exits right after.
 Future<void> relaunchAfterExit() async {
   final executable = Platform.resolvedExecutable;
   if (Platform.isMacOS) {
@@ -551,10 +538,8 @@ Future<void> relaunchAfterExit() async {
   ], mode: ProcessStartMode.detached);
 }
 
-/// The bundle inside the macOS update package.
 const _bundleName = 'MelonBanG.app';
 
-/// The staged Linux package.
 const _appImageName = 'MelonBanG.AppImage';
 
 /// Ends the name of a package not whole yet.
@@ -563,11 +548,10 @@ const _partial = '.part';
 /// How long a download may wait for its next bytes.
 const _idle = Duration(seconds: 30);
 
-/// Arguments: app process, installed bundle, staged bundle, pending
-/// directory, and `restart` to open the app again. Waits for the app to
-/// exit, then renames the staged bundle over the installed one and puts the
-/// old one back if that fails; a failed swap keeps the update for the next
-/// exit. The installed bundle keeps whatever name the person gave it.
+/// Arguments: app process, installed bundle, staged bundle, pending directory,
+/// and `restart` to open the app again. Puts the old bundle back if the swap
+/// fails, keeping the update for the next exit. The installed bundle keeps
+/// whatever name the person gave it.
 const _macOSSwap = r'''
 while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
 previous="$4/previous.app"

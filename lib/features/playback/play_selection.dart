@@ -44,13 +44,12 @@ class PlaySelectionRepository {
   /// the playback preference.
   bool Function() remember = () => true;
 
-  /// The releases the user would pick for a subject; set by the app from
-  /// its subscription, the filter new subscriptions start from and the
-  /// preferred groups.
+  /// Set by the app from the subject's subscription, the filter new
+  /// subscriptions start from and the preferred groups.
   ReleaseTaste Function(int subjectId) taste = (_) => const ReleaseTaste();
   final _remembered = <int, RememberedSource?>{};
 
-  /// The source last played for [subjectId], while remembering is on.
+  /// Null while remembering is off.
   Future<RememberedSource?> remembered(int subjectId) async {
     if (!remember()) return null;
     if (_remembered.containsKey(subjectId)) return _remembered[subjectId];
@@ -66,7 +65,7 @@ class PlaySelectionRepository {
     rememberedChanges.add(null);
   }
 
-  /// [forget] for every subject, or those last played before [before].
+  /// For every subject, or only those last played before [before].
   Future<void> forgetAll({DateTime? before}) async {
     _remembered.clear();
     await store.clear(const [rememberedScope], before: before);
@@ -75,7 +74,6 @@ class PlaySelectionRepository {
 
   static const rememberedScope = 'source_preferences';
 
-  /// Fires when the source remembered for a show changes here.
   final rememberedChanges = StreamController<void>.broadcast(sync: true);
 
   /// Takes the source another device remembered for [subjectId], or
@@ -94,10 +92,9 @@ class PlaySelectionRepository {
     await store.put(rememberedScope, '$subjectId', value, updated: updated);
   }
 
-  /// Cached files, online entries and torrents for [episode], or for the
-  /// whole subject without one, ranked for playback by the [search].
-  /// [onUpdate] gets the ranking of what is found so far, worked out when
-  /// shown.
+  /// Cached files, online entries and torrents for [episode], or for the whole
+  /// subject without one. [onUpdate] gets a ranking of what is found so far,
+  /// worked out only when called.
   Future<List<PlayCandidate>> candidates(
     Subject subject,
     Episode? episode, {
@@ -126,19 +123,17 @@ class PlaySelectionRepository {
   /// feeling stuck.
   static const settleGrace = Duration(seconds: 4);
 
-  /// The grace once the remembered or continuing online line answers and
-  /// has not failed before: a line names one source, which nothing slower
-  /// outranks. Releases share their keys across versions and sites, so they
-  /// keep the full grace.
+  /// The grace once the remembered or continuing online line answers: a line
+  /// names one source, which nothing slower outranks. Releases share their keys
+  /// across versions and sites, so they keep the full grace.
   static const preferredSettleGrace = Duration(milliseconds: 300);
 
   /// What automatic playback opens for [episode] without a cache, by the
   /// subject's remembered source family, else the [order]: online first
-  /// searches only online entries; BT first takes the best torrent by the
-  /// subject's [taste] and plays online only when no torrent has the episode.
-  /// A forced [family] (caching the next episode) searches that family alone.
-  /// Only confident matches are chosen; `uncertain` says possible ones were
-  /// left for the user, `online` that only online sources were searched.
+  /// searches only online entries; BT first plays online only when no torrent
+  /// has the episode. A forced [family] (caching the next episode) searches
+  /// that family alone. Only confident matches are chosen; `uncertain` says
+  /// possible ones were left for the user.
   Future<({PlayCandidate? chosen, bool uncertain, bool online})> pick(
     Subject subject,
     Episode episode, {
@@ -191,8 +186,8 @@ class PlaySelectionRepository {
     );
   }
 
-  /// Opens [candidate] as the episode; a torrent is added first and plays
-  /// once its files are known, reporting its task through [onTask].
+  /// A torrent is added first and plays once its files are known, reporting its
+  /// task through [onTask].
   Future<PlaybackSession> load(
     PlayCandidate candidate,
     int subjectId,
@@ -241,12 +236,11 @@ class PlaySelectionRepository {
     );
   }
 
-  /// Waits until the task [id] names a video to play. A magnet does once its
-  /// metadata names the files; that takes as long as the swarm takes, so wait
-  /// for it rather than for a fixed time. A swarm that never answers sends no
-  /// change, so cancelling must end the wait by itself: playback queues
-  /// behind it. A task paused before its files were known goes on, as playing
-  /// a paused one does; paused again meanwhile, it stays so.
+  /// Waits until the task [id] names a video to play. A magnet takes as long as
+  /// the swarm does, so there is no time limit; a silent swarm sends no change,
+  /// so cancelling must end the wait by itself: playback queues behind it. A
+  /// task paused before its files were known is resumed once; paused again
+  /// meanwhile, it stays so.
   Future<void> _awaitFiles(String id, RequestCancellation? cancel) async {
     final changes = StreamIterator(downloads.changes.stream);
     final cancelled = Completer<bool>();
@@ -281,7 +275,7 @@ class PlaySelectionRepository {
   }
 
   /// Whether [task] is still to learn or check its files. Once it downloads
-  /// or is done they are known, and one without a video never gets one.
+  /// they are known, and one without a video never gets one.
   static bool _filesPending(DownloadTask? task) => switch (task?.status) {
     DownloadStatus.metadata ||
     DownloadStatus.checking ||
@@ -294,8 +288,7 @@ class PlaySelectionRepository {
     null => false,
   };
 
-  /// Records [candidate] as the subject's source for the next episodes, and
-  /// for later runs while remembering is on. Cached files are not choices.
+  /// Cached files are not choices, so they are not remembered.
   Future<void> played(int subjectId, PlayCandidate candidate) async {
     continuity[subjectId] = candidate.continuityKey;
     if (!remember() || candidate.kind == PlayKind.local) return;
@@ -314,8 +307,8 @@ class PlaySelectionRepository {
 
 final _infoHash = RegExp(r'^[0-9a-f]{40}$');
 
-/// A torrent fetched over BT, or through PikPak when its index holds it; both
-/// belong to the site that listed the torrent.
+/// Over BT, or through PikPak when its index holds it; both belong to the site
+/// that listed the torrent.
 PlayCandidate _releaseCandidate(
   ReleaseCandidate candidate,
   int order, {
@@ -341,7 +334,6 @@ PlayCandidate _releaseCandidate(
   );
 }
 
-/// What [PlaySelectionRepository.candidates] searches and how it ranks.
 /// [terms] default to the catalogue names and chapter number. With
 /// [includeCloud], torrents PikPak's index holds are PikPak candidates too.
 /// [automatic] playback leaves out sources needing a manual choice and
@@ -370,8 +362,6 @@ class CandidateSearch {
   final bool Function(PlayCandidate)? settleOn;
 }
 
-/// One [PlaySelectionRepository.candidates] search: what it found so far,
-/// and when it settles.
 class _CandidateRun {
   _CandidateRun(
     this.repository,
@@ -450,8 +440,6 @@ class _CandidateRun {
 
   bool _settlingFast = false;
 
-  /// The remembered or continuing online line, answering and not failed
-  /// before.
   bool _preferredLine(PlayCandidate candidate, String? continuityKey) =>
       candidate.kind == PlayKind.online &&
       candidate.health == 0 &&
@@ -638,14 +626,14 @@ class _CandidateRun {
   }
 }
 
-/// PikPak index lookups of a search's torrents, a few at a time: a page of
-/// results at once would flood the API.
+/// Looks torrents up a few at a time: a page of results at once would flood the
+/// API.
 class _CloudLookups {
   _CloudLookups(this.cloud, this.onProgress);
   final CloudIndex cloud;
   final void Function(SourceProgress)? onProgress;
 
-  // Torrents by info hash: checked against the index, and held there.
+  // By info hash: checked against the index, and held there.
   final checked = <String>{};
   final held = <String>{};
   final checks = <Future<void>>[];

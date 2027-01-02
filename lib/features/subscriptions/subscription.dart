@@ -4,8 +4,7 @@ import '../../core/json.dart';
 import '../../core/labeled.dart';
 import '../../domain/resource_title.dart';
 
-/// What a subscription does with a corrected release (`v2`) of an episode
-/// it already cached.
+/// What happens to a corrected release (`v2`) of an episode already cached.
 enum RevisionPolicy implements Labeled {
   skip('跳过'),
   replaceUnwatched('替换没看的');
@@ -15,8 +14,7 @@ enum RevisionPolicy implements Labeled {
   final String label;
 }
 
-/// Which releases a subscription caches, in the terms of the resource
-/// search's filters: each non-empty selection must be met.
+/// Each non-empty selection must be met.
 @immutable
 class SubscriptionFilter {
   const SubscriptionFilter({
@@ -58,23 +56,20 @@ class SubscriptionFilter {
   final Set<String> languages;
   final Set<String> forms;
 
-  /// Online sources fill in an episode no group has a release of yet that
-  /// meets the filter, the first listing it at a quality [qualities] takes.
-  /// Their entries state neither group nor subtitles.
+  /// Online sources fill in an episode no group has a fitting release of yet,
+  /// the first listing it at a quality [qualities] takes. Their entries state
+  /// neither group nor subtitles.
   final bool online;
 
-  /// Releases of every group count.
   bool get anyGroup => groups.isEmpty && !preferred && !smart;
 
-  /// The groups whose releases count, with [preferredGroups] for [preferred].
   List<String> groupNames(List<String> preferredGroups) => [
     if (preferred) ...preferredGroups,
     ...groups,
   ];
 
-  /// What [info] leaves unstated of the quality and subtitles, as
-  /// [resourceSelectionGaps] tells, its subtitles read across its series by
-  /// [subtitlesOf] as the resource search reads them; null when it fails one.
+  /// What [info] leaves unstated of the quality and subtitles, the latter read
+  /// across its series by [subtitlesOf]; null when it fails one.
   List<String>? gaps(
     ResourceTitleInfo info,
     ResourceTitleInfo Function(ResourceTitleInfo) subtitlesOf,
@@ -90,8 +85,7 @@ class SubscriptionFilter {
     _ => null,
   };
 
-  /// Which of the quality and subtitles [info] fails, as `画质` or
-  /// `画质和字幕`, for a release [gaps] turns down.
+  /// `画质`, `字幕` or `画质和字幕`, for a release [gaps] turns down.
   String failing(
     ResourceTitleInfo info,
     ResourceTitleInfo Function(ResourceTitleInfo) subtitlesOf,
@@ -174,8 +168,6 @@ class SubscriptionFilter {
   );
 }
 
-/// One show followed as it airs: the releases it caches as each episode
-/// comes out, and the book of what it cached.
 class Subscription {
   Subscription({
     required this.subjectId,
@@ -241,36 +233,35 @@ class Subscription {
   SubscriptionFilter filter;
   final DateTime createdAt;
 
-  /// When every episode had aired and was cached; nothing is checked after.
+  /// When every episode had aired with none left to cache; nothing is checked
+  /// after.
   DateTime? finishedAt;
   DateTime? checkedAt;
 
-  /// Checks failed in a row.
+  /// In a row.
   int failures;
 
   /// Why the last check or download failed, until one succeeds.
   String? issue;
 
-  /// Kept without caching on this device: a subscription another device
-  /// synced here while this one only syncs them, or one the user stopped
-  /// caching here.
+  /// Kept without caching on this device: synced from another device while this
+  /// one only syncs, or stopped here by the user.
   bool paused;
 
   /// Made on another device and synced here: what this device does with it
   /// follows the subscription sync setting.
   final bool adopted;
 
-  /// The release cached for each episode, by Bangumi episode id.
+  /// By Bangumi episode id.
   final Map<int, LedgerEntry> ledger;
 
-  /// What the subscription did, the latest first.
+  /// The latest first.
   final List<SubscriptionEvent> events;
 
   /// Releases already judged, by torrent identity, so each is noted once.
   final Set<String> seen;
 
-  /// Episodes whose late release the user chose to keep waiting for, until
-  /// when the wait lasts.
+  /// Until when the user chose to keep waiting for an episode's late release.
   final Map<int, DateTime> waiting;
 
   /// Episodes aired before the subscription that it caches too, by
@@ -301,8 +292,8 @@ class Subscription {
     'earlier': earlier.toList(),
   };
 
-  /// What other devices learn of this subscription: the show and the filter.
-  /// The book, the events, [paused] and [adopted] belong to this device.
+  /// What other devices learn of this subscription; the rest belongs to this
+  /// device.
   Json get synced => {
     'title': title,
     'coverUrl': coverUrl,
@@ -310,7 +301,7 @@ class Subscription {
     'createdAt': createdAt.toUtc().toIso8601String(),
   };
 
-  /// Notes [text] as the latest event, keeping the last 60.
+  /// Keeps the last 60 events.
   void note(
     String text, {
     SubscriptionEventKind kind = SubscriptionEventKind.info,
@@ -327,7 +318,6 @@ class Subscription {
   }
 }
 
-/// The release a subscription cached for one episode.
 class LedgerEntry {
   LedgerEntry({
     required this.identity,
@@ -356,7 +346,7 @@ class LedgerEntry {
   final DateTime at;
   final String? taskId;
 
-  /// The task of the earlier release a corrected one replaces once cached.
+  /// The task of the earlier release this corrected one replaces once cached.
   final String? replaces;
   final bool revision;
 

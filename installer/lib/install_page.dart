@@ -161,7 +161,6 @@ class _InstallPageState extends State<InstallPage> {
     });
   }
 
-  /// A location that cannot hold the install, shown on the options page.
   void refuse(String message) {
     if (!mounted) return;
     setState(() {
@@ -378,7 +377,6 @@ class _InstallPageState extends State<InstallPage> {
   );
 }
 
-/// A folder to choose, with the button that changes it.
 class _FolderPanel extends StatelessWidget {
   const _FolderPanel({
     required this.icon,
@@ -462,7 +460,6 @@ class _Warning extends StatelessWidget {
   );
 }
 
-/// The space the install takes and the licence it is under.
 class _Terms extends StatelessWidget {
   const _Terms({required this.bytes});
   final int? bytes;
@@ -491,7 +488,6 @@ class _Terms extends StatelessWidget {
   );
 }
 
-/// A pill that toggles one option, with a tick when on.
 class _Toggle extends StatelessWidget {
   const _Toggle({
     required this.label,

@@ -15,7 +15,6 @@ import 'play_ranking.dart';
 import 'play_selection.dart';
 import 'playback.dart';
 
-/// One resource search as shown: its context, request terms and results.
 class ResourceSearchState {
   const ResourceSearchState({
     this.subject,
@@ -36,13 +35,12 @@ class ResourceSearchState {
   /// subject.
   final Episode? searched;
 
-  /// Terms of the latest search; null before the first one.
+  /// Null before the first search.
   final ResourceTerms? terms;
   final List<PlayCandidate> candidates;
   final List<SourceProgress> sources;
 
-  /// Progress of the sites searched, without PikPak, which only looks up the
-  /// torrents they list.
+  /// Without PikPak, which only looks up the torrents the sites list.
   List<SourceProgress> get sites =>
       sources.where((e) => e.sourceId != 'pikpak').toList();
 
@@ -52,11 +50,10 @@ class ResourceSearchState {
       sites.isNotEmpty &&
       sites.every((site) => site.status == SearchStatus.error);
 
-  /// PikPak's lookups of the torrents found, while it takes part.
+  /// Null while PikPak takes no part.
   SourceProgress? get cloud =>
       sources.where((e) => e.sourceId == 'pikpak').firstOrNull;
 
-  /// The source the subject was last played from, which ranks first.
   final RememberedSource? remembered;
 
   ResourceSearchState withCandidates(List<PlayCandidate> value) =>
@@ -71,9 +68,7 @@ class ResourceSearchState {
       );
 }
 
-/// Searches online sources, torrent indexes and PikPak's index together for
-/// a subject or one of its chapters. Starting a new search or [cancel]
-/// cancels the running one.
+/// Starting a new search or [cancel] cancels the running one.
 class ResourceSearchController extends ChangeNotifier {
   ResourceSearchController(this.selection, this.playback) {
     playback.settings.addListener(_rerank);
@@ -90,10 +85,9 @@ class ResourceSearchController extends ChangeNotifier {
   ResourceSearchState state = const ResourceSearchState();
   bool busy = false;
 
-  /// Whether the running search has gone on past [patience]. Most sites
-  /// answer within 3 seconds (measured 2026-11-07: 9 of 10 by 2.8 s); one
-  /// still loading after that is shown as slow, its results joining when
-  /// they arrive, instead of holding the whole page in a loading state.
+  /// Whether the running search has gone on past [patience]. Most sites answer
+  /// within 3 seconds; one still loading is then shown as slow, its results
+  /// joining when they arrive, instead of holding the whole page.
   bool slow = false;
   static const patience = Duration(seconds: 5);
   Timer? _patience;
@@ -102,7 +96,6 @@ class ResourceSearchController extends ChangeNotifier {
 
   SourceRegistry get sources => selection.registry;
 
-  /// Shows [subject] with no results yet.
   void open(Subject? subject, {Episode? episode}) {
     cancel();
     _rank = null;
@@ -238,7 +231,6 @@ class ResourceSearchController extends ChangeNotifier {
     return sources.episodes(candidate.provider, target.chooseFrom!);
   }
 
-  /// Adds a torrent as [episode], by default the searched one.
   Future<DownloadTask> enqueue(
     ReleaseCandidate candidate, {
     required CacheMethod method,
@@ -251,8 +243,6 @@ class ResourceSearchController extends ChangeNotifier {
     );
   }
 
-  /// Saves an online entry as [episode] of [subject], by default the searched
-  /// one.
   Future<DownloadTask> saveOnline(
     PlayCandidate candidate,
     Subject subject, {
@@ -274,16 +264,13 @@ class ResourceSearchController extends ChangeNotifier {
   }
 }
 
-/// Shows a search's results as they arrive in bursts (a page of torrents, a
-/// PikPak lookup per torrent). Ranking and laying them out runs on the
-/// thread that handles input and moves the window, so each update waits
-/// three times as long as the last one took, leaving most of that thread
-/// free.
+/// Results arrive in bursts, and ranking and laying them out runs on the UI
+/// thread, so each update waits three times as long as the last one took,
+/// leaving most of that thread free.
 class _PacedUpdates {
   _PacedUpdates(this._update, {required this.current});
   final void Function() _update;
 
-  /// Whether the search is still the one shown.
   final bool Function() current;
   Timer? _pending;
   Duration _interval = const Duration(milliseconds: 120);

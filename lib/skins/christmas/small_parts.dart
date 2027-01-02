@@ -5,8 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'colors.dart';
 import 'snow/sprites.dart';
 
-/// A snow crystal engraved on the plain [knob] of a switch or slider, turning
-/// as it moves. White on a dark knob, as on a white switch over the video.
+/// White on a dark knob, as on a white switch over the video.
 void paintEngraving(Canvas canvas, RRect knob, Color color, double turn) {
   final radius = knob.shortestSide / 2;
   if (radius < 5) return;
@@ -27,9 +26,8 @@ void paintEngraving(Canvas canvas, RRect knob, Color color, double turn) {
   canvas.restore();
 }
 
-/// A candy cane, for progress lines thick enough to show its stripes. They
-/// hold on to its head: they walk while there is progress and stand still
-/// when it does, and nothing has to be redrawn for them alone.
+/// For progress lines thick enough to show its stripes. They hold on to its
+/// head, so they walk with the progress and need no redraw of their own.
 void paintCane(Canvas canvas, RRect filled) {
   if (filled.width <= 0) return;
   final rect = filled.outerRect;

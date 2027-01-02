@@ -51,10 +51,9 @@ class TrackingRepository {
   String _collection(String user) => 'collection:$user';
   String _episodes(String user) => 'episodes:$user';
 
-  /// The collections and progress of every account that used this device.
+  /// Of every account that used this device.
   static const _allScopes = ['collection:*', 'episodes:*'];
 
-  /// What the collection and progress saved here take.
   Future<({int count, int bytes})> usage() => store.usage(_allScopes);
 
   /// Forgets the collection and progress saved here, with the edits not
@@ -98,13 +97,11 @@ class TrackingRepository {
       }
     }
 
-    // Public detail and personal progress are independent network requests.
-    // A failed progress read keeps the saved progress and is retried on the
-    // next visit.
+    // A failed progress read keeps the saved progress, retried on the next
+    // visit.
     final personal = refreshEntry(id, useCache: true).catchError((
       Object error,
     ) {
-      // Saved progress stays and will be retried on the next visit.
       appLog.ignored('读取这部番的收藏和进度', error);
       return;
     });
@@ -122,7 +119,6 @@ class TrackingRepository {
     return await _withProgress(detail, user, id);
   }
 
-  /// [detail] with the saved collection entry and episode progress.
   Future<Subject> withProgress(Subject detail) =>
       _withProgress(detail, account.userId, detail.id);
 
@@ -138,7 +134,6 @@ class TrackingRepository {
     );
   }
 
-  /// [episodes] of [subjectId] with the progress saved for [user].
   Future<List<Episode>> _recorded(
     List<Episode> episodes,
     String user,
@@ -158,7 +153,6 @@ class TrackingRepository {
     ];
   }
 
-  /// A collection row in the shape Bangumi pulls are stored.
   static Json _row(Subject subject) => {
     'subjectId': subject.id,
     'name': subject.name,
@@ -173,10 +167,8 @@ class TrackingRepository {
     'collectedAt': DateTime.now().toUtc().toIso8601String(),
   };
 
-  /// Saves [change] to [subjectId]'s entry. Returns the episodes it marked
-  /// watched, each with the status it had, for an undo's
-  /// [CollectionChange.episodes]: with [CollectionChange.completeEpisodes],
-  /// the main episodes not watched yet.
+  /// Returns the episodes [change] marked watched, each with the status it had,
+  /// for an undo's [CollectionChange.episodes].
   Future<Map<int, EpisodeStatus>> setCollection(
     int subjectId,
     CollectionChange change,
@@ -288,7 +280,6 @@ class TrackingRepository {
         : (score: null, held: held);
   }
 
-  /// The main episodes of [subjectId] not watched, each with its status.
   Future<Map<int, EpisodeStatus>> _unwatchedMain(
     String user,
     int subjectId,
@@ -341,7 +332,6 @@ class TrackingRepository {
     );
   }
 
-  /// Marks several episodes at once using Bangumi's batch endpoint.
   Future<void> setEpisodes(
     int subjectId,
     List<int> episodeIds,
@@ -381,11 +371,9 @@ class TrackingRepository {
     // The caller gets [result]'s error; the queue only waits for it.
     final settled = result.then<void>(
       (_) {
-        // Queue waits for completion only.
         return;
       },
       onError: (Object _, StackTrace _) {
-        // Caller receives [result]'s error.
         return;
       },
     );
@@ -400,10 +388,9 @@ class TrackingRepository {
     return result;
   }
 
-  /// Writes an edit locally so it shows at once, then sends it to Bangumi,
-  /// after the subject's earlier edits. When sending fails the [touched]
-  /// rows go back to how they were and a [SyncFailure] names why. [write]
-  /// returns the queued sequences.
+  /// Writes an edit locally so it shows at once, then sends it to Bangumi. When
+  /// sending fails the [touched] rows go back to how they were and a
+  /// [SyncFailure] names why. [write] returns the queued sequences.
   Future<void> _commit(
     String user,
     int subjectId,
@@ -446,7 +433,6 @@ class TrackingRepository {
         // A partly sent edit leaves Bangumi ahead of the restored rows.
         unawaited(
           refreshEntry(subjectId).catchError((Object error) {
-            // Best-effort refresh after restoring local rows.
             appLog.ignored('重新读取这部番的收藏和进度', error);
             return;
           }),
@@ -465,7 +451,6 @@ class TrackingRepository {
   /// Failed uploads stay queued for the next pull or edit.
   static void _uploadFailed(Object error) => appLog.ignored('上传对追番的修改', error);
 
-  /// Sends one queued edit to Bangumi; each sets a state.
   Future<void> _send(Json input) {
     final subjectId = number(input['subjectId']).toInt();
     return switch (input['kind']) {
@@ -479,9 +464,8 @@ class TrackingRepository {
     };
   }
 
-  /// Sends the queued edits of [subjectId], left by a run that closed or
-  /// lost its connection mid-send. Bangumi rejecting one drops it and pulls
-  /// the subject back; other failures keep them queued.
+  /// Sends the queued edits of [subjectId]. Bangumi rejecting one drops it and
+  /// pulls the subject back; other failures keep them queued.
   Future<void> _upload(String user, int subjectId) async {
     final rows = [
       for (final row in await store.pending(user))
@@ -512,7 +496,6 @@ class TrackingRepository {
     if (rejected) await refreshEntry(subjectId);
   }
 
-  /// Uploads every queued edit of the current account, subject by subject.
   Future<void> _uploadQueued() async {
     final user = account.userId;
     if (user == 'local' || _closed) return;
@@ -576,8 +559,7 @@ class TrackingRepository {
     await _uploadQueued().catchError(_uploadFailed);
   }
 
-  /// Pulls the collection entry and episode progress of [subjectId]; with
-  /// [useCache], not again within a minute.
+  /// With [useCache], not again within a minute.
   Future<void> refreshEntry(int subjectId, {bool useCache = false}) async {
     if (account.profile == null) return;
     final user = account.userId;
@@ -612,7 +594,7 @@ class TrackingRepository {
     }
   }
 
-  /// Pulls the progress of those [subjectIds] in the collection.
+  /// Skips those [subjectIds] outside the collection.
   Future<void> refreshProgress(Iterable<int> subjectIds) async {
     final user = account.userId;
     await Future.wait([
@@ -625,7 +607,7 @@ class TrackingRepository {
     ]);
   }
 
-  /// How [subjectId] is collected as saved here; null outside the collection.
+  /// As saved here; null outside the collection.
   Future<CollectionStatus?> collectionStatus(int subjectId) async {
     final row = await store.get(_collection(account.userId), '$subjectId');
     return row == null ? null : CollectionStatus.tryParse(row['status']);
@@ -633,8 +615,7 @@ class TrackingRepository {
 
   /// Whether the recorded progress still leaves [episodeId] of [subject] to
   /// watch: the subject is collected, neither completed nor dropped, and
-  /// neither the episode, a special too, nor a main episode broadcast after
-  /// it is watched ([Subject.watchedIds]).
+  /// neither the episode nor a later main one is watched.
   Future<bool> leavesUnwatched(Subject subject, int episodeId) async {
     final user = account.userId;
     final row = await store.get(_collection(user), '${subject.id}');
@@ -654,7 +635,6 @@ class TrackingRepository {
         .any((e) => (e.main || e.id == episodeId) && watched.contains(e.id));
   }
 
-  /// Pulls whether and how [subjectId] is collected.
   Future<void> _refreshCollected(int subjectId, String user) async {
     final requestedAt = DateTime.now().millisecondsSinceEpoch;
     final entry = await remote.entry(subjectId);
@@ -724,7 +704,6 @@ class TrackingRepository {
     if (!_closed) changes.add(null);
   }
 
-  /// Waits for the edits and pulls running now.
   Future<void> _settled() => Future.wait(
     [
       ..._subjectQueues.values,

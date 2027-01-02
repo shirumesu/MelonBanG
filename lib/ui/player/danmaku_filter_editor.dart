@@ -7,8 +7,7 @@ import '../core/page_widgets.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 
-/// The danmaku block rules: each can be switched off or removed, and new
-/// ones are keywords or /regular expressions/.
+/// Rules are keywords or /regular expressions/.
 class DanmakuFilterEditor extends StatefulWidget {
   const DanmakuFilterEditor({
     super.key,
@@ -17,7 +16,7 @@ class DanmakuFilterEditor extends StatefulWidget {
   });
   final DanmakuPreferences preferences;
 
-  /// Whether it names itself; off under a group that already does.
+  /// Off under a group that already names it.
   final bool heading;
   @override
   State<DanmakuFilterEditor> createState() => _DanmakuFilterEditorState();

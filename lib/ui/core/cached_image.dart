@@ -25,11 +25,8 @@ class ContentCacheScope extends InheritedWidget {
 
 const _decodeWidths = [64, 128, 256, 384, 512, 768, 1024, 1536, 2048];
 
-/// The width to decode a picture drawn [width] logical pixels wide at: the
-/// device pixels snapped to a coarse ladder so nearby sizes across pages
-/// share one decoded picture, and a resized window decodes visible
-/// pictures again only when they cross a step. Never wider than the
-/// picture itself ([_CachedImage]).
+/// Device pixels snapped to a coarse ladder, so nearby sizes share one
+/// decoded picture and resizing the window rarely decodes again.
 int imageDecodeWidth(BuildContext context, double width) {
   final needed = (width * MediaQuery.devicePixelRatioOf(context)).ceil();
   for (final step in _decodeWidths) {
@@ -51,9 +48,8 @@ ImageProvider cachedImageProvider(
 );
 
 /// An [Image] backed by [ContentCache]. A failed load is retried once, and
-/// again as soon as any other view reads the same address or its host is
-/// known to answer again; otherwise it shows [errorBuilder] until it is built
-/// anew, since failures are never cached. [MissingImage] failures are reported through [onMissing] instead.
+/// whenever the address loads elsewhere or its host answers again; a
+/// [MissingImage] goes to [onMissing] instead.
 class CachedImage extends StatefulWidget {
   const CachedImage({
     super.key,
@@ -69,8 +65,7 @@ class CachedImage extends StatefulWidget {
   final String url;
   final int? cacheWidth;
 
-  /// Decodes the picture already blurred, for a backdrop: a live blur would
-  /// be worked out again in every frame the window draws.
+  /// Decodes the picture already blurred: a live blur is redone every frame.
   final bool blurred;
   final BoxFit? fit;
   final AlignmentGeometry alignment;
@@ -198,8 +193,8 @@ class _CachedImage extends ImageProvider<_CachedImage> {
   final int? cacheWidth;
   final bool blurred;
 
-  /// A blurred picture's width and its blur: stretched over a panel some
-  /// four times wider, it is as soft as a 12 px blur there.
+  /// Stretched over a panel some four times wider, as soft as a 12 px blur
+  /// there.
   static const _blurredWidth = 256.0;
   static const _blur = 3.3;
 
@@ -219,8 +214,7 @@ class _CachedImage extends ImageProvider<_CachedImage> {
             scale: 1,
             debugLabel: url,
           );
-    // The cache would answer every later load with the same failure, whether
-    // it came from reading the bytes or from decoding a frame of them.
+    // Otherwise the cache answers every later load with the same failure.
     return completer..addEphemeralErrorListener(
       (_, _) => PaintingBinding.instance.imageCache.evict(this),
     );

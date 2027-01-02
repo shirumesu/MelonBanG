@@ -17,7 +17,6 @@ import '../core/subject_cover.dart';
 import '../core/theme.dart';
 import 'collection_controls.dart';
 
-/// An unsaved drawer edit.
 class CollectionDraft {
   const CollectionDraft(
     this.collection, {
@@ -30,8 +29,7 @@ class CollectionDraft {
   /// A tag typed but not yet added; saving adds it.
   final String tagInput;
 
-  /// Whether it holds anything [saved] does not. A score set before switching
-  /// to 想看 is not saved, so it is no change.
+  /// A score set before switching to 想看 is not saved, so it is no change.
   bool changes(SubjectCollection saved) =>
       collection.status != saved.status ||
       (collection.status != CollectionStatus.wish &&
@@ -42,7 +40,7 @@ class CollectionDraft {
       tagInput.trim().isNotEmpty;
 }
 
-/// Unsaved drawer edits, kept per account and subject for this app run.
+/// Kept per account and subject for this app run only.
 abstract final class CollectionDrafts {
   static final _values = <String, CollectionDraft>{};
   static String key(String user, int? subjectId) => '$user:$subjectId';
@@ -52,8 +50,8 @@ abstract final class CollectionDrafts {
   static void clear(String key) => _values.remove(key);
 }
 
-/// Opens the right-side editor. Returns the changed fields, or null when the
-/// drawer was closed; closing keeps any difference as a draft.
+/// Returns the changed fields, or null when closed, which keeps any difference
+/// as a draft.
 Future<CollectionChange?> showCollectionDrawer(
   BuildContext context, {
   required Subject subject,
@@ -93,13 +91,13 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   final commentFocus = FocusNode();
   final GlobalKey commentSection = GlobalKey();
 
-  /// Set once saving found text Bangumi cannot keep, so the hint then follows
-  /// each edit.
+  /// Set once saving found text Bangumi cannot keep: the hint then follows each
+  /// edit.
   bool commentChecked = false;
   late final tagInput = TextEditingController(text: draft.tagInput);
   String? tagError;
 
-  /// How many times saving or adding was refused, each shaking its field.
+  /// Each refusal shakes its field.
   int commentRefusals = 0;
   int tagRefusals = 0;
 
@@ -186,8 +184,7 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
     return commentChecked ? collectionTextIssue(comment.text) : null;
   }
 
-  /// Points at the comment, scrolled into view and focused, when Bangumi
-  /// cannot keep its text.
+  /// Scrolls to the comment and focuses it when Bangumi cannot keep its text.
   bool _commentAccepted() {
     if (collectionTextIssue(comment.text) == null) return true;
     setState(() {
@@ -372,7 +369,6 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
     ),
   );
 
-  /// The tags chosen, a field to add more and the popular ones to toggle.
   Widget _tagEditor(BuildContext context) {
     final popular = widget.subject.tags.map((tag) => tag.name).take(16);
     return Column(
@@ -442,7 +438,6 @@ class _CollectionDrawerState extends State<_CollectionDrawer> {
   }
 }
 
-/// A titled part of the drawer, with an optional note beside the title.
 class _Section extends StatelessWidget {
   const _Section({
     required this.title,
@@ -485,7 +480,6 @@ class _Section extends StatelessWidget {
   }
 }
 
-/// The subject's cover and title, with a way to close keeping the draft.
 class _DrawerHeader extends StatelessWidget {
   const _DrawerHeader({required this.subject});
   final Subject subject;
@@ -529,8 +523,6 @@ class _DrawerHeader extends StatelessWidget {
   }
 }
 
-/// Discarding, offered with [onDiscard] only, and saving, enabled with
-/// [onSave].
 class _DrawerActions extends StatelessWidget {
   const _DrawerActions({required this.onDiscard, required this.onSave});
   final VoidCallback? onDiscard;

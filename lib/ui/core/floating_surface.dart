@@ -3,10 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'scroll_edge_fade.dart';
 import 'theme.dart';
 
-/// The outline of something floating over the page, a menu, a dialog or a
-/// drawer: [edge] as a hairline all round, so it keeps its outline on a
-/// surface of its own colour, and [light] along its top, fading out a little
-/// way down the sides, as on panels in the dark theme.
+/// The outline of something floating over the page: [edge] all round, so it
+/// shows on a surface of its own colour, and [light] fading from its top.
 class FloatingBorder extends OutlinedBorder {
   const FloatingBorder({
     this.borderRadius = panelBorderRadius,
@@ -109,18 +107,13 @@ final _darkFloatingShadows = <BoxShadow>[
   ),
 ];
 
-/// Under something floating over the page: a tight contact shadow and a
-/// wide, soft one, both cast downward.
 List<BoxShadow> floatingShadows(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
     ? _darkFloatingShadows
     : _lightFloatingShadows;
 
-/// The surface of everything that floats over the page without a route of
-/// its own to draw it, such as menus, the search suggestions, notice cards,
-/// the cache page's selection bar and drawers: [menuSurface], unless
-/// [color], inside a [FloatingBorder], over [floatingShadows]. Its child is
-/// clipped to it and can show ink.
+/// The surface of what floats over the page without a route to draw it, such
+/// as menus, notice cards and drawers. [child] is clipped and can show ink.
 class FloatingSurface extends StatelessWidget {
   const FloatingSurface({
     super.key,
@@ -155,9 +148,8 @@ class FloatingSurface extends StatelessWidget {
   }
 }
 
-/// What scrolls inside a [FloatingSurface] and may reach past it: its edges
-/// fade where more lies beyond, and the scrollbar keeps to the [Gap.xs] its
-/// rows stand from the side, so it covers none of them.
+/// What scrolls inside a [FloatingSurface]: its edges fade where more lies
+/// beyond, and the scrollbar is narrow enough to cover no rows.
 class FloatingScroll extends StatelessWidget {
   const FloatingScroll({super.key, required this.child});
   final Widget child;

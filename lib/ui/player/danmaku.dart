@@ -9,9 +9,8 @@ import '../../features/playback/playback.dart';
 import 'danmaku_clock.dart';
 import 'danmaku_layout.dart';
 
-/// Clock times such as `12:34`, `1:02:03` and `02 ： 13`, `2.19`, or
-/// `1分30(秒)`. A dotted time is not followed by a unit, which marks a
-/// number such as a score or a price.
+/// Times such as `12:34`, `1:02:03`, `02 ： 13`, `2.19` or `1分30(秒)`. A unit
+/// after a dotted one makes it a score or a price.
 final _jumpTime = RegExp(
   r'(?<![\d:：.])(?:'
   r'(?:(\d{1,2})\s*[:：]\s*)?(\d{1,2})\s*[:：]\s*(\d{2})(?![\d:：])'
@@ -27,8 +26,7 @@ bool _mightContainJumpTime(String text) {
   return false;
 }
 
-/// The first time [text] names inside the episode's [duration], in seconds.
-/// Viewers post these for where an OP or ED ends.
+/// In seconds. Viewers post these for where an OP or ED ends.
 double? danmakuJumpTarget(String text, Duration duration) {
   if (!_mightContainJumpTime(text)) return null;
   for (final match in _jumpTime.allMatches(text)) {
@@ -48,7 +46,6 @@ class DanmakuLayer extends StatefulWidget {
   const DanmakuLayer({super.key, required this.playback, required this.onJump});
   final Playback playback;
 
-  /// Seeks to the seconds a clicked comment names.
   final ValueChanged<double> onJump;
   @override
   State<DanmakuLayer> createState() => _DanmakuLayerState();
@@ -65,8 +62,7 @@ class _DanmakuLayerState extends State<DanmakuLayer>
   Object? identity;
   bool frozen = false;
 
-  /// While the ticker rests, a position outside this range wakes it: a seek,
-  /// or playback nearing the next comment.
+  /// While the ticker rests, a position outside this range wakes it.
   ({double from, double until}) quiet = _anyMove;
   static const ({double from, double until}) _anyMove = (
     from: double.infinity,
@@ -80,8 +76,7 @@ class _DanmakuLayerState extends State<DanmakuLayer>
   @override
   void initState() {
     super.initState();
-    // Loads, filters and sent comments change what is drawn while paused,
-    // when the clock stands still.
+    // These change what is drawn while paused, when the clock stands still.
     repaintListenable = Listenable.merge([
       clock,
       widget.playback.danmaku,
@@ -153,7 +148,7 @@ class _DanmakuLayerState extends State<DanmakuLayer>
     ticker.stop();
   }
 
-  /// Resumes frames; the clock rebases, having stood still while resting.
+  /// The clock rebases, having stood still while resting.
   void _wake() {
     if (ticker.isActive || !widget.playback.danmaku.preferences.enabled) {
       return;
@@ -201,10 +196,8 @@ class _DanmakuLayerState extends State<DanmakuLayer>
     super.dispose();
   }
 
-  /// Where the comment pressed jumps to, until the tap completes.
   double? pressed;
 
-  /// Where each comment text jumps to, for the episode's current length.
   final targets = <String, double?>{};
   static const _maxTargets = 512;
   Duration targetsDuration = Duration.zero;
@@ -292,16 +285,14 @@ class DanmakuPainter extends CustomPainter {
   final DanmakuSpriteCache sprites;
   final DanmakuLayout layout;
 
-  /// Sent comments waiting to enter; taken by the next frame.
   final List<DanmakuComment> sent;
 
-  /// Physical pixels per logical pixel, the resolution sprites render at.
+  /// Physical pixels per logical pixel.
   final double ratio;
   final double? Function(Offset) targetAt;
   final double? Function(String) jumpTarget;
 
-  /// Comments were drawn. A paint while frames rest, such as on a resize,
-  /// laid them out at a clock that stood still.
+  /// Comments were drawn, which a resize also causes while frames rest.
   final VoidCallback onShown;
 
   static final _imagePaint = Paint()..filterQuality = FilterQuality.low;
@@ -351,7 +342,6 @@ class DanmakuPainter extends CustomPainter {
     for (final entry in visible) {
       final bounds = entry.boundsAt(clock.value, size.width);
       if (entry.item.own) {
-        // The viewer's own comment is framed, as players mark one just sent.
         canvas.drawRRect(
           RRect.fromRectAndRadius(bounds.inflate(3), const Radius.circular(4)),
           _ownBorderPaint,
@@ -418,8 +408,6 @@ class _AttachedSprite {
   final DanmakuSprite sprite;
 }
 
-/// A comment measured when it is considered and rendered once when it is
-/// first drawn; frames then only draw its image.
 class DanmakuSprite {
   DanmakuSprite(
     this.text,
@@ -512,16 +500,14 @@ class DanmakuSprite {
   }
 }
 
-/// Renders each comment to an image and keeps only the active window, as
-/// Animeko and DanmakuFlameMaster do: drawing text with an outline every frame
-/// costs raster time per glyph and snaps glyphs to the pixel grid, both of
-/// which show as uneven scrolling.
+/// Renders each comment to an image: text with an outline drawn every frame
+/// costs raster time per glyph and snaps to the pixel grid, both of which show
+/// as uneven scrolling.
 class DanmakuSpriteCache {
   /// Room for the outline, which strokes 1 px outside the glyphs.
   static const padding = 1.0;
 
-  /// Keeps a small LRU of recently used sprites across frames so repeated
-  /// comments (e.g. `2333`, `草`, `OP`) avoid re-rasterization.
+  /// Sprites kept past their use, for comments that repeat such as `2333`.
   static const _lruExtra = 64;
   final _sprites = <_SpriteKey, DanmakuSprite>{};
   final _used = <_SpriteKey>{};

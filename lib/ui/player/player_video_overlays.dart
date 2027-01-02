@@ -19,7 +19,6 @@ import 'player_episodes_pane.dart';
 import 'player_preparing.dart';
 import 'player_progress_bar.dart';
 
-/// The picture itself, rendered at the size it is shown.
 class PlayerVideoView extends StatelessWidget {
   const PlayerVideoView({super.key, required this.playback});
   final Playback playback;
@@ -57,16 +56,15 @@ class PlayerVideoView extends StatelessWidget {
     ),
   );
 
-  /// Covers [view] when the picture's [shape], its width over height, is
-  /// within 3% of the view's: bars that thin read as a gap, and as little
-  /// is cut off the edges goes unnoticed. Otherwise fits inside it.
+  /// Covers [view] when [shape], the picture's width over height, is within 3%
+  /// of it: bars that thin read as a gap, and the sliver cut off goes
+  /// unnoticed.
   static BoxFit _fit(Size view, double? shape) {
     if (shape == null || view.isEmpty) return BoxFit.contain;
     final ratio = view.aspectRatio / shape;
     return math.max(ratio, 1 / ratio) <= 1.03 ? BoxFit.cover : BoxFit.contain;
   }
 
-  /// The picture's size on screen, larger than [view] where it covers it.
   static Size _shown(Size view, double? shape, BoxFit fit) {
     if (fit != BoxFit.cover || shape == null) return view;
     return view.aspectRatio > shape
@@ -75,8 +73,6 @@ class PlayerVideoView extends StatelessWidget {
   }
 }
 
-/// The spinner while the video opens or buffers, with the download feeding
-/// a streamed source.
 class PlayerBufferingIndicator extends StatelessWidget {
   const PlayerBufferingIndicator({
     super.key,
@@ -94,8 +90,7 @@ class PlayerBufferingIndicator extends StatelessWidget {
     initialData: playback.player.state.buffering,
     builder: (_, snapshot) =>
         (playback.opening || snapshot.data == true) && !failed
-        // Fades in after a moment, so a brief stall does not
-        // flash the spinner.
+        // A brief stall does not flash the spinner.
         ? MotionAppear(
             offset: 0,
             delay: 250,
@@ -115,7 +110,6 @@ class PlayerBufferingIndicator extends StatelessWidget {
   );
 }
 
-/// The large play button in the middle while the video rests paused.
 class PausedPlayButton extends StatelessWidget {
   const PausedPlayButton({
     super.key,
@@ -182,7 +176,6 @@ class PausedPlayButton extends StatelessWidget {
   );
 }
 
-/// Brief confirmation of an action, or the 3× hold, kept while it fades.
 class PlayerFeedbackToast extends StatelessWidget {
   const PlayerFeedbackToast({
     super.key,
@@ -197,9 +190,8 @@ class PlayerFeedbackToast extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: Center(
-      // The glass fades itself: an Opacity around its blur
-      // would blur nothing on some renderers. Faded out it
-      // is not painted, so no blur runs under the video.
+      // The glass fades itself: an Opacity around its blur would blur
+      // nothing on some renderers.
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: visible ? 1 : 0),
         duration: motionOpacityDuration(context, visible ? 120 : 160),
@@ -249,7 +241,6 @@ class PlayerFeedbackToast extends StatelessWidget {
   );
 }
 
-/// The title and episode over a scrim along the top, shown with the controls.
 class PlayerTitleBar extends StatelessWidget {
   const PlayerTitleBar({
     super.key,
@@ -324,9 +315,8 @@ class _Title extends StatelessWidget {
   }
 }
 
-/// Offers to skip the OP or ED the file marks while it plays, or counts
-/// down to skipping it by itself. The button stays over the picture for
-/// the song's first seconds, then only while [controlsShown].
+/// The button stays over the picture for the song's first seconds, then only
+/// while [controlsShown].
 class SkipPrompt extends StatelessWidget {
   const SkipPrompt({
     super.key,
@@ -381,7 +371,6 @@ class SkipPrompt extends StatelessWidget {
     );
   }
 
-  /// Fades out once its time alone is over, and back in with the controls.
   Widget _skipButton(
     BuildContext context,
     String label,
@@ -425,7 +414,6 @@ class SkipPrompt extends StatelessWidget {
   );
 }
 
-/// Counts down to the next episode, or says why autoplay did not start it.
 class AutoplayPrompt extends StatelessWidget {
   const AutoplayPrompt({
     super.key,
@@ -452,8 +440,6 @@ class AutoplayPrompt extends StatelessWidget {
               title: '即将播放${target.episode.label}',
               detail: target.sourceLabel,
               seconds: seconds,
-              // The seconds tick one at a time; the ring
-              // runs through each toward the next.
               remaining: ((seconds - 1) / playback.autoplayLength).clamp(
                 0.0,
                 1.0,
@@ -465,8 +451,8 @@ class AutoplayPrompt extends StatelessWidget {
             ),
           ),
         ),
-        // As wide as the notices above it, and no wider than the small
-        // window; a minimized window on Windows has no width at all.
+        // No wider than the small window; a minimized window on Windows has
+        // no width at all.
         null => SizedBox(
           width: (videoWidth - 2 * pageGutter).clamp(0.0, NoticeStack.width),
           child: NoticeCard(

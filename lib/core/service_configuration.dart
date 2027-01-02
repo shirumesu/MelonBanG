@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-/// Application registrations supplied by build definitions or local development.
 class ServiceConfiguration {
   const ServiceConfiguration({
     this.bangumiClientId = const String.fromEnvironment('BANGUMI_CLIENT_ID'),

@@ -10,8 +10,6 @@ import '../core/skin.dart';
 import '../core/theme.dart';
 import 'schedule_timeline.dart';
 
-/// What a day of the week strip shows: the shows listed, how many more are
-/// folded, and how many of them the user is watching.
 typedef ScheduleDaySummary = ({
   String label,
   DateTime date,
@@ -21,8 +19,6 @@ typedef ScheduleDaySummary = ({
   int watching,
 });
 
-/// The head of the schedule: the week and its navigation, a cell for each
-/// day, then the scope and the filter.
 class ScheduleWeekPanel extends StatelessWidget {
   const ScheduleWeekPanel({
     super.key,
@@ -126,8 +122,6 @@ class ScheduleWeekPanel extends StatelessWidget {
   }
 }
 
-/// The schedule shrunk to one line, pinned over the page once the week
-/// panel scrolls away: the days, the scope and the filter.
 class ScheduleCompactBar extends StatelessWidget {
   const ScheduleCompactBar({
     super.key,
@@ -213,7 +207,6 @@ class ScheduleCompactBar extends StatelessWidget {
   }
 }
 
-/// A short rule between groups of chips.
 class _Separator extends StatelessWidget {
   const _Separator();
 
@@ -226,10 +219,7 @@ class _Separator extends StatelessWidget {
   );
 }
 
-/// The previous week, back to this one, and the next, in one tray. 本周
-/// stands raised, and can be pressed once another week is shown.
-/// The previous and next week's buttons in a tray, with 本周 between them
-/// when [thisWeek]; a null callback disables its button.
+/// A null callback disables its button.
 class WeekStepper extends StatelessWidget {
   const WeekStepper({
     super.key,
@@ -387,7 +377,6 @@ class _DayCell extends StatelessWidget {
   }
 }
 
-/// A day cell's lines, faded when the day has no shows.
 class _DayContent extends StatelessWidget {
   const _DayContent({
     required this.day,
@@ -442,7 +431,6 @@ class _DayContent extends StatelessWidget {
   }
 }
 
-/// The weekday and date of a day cell, and 今天.
 class _DayHead extends StatelessWidget {
   const _DayHead({
     required this.day,
@@ -493,7 +481,6 @@ class _DayHead extends StatelessWidget {
   );
 }
 
-/// A day cell's covers and how many shows it lists and folds.
 class _DayShows extends StatelessWidget {
   const _DayShows({
     required this.day,
@@ -559,7 +546,6 @@ class _DayShows extends StatelessWidget {
   }
 }
 
-/// How many of a day's shows the user is watching.
 class _DayWatching extends StatelessWidget {
   const _DayWatching(this.count);
   final int count;

@@ -30,7 +30,6 @@ enum Depth {
   final (double, double) sway;
 }
 
-/// One flake, falling over and over in a box.
 class Flake {
   Flake(this.depth, this._random, double width, double height) {
     _restart(width);
@@ -99,8 +98,7 @@ class Flake {
   }
 }
 
-/// What the snow is like for as long as the skin is worn, whatever page
-/// shows it.
+/// Kept for as long as the skin is worn, whatever page shows it.
 class Weather {
   /// Seconds it has snowed, for how much lies on a page opened later.
   double snowed = 0;

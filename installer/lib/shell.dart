@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'bot.dart';
 import 'install.dart';
 
-// MelonBanG's palette; see Brand in Spec (topics/ui/design/brand.md).
 const mint = Color(0xff22b388);
 const deep = Color(0xff168364);
 const ink = Color(0xff263833);
@@ -21,7 +20,7 @@ const _plate = Color(0xffddf0e6);
 
 const _easeOut = Cubic(0.22, 1, 0.36, 1);
 
-/// The pointer in global coordinates, which the character turns toward.
+/// In global coordinates.
 final pointer = ValueNotifier<Offset?>(null);
 
 class SetupApp extends StatelessWidget {
@@ -50,7 +49,6 @@ class SetupApp extends StatelessWidget {
   );
 }
 
-/// The window: the character's stage on the left, content on the right.
 class SetupShell extends StatelessWidget {
   const SetupShell({
     super.key,
@@ -179,7 +177,7 @@ class _Stage extends StatelessWidget {
   );
 }
 
-/// A four-point star that slowly pulses, starting at [phase] of its cycle.
+/// [phase] is where in its cycle it starts.
 class _Twinkle extends StatefulWidget {
   const _Twinkle(this.size, this.colour, this.phase);
   final double size;
@@ -248,7 +246,6 @@ class _StarPainter extends CustomPainter {
   bool shouldRepaint(_StarPainter oldDelegate) => oldDelegate.colour != colour;
 }
 
-/// Coloured dots flying out of the character once, on completion.
 class _Burst extends StatefulWidget {
   const _Burst();
   @override
@@ -442,7 +439,6 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Shakes its child sideways whenever [trigger] changes.
 class Shake extends StatelessWidget {
   const Shake({super.key, required this.trigger, required this.child});
   final int trigger;
@@ -471,7 +467,6 @@ const note = TextStyle(fontSize: 12, height: 1.6, color: muted);
 
 enum ActionStyle { primary, ink, danger, ghost }
 
-/// A large rounded action that lifts on hover and dips when pressed.
 class SetupButton extends StatefulWidget {
   const SetupButton(
     this.label, {
@@ -486,7 +481,6 @@ class SetupButton extends StatefulWidget {
   final ActionStyle style;
   final IconData? icon;
 
-  /// An icon after the label, such as an arrow.
   final IconData? trailing;
   @override
   State<SetupButton> createState() => _SetupButtonState();
@@ -570,7 +564,6 @@ class _SetupButtonState extends State<SetupButton> {
   }
 }
 
-/// The big percentage, the bar with a passing sheen and the current task.
 class ProgressBlock extends StatefulWidget {
   const ProgressBlock({
     super.key,
@@ -701,7 +694,6 @@ class _Percentage extends StatelessWidget {
   );
 }
 
-/// A rounded panel on the canvas tint, used for fields and choices.
 class Panel extends StatelessWidget {
   const Panel({
     super.key,

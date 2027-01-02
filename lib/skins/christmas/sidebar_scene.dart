@@ -11,8 +11,6 @@ import 'mist.dart';
 import 'snow/drift.dart';
 import 'snow/flake.dart';
 
-/// What is outside the window in the sidebar's empty middle: a lit fir in the
-/// snow before a wood on the hills, behind glass with ice crystals on it.
 class SidebarScene extends StatelessWidget {
   const SidebarScene({
     super.key,

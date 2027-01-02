@@ -5,9 +5,6 @@
 #   manifest.json (+ manifest.json.sig)  what the in-app updater trusts
 #
 #   scripts/package-macos.sh [-c service-configuration.json] [-k signing-key.pem]
-#
-# Without -k the manifest is unsigned and the in-app updater will not accept
-# the release.
 set -euo pipefail
 
 project=$(cd "$(dirname "$0")/.." && pwd)

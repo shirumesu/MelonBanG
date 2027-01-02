@@ -3,9 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'skin.dart';
 import 'theme.dart';
 
-/// How far something is, as a line [height] high: running back and forth
-/// while [value] is null. Filled in the primary colour on the theme's track
-/// unless [color] and [track] say otherwise. [rounded] ends suit a line
+/// Runs back and forth while [value] is null. [rounded] ends suit a line
 /// standing on its own; one along an edge keeps them square.
 class ProgressLine extends StatelessWidget {
   const ProgressLine({
@@ -44,7 +42,6 @@ class ProgressLine extends StatelessWidget {
   }
 }
 
-/// What a skin fills the line with, over its plain colour.
 class _Filled extends CustomPainter {
   const _Filled(this.value, this.fill, {required this.rounded});
   final double value;

@@ -9,8 +9,6 @@ import '../core/page_widgets.dart';
 import '../core/subject_posters.dart';
 import '../core/theme.dart';
 
-/// 收藏统计: how many Bangumi users hold the subject under each status, as a
-/// bar of the shares and a row per status.
 class SubjectStatsCard extends StatelessWidget {
   const SubjectStatsCard({super.key, required this.stats, required this.total});
   final Map<CollectionStatus, int> stats;
@@ -45,7 +43,6 @@ class SubjectStatsCard extends StatelessWidget {
   }
 }
 
-/// Each status's share of the collectors, growing in from the left once.
 class _ShareBar extends StatelessWidget {
   const _ShareBar(this.stats);
   final Map<CollectionStatus, int> stats;

@@ -19,8 +19,7 @@ import 'home_continue.dart';
 import 'home_showcase.dart';
 import 'today_timeline.dart';
 
-/// Set once the home page has first been shown in this run: only that first
-/// arrival brings its blocks in one after another.
+/// Only the first arrival in a run brings the blocks in one after another.
 bool _homeArrived = false;
 
 class HomePage extends StatefulWidget {
@@ -52,16 +51,14 @@ class HomePage extends StatefulWidget {
   final VoidCallback onRefresh;
   final VoidCallback onOpenTracking;
 
-  /// Signs in, or out once signed in.
   final VoidCallback onAccountAction;
   final ActionFeedback feedback;
   final ValueChanged<Subject> onOpenSubject;
   final void Function(Subject subject, Episode episode) onPlayEpisode;
 
-  /// Which shows 继续观看 lists.
   final ContinueRange range;
 
-  /// Subscribed shows, by subject id.
+  /// By subject id.
   final Map<int, SubscriptionMark> subscriptions;
 
   @override
@@ -112,8 +109,7 @@ class _HomePageState extends State<HomePage> {
       380.0,
       constraints.maxHeight - Gap.lg - showcaseHeight - Gap.xxl - Gap.xl,
     );
-    // The startup's skeleton stands in until the home page first builds;
-    // its own then follows at once.
+    // The skeleton shown at startup is carried on without a break.
     final arriving = !_homeArrived;
     final showcase = _showcase(wide: wide, arriving: arriving);
     final now = DateTime.now();
@@ -264,8 +260,8 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// A show airs within the range while the schedule lists it or an episode
-  /// of it airs on or after the range's first day; one not known yet stays.
+  /// A show is in range while the schedule lists it or its latest main episode
+  /// airs on or after [from]; one without a known date stays.
   bool _inRange(
     Subject item,
     Map<int, List<DateTime>> airings,
@@ -284,8 +280,8 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// The home page in grey while the app starts, in [HomePage]'s layout;
-/// [HomePage] carries the same skeletons on at once.
+/// Shown while the app starts, in [HomePage]'s layout, which carries the same
+/// skeletons on.
 class HomeSkeleton extends StatelessWidget {
   const HomeSkeleton({
     super.key,
@@ -378,8 +374,7 @@ class HomeSkeleton extends StatelessWidget {
   }
 }
 
-/// One block of the home page, rising into place [order] beats after the
-/// first when [play]; decided once, so later rebuilds keep the subtree.
+/// [play] is read once, so later rebuilds keep the subtree.
 class _Arrival extends StatefulWidget {
   const _Arrival({
     required this.order,

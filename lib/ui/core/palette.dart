@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The base colours of one brightness, by role; the theme derives every
-/// other colour from them. A skin brings its own pair.
+/// The base colours of one brightness; the theme derives every other colour
+/// from them, and a skin brings its own pair.
 @immutable
 class MelonPalette {
   const MelonPalette({
@@ -27,8 +27,8 @@ class MelonPalette {
     required this.line,
   });
 
-  /// The accent the primary roles below are tuned for by hand; any other
-  /// accent takes Material's tones instead.
+  /// The primary roles are tuned for it by hand; any other accent takes
+  /// Material's tones instead.
   final Color accent;
   final Color primary;
   final Color onPrimary;
@@ -47,9 +47,8 @@ class MelonPalette {
   /// A trough sunk into a panel.
   final Color inset;
 
-  /// Fills on a panel, each a step further from it: dark ones lighten,
-  /// light ones darken. [surfaceHigh] fills controls, [surfaceHighest]
-  /// tracks.
+  /// Each a step further from the panel: dark ones lighten, light ones darken.
+  /// [surfaceHigh] fills controls, [surfaceHighest] tracks.
   final Color surfaceLow;
   final Color surface;
   final Color surfaceHigh;
@@ -63,9 +62,8 @@ const mint = Color(0xff22b388);
 
 const lightPalette = MelonPalette(
   accent: mint,
-  // Small text such as links, counts and ratings needs 4.5:1 on the page as
-  // well as on a panel; colours are adjusted in OKLCH lightness only,
-  // keeping hue and chroma.
+  // Small text needs 4.5:1 on the page as well as on a panel; adjust only the
+  // OKLCH lightness, keeping hue and chroma.
   primary: Color(0xff007a5c),
   onPrimary: Colors.white,
   primaryContainer: Color(0xffb8edd5),
@@ -73,8 +71,7 @@ const lightPalette = MelonPalette(
   secondaryContainer: Color(0xfff8e5eb),
   onSecondaryContainer: Color(0xffb54763),
   tertiary: Color(0xff8f6103),
-  // Gold, not the seed's blue, so attention containers read as one colour;
-  // their text is about 7:1 on them.
+  // Gold, not the seed's blue, so attention containers read as one colour.
   tertiaryContainer: Color(0xfffceed5),
   onTertiaryContainer: Color(0xff6b4900),
   page: Color(0xfff3f5f4),

@@ -10,7 +10,6 @@ import '../../domain/sources.dart';
 import '../../integrations/melon_api/source_rules.dart';
 import '../acquisition/source_registry.dart';
 
-/// A service the app talks to, probed at [url] with [headers].
 class ProbeTarget {
   const ProbeTarget(
     this.id,
@@ -36,25 +35,22 @@ class ProbeResult {
   final String? error;
 }
 
-/// Checks whether each service answers, through the current proxy setting.
-/// Any HTTP response counts as reachable, but 403, 451 and 5xx (usually a
-/// block or an outage) as limited. Hosts are probed where the app reads: a
-/// front page can sit behind a bot challenge while the API stays open
-/// (api.gamer.com.tw, share.acgnx.se and api.wujinapi.com answer 403 at the
-/// root and 200 there).
+/// Any HTTP response counts as reachable, but 403, 451 and 5xx (usually a block
+/// or an outage) as limited. Hosts are probed where the app reads: a front page
+/// can sit behind a bot challenge while the API stays open (api.gamer.com.tw,
+/// share.acgnx.se and api.wujinapi.com answer 403 at the root and 200 there).
 class ConnectivityCheck extends ChangeNotifier {
   ConnectivityCheck(this.sources, this.proxy);
   final SourceRegistry sources;
   final NetworkProxy proxy;
   final results = <String, ProbeResult>{};
 
-  /// The targets a test just reached, by id: what failed at one of them
-  /// elsewhere can be tried again. Nothing comes back the other way, so the
-  /// results only ever say what the user's own tests found.
+  /// The ids a test just reached, so what failed there elsewhere can be tried
+  /// again. Nothing comes back the other way: the results only say what the
+  /// user's own tests found.
   Stream<String> get reached => _reached.stream;
   final _reached = StreamController<String>.broadcast();
 
-  /// Whether a test of everything is under way.
   bool get running => _all != null;
   RequestCancellation? _all;
   RequestCancellation _retests = RequestCancellation();
@@ -111,11 +107,11 @@ class ConnectivityCheck extends ChangeNotifier {
     ProbeTarget('pikpak', 'PikPak', '网盘', Uri.https('api-drive.mypikpak.com')),
   ];
 
-  /// What sites list nothing for: their search answers quickly and small.
+  /// Sites list nothing for it, so their search answers quickly and small.
   static const _probeQuery = 'melonbang';
 
-  /// The search [source]'s rule reads, at [base]; [base] itself for a
-  /// source without a search address (B 站 is opened by link only).
+  /// [base] itself for a source without a search address (B 站 is opened by link
+  /// only).
   static Uri _searchAddress(SourceInstance source, Uri base) {
     final search = object(source.config['search']);
     if (search['url'] case final String path) {
@@ -129,12 +125,10 @@ class ConnectivityCheck extends ChangeNotifier {
     return base;
   }
 
-  /// The target probing [id], if it is checked.
   ProbeTarget? target(String id) =>
       targets.where((target) => target.id == id).firstOrNull;
 
-  /// Probes the [ids] again, also while a test of everything goes on, and
-  /// leaves the other results as they are.
+  /// Also works while a test of everything goes on; other results stay.
   Future<void> retest(Iterable<String> ids) {
     final wanted = ids.toSet();
     return _run([
@@ -143,7 +137,6 @@ class ConnectivityCheck extends ChangeNotifier {
     ], _retests);
   }
 
-  /// Probes every target.
   Future<void> runAll() async {
     stop();
     results.clear();
@@ -158,7 +151,6 @@ class ConnectivityCheck extends ChangeNotifier {
     }
   }
 
-  /// Ends every test under way, keeping the results there are.
   void stop() {
     _all?.cancel();
     _all = null;
@@ -173,8 +165,7 @@ class ConnectivityCheck extends ChangeNotifier {
     _ => false,
   };
 
-  /// Probes [list], four at a time, after looking for the proxy again: a test
-  /// usually follows changing it.
+  /// Looks for the proxy again first: a test usually follows changing it.
   Future<void> _run(List<ProbeTarget> list, RequestCancellation cancel) async {
     void show(ProbeTarget target, ProbeState state) {
       results[target.id] = ProbeResult(state);
@@ -240,6 +231,5 @@ class ConnectivityCheck extends ChangeNotifier {
   }
 }
 
-/// A short reason for a failed connection.
 String describeNetworkError(Object error) =>
     networkFailure(error) ?? errorMessage(error);

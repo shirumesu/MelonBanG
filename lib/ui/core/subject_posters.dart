@@ -12,11 +12,11 @@ import 'press.dart';
 import 'subject_cover.dart';
 import 'theme.dart';
 
-/// Posters in a grid. When the order or set of items changes, posters that
-/// stay glide to their new cells and new ones fade in.
-/// Opens the menu of a poster's subject at a point of the window.
+/// [position] is in the window's coordinates.
 typedef PosterMenu = void Function(Subject item, Offset position);
 
+/// Posters in a grid; when the items change, those that stay glide to their new
+/// cells and new ones fade in.
 class SubjectPosterGrid extends StatefulWidget {
   const SubjectPosterGrid({
     super.key,
@@ -32,13 +32,9 @@ class SubjectPosterGrid extends StatefulWidget {
   });
   final List<Subject> items;
   final ValueChanged<Subject> onOpen;
-
-  /// Opens a poster's menu where it was secondary clicked.
   final PosterMenu? onMenu;
   final bool tracking;
   final bool statusBadge;
-
-  /// Shows the user's own score instead of the public one.
   final bool personalScore;
 
   /// Subjects a refresh just changed, ringed for a moment; [markedAt] tells
@@ -103,8 +99,7 @@ class _SubjectPosterGridState extends State<SubjectPosterGrid> {
             columns: columns,
             stride: stride,
             duration: duration,
-            // Only posters built right after a change fade in, not those
-            // scrolled into view later.
+            // Not those scrolled into view later, only those built on a change.
             entering:
                 DateTime.now().difference(_changedAt) <
                 const Duration(milliseconds: 300),
@@ -126,10 +121,9 @@ class _SubjectPosterGridState extends State<SubjectPosterGrid> {
   }
 }
 
-/// Grey posters in [SubjectPosterGrid]'s layout while the first ones load;
-/// [tracking] adds the progress at the end of each line, as the
-/// collection's grid has; [level] is the grid's zoom. Shown at once: the
-/// caller's [DelayedBusy] decides when.
+/// Stands in for a [SubjectPosterGrid]; [tracking] adds the progress the
+/// collection's grid shows. Shown at once: the caller's [DelayedBusy] decides
+/// when.
 class PosterGridSkeleton extends StatelessWidget {
   const PosterGridSkeleton({
     super.key,
@@ -166,7 +160,7 @@ class PosterGridSkeleton extends StatelessWidget {
                   child: SkeletonBlock(radius: posterBorderRadius),
                 ),
                 const SizedBox(height: Gap.sm),
-                // PosterMeta: the score, then the progress at the end.
+                // As [PosterMeta] lays out.
                 SizedBox(
                   height: 16,
                   child: Row(
@@ -244,7 +238,6 @@ class _PosterMotionState extends State<_PosterMotion>
     _from = const Offset(0, 8);
     _fade = true;
     if (widget.duration == Duration.zero) return _run(Duration.zero, _curve);
-    // Rows further down start a little later.
     final delay = motionStaggerDelay(widget.index ~/ widget.columns, cap: 4);
     final total = 240 + delay;
     _run(
@@ -283,15 +276,14 @@ class _PosterMotionState extends State<_PosterMotion>
   );
 }
 
-/// The poster to give the keyboard back to when it is built again, as on
-/// returning from its subject's page; asked for only from the keyboard,
-/// and only just after.
+/// The poster that takes the focus when it is built again, as on returning
+/// from its subject's page by keyboard.
 abstract final class PosterFocus {
   static ({int id, DateTime at})? _pending;
 
   static void returnTo(int id) => _pending = (id: id, at: DateTime.now());
 
-  /// Whether [id]'s poster should take the focus, which only it can do.
+  /// Whether [id]'s poster should take the focus; true only once.
   static bool take(int id) {
     final pending = _pending;
     if (pending == null || pending.id != id) return false;
@@ -318,8 +310,7 @@ class SubjectPoster extends StatefulWidget {
   final bool statusBadge;
   final bool personalScore;
 
-  /// Set when a refresh just changed the subject: a ring lights the cover
-  /// for a moment, once per value.
+  /// A ring lights the cover once per value.
   final Object? mark;
 
   @override
@@ -482,7 +473,6 @@ class _PosterStatusBadge extends StatelessWidget {
   );
 }
 
-/// The wash of a hovered or pressed poster.
 class _PosterFeedback extends StatelessWidget {
   const _PosterFeedback({required this.hovered, required this.pressed});
   final bool hovered;
@@ -505,14 +495,11 @@ class _PosterFeedback extends StatelessWidget {
   );
 }
 
-/// A ring in the accent lighting a cover a refresh just changed: it comes
-/// up quickly, holds, then fades, about 2.6s in all, once for each [mark].
-/// On a page out of view it waits until the page shows.
+/// Lights a cover a refresh just changed, once for each [mark]; on a page out
+/// of view it waits until the page shows.
 class UpdateRing extends StatefulWidget {
   const UpdateRing({super.key, required this.mark, required this.id});
   final Object mark;
-
-  /// The subject lit, which a mark lights once.
   final int id;
 
   @override
@@ -521,8 +508,7 @@ class UpdateRing extends StatefulWidget {
 
 class _UpdateRingState extends State<UpdateRing>
     with SingleTickerProviderStateMixin {
-  /// Marks already shown, so a rebuild or a poster scrolled back into view
-  /// does not light again.
+  /// So a rebuild or a poster scrolled back into view does not light again.
   static final _shown = <(Object, int)>{};
 
   late final _controller = AnimationController(
@@ -569,8 +555,8 @@ class _UpdateRingState extends State<UpdateRing>
     _play();
   }
 
-  /// Lights the ring once the page shows: a muted ticker keeps time, so
-  /// one started out of view would be over before it was seen.
+  /// A muted ticker keeps time, so a ring started out of view would be over
+  /// before it was seen.
   void _play() {
     if (!_pending || !(_shownPage?.value.enabled ?? false)) return;
     _pending = false;
@@ -609,8 +595,7 @@ class _UpdateRingState extends State<UpdateRing>
   }
 }
 
-/// A poster's cover that rises a little toward the pointer, its shadow
-/// deepening; a [PressScale] round it gives under a press.
+/// A poster's cover, rising a little under the pointer.
 class PosterLift extends StatelessWidget {
   const PosterLift({super.key, required this.raised, required this.child});
   final bool raised;
@@ -645,8 +630,7 @@ class PosterMeta extends StatelessWidget {
   final Subject item;
   final bool tracking;
 
-  /// Shows the user's own score, marked apart so it is not taken for the
-  /// public one.
+  /// The user's own score, marked apart so it is not taken for the public one.
   final bool personalScore;
 
   @override
@@ -659,8 +643,7 @@ class PosterMeta extends StatelessWidget {
       children: [
         _PosterScore(item: item, personalScore: personalScore),
         if (tracking)
-          // Progress pulled from Bangumi cross-fades in rather than jumping;
-          // a zoomed-out grid's narrow poster cuts it short.
+          // A zoomed-out grid's narrow poster cuts it short.
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(left: Gap.sm),
@@ -704,7 +687,6 @@ class PosterMeta extends StatelessWidget {
   }
 }
 
-/// The public score, or the user's own marked apart, cross-fading between.
 class _PosterScore extends StatelessWidget {
   const _PosterScore({required this.item, required this.personalScore});
   final Subject item;
@@ -756,7 +738,7 @@ String scoreLabel(Object? value) =>
 
 final _thousandsPattern = RegExp(r'\B(?=(\d{3})+(?!\d))');
 
-/// [value] with a comma every three digits, as Bangumi writes counts.
+/// As Bangumi writes counts, such as 12,345.
 String thousands(int value) =>
     value.toString().replaceAllMapped(_thousandsPattern, (_) => ',');
 Color collectionColor(CollectionStatus status) => switch (status) {

@@ -4,11 +4,10 @@ import 'package:flutter/foundation.dart';
 
 import 'windows_registry.dart';
 
-/// Starting the app when the user signs in to Windows: a value under the
-/// current user's Run key, which Task Manager's startup apps can switch off
-/// without removing it.
+/// A value under the current user's Run key, which Task Manager's startup apps
+/// can switch off without removing it.
 class LaunchAtLogin extends ChangeNotifier {
-  /// What the Run key starts the app with, so it stays in the background.
+  /// Tells the app to stay in the background.
   static const argument = '--autostart';
 
   static bool get supported => Platform.isWindows;
@@ -20,8 +19,7 @@ class LaunchAtLogin extends ChangeNotifier {
 
   String get _command => '"${Platform.resolvedExecutable}" $argument';
 
-  /// Whether signing in starts this copy of the app: a Run value left by a
-  /// copy installed elsewhere does not count.
+  /// A Run value left by a copy installed elsewhere does not count.
   bool get enabled {
     if (WindowsRegistry.string(_runKey, _name) != _command) return false;
     // Task Manager marks a switched-off entry with an odd first byte.

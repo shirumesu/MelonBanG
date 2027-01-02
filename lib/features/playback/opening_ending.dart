@@ -1,15 +1,14 @@
-/// A chapter's span in seconds.
+/// In seconds.
 typedef ChapterSpan = ({double start, double end});
 
-/// The OP and ED chapters of a file, either of which may be missing.
 class OpeningEnding {
   const OpeningEnding({this.opening, this.ending});
   final ChapterSpan? opening;
   final ChapterSpan? ending;
 
   // Fansub and BD chapters name the songs OP/ED (or misspell them, as
-  // `OPENIG`); Crunchyroll's, kept in many WEB-DL releases, name them
-  // Intro and Credits, Netflix's Credits.
+  // `OPENIG`); Crunchyroll's, kept in many WEB-DL releases, Intro and Credits;
+  // Netflix's Credits.
   static final _openingName = RegExp(
     r'^\s*(op\b|op\d|open|intro\b|オープニング|片头|片頭|序曲)',
     caseSensitive: false,
@@ -19,10 +18,9 @@ class OpeningEnding {
     caseSensitive: false,
   );
 
-  /// Chapters named as OP/ED, the opening in the first half and the ending
-  /// in the second; either one not named is a chapter of the usual song
-  /// length (80–95 s, or 55–65 s for 10–20 minute episodes) in the first or
-  /// last part of the episode, as Animeko does.
+  /// Chapters named as OP/ED, the opening in the first half and the ending in
+  /// the second; for one not named, a chapter of the usual song length in the
+  /// first or last part of the episode, as Animeko does.
   static OpeningEnding? find(
     List<({String title, double start})> chapters,
     double duration,

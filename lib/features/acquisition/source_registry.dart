@@ -16,8 +16,6 @@ class _SourceRead {
   int users = 0;
 }
 
-/// Maintained sources of this run: the rule snapshot, per-source enablement
-/// and health, engine instances and shared, briefly cached reads.
 class SourceRegistry extends ChangeNotifier {
   SourceRegistry(this.api, this.settings, this.rules, this.engines) {
     // Turned on or off on another device.
@@ -37,8 +35,7 @@ class SourceRegistry extends ChangeNotifier {
   final ApiClient api;
   final Settings settings;
 
-  /// Each source's switch on the Sources page; `pikpak` also covers the
-  /// PikPak transfer.
+  /// `pikpak` also covers the PikPak transfer.
   static final enabledFamily = SettingFamily<bool>(
     'source-enabled-',
     (key) => BoolSetting(key, true, sync: SettingSync.synced),
@@ -46,7 +43,6 @@ class SourceRegistry extends ChangeNotifier {
     label: (id, name) => '数据源 › ${name(id)}',
   );
 
-  /// The rule snapshot last downloaded and its ETag: a cache.
   static const rulesSetting = StringSetting(
     'online-source-rules',
     '',
@@ -92,10 +88,10 @@ class SourceRegistry extends ChangeNotifier {
   String get version => snapshot.version;
   bool get needsUpdate => instances.any((instance) => !instance.supported);
 
-  /// Whether the sidebar flags the Sources page: an online source failing,
-  /// or a BT index failing searches twice in a row, as one feed timing out
-  /// once is common; any source waiting on verification is left out of
-  /// searches until retried.
+  /// Whether the sidebar flags the Sources page. A BT index counts only after
+  /// two failed searches in a row, as one feed timing out once is common. A
+  /// source waiting on verification counts: searches leave it out until
+  /// retried.
   bool get warning => health.entries.any(
     (e) =>
         isEnabled(e.key) &&
@@ -111,7 +107,6 @@ class SourceRegistry extends ChangeNotifier {
   /// Failures of each source since it last worked.
   final _failedInARow = <String, int>{};
 
-  /// Also covers the PikPak transfer, which shares the Sources page switch.
   bool isEnabled(String id) => settings.get(enabledFamily.of(id));
   bool usable(SourceInstance instance) =>
       isEnabled(instance.id) &&
@@ -165,10 +160,9 @@ class SourceRegistry extends ChangeNotifier {
         appLog.ignored('读取保存的数据源规则', error);
       }
     }
-    // A failed refresh is shown as [updateIssue] on the Sources page.
     unawaited(
       refreshRules().catchError((Object _) {
-        // Failure is already recorded on [updateIssue].
+        // Shown as [updateIssue] on the Sources page.
         return;
       }),
     );
@@ -209,8 +203,7 @@ class SourceRegistry extends ChangeNotifier {
     }
   }
 
-  /// Searches a source that asked for verification again, once the user
-  /// has passed it.
+  /// Searches a source again once the user has passed its verification.
   void retry(String id) {
     if (health[id] != SourceHealth.verification) return;
     health.remove(id);
@@ -218,12 +211,11 @@ class SourceRegistry extends ChangeNotifier {
     _notify();
   }
 
-  /// Sources being read again after they failed.
   final rechecking = <String>{};
 
   /// Reads source [id] once, so a failure noted earlier clears once the site
-  /// works again; [errors] tells how it went. What failed may be one title or
-  /// episode the site lacks, so a title every site knows is searched instead.
+  /// works again. What failed may be one title or episode the site lacks, so a
+  /// title every site knows is searched instead.
   Future<void> recheck(String id) async {
     if (!rechecking.add(id)) return;
     _notify();
@@ -258,8 +250,6 @@ class SourceRegistry extends ChangeNotifier {
     _notify();
   }
 
-  /// Searches BT index [id] for [keyword], as the Sources page tries it,
-  /// noting how it did.
   Future<List<TorrentRelease>> searchTorrents(
     String id,
     String keyword, {
@@ -394,8 +384,8 @@ class SourceRegistry extends ChangeNotifier {
     }
   }
 
-  /// The picture size [ref]'s stream states, read without playing it: a
-  /// master HLS playlist states its variants'; null when it states none.
+  /// Read from the master HLS playlist without playing it; null when it states
+  /// none.
   Future<({int width, int height})?> streamResolution(
     StreamRef ref, {
     RequestCancellation? cancel,
@@ -483,8 +473,7 @@ class SourceRegistry extends ChangeNotifier {
     }
   }
 
-  /// Drops reads of [source], or of every source; keys are
-  /// `version:kind:source:…`.
+  /// Keys are `version:kind:source:…`.
   void _clearReads({String? source}) {
     // The version is a server-given string, so the prefix is matched whole.
     bool matches(String key) =>

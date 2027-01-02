@@ -5,8 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'colors.dart';
 import 'lights.dart';
 
-/// A bulb in place of a show's dot on today's timeline, lit once the show
-/// has aired.
+/// In place of a show's dot on today's timeline; [lit] once it has aired.
 class TimelineBulb extends StatelessWidget {
   const TimelineBulb({super.key, required this.lit, required this.seed});
   final bool lit;
@@ -44,9 +43,8 @@ class _BulbPainter extends CustomPainter {
       old.colors != colors || old.color != color || old.lit != lit;
 }
 
-/// A string of small lights wound round a stretch of the line down today's
-/// timeline, [lit] where the time has passed. Every stretch starts and ends
-/// on the line, so those of the rows join into one string.
+/// [lit] where the time has passed. Every stretch starts and ends on the line,
+/// so those of the rows join into one string.
 class RailGarland extends StatelessWidget {
   const RailGarland({
     super.key,
@@ -71,8 +69,6 @@ class RailGarland extends StatelessWidget {
   }
 }
 
-/// The part of the string [front] of the line, bulbs included, or the part
-/// behind it.
 class _GarlandPainter extends CustomPainter {
   const _GarlandPainter(
     this.colors,
@@ -106,7 +102,6 @@ class _GarlandPainter extends CustomPainter {
       final side = (swings == 1 ? seed.isEven : i.isEven) ? 1.0 : -1.0;
       final top = i * step;
       final out = middle + side * _swing;
-      // Out in front of the line, and back round behind it.
       final path = Path();
       if (front) {
         path

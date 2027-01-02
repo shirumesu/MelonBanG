@@ -14,7 +14,7 @@ import '../core/theme.dart';
 
 const postTextStyle = TextStyle(fontSize: FontSize.body, height: 1.6);
 
-/// A post's date as YYYY-MM-DD, or empty without one.
+/// YYYY-MM-DD, or empty without a date.
 String communityDate(int? seconds) {
   if (seconds == null || seconds <= 0) return '';
   return DateTime.fromMillisecondsSinceEpoch(seconds * 1000)
@@ -22,7 +22,6 @@ String communityDate(int? seconds) {
       .substring(0, 10);
 }
 
-/// A post's author line: the name, [details] and the date flush right.
 class PostMeta extends StatelessWidget {
   const PostMeta({
     super.key,
@@ -66,8 +65,8 @@ class PostMeta extends StatelessWidget {
   }
 }
 
-/// Scrolls back to [context] once a collapse or page change leaves its top
-/// above the view.
+/// For when a collapse or page change leaves the top of [context] above the
+/// view.
 void _reveal(BuildContext context) =>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted) return;
@@ -77,9 +76,8 @@ void _reveal(BuildContext context) =>
       );
     });
 
-/// A post in Bangumi BBCode shown to [maxLines] lines of text, with 展开 /
-/// 收起 below when it is longer; stickers, pictures and quotes count by the
-/// room they take.
+/// A post in Bangumi BBCode. Stickers, pictures and quotes count as lines by
+/// the room they take.
 class _ClampedPost extends StatefulWidget {
   const _ClampedPost(
     this.source, {
@@ -165,8 +163,6 @@ class _ClampedPostState extends State<_ClampedPost>
   }
 }
 
-/// Shows at most [maxHeight] of its child and reports whether the rest was
-/// cut off.
 class _HeightClamp extends SingleChildRenderObjectWidget {
   const _HeightClamp({
     required this.maxHeight,
@@ -235,8 +231,7 @@ class _RenderHeightClamp extends RenderProxyBox {
   }
 }
 
-/// A review's summary in three lines; 展开 reads the whole post, since the
-/// listing holds only its first 120 characters.
+/// 展开 reads the whole post: the listing holds only its first 120 characters.
 class ReviewPost extends StatefulWidget {
   const ReviewPost({
     super.key,
@@ -298,7 +293,7 @@ class _ReviewPostState extends State<ReviewPost>
         ],
       );
     }
-    // A cut summary may end inside a tag; drop the unfinished tag.
+    // Drops a tag left unfinished by the cut.
     final summary = widget.summary.replaceFirst(RegExp(r'\[[^\]]*$'), '');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -318,7 +313,6 @@ class _ReviewPostState extends State<ReviewPost>
   }
 }
 
-/// A post's lines in grey while it loads, after [busyDelay].
 class _PostSkeleton extends StatelessWidget {
   const _PostSkeleton({required this.label, required this.lines});
   final String label;
@@ -343,8 +337,6 @@ class _PostSkeleton extends StatelessWidget {
   );
 }
 
-/// Posts in grey while the first of them load, after [busyDelay]: each a
-/// picture of [avatar] beside a name and two lines.
 class PostsSkeleton extends StatelessWidget {
   const PostsSkeleton({
     super.key,
@@ -355,7 +347,6 @@ class PostsSkeleton extends StatelessWidget {
   final String label;
   final double avatar;
 
-  /// Between the picture and the words.
   final double gap;
 
   @override
@@ -404,8 +395,6 @@ class PostsSkeleton extends StatelessWidget {
   }
 }
 
-/// A topic's opening post; its replies sit in a box below, closed until
-/// asked for and then shown ten floors a page.
 class TopicThread extends StatefulWidget {
   const TopicThread({super.key, required this.posts, required this.onRetry});
   final AsyncSnapshot<List<TopicPost>> posts;
@@ -420,7 +409,7 @@ class _TopicThreadState extends State<TopicThread>
   static const _perPage = 10;
   final GlobalKey<State<StatefulWidget>> _replies = GlobalKey();
 
-  /// The reply page shown, or null while the replies are closed.
+  /// Null while the replies are closed.
   int? _page;
 
   @override
@@ -528,8 +517,8 @@ class _Pager extends StatelessWidget {
   final ValueChanged<int> onPage;
   final VoidCallback onClose;
 
-  /// Every page up to seven; beyond that the first, the last and those
-  /// next to the current one, with null for the gaps.
+  /// Every page up to seven, else the ends and those around the current one,
+  /// with null for the gaps.
   List<int?> get _numbers {
     if (pages <= 7) return List.generate(pages, (index) => index);
     final near = {
@@ -593,7 +582,6 @@ class _Pager extends StatelessWidget {
   }
 }
 
-/// One reply floor; its first three nested replies show until expanded.
 class _Floor extends StatefulWidget {
   const _Floor({super.key, required this.post, required this.floor});
   final TopicPost post;
@@ -698,7 +686,7 @@ class _PostTile extends StatelessWidget {
   }
 }
 
-/// A 1–10 score as five stars in half steps, as Bangumi shows comments.
+/// A 1–10 score as five stars in half steps, as Bangumi shows it.
 class ScoreStars extends StatelessWidget {
   const ScoreStars(this.score, {super.key});
   final int score;

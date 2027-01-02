@@ -5,9 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// A text field's outline: [borderSide] as a ring just inside its edge and
-/// [halo] as a soft band just outside. A field's changes of state animate
-/// between these, so the ring and halo fade in on focus.
+/// [borderSide] as a ring just inside the edge and [halo] as a soft band just
+/// outside; both animate between the field's states.
 class FieldBorder extends InputBorder {
   const FieldBorder({
     super.borderSide = BorderSide.none,
@@ -19,7 +18,7 @@ class FieldBorder extends InputBorder {
 
   static const _haloWidth = 3.0;
 
-  /// Room left on either side of a floating label where the outline breaks.
+  /// Room on either side of a floating label, which breaks the outline.
   static const _gapPadding = 4.0;
 
   @override
@@ -52,7 +51,6 @@ class FieldBorder extends InputBorder {
         borderSide.color.a > 0;
     if (!ring && halo.a == 0) return;
     canvas.save();
-    // A label floated into the outline sits in a break in it.
     if (gapStart != null && gapExtent > 0 && gapPercentage > 0) {
       final extent = (gapExtent + 2 * _gapPadding) * gapPercentage;
       final start = textDirection == TextDirection.rtl

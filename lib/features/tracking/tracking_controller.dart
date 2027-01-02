@@ -7,7 +7,6 @@ import '../../core/cancellation.dart';
 import '../../domain/catalog.dart';
 import 'tracking_repository.dart';
 
-/// The Bangumi account, its collection and sync state.
 class TrackingController extends ChangeNotifier {
   TrackingController(this.account, this.tracking) {
     _accountChanges = account.changes.listen((_) => notifyListeners());
@@ -23,17 +22,16 @@ class TrackingController extends ChangeNotifier {
   String? pullError;
   DateTime? _pulledAt;
 
-  /// Whether the saved collection has been read once; until then an empty
-  /// one is not known to be empty.
+  /// Until the saved collection has been read once, an empty one is not known
+  /// to be empty.
   bool loaded = false;
 
-  /// Whether a pull from Bangumi is running.
   bool get syncing => _pulls > 0;
   int _pulls = 0;
 
-  /// The subjects the last pull added or changed (status, progress or
-  /// score); empty after the first pull of an empty collection, which adds
-  /// everything. Kept a few minutes, for a page shown later to mark them.
+  /// The subjects the last pull added or changed; empty after the first pull of
+  /// an empty collection, which adds everything. Kept a few minutes, for a page
+  /// shown later to mark them.
   Set<int> get updated =>
       _syncedAt != null &&
           DateTime.now().difference(_syncedAt!) < const Duration(minutes: 5)
@@ -41,7 +39,7 @@ class TrackingController extends ChangeNotifier {
       : const {};
   Set<int> _updated = const {};
 
-  /// When the last pull succeeded; it tells marks of one pull from the next.
+  /// Tells the marks of one pull from the next.
   DateTime? get syncedAt => _syncedAt;
   DateTime? _syncedAt;
   CollectionStatus filter = CollectionStatus.watching;
@@ -62,9 +60,6 @@ class TrackingController extends ChangeNotifier {
       .where((item) => item.status == CollectionStatus.watching)
       .toList();
 
-  /// Saves [change] to a subject's entry, returning the episodes it marked
-  /// ([TrackingRepository.setCollection]); the collection reloads on the
-  /// change it reports.
   Future<Map<int, EpisodeStatus>> saveCollection(
     int subjectId,
     CollectionChange change,
@@ -76,7 +71,7 @@ class TrackingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Reloads the local collection; results for a replaced account are dropped.
+  /// Results for a replaced account are dropped.
   Future<void> refresh() => _refresh(notify: true);
 
   Future<void> _refresh({required bool notify}) async {
@@ -96,8 +91,8 @@ class TrackingController extends ChangeNotifier {
       item.id: (item.status, item.watchedEpisodes, item.collection?.score),
   };
 
-  /// Pulls the remote collection when signed in, unless the last pull is
-  /// under half a minute old; a failure is kept in [pullError].
+  /// Does nothing when the last pull is under half a minute old; a failure is
+  /// kept in [pullError].
   Future<void> pull({bool force = false}) async {
     if (account.profile == null || account.sessionExpired) return;
     final pulledAt = _pulledAt;
@@ -145,7 +140,6 @@ class TrackingController extends ChangeNotifier {
     await pull(force: true);
   }
 
-  /// Signs in (or unlocks stored credentials), or signs out.
   Future<void> toggleAccount() async {
     if (accountBusy) return;
     accountBusy = true;

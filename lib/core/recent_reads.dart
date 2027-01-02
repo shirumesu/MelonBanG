@@ -1,8 +1,8 @@
 import 'dart:async';
 
-/// What was read lately, by key: each value for [ttl], the [limit] used last.
-/// Those who ask for a key while it is being read share that one read, so it
-/// must not be one that stops when the first of them gives up.
+/// Values read within [ttl], the [limit] used last. A key asked for while it is
+/// being read shares that read, which must not stop when the first of those
+/// asking gives up.
 class RecentReads<T> {
   RecentReads(this.ttl, {this.limit = 64});
 
@@ -13,8 +13,8 @@ class RecentReads<T> {
   final _kept = <String, ({DateTime at, T value})>{};
   final _reading = <String, Future<T>>{};
 
-  /// The value of [key], from [read] when none is fresh. With [refresh] it is
-  /// always read anew, and an earlier read still going is not kept.
+  /// With [refresh] it is always read anew, and an earlier read still going is
+  /// not kept.
   Future<T> get(
     String key,
     Future<T> Function() read, {
@@ -39,7 +39,6 @@ class RecentReads<T> {
     }
   }
 
-  /// Forgets the values whose key [test] accepts.
   void removeWhere(bool Function(String key) test) =>
       _kept.removeWhere((key, _) => test(key));
 

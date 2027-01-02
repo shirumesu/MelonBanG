@@ -18,10 +18,8 @@ import '../core/selection_controls.dart';
 import '../core/subject_cover.dart';
 import '../core/theme.dart';
 
-/// The character or person [credit] over the page: profile, voice parts and
-/// anime. A character or person opened from it, by a voice part or a link in
-/// the profile, takes its place in the same dialog, and the pages passed
-/// through fold into spines on the left to go back to.
+/// A character or person opened from it takes its place in the same dialog, and
+/// the pages passed through fold into spines on the left to go back to.
 Future<void> showCreditProfile(
   BuildContext context, {
   required Catalog catalog,
@@ -37,7 +35,6 @@ Future<void> showCreditProfile(
   ),
 );
 
-/// One character or person in the dialog's path.
 class _Page {
   _Page(this.credit, {required this.character});
   final Credit credit;
@@ -73,11 +70,9 @@ class _CreditBrowserState extends State<_CreditBrowser> {
   static const _bangumiHosts = {'bgm.tv', 'bangumi.tv', 'chii.in'};
   static final _creditPath = RegExp(r'^/(character|person)/(\d+)$');
 
-  /// The path from the first page to the one shown.
   late final List<_Page> pages = [_load(widget.first)];
 
-  /// Whether the last move went deeper: the new page comes in from the
-  /// right, and from the left going back.
+  /// The new page comes in from the right, or from the left going back.
   bool forward = true;
 
   _Page _load(_Page page) {
@@ -99,8 +94,8 @@ class _CreditBrowserState extends State<_CreditBrowser> {
     return page;
   }
 
-  /// Shows [credit] next; one already on the path is gone back to, so
-  /// going round in circles does not grow it.
+  /// One already on the path is gone back to, so going round in circles does
+  /// not grow it.
   void openCredit(Credit credit, {required bool character}) {
     final index = pages.indexWhere(
       (page) => page.credit.id == credit.id && page.character == character,
@@ -112,8 +107,7 @@ class _CreditBrowserState extends State<_CreditBrowser> {
     });
   }
 
-  /// Back to the page at [index], by default the one before; from the
-  /// first page this closes the dialog.
+  /// To the page before by default; from the first this closes the dialog.
   void goBack([int? index]) {
     final target = index ?? pages.length - 2;
     if (target < 0) return Navigator.pop(context);
@@ -124,13 +118,12 @@ class _CreditBrowserState extends State<_CreditBrowser> {
     });
   }
 
-  /// Leaves every dialog for [subject]'s page.
   void openSubject(Subject subject) {
     Navigator.of(context).popUntil((route) => route is! PopupRoute);
     widget.onOpenSubject(subject);
   }
 
-  /// A Bangumi character or person link opens here.
+  /// Null unless [address] is a Bangumi character or person.
   VoidCallback? inAppLink(Uri address, String text) {
     final match = _creditPath.firstMatch(address.path);
     if (!_bangumiHosts.contains(address.host) || match == null) return null;
@@ -242,8 +235,6 @@ class _CreditBrowserState extends State<_CreditBrowser> {
     ),
   );
 
-  /// A page passed through, standing on its edge; a click goes back to it,
-  /// and the [nearest] one carries the back chevron.
   Widget _spine(BuildContext context, int index, {required bool nearest}) {
     final page = pages[index];
     final scheme = Theme.of(context).colorScheme;
@@ -299,7 +290,6 @@ class _CreditBrowserState extends State<_CreditBrowser> {
     );
   }
 
-  /// The [count] oldest pages as one spine, listed on a click.
   Widget _foldedSpine(BuildContext context, int count) {
     final scheme = Theme.of(context).colorScheme;
     return MelonMenuAnchor(
@@ -386,8 +376,7 @@ Widget _portrait(BuildContext context, String? url, double size) {
   );
 }
 
-/// The profile below the header in grey while it loads, once the wait has
-/// lasted [busyDelay], in [_ProfileView]'s paddings and grid.
+/// In [_ProfileView]'s paddings and grid.
 class _ProfileSkeleton extends StatelessWidget {
   const _ProfileSkeleton();
 
@@ -725,8 +714,6 @@ class _ProfileView extends StatelessWidget {
         ),
       );
 
-  /// An actor of the character, or a character the person voices; opens
-  /// their own page in this dialog.
   Widget _part(BuildContext context, Credit part) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;

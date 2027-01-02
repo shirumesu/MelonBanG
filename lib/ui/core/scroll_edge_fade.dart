@@ -2,10 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'motion.dart';
 
-/// Fades the edges of a scrolling [child] into [color] wherever more
-/// content lies beyond, so a list or a row cut off by its panel reads as one
-/// that scrolls. Drawn over the list rather than masking it, which would need
-/// an offscreen layer.
+/// Fades the edges of a scrolling [child] into [color] wherever more lies
+/// beyond. Drawn over the list: masking it would need an offscreen layer.
 class ScrollEdgeFade extends StatefulWidget {
   const ScrollEdgeFade({
     super.key,
@@ -15,8 +13,7 @@ class ScrollEdgeFade extends StatefulWidget {
   });
   final Widget child;
 
-  /// The way [child] scrolls; what scrolls the other way, or within what
-  /// scrolls, does not count.
+  /// What scrolls the other way, or within what scrolls, does not count.
   final Axis axis;
 
   /// The panel behind the list; [ColorScheme.surface] by default.

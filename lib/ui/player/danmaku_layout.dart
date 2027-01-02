@@ -3,8 +3,8 @@ import 'dart:ui';
 
 import '../../domain/danmaku.dart';
 
-/// The first comment at or after [after], or with [inclusive] false, the
-/// first one past it.
+/// The index of the first comment at or after [after], or past it when not
+/// [inclusive].
 int firstVisibleComment(
   List<DanmakuComment> comments,
   double after, {
@@ -39,13 +39,12 @@ class PlacedDanmaku {
   final double y;
   final double lifetime;
 
-  /// When it entered: its own time, or when it was sent.
+  /// The comment's own time, or when it was sent.
   final double start;
 
-  /// Spatial row bucket index used for O(1) collision lookups.
   final int bucket;
 
-  /// Renderer-owned cached sprite metadata to avoid per-frame map lookups.
+  /// The renderer's own sprite data, kept here to spare a lookup each frame.
   Object? renderData;
 
   double get end => start + lifetime;
@@ -64,7 +63,6 @@ class PlacedDanmaku {
   );
 }
 
-/// What lays comments out: a change to any of it lays them out anew.
 typedef DanmakuArrangement = ({
   Size viewport,
   double fontSize,
@@ -75,29 +73,25 @@ typedef DanmakuArrangement = ({
   bool shield,
 });
 
-/// What tells comments apart across lists.
 typedef _CommentKey = (double, String, String, DanmakuMode, int, bool);
 
-/// Admits comments once, using their measured bounds over their shared lifetime.
 class DanmakuLayout {
-  /// Scrolling comments move at one speed in logical pixels at every viewport
-  /// width, so fullscreen reads like the window. Bilibili's engine scales
-  /// duration with width the same way: 682 px of size-25 text in 3.8 s, and
-  /// shows fixed comments for the same 3.8 s.
+  /// Scrolling comments move at one speed at every viewport width, so
+  /// fullscreen reads like the window. The numbers are Bilibili's: 682 px of
+  /// size-25 text in 3.8 s, and 3.8 s for fixed comments.
   static const double scrollSpeed = 682 / 3.8;
   static const fixedLifetime = 3.8;
   static const horizontalGap = 20.0;
   static const verticalGap = 10.0;
 
-  /// Seconds of a step back that are the clock settling onto the shown
-  /// frame on pause, up to a few frames earlier, not a seek; laying out
-  /// anew there would move every comment shown to another lane.
+  /// Seconds the clock may step back to settle on the shown frame on pause;
+  /// taken for a seek, it would move every comment to another lane.
   static const settle = .5;
   final _active = <PlacedDanmaku>[];
   final _buckets = <int, List<PlacedDanmaku>>{};
 
-  /// The tallest comment placed since the lanes were last cleared: how far
-  /// above a candidate a comment that reaches it can start.
+  /// The tallest comment placed since the lanes were last cleared: how far up
+  /// one that reaches a candidate can start.
   double _tallest = 0;
   _Lanes? _lanes;
   int? _revision;
@@ -121,20 +115,17 @@ class DanmakuLayout {
     _next = 0;
   }
 
-  /// While no comment is shown, the time the next one after [time] enters
-  /// (infinity when none is left); null while one is shown, before the first
-  /// layout, or when [time] went back past it and needs laying out anew.
+  /// When the next comment enters, infinity when none is left. Null while one
+  /// is shown, before the first layout, or when [time] went back.
   double? quietAfter(double time) {
     final comments = _comments;
     if (comments == null || _active.isNotEmpty || time < _time!) return null;
     return _next < comments.length ? comments[_next].time : double.infinity;
   }
 
-  /// Lays out [comments] at [time]. A new list under the same [revision]
-  /// only gained [sent] comments: those enter now from the edge, and the
-  /// comments already shown keep their places. A new [revision] keeps the
-  /// places of comments it still shows too, so hiding top comments leaves
-  /// the scrolling ones where they are.
+  /// A new list under the same [revision] only gained [sent] comments, which
+  /// enter now from the edge. Either way comments still shown keep their
+  /// places, so hiding top comments leaves the scrolling ones where they are.
   List<PlacedDanmaku> update({
     required List<DanmakuComment> comments,
     required int revision,
@@ -231,9 +222,9 @@ class DanmakuLayout {
     return staying;
   }
 
-  /// A new width alone keeps each scrolling comment where it is and at its
-  /// speed, re-timed as if it had entered at the new width; at its old
-  /// lifetime it would change speed and close on the one ahead.
+  /// For a change of width alone: each scrolling comment keeps its place and
+  /// speed, re-timed as if it had entered at the new width. At its old lifetime
+  /// it would change speed and close on the one ahead.
   void _keepPace(double time, double from, DanmakuArrangement arrangement) {
     _lanes = _Lanes(arrangement);
     final to = arrangement.viewport.width;
@@ -365,8 +356,6 @@ class DanmakuLayout {
     final width = lanes.arrangement.viewport.width;
     final allowOverlap = lanes.arrangement.overlap;
     var count = 0;
-    // Rows holding a comment whose band, with the gap, reaches the
-    // candidate's.
     final first = lanes.bucketFor(candidate.y - _tallest - verticalGap);
     final last = lanes.bucketFor(
       candidate.y + candidate.extent.height + verticalGap,
@@ -385,7 +374,6 @@ class DanmakuLayout {
     return count;
   }
 
-  /// The topmost comment shown at [position] at [time] that [test] accepts.
   DanmakuComment? hit(
     Offset position,
     double time,
@@ -429,11 +417,10 @@ class DanmakuLayout {
   }
 }
 
-/// Lane geometry of one arrangement.
 class _Lanes {
   factory _Lanes(DanmakuArrangement arrangement) {
     final viewport = arrangement.viewport;
-    // Shielding keeps the bottom 15% (subtitles) clear, as Bilibili's 防挡 does.
+    // Keeps the bottom 15% clear for subtitles, as Bilibili's 防挡 does.
     final bottom = math.max(
       top,
       math.min(

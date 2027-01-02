@@ -4,9 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/tracking/tracking_controller.dart';
 
-/// Signs in to Bangumi beside a line saying what that brings. While the
-/// browser waits for the user it cancels that instead: closing the browser
-/// page tells the app nothing.
+/// Cancels while the browser waits for the user: closing the browser page tells
+/// the app nothing.
 class SignInButton extends StatelessWidget {
   const SignInButton({
     super.key,

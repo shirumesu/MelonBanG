@@ -16,9 +16,8 @@ import '../features/sync/settings_sync.dart';
 import 'app_services.dart';
 import 'settings_catalog.dart';
 
-/// Everything the user can clean: the caches, then their own data. The
-/// logins come after what is removed from the account's other devices too,
-/// and the settings last, as the app then starts again.
+/// In the order cleaned: the logins after what is removed from the account's
+/// other devices too, the settings last, as the app then starts again.
 Cleanup cleanupOf(AppServices service) => Cleanup([
   ..._caches(service),
   _videos(service),
@@ -29,7 +28,7 @@ Cleanup cleanupOf(AppServices service) => Cleanup([
   _settings(service),
 ], compact: service.store.compact);
 
-/// Ends a risk that reaches the account's other devices.
+/// Appended to a risk that reaches the account's other devices.
 String _synced(AppServices service) =>
     service.sync.enabled && service.account.profile != null
     ? '，同步的其他设备也一样'
@@ -97,7 +96,6 @@ CleanupItem _videos(AppServices service) {
   );
 }
 
-/// What the user watched, picked and follows.
 List<CleanupItem> _records(AppServices service) => [
   CleanupItem(
     label: '观看进度',
@@ -106,7 +104,7 @@ List<CleanupItem> _records(AppServices service) => [
       final (:count, :bytes) = await service.store.usage(const [
         PlaybackLibrary.progressScope,
       ], before: before);
-      // A file that is no known episode keeps its place without a time.
+      // The place in a file that is no known episode carries no date.
       final places = before == null
           ? service.settings.savedWhere(_isFilePlace)
           : const <String>[];
@@ -221,7 +219,6 @@ CleanupItem _settings(AppServices service) => CleanupItem(
   clean: (_) => service.settings.removeWhere(_isPreference),
 );
 
-/// What the settings saved under [keys] take.
 int _savedBytes(AppServices service, List<String> keys) => keys.isEmpty
     ? 0
     : utf8
@@ -234,8 +231,8 @@ int _savedBytes(AppServices service, List<String> keys) => keys.isEmpty
 
 bool _isFilePlace(String key) => Playback.progressFamily.idOf(key) != null;
 
-/// What the other items do not hold. What sync remembers stays: without it
-/// the next sync would bring the settings back from the account.
+/// What sync remembers stays, or the next sync would bring the settings back
+/// from the account.
 bool _isPreference(String key) =>
     !_isFilePlace(key) &&
     !{

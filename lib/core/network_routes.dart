@@ -17,8 +17,7 @@ const _sharedSuffixes = {
   'github.io', 'workers.dev', 'pages.dev', 'vercel.app', 'netlify.app',
 };
 
-/// The site [host] belongs to, which a route is remembered for: `lain.bgm.tv`
-/// and `api.bgm.tv` are both `bgm.tv`. Addresses stay whole.
+/// `lain.bgm.tv` and `api.bgm.tv` are both `bgm.tv`. Addresses stay whole.
 String siteOf(String host) {
   final name = host.toLowerCase();
   if (InternetAddress.tryParse(name) != null) return name;
@@ -33,10 +32,9 @@ String siteOf(String host) {
       : labels.sublist(labels.length - keep).join('.');
 }
 
-/// Sites that cannot be reached directly and answer through the proxy,
-/// learned when a direct request failed (or was blocked) and the same one
-/// through the proxy went through. Other sites connect directly by default.
-/// Never synced: it is this device's network.
+/// Sites whose requests failed or were blocked directly and went through the
+/// proxy. Others connect directly by default. Never synced: it is this
+/// device's network.
 class NetworkRoutes extends ChangeNotifier {
   NetworkRoutes(this.settings) {
     for (final MapEntry(:key, :value) in object(
@@ -55,8 +53,7 @@ class NetworkRoutes extends ChangeNotifier {
     sync: SettingSync.local,
   );
 
-  /// Kept to the latest this many: a site out of the list costs one failed
-  /// attempt to learn again.
+  /// A site dropped from the list costs one failed attempt to learn again.
   static const limit = 200;
 
   final _proxied = <String, DateTime>{};
@@ -65,33 +62,28 @@ class NetworkRoutes extends ChangeNotifier {
   /// or the network changed.
   final _answers = <String, bool>{};
 
-  /// The sites sent through the proxy and when each was learned, oldest first.
+  /// When each site was learned, oldest first.
   Map<String, DateTime> get proxied => Map.unmodifiable(_proxied);
 
-  /// Whether [host] is best reached through the proxy: as it last answered,
-  /// or as it was learned to.
   bool prefersProxy(String host) {
     final site = siteOf(host);
     return _answers[site] ?? _proxied.containsKey(site);
   }
 
-  /// The way [host] is known to answer now, null while none is.
+  /// Null while no way is known to answer.
   bool? answeredBy(String host) => _answers[siteOf(host)];
 
   void answered(String host, {required bool proxied}) =>
       _answers[siteOf(host)] = proxied;
 
-  /// The way [host] was known to answer no longer reaches it.
   void failed(String host, {required bool proxied}) {
     final site = siteOf(host);
     if (_answers[site] == proxied) _answers.remove(site);
   }
 
-  /// The network or the proxy changed: how sites answered says nothing now.
   void networkChanged() => _answers.clear();
 
-  /// Remembers that [host]'s site needs the proxy, or, with [proxied] false,
-  /// connects directly again.
+  /// With [proxied] false, the site connects directly again.
   void learn(String host, {required bool proxied}) {
     final site = siteOf(host);
     if (_proxied.containsKey(site) == proxied) return;

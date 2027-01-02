@@ -10,12 +10,10 @@ import 'flake.dart';
 import 'ledge.dart';
 import 'sprites.dart';
 
-/// What of the snow is on.
 typedef SnowOptions = ({bool snow, bool piles, bool physics});
 
-/// The snow among and before the panels: flakes that land on the
-/// interface's edges, the snow lying there, and what falls off it. Notifies
-/// when it has to be drawn again.
+/// The snow among and before the panels: flakes that land on the interface's
+/// edges, the snow lying there, and what falls off it.
 class Snowfall extends ChangeNotifier implements Moving {
   Snowfall({
     required this.clock,
@@ -75,10 +73,7 @@ class Snowfall extends ChangeNotifier implements Moving {
   double get _fill =>
       _snowing ? .2 + .5 * (1 - math.exp(-weather.snowed / 240)) : .55;
 
-  // --- where the edges are
-
-  /// Reads where every edge is now. Called as the snow is drawn, when all
-  /// of the page is laid out.
+  /// Called as the snow is drawn, when all of the page is laid out.
   void _look() {
     if (!_options.piles) return;
     _following = false;
@@ -120,7 +115,6 @@ class Snowfall extends ChangeNotifier implements Moving {
           surface.radius.toRRect(rect),
   ];
 
-  /// The page is about to be drawn elsewhere.
   void scrolled() {
     if (_options.piles) notifyListeners();
   }
@@ -163,8 +157,6 @@ class Snowfall extends ChangeNotifier implements Moving {
     _ledges.clear();
     _floating = const [];
   }
-
-  // --- movement
 
   @override
   bool move(double dt) {
@@ -233,7 +225,6 @@ class Snowfall extends ChangeNotifier implements Moving {
   double _between(double low, double high) =>
       low + (high - low) * _random.nextDouble();
 
-  /// Snow going over an end of [ledge] breaks into clumps.
   void _spill(Ledge ledge, double mass, {required bool left}) {
     if (!ledge.inSight) return;
     final rect = ledge.rect;
@@ -274,9 +265,6 @@ class Snowfall extends ChangeNotifier implements Moving {
     });
   }
 
-  // --- what the pointer does
-
-  /// A press at [at] shakes the snow off what was pressed.
   void press(Offset at) {
     if (_still) return;
     Ledge? pressed;
@@ -310,8 +298,7 @@ class Snowfall extends ChangeNotifier implements Moving {
     });
   }
 
-  /// The pointer went by [way] to [to], sweeping off the snow it went
-  /// through.
+  /// The pointer went by [way] to [to].
   void brush(Offset to, Offset way) {
     if (_still || !_options.piles || !_options.physics) return;
     if (way.distanceSquared < 1) return;
@@ -342,7 +329,6 @@ class Snowfall extends ChangeNotifier implements Moving {
     if (any) clock.wake();
   }
 
-  /// Whether something of the page covers [at].
   bool covers(Offset at) => _ledges.values.any(
     (ledge) =>
         !ledge.hidden && ledge.rect.contains(at) && ledge.clip.contains(at),
@@ -362,8 +348,6 @@ class Snowfall extends ChangeNotifier implements Moving {
     }
     return best;
   }
-
-  // --- drawing
 
   final _batch = SpriteBatch();
 
@@ -436,7 +420,6 @@ class Snowfall extends ChangeNotifier implements Moving {
     _batch.draw(canvas);
   }
 
-  /// Has every pile drawn again, for other colours or another screen.
   void redraw() {
     for (final ledge in _ledges.values) {
       ledge.redraw();
@@ -451,7 +434,6 @@ class Snowfall extends ChangeNotifier implements Moving {
   }
 }
 
-/// Snow falling off an edge, until it lands or falls apart.
 class _Clump {
   _Clump({
     required this.from,

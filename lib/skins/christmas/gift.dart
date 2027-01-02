@@ -6,8 +6,8 @@ import '../../ui/core/motion.dart';
 import 'art.dart';
 import 'colors.dart';
 
-/// [child] with a small gift at its far end that opens once, throwing up a
-/// few ribbons. It takes no room and no clicks.
+/// The gift at the far end of [child] opens once; it takes no room and no
+/// clicks.
 class Gifted extends StatefulWidget {
   const Gifted({super.key, required this.child, required this.onOpen});
   final Widget child;
@@ -78,8 +78,6 @@ class _GiftedState extends State<Gifted> with SingleTickerProviderStateMixin {
     ],
   );
 
-  /// The lid tips back on its right edge, stays up while the ribbons leave,
-  /// and falls shut.
   static Widget _lift(double t, Widget lid) {
     final up = switch (t) {
       < .16 => Curves.easeOutBack.transform(t / .16),

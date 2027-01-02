@@ -9,9 +9,8 @@ import '../core/skin.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 
-/// Floats at the foot of the cache page while several rows are picked:
-/// how many and how large, with the way to delete them or let them go. It
-/// keeps showing where the page has scrolled away from the picks.
+/// Floats at the foot of the cache page, so it still shows where the page has
+/// scrolled away from the picks.
 class CacheSelectionBar extends StatefulWidget {
   const CacheSelectionBar({
     super.key,
@@ -34,8 +33,8 @@ class CacheSelectionBar extends StatefulWidget {
 }
 
 class _CacheSelectionBarState extends State<CacheSelectionBar> {
-  /// The picks last shown, kept while the bar leaves so its count does not
-  /// drop to the one or none left.
+  /// Kept while the bar leaves, so its count does not drop to the one or none
+  /// left.
   late int _count = widget.count;
   late int _bytes = widget.bytes;
 
@@ -67,8 +66,6 @@ class _CacheSelectionBarState extends State<CacheSelectionBar> {
             );
           }
           final reversing = motionReversing(animation);
-          // The bar settles in the first half; its buttons follow from a
-          // tenth in, sliding the last 8 pixels.
           final surfaceOpacity = reversing
               ? MotionCurves.exit.transform(t)
               : MotionCurves.fade.transform((t / 0.45).clamp(0.0, 1.0));

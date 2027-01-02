@@ -5,9 +5,7 @@ import '../../core/network.dart';
 import '../../domain/sources.dart';
 import 'bilibili_account.dart';
 
-/// Bilibili web API, as the signed-in [account] or a guest: official seasons
-/// and uploader videos, played as the sharpest video track, in HEVC, else AVC,
-/// else AV1, with a separate audio track, in AAC where there is one.
+/// Bilibili's web API, as the signed-in [account] or a guest.
 class BilibiliEngine implements OnlineSourceEngine {
   BilibiliEngine(this.api, this.instance, [this.account]);
   final ApiClient api;
@@ -22,15 +20,14 @@ class BilibiliEngine implements OnlineSourceEngine {
     'User-Agent': 'Mozilla/5.0',
   };
 
-  /// [mediaHeaders] with the guest's and the [account]'s cookies, for the
-  /// API; media files need none.
+  /// For the API; media files need no cookies.
   Map<String, String> get apiHeaders => {
     ...mediaHeaders,
     if ([?_cookie, ?account?.cookie] case final cookies when cookies.isNotEmpty)
       'Cookie': cookies.join('; '),
   };
 
-  /// Whether members-only episodes play: the account is 大会员.
+  /// 大会员, for whom members-only episodes play.
   bool get member => account?.vip ?? false;
 
   Future<Json> request(
@@ -67,9 +64,8 @@ class BilibiliEngine implements OnlineSourceEngine {
     _cookie = 'buvid3=${data['b_3']}; buvid4=${data['b_4']}';
   }
 
-  /// Null for a row missing its season. A dub is a season of its own, titled
-  /// `… 中配版`; its line says so. Search rows badge each members-only
-  /// episode, which plays for 大会员 only.
+  /// A dub is a season of its own, titled `… 中配版`. Search rows badge each
+  /// members-only episode.
   SourceSubject? season(Json row, {bool direct = false}) {
     if (row['season_id'] == null) return null;
     final title = _text(row['title']);
@@ -101,7 +97,6 @@ class BilibiliEngine implements OnlineSourceEngine {
     );
   }
 
-  /// Null for a row missing its video.
   SourceSubject? video(Json row, {bool direct = false}) {
     if (row['bvid'] case final String id when id.isNotEmpty) {
       final author = row['author'] ?? object(row['owner'])['name'] ?? '';
@@ -122,13 +117,12 @@ class BilibiliEngine implements OnlineSourceEngine {
           final seconds? => DateTime.fromMillisecondsSinceEpoch(seconds * 1000),
           null => null,
         },
-        // Only search rows carry the uploader's comma-separated tags.
+        // Only search rows carry the uploader's tags.
         tags: [
           for (final tag in '${row['tag'] ?? ''}'.split(','))
             if (tag.trim().isNotEmpty) tag.trim(),
         ],
-        // Search rows count comments as `video_review`; the view API in
-        // `stat`.
+        // `video_review` in search rows, `stat` from the view API.
         danmakuCount: intOrNull(
           row['video_review'] ?? object(row['stat'])['danmaku'],
         ),
@@ -180,8 +174,6 @@ class BilibiliEngine implements OnlineSourceEngine {
     final uploads = {
       for (final row in [...animation, ...all]) '${row['bvid']}': row,
     }.values;
-    // Commentary, music, art and game zones seldom hold an episode, though
-    // uploaders file episodes under many others.
     bool aside(Json row) => _asideZones.contains('${row['typeid']}');
     return [
       for (final row in seasons) ?season(row),
@@ -226,9 +218,7 @@ class BilibiliEngine implements OnlineSourceEngine {
     return await seasonEpisodes(subject, cancel: cancel);
   }
 
-  /// A season's episodes, labelled by number and the site's badge such as
-  /// 会员, with the episode's own title as the description. Members-only
-  /// ones (status 13) play for 大会员 only, so they are left out for others
+  /// Members-only episodes (status 13) are left out for a viewer who is not 大会员
   /// unless [members], as their comments still load.
   Future<List<SourceEpisode>> seasonEpisodes(
     SourceSubject subject, {
@@ -274,10 +264,9 @@ class BilibiliEngine implements OnlineSourceEngine {
     RequestCancellation? cancel,
   }) async {
     await guest(cancel);
-    // The season player API caps guests at 480p and gives others' members
-    // episodes as a preview; it plays members' episodes for 大会员. Others
-    // play through the video player API, whose `try_look` lifts guests to
-    // 1080p; an account gets what its membership allows on either.
+    // The season player API caps guests at 480p and only previews members'
+    // episodes to others than 大会员. The video player API's `try_look` lifts
+    // guests to 1080p.
     final Json dash;
     if (ref.data['members'] == true && member) {
       final value = await request('/pgc/player/web/playurl', {
@@ -361,12 +350,12 @@ final _bilibiliId = RegExp(
   r'|^(?:ss|ep)\d+$',
 );
 
-/// The video (`BV…`), season (`ss…`) or episode (`ep…`) that [text] names:
-/// its id, its link, or shared words with either. Null for any other text.
+/// The id of the video (`BV…`), season (`ss…`) or episode (`ep…`) that [text],
+/// an id, a link or a shared message, names.
 String? bilibiliId(String text) => _bilibiliId.firstMatch(text.trim())?[0];
 
-/// Search zones (`typeid`) of commentary (动漫杂谈), music, radio, voice
-/// acting, painting, games, news and official extras.
+/// Search zones (`typeid`) that seldom hold an episode: commentary (动漫杂谈),
+/// music, radio, voice acting, painting, games, news and official extras.
 const _asideZones = {
   '253',
   '130',
@@ -386,12 +375,10 @@ const _asideZones = {
   '152',
 };
 
-/// The first of the track's URLs most likely to play: a Bilibili-hosted
-/// `upos-` mirror, then any other, and Akamai's `upos-*.akamaized.net` last.
-/// The primary URL is often a third-party PCDN edge whose TLS handshakes
-/// fail intermittently; the Akamai mirror answers a player's open-ended
-/// first range (`bytes=0-`) with 403, so a track served from it would not
-/// open, and an audio track lost that way left the video silent.
+/// The primary URL is often a third-party PCDN edge whose TLS handshakes fail
+/// intermittently, so a Bilibili-hosted `upos-` mirror goes first. Akamai's
+/// goes last: it answers a player's open-ended first range (`bytes=0-`) with
+/// 403.
 String _mediaUrl(Json track) {
   int rank(String url) {
     final host = Uri.parse(url).host;

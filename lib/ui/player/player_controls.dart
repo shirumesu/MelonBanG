@@ -19,13 +19,13 @@ import 'player_progress_bar.dart';
 import 'player_settings.dart';
 import 'player_time_field.dart';
 
-/// Video widths at which the transport gives up room; see
-/// [PlayerControls._buttons].
+/// Video widths below which the buttons shrink, then volume (still on ↑↓),
+/// subtitles and the window buttons leave, then the frame steps.
 const _fullWidth = 720.0;
 const _trimmedWidth = 620.0;
 const _bareWidth = 520.0;
 
-/// The small window's width below which volume leaves its bar too.
+/// Below this the small window's bar leaves out volume too.
 const _miniVolumeWidth = 400.0;
 
 /// Room before a glyph that starts [margin] units into Material's 24-unit
@@ -33,9 +33,6 @@ const _miniVolumeWidth = 400.0;
 double _inset(double side, double size, double margin) =>
     (side - size) / 2 + margin * size / 24;
 
-/// The transport bar on a gradient over the video: progress on top,
-/// playback left, danmaku in the middle, viewing options right. It stays
-/// white; the mint accent belongs to the light panels.
 class PlayerControls extends StatelessWidget {
   const PlayerControls({
     super.key,
@@ -80,26 +77,22 @@ class PlayerControls extends StatelessWidget {
   final VoidCallback onDanmakuMenu;
   final FocusNode? danmakuMenuFocus;
 
-  /// The tap region group the danmaku settings belong to, and what a tap
-  /// outside it does while they are open.
   final Object? danmakuMenuGroup;
   final VoidCallback? onDanmakuMenuOutside;
 
-  /// The danmaku settings shown above their button while
-  /// [danmakuMenuOpen], given how far they have faded in.
+  /// Given how far it has faded in, from 0 to 1.
   final Widget Function(double visibility) danmakuMenu;
 
   final TextEditingController danmakuDraft;
   final FocusNode danmakuInput;
 
-  /// Gives the keys back to the video after sending or leaving the field.
   final VoidCallback onDanmakuInputDone;
   final ValueChanged<String> onDanmakuSent;
   final String danmakuHint;
   final ValueChanged<bool> onPopupChanged;
   final VoidCallback onWindowFullScreen;
 
-  /// The small window's bar, without the menus; see [_buttons].
+  /// The small window's bar, without the menus.
   final bool mini;
   final VoidCallback onMini;
   final ValueListenable<double?> dragging;
@@ -111,16 +104,14 @@ class PlayerControls extends StatelessWidget {
   final ValueChanged<String> onFeedback;
   final ValueChanged<bool> onStepFrame;
 
-  /// Jumps to a time typed over the position; [onTimeDone] gives the keys
-  /// back to the video when typing stops otherwise.
+  /// [onTimeDone] gives the keys back to the video when typing stops without a
+  /// jump.
   final ValueChanged<double> onJump;
   final VoidCallback onTimeDone;
 
-  /// Where the viewer was before a jump, and going back there.
   final double? returnTo;
   final VoidCallback onReturn;
 
-  /// Pictures for the seek bar, for a complete local file.
   final SeekPreview? preview;
   Player get player => playback.player;
 
@@ -179,11 +170,6 @@ class PlayerControls extends StatelessWidget {
     ),
   );
 
-  /// The button row for a video [width] wide. Below [_fullWidth] the buttons
-  /// shrink; below [_trimmedWidth] volume (still on ↑↓), subtitles, the
-  /// small window and window fullscreen leave; below [_bareWidth] the frame
-  /// steps leave too. The small window keeps small buttons and none of the
-  /// menus or frame steps, and volume while it is [_miniVolumeWidth] wide.
   Widget _buttons(double width) {
     final compact = mini || width < _fullWidth;
     final trimmed = mini || width < _trimmedWidth;
@@ -250,8 +236,6 @@ class PlayerControls extends StatelessWidget {
     ),
   );
 
-  /// The danmaku buttons, and the comment field beside them where it fits
-  /// next to buttons [side] wide.
   Widget _middle(double side) => LayoutBuilder(
     builder: (context, constraints) => Row(
       mainAxisAlignment: MainAxisAlignment.center,
@@ -356,7 +340,6 @@ class PlayerControls extends StatelessWidget {
     ],
   );
 
-  /// The danmaku switch and its settings, which open above the button.
   List<Widget> _danmaku() => [
     IconButton(
       tooltip: playback.danmakuEnabled ? '关闭弹幕 (D)' : '开启弹幕 (D)',
@@ -448,7 +431,6 @@ class PlayerControls extends StatelessWidget {
     ],
   );
 
-  /// The small window and window fullscreen.
   List<Widget> _windowButtons({required bool compact}) => [
     IconHover(
       child: IconButton(
@@ -484,7 +466,6 @@ class PlayerControls extends StatelessWidget {
   ];
 }
 
-/// Goes back to where the viewer was before a jump.
 class _ReturnButton extends StatelessWidget {
   const _ReturnButton({required this.at, required this.onPressed});
   final double at;
@@ -512,8 +493,7 @@ class _ReturnButton extends StatelessWidget {
   );
 }
 
-/// Progress bar wired to live position, buffer, and download-range streams
-/// only while the transport bar is [active], eliminating hidden-bar rebuilds.
+/// Listens to the player only while [active], so a hidden bar never rebuilds.
 class _ProgressTimeline extends StatefulWidget {
   const _ProgressTimeline({
     required this.playback,
@@ -578,8 +558,7 @@ class _ProgressTimelineState extends State<_ProgressTimeline> {
         .distinct(_sameRanges);
   }
 
-  /// The ranges now, then after each change: shown again, the bar starts
-  /// from what arrived while it was hidden.
+  /// Starts with the ranges now: the bar may have been hidden as they arrived.
   Stream<List<(int, int)>?> _watchRanges(Stream<void> changes) async* {
     yield _currentRanges();
     yield* changes.map((_) => _currentRanges());
@@ -670,8 +649,7 @@ class _ProgressTimelineState extends State<_ProgressTimeline> {
   }
 }
 
-/// Time readout updating at 1 Hz (whole seconds) while controls are visible,
-/// plus live updates while scrubbing.
+/// Updates once a second while [active], and live while scrubbing.
 class _PlaybackTime extends StatefulWidget {
   const _PlaybackTime({
     required this.player,

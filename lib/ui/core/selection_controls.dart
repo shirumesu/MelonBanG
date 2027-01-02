@@ -33,12 +33,11 @@ class MelonSegmentedControl<T> extends StatefulWidget {
   final bool allowDrag;
   final String? semanticLabel;
 
-  /// 28 high instead of 44, for a popover over the video.
+  /// For a popover over the video.
   final bool dense;
 
   double get _height => dense ? 28 : 44;
 
-  /// The gap round the thumb inside the track.
   double get _inset => dense ? 2 : 3;
 
   @override
@@ -108,7 +107,6 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
     }
   }
 
-  /// Arrow keys, Home and End move the focus between segments.
   KeyEventResult _moveFocus(
     List<MapEntry<T, String>> entries,
     int index,
@@ -196,8 +194,6 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
             onHorizontalDragCancel: draggable
                 ? () => _finishDrag(cancelled: true)
                 : null,
-            // The track is filled like the fields and filter buttons beside
-            // it; the thumb is lighter than the track in either theme.
             child: Material(
               color: Theme.of(context).colorScheme.surfaceContainerHigh,
               borderRadius: controlBorderRadius,
@@ -230,9 +226,6 @@ class _MelonSegmentedControlState<T> extends State<MelonSegmentedControl<T>> {
   }
 }
 
-/// The thumb under the selected segment: raised off the track on a close
-/// shadow, lit along its top in the dark theme. It glides to a new segment
-/// on a spring, follows a drag at once and gives a little while dragged.
 class _SegmentIndicator extends StatelessWidget {
   const _SegmentIndicator({
     super.key,
@@ -295,8 +288,6 @@ class _Segment extends StatelessWidget {
   final BorderRadius radius;
   final FocusNode focusNode;
   final FocusOnKeyEventCallback onKeyEvent;
-
-  /// Null when the control is disabled.
   final VoidCallback? onTap;
 
   @override
@@ -410,11 +401,9 @@ class MelonChoiceMenu<T> extends StatelessWidget {
   );
 }
 
-/// A choice as a small rounded button: [icon], [label], then [count]
-/// quieter, filled when [selected]. [tinted] fills it while unselected too
-/// and makes it [tintedHeight] tall, for chips on a menu or panel rather
-/// than in a toolbar. Its fill and label fade between states, and it gives
-/// a little under a press.
+/// A choice as a small rounded button. [tinted] fills it while unselected too
+/// and makes it shorter, for chips on a menu or panel rather than in a
+/// toolbar.
 class MelonChip extends StatefulWidget {
   const MelonChip({
     super.key,
@@ -432,8 +421,6 @@ class MelonChip extends StatefulWidget {
   final IconData? icon;
   final bool selected;
   final bool tinted;
-
-  /// Null disables it, dimmed.
   final VoidCallback? onPressed;
 
   static const height = 32.0;
@@ -550,20 +537,19 @@ class MelonFilterOption<T> {
   final String label;
   final String? detail;
 
-  /// What the option means, behind a question mark after [label].
+  /// Behind a question mark after [label].
   final String? help;
 
   /// Unselected with some of the choices it stands for selected.
   final bool mixed;
 
-  /// A second line under [label], such as what a group's files are like;
-  /// a menu with one is wider.
+  /// A second line under [label]; a menu with one is wider.
   final String? subtitle;
   final Color? detailColor;
   final bool enabled;
 
-  /// Finer choices shown in a row under the grid once this one is picked,
-  /// such as a year's quarters.
+  /// Finer choices in a row under the grid once this one is picked, such as a
+  /// year's quarters.
   final List<MelonFilterOption<T>> more;
 }
 
@@ -573,9 +559,9 @@ class MelonFilterSection<T> {
   final List<MelonFilterOption<T>> options;
 }
 
-/// Multi-select filter: a compact button that opens a checklist and stays open
-/// while toggling. [active] fills the button so applied filters stand out.
-/// Without [multiple] it picks one option, marked by a check, and closes.
+/// A compact button that opens a checklist and keeps it open while toggling;
+/// without [multiple] it picks one option and closes. [active] fills the
+/// button so applied filters stand out.
 class MelonFilterMenu<T> extends StatefulWidget {
   const MelonFilterMenu({
     super.key,
@@ -623,8 +609,8 @@ class MelonFilterMenu<T> extends StatefulWidget {
   /// Menu content in place of [sections], such as options the user orders.
   final Widget? panel;
 
-  /// Under a grid with finer choices until an option holding some is
-  /// picked, saying how to reach them.
+  /// Shown under the grid until an option with finer choices is picked, saying
+  /// how to reach them.
   final String? finerHint;
 
   @override
@@ -644,7 +630,7 @@ class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
     if (!widget.multiple) _menu.close();
   }
 
-  /// Picks an option with finer choices and keeps the menu open on them.
+  /// Keeps the menu open on the option's finer choices.
   void _pickHolder(T value) {
     setState(() => _finerOf = value);
     widget.onToggle(value, !widget.selected.contains(value));
@@ -727,8 +713,6 @@ class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
     ];
   }
 
-  /// Under the grid: the finer choices of the option holding them, or how
-  /// to reach them.
   Widget? _finer(bool cells) {
     if (!cells) return null;
     if (_finerHolder() case final holder?) {
@@ -747,8 +731,7 @@ class _MelonFilterMenuState<T> extends State<MelonFilterMenu<T>> {
   @override
   Widget build(BuildContext context) {
     final on = widget.active ?? widget.selected.isNotEmpty;
-    // Options with finer choices sit in a grid of centred cells, the finer
-    // choices in a row under it.
+    // Options with finer choices sit in a grid, those choices under it.
     final cells = widget.sections.any(
       (section) => section.options.any((option) => option.more.isNotEmpty),
     );
@@ -810,7 +793,6 @@ class _FilterSectionTitle extends StatelessWidget {
   );
 }
 
-/// Footer actions of a [MelonFilterMenu], such as "清除".
 class _FilterMenuActions extends StatelessWidget {
   const _FilterMenuActions(this.actions);
   final List<(String, VoidCallback)> actions;
@@ -825,7 +807,6 @@ class _FilterMenuActions extends StatelessWidget {
   );
 }
 
-/// One row of a [MelonFilterMenu]'s list: its mark, label and detail.
 class _FilterMenuItem<T> extends StatelessWidget {
   const _FilterMenuItem({
     required this.option,
@@ -839,7 +820,7 @@ class _FilterMenuItem<T> extends StatelessWidget {
   final Set<T> selected;
   final bool multiple;
 
-  /// One option per row, which keeps the row at least 200 wide.
+  /// One option per row.
   final bool wide;
   final bool described;
   final void Function(T value, bool selected) onToggle;
@@ -889,8 +870,6 @@ class _FilterMenuItem<T> extends StatelessWidget {
   }
 }
 
-/// An option's label, with its help behind a question mark or its subtitle
-/// on a second line.
 class _FilterOptionLabel extends StatelessWidget {
   const _FilterOptionLabel(this.option);
   final MelonFilterOption<Object?> option;
@@ -936,10 +915,8 @@ class _FilterOptionLabel extends StatelessWidget {
   }
 }
 
-/// A centred cell of a [MelonFilterMenu]'s grid. One with finer choices
-/// keeps the menu open when picked and shows them in a row under the grid,
-/// rather than in a submenu that would cover the cells below; its label
-/// takes the accent while one of them is picked.
+/// One with finer choices keeps the menu open and shows them in a row under the
+/// grid: a submenu would cover the cells below.
 class _FilterMenuCell<T> extends StatelessWidget {
   const _FilterMenuCell({
     required this.option,
@@ -971,8 +948,6 @@ class _FilterMenuCell<T> extends StatelessWidget {
   }
 }
 
-/// The finer choices of [holder] under a [MelonFilterMenu]'s grid, such as
-/// a year's quarters, after its label.
 class _FinerRow<T> extends StatelessWidget {
   const _FinerRow({
     required this.holder,
@@ -1030,8 +1005,6 @@ ButtonStyle _pillStyle(
   shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: radius)),
 );
 
-/// A choice's label, the same weight selected or not, so the text never
-/// shifts as it is picked.
 class _CentredLabel extends StatelessWidget {
   const _CentredLabel(this.label, {required this.width});
   final String label;
@@ -1044,7 +1017,6 @@ class _CentredLabel extends StatelessWidget {
   );
 }
 
-/// The button opening a [MelonFilterMenu], filled when [on].
 class _FilterMenuButton extends StatelessWidget {
   const _FilterMenuButton({
     required this.controller,
@@ -1108,8 +1080,7 @@ class _FilterMenuButton extends StatelessWidget {
   }
 }
 
-/// A button among a row of filters, such as [MelonFilterMenu]'s or a
-/// filter of its own: filled, in the primary container while [on].
+/// Also for a filter of its own in a row of [MelonFilterMenu]s.
 ButtonStyle filterButtonStyle(ColorScheme scheme, {required bool on}) =>
     TextButton.styleFrom(
       backgroundColor: on
@@ -1124,8 +1095,6 @@ ButtonStyle filterButtonStyle(ColorScheme scheme, {required bool on}) =>
       ),
     );
 
-/// The check box of a multi-select filter option; [mixed] marks one whose
-/// choices are partly selected.
 class FilterCheck extends StatelessWidget {
   const FilterCheck(this.value, {super.key, this.mixed = false});
   final bool value;
@@ -1153,7 +1122,7 @@ class FilterCheck extends StatelessWidget {
         curve: value ? MotionCurves.gentleBounce : MotionCurves.exitForward,
         child: Icon(
           mixed && !this.value ? Icons.remove_rounded : Icons.check_rounded,
-          // local: fits the box.
+          // Fits the box, unlike any [IconSize].
           size: 12,
           color: scheme.onPrimary,
         ),
@@ -1162,11 +1131,9 @@ class FilterCheck extends StatelessWidget {
   }
 }
 
-/// A [MenuAnchor] whose panel settles in from just above as it fades in,
-/// instead of appearing at once. It draws the panel itself: MenuAnchor's own
-/// can only open with Material's 500 ms unfolding. MenuAnchor removes a
-/// closed panel at once, so a picture of it fades out in its place, as a
-/// context menu does.
+/// A [MenuAnchor] that draws its own panel: MenuAnchor's can only open with
+/// Material's 500 ms unfolding, and leaves at once when closed, so a picture of
+/// it fades out in its place.
 class MelonMenuAnchor extends StatefulWidget {
   const MelonMenuAnchor({
     super.key,
@@ -1191,8 +1158,7 @@ class MelonMenuAnchor extends StatefulWidget {
   /// Taller content scrolls inside the panel.
   final double maxHeight;
 
-  /// Stays at the foot of the panel while [menuChildren] scroll above it,
-  /// such as the buttons that apply a choice.
+  /// Stays at the foot of the panel while [menuChildren] scroll above it.
   final Widget? footer;
   final VoidCallback? onOpen;
   final VoidCallback? onClose;
@@ -1208,8 +1174,7 @@ class MelonMenuAnchor extends StatefulWidget {
 class _MelonMenuAnchorState extends State<MelonMenuAnchor> {
   final _panel = GlobalKey<_MenuPanelState>();
 
-  /// Lays a picture of the panel just closed over where it was and fades it
-  /// out. MenuAnchor calls onClose before the panel leaves the screen.
+  /// MenuAnchor calls onClose before the panel leaves the screen.
   void _fadeOut() {
     final panel = _panel.currentState;
     final shot = panel?.snapshot();
@@ -1247,8 +1212,8 @@ class _MelonMenuAnchorState extends State<MelonMenuAnchor> {
         widget.onClose?.call();
       },
       style: MenuStyle(
-        // The panel below draws the menu; the theme's own outline would
-        // ring the margin round it.
+        // The panel below draws the menu; the theme's outline would ring its
+        // margin.
         shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
         backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
         shadowColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -1284,9 +1249,8 @@ class _MelonMenuAnchorState extends State<MelonMenuAnchor> {
   }
 }
 
-/// The picture of a closed [MelonMenuAnchor] panel, leaving as a context
-/// menu does: 120 ms back toward its anchor, 100 ms fading under reduced
-/// motion. It takes no pointer, and lets go of [image] as it leaves.
+/// The picture of a closed panel, leaving as a context menu does; it disposes
+/// of [image] as it goes.
 class _MenuGhost extends StatefulWidget {
   const _MenuGhost({
     required this.image,
@@ -1379,9 +1343,8 @@ class _MenuPanelState extends State<_MenuPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _painted = true);
   }
 
-  /// The panel as last painted and where it sits in the window; null when
-  /// it is not on screen yet. A debug build skips a panel waiting to
-  /// repaint, which it may not picture.
+  /// Null while the panel is not on screen yet, or in a debug build waits to
+  /// repaint, when it may not be pictured.
   ({ui.Image image, Rect rect})? snapshot() {
     final box = _boundary.currentContext?.findRenderObject();
     if (!_painted ||
@@ -1399,8 +1362,6 @@ class _MenuPanelState extends State<_MenuPanel> {
     );
   }
 
-  /// Which way the panel grows, settled once as it opens: up when the
-  /// anchor sits low, from the right when it sits at the right edge.
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -1448,7 +1409,6 @@ class _MenuPanelState extends State<_MenuPanel> {
               MediaQuery.sizeOf(context).height - widget.margin.vertical - 32,
             ),
           );
-    // Pictured as it closes, shadow included.
     return RepaintBoundary(
       key: _boundary,
       child: Padding(
@@ -1473,9 +1433,8 @@ class _MenuPanelState extends State<_MenuPanel> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Its own Material keeps the hover of a row
-                        // scrolled half under the footer from showing
-                        // through it: ink paints on the nearest Material.
+                        // Its own Material clips the hover of a row scrolled
+                        // half under the footer: ink paints on the nearest.
                         Flexible(
                           child: Material(
                             type: MaterialType.transparency,

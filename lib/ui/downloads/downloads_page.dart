@@ -52,8 +52,6 @@ class DownloadsPage extends StatefulWidget {
   final VoidCallback onExplore;
   final void Function(String, String?) onPlay;
   final ValueChanged<String> onError;
-
-  /// The subject a group of tasks belongs to, for its title and episodes.
   final Future<Subject> Function(int id) subjectOf;
 
   /// Watches a subject's cache from where it was left.
@@ -62,9 +60,6 @@ class DownloadsPage extends StatefulWidget {
   /// Whether an episode of the subject was played before.
   final Future<bool> Function(int id) hasProgress;
   final ValueChanged<int> onOpenSubject;
-
-  /// Subscribed shows show their state on their entry, and a show waiting
-  /// for its first episode has an entry of its own.
   final SubscriptionController subscriptions;
   final List<String> Function() preferredGroups;
 
@@ -93,22 +88,19 @@ class _DownloadsPageState extends State<DownloadsPage> {
 
   /// The entries each group of the list showed last, by id.
   final shown = <String, Set<String>>{};
-
-  /// Rows picked to delete together; only rows of open entries stay picked.
   final selection = CacheSelection();
 
   /// Takes the keyboard for the picks made with the pointer.
   final _keys = FocusNode(skipTraversal: true);
 
-  /// Tasks being deleted, dimmed until they go.
+  /// Dimmed until they go.
   final _deleting = <String>{};
 
   /// The entries each group showed last, in order.
   final _lastShown = <String, List<List<DownloadTask>>>{};
 
   /// Entries just deleted, by id, with where they stood: kept folding away
-  /// until their timer ends, so the ones below close up behind them instead
-  /// of jumping.
+  /// until their timer ends, so the ones below close up instead of jumping.
   final _leaving =
       <
         String,
@@ -168,7 +160,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// Runs [action], which the log calls [doing], and reports its failure.
   Future<void> _perform(String doing, Future<void> Function() action) async {
     try {
       await action();
@@ -177,8 +168,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
-  /// How much the confirmation says goes: [bytes] of files, in [count]
-  /// videos when there are several.
   String _scope(int bytes, {int count = 1}) {
     final size = ByteUnitsScope.of(context).format(bytes);
     if (bytes <= 0) return count > 1 ? '共 $count 个视频' : '';
@@ -199,7 +188,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     if (remove) await _removeAll([task.id], const {});
   }
 
-  /// Deletes one video of a finished batch.
   Future<void> _removeFile(DownloadTask task, DownloadFile file) async {
     final remove = await ConfirmDialog(
       title: '删除这个视频？',
@@ -218,7 +206,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
-  /// Deletes every cache of an entry.
   Future<void> _removeEntry(String title, List<DownloadTask> tasks) async {
     final bytes = tasks.fold<int>(0, (sum, task) => sum + task.totalBytes);
     final remove = await ConfirmDialog(
@@ -233,8 +220,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     if (remove) await _removeAll(tasks.map((task) => task.id), const {});
   }
 
-  /// Deletes the picked rows; a batch whose videos are all picked goes as
-  /// a whole.
+  /// A batch whose videos are all picked goes as a whole.
   Future<void> _removeSelected(TransferSnapshot snapshot) async {
     final tasks = {for (final task in snapshot.tasks) task.id: task};
     final (tasks: whole, :files) = selection.resolve(tasks);
@@ -254,8 +240,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     await _removeAll(whole, files);
   }
 
-  /// Dims what is being deleted until it goes. One that fails leaves the
-  /// others to be deleted, and is reported.
+  /// One that fails leaves the others to be deleted, and is reported.
   Future<void> _removeAll(
     Iterable<String> tasks,
     Map<String, Set<String>> files,
@@ -314,8 +299,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
     ),
   };
 
-  /// The subscription's state under the title, and its button beside the
-  /// watch button; nothing for a show without one.
+  /// The state under the title, and the button beside the watch button; null
+  /// for a show without a subscription.
   (Widget, Widget)? _subscription(int? id) {
     final subscription = widget.subscriptions.subscriptions[id];
     if (id == null || subscription == null) return null;
@@ -323,7 +308,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
       widget.subscriptions,
       subscription,
     );
-    // An episode out late is something to know; failures need the user.
     final tone = !warn
         ? null
         : toneColor(context, late ? NoticeTone.warning : NoticeTone.failed);
@@ -346,8 +330,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// A click on a row: Ctrl or Cmd adds or removes it, Shift picks the rows
-  /// from the last clicked one.
+  /// Ctrl or Cmd adds or removes the row; Shift picks from the last clicked
+  /// one.
   void _click(String entry, List<CachePick> rows, CachePick pick) {
     final keys = HardwareKeyboard.instance;
     _pick(
@@ -361,15 +345,13 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// Changes the picks, which Esc and Delete then act on.
   void _pick(VoidCallback change) {
     setState(change);
     if (!_keys.hasFocus) _keys.requestFocus();
   }
 
-  /// The menu of a row, a task or one video of a batch. On a row outside
-  /// the picks it picks that row alone first; on one of several picks it
-  /// acts on them all.
+  /// On a row outside the picks it picks that row alone first; on one of
+  /// several picks it acts on them all.
   Future<void> _rowMenu(
     Offset position,
     TransferSnapshot snapshot,
@@ -445,7 +427,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
-  /// The menu of an entry's card.
   Future<void> _entryMenu(
     Offset position,
     TransferSnapshot snapshot,
@@ -481,7 +462,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
-  /// The tasks the filters show.
   List<DownloadTask> _visible(List<DownloadTask> tasks) => tasks.where((t) {
     final category = switch (filter) {
       '进行中' => !t.complete,
@@ -585,7 +565,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
             subscription,
     ];
     _noteLeaving({'进行中': active, '已缓存': cached});
-    // Tasks deleted and gone need no dimming any more.
     _deleting.removeWhere((id) => !tasks.any((task) => task.id == id));
     // Each group's count leaves out entries folding away.
     final groups = [
@@ -647,8 +626,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// The [visible] tasks as entries, unfinished ones apart from those all
-  /// cached.
   ({List<List<DownloadTask>> active, List<List<DownloadTask>> cached}) _entries(
     List<DownloadTask> visible,
   ) {
@@ -685,8 +662,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// Entries joining a group once the page shows some fade in, such as a
-  /// task that finished moving to 已缓存.
+  /// Entries joining a group once the page shows some, such as a finished task
+  /// moving to 已缓存.
   Set<String> _arrivals({
     required List<List<DownloadTask>> active,
     required List<List<DownloadTask>> cached,
@@ -704,7 +681,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     return arriving;
   }
 
-  /// The group and state filters, with the total speeds.
   Widget _filters(BuildContext context, List<DownloadTask> tasks) {
     final rates = transferRates(tasks, ByteUnitsScope.of(context));
     return Wrap(
@@ -747,9 +723,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// Starts folding away the entries of each group in [groups] gone since
-  /// the last build because they were deleted here; entries that left
-  /// otherwise, such as by a filter, just go.
+  /// Folds away the entries gone because they were deleted here; those that
+  /// left otherwise, such as by a filter, just go.
   void _noteLeaving(Map<String, List<List<DownloadTask>>> groups) {
     for (final MapEntry(key: group, value: entries) in groups.entries) {
       final ids = {for (final entry in entries) _entryId(entry)};
@@ -774,7 +749,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     }
   }
 
-  /// [entries] with those of [group] folding away back in their places.
+  /// [entries] with those folding away back in their places.
   List<List<DownloadTask>> _withLeaving(
     String group,
     List<List<DownloadTask>> entries,
@@ -802,7 +777,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     return PageSliver(
       child: SliverList.builder(
         itemCount: entries.length,
-        // Entries keep their state when others join or leave.
         findChildIndexCallback: (key) => indexByKey[key],
         itemBuilder: (context, index) {
           final entry = entries[index];
@@ -849,9 +823,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
     return _group(snapshot, subjects[subjectId], tasks);
   }
 
-  /// Starts or continues watching an entry: the subject's cache from where
-  /// it was left when the videos hold known episodes, else the only video or
-  /// a choice of several.
+  /// The subject's cache from where it was left when the videos hold known
+  /// episodes, else the only video or a choice of several.
   Widget _watchButton(Subject? subject, List<DownloadTask> tasks) {
     final ready = tasks.where((task) => playBlocked(task) == null).toList();
     final first = ready.firstOrNull;
@@ -887,8 +860,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// [tasks] in episode order; tasks of unknown episodes keep their order
-  /// at the end.
+  /// Tasks of unknown episodes keep their order at the end.
   List<DownloadTask> _ordered(Subject? subject, List<DownloadTask> tasks) {
     if (subject == null) return tasks;
     final order = {
@@ -905,7 +877,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     return [for (final (_, task) in indexed) task];
   }
 
-  /// The episode a task holds, `合集` for a batch, `—` when unknown.
   static String _episodeLabel(Subject? subject, DownloadTask task) {
     final episode = switch (task.episodeId) {
       final id? => subject?.episode(id),
@@ -914,7 +885,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     return episode?.label ?? (task.videos.length > 1 ? '合集' : '—');
   }
 
-  /// A batch's videos in episode order, each with its episode's label.
   List<(DownloadFile, String)> _batchVideos(
     Subject? subject,
     DownloadTask task,
@@ -937,9 +907,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
     return [for (final file in videos) (file, episodes[file.id]?.label ?? '—')];
   }
 
-  /// An entry: a show's tasks, or a task of no known show. Clicking the card
-  /// opens a row per task and per video of a batch, which can be picked; a
-  /// lone task's card also shows that task's state and its pause button.
+  /// An entry: a show's tasks, or a task of no known show. It opens to a row
+  /// per task and per video of a batch; a lone task's card also shows that
+  /// task's state and its pause button.
   Widget _group(
     TransferSnapshot snapshot,
     Subject? subject,
@@ -998,8 +968,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// The entry's cover, title and state with its buttons, and a lone task's
-  /// issues while the entry is closed.
   Widget _entryCard(
     Subject? subject,
     List<DownloadTask> ordered, {
@@ -1076,7 +1044,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// The buttons at the end of an entry's card.
   Widget _entryActions(
     Subject? subject,
     List<DownloadTask> ordered, {
@@ -1086,7 +1053,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
   }) {
     final lone = ordered.length == 1 ? ordered.single : null;
     return RowActions(
-      // Buttons of different heights centre on one line.
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1110,7 +1076,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// An open entry's rows: each task, then the videos of a batch.
   Widget _entryRows(
     TransferSnapshot snapshot,
     Subject? subject,
@@ -1166,8 +1131,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
     );
   }
 
-  /// A subscribed show with nothing cached yet: its state and the way to
-  /// its subscription.
   Widget _waiting(Subscription subscription) {
     final id = subscription.subjectId;
     final (status, button) = _subscription(id)!;
@@ -1202,16 +1165,13 @@ class _DownloadsPageState extends State<DownloadsPage> {
   }
 }
 
-/// How far an entry of several tasks is: the episodes cached, the tasks
-/// still going or failed, the size cached and the speed.
 class _EntryCounts extends StatelessWidget {
   const _EntryCounts({required this.subject, required this.tasks});
   final Subject? subject;
   final List<DownloadTask> tasks;
 
-  /// How many episodes [tasks] hold: two files of one episode count once,
-  /// and a batch counts the episodes its videos hold. Videos of no known
-  /// episode count one each.
+  /// Two files of one episode count once, and a batch counts the episodes its
+  /// videos hold. Videos of no known episode count one each.
   static int _episodeCount(Subject? subject, Iterable<DownloadTask> tasks) {
     final known = <int>{};
     var unknown = 0;
@@ -1260,8 +1220,6 @@ class _EntryCounts extends StatelessWidget {
   }
 }
 
-/// A cache entry's cover; with a subject it opens the detail page, showing
-/// so on hover inside the cover.
 class _SubjectCoverLink extends StatefulWidget {
   const _SubjectCoverLink({
     required this.url,
@@ -1310,8 +1268,7 @@ class _SubjectCoverLinkState extends State<_SubjectCoverLink> {
       ),
     );
     if (widget.onOpen == null) return cover;
-    // Reached from the keyboard as well; the wash shows it, so the ink
-    // draws nothing of its own.
+    // The wash shows the focus, so the ink draws nothing of its own.
     return Tooltip(
       message: '番剧详情',
       child: Material(
@@ -1328,8 +1285,6 @@ class _SubjectCoverLinkState extends State<_SubjectCoverLink> {
   }
 }
 
-/// A cache entry's title; with a subject it opens the detail page and is
-/// underlined on hover.
 class _SubjectTitleLink extends StatefulWidget {
   const _SubjectTitleLink({required this.title, required this.onOpen});
   final String title;
@@ -1357,7 +1312,6 @@ class _SubjectTitleLinkState extends State<_SubjectTitleLink> {
       ),
     );
     if (widget.onOpen == null) return text;
-    // Reached from the keyboard as well, underlined there too.
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -1371,8 +1325,7 @@ class _SubjectTitleLinkState extends State<_SubjectTitleLink> {
   }
 }
 
-/// The cache page in grey while its tasks are restored, once that has taken
-/// [busyDelay]: the title, the filters and entries in the cards' shape.
+/// Shown while the tasks are restored, once that has taken [busyDelay].
 class DownloadsSkeleton extends StatelessWidget {
   const DownloadsSkeleton({super.key});
 

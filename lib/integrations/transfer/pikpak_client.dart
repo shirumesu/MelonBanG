@@ -28,7 +28,6 @@ class PikPakException implements HttpFailure, Exception {
   /// The server's `error` identifier, such as `captcha_invalid`.
   final String reason;
 
-  /// What was asked for is not, or no longer, in the drive.
   bool get notFound => status == 404 || reason.contains('not_found');
   @override
   String toString() => message;
@@ -39,14 +38,13 @@ class PikPakCaptchaRequired extends PikPakException {
   final Uri url;
 }
 
-/// PikPak does not hold the content of [name].
 class PikPakContentMissing extends PikPakException {
   const PikPakContentMissing(this.name) : super('PikPak 没有收录 $name');
   final String name;
 }
 
-/// A leaf file of a torrent in PikPak's content index. A null [gcid] means
-/// PikPak has never stored it.
+/// A torrent's file in PikPak's content index; a null [gcid] means PikPak has
+/// never stored it.
 class PikPakIndexedFile {
   const PikPakIndexedFile(this.path, this.size, this.gcid);
   final String path;
@@ -55,7 +53,7 @@ class PikPakIndexedFile {
   String get name => path.split('/').last;
 }
 
-/// A file in the drive, with its path below the folder it was listed from.
+/// [path] starts below the folder the file was listed from.
 class PikPakDriveFile {
   const PikPakDriveFile(this.id, this.path, this.size);
   final String id;
@@ -64,7 +62,6 @@ class PikPakDriveFile {
   String get name => path.split('/').last;
 }
 
-/// Native PikPak protocol; account credentials and tokens stay in secure storage.
 class PikPakClient {
   PikPakClient(this.credentials);
 
@@ -103,8 +100,8 @@ class PikPakClient {
   Uri? _challenge;
   Future<void>? _refreshing;
 
-  /// The captcha token being read, and whose it is: signing in reads its own
-  /// by the username, and one read before the account changed fails.
+  /// Signing in reads a token of its own by the username, and one read before
+  /// the account changed fails.
   ({int generation, String? username, Future<String> token})?
   _captchaRefreshing;
   Future<void> _writes = Future.value();
@@ -267,9 +264,8 @@ class PikPakClient {
           },
         );
       } on PikPakException catch (error) {
-        // A rejected refresh token never works again. Signing out shows it,
-        // and pauses tasks until sign-in, instead of failing every request
-        // while the account still looks signed in.
+        // A rejected refresh token never works again: signing out shows it and
+        // pauses tasks, instead of failing every request.
         if ((error.reason == 'invalid_grant' || error.code == 4126) &&
             generation == _generation) {
           ++_generation;
@@ -418,9 +414,8 @@ class PikPakClient {
     }
   }
 
-  /// The torrent's files as PikPak's content index knows them, without an
-  /// offline task; null when PikPak has never seen the torrent. A torrent
-  /// with one root folder lists paths inside it.
+  /// The torrent's files in PikPak's content index, without an offline task;
+  /// null when PikPak has never seen it. Paths leave out a single root folder.
   Future<List<PikPakIndexedFile>?> resolveMagnet(String magnet) async {
     final response = await _request(
       'POST',
@@ -458,7 +453,7 @@ class PikPakClient {
     return files.any((file) => file.gcid != null) ? files : null;
   }
 
-  /// Free drive space in bytes; null when the account has no limit.
+  /// In bytes; null when the account has no limit.
   Future<int?> freeSpace() async {
     final quota = object((await _request('GET', '/drive/v1/about'))['quota']);
     final limit = int.tryParse('${quota['limit']}') ?? 0;
@@ -466,10 +461,10 @@ class PikPakClient {
     return limit - (int.tryParse('${quota['usage']}') ?? 0);
   }
 
-  /// A signed download link for content PikPak already stores, without
-  /// keeping a drive file: the file is created from its hash in a scratch
-  /// folder and deleted once its link is read. The link outlives the file.
-  /// Each lease is charged against the account's upload allowance.
+  /// A signed link for content PikPak already stores: a file is created from
+  /// its hash in a scratch folder and deleted once its link is read, which the
+  /// link outlives. Each lease is charged against the account's upload
+  /// allowance.
   Future<String> lease(PikPakIndexedFile file) async {
     Future<Json> create(Future<String> folder) async => object(
       (await _request(
@@ -511,7 +506,6 @@ class PikPakClient {
     }
   }
 
-  /// A signed download link for the drive file [id].
   Future<String> link(String id) async {
     final detail = await _request(
       'GET',
@@ -527,8 +521,6 @@ class PikPakClient {
     );
   }
 
-  /// [value], text the server's answer has to hold; it fails with [missing]
-  /// when it does not.
   static String _required(Object? value, String missing) => switch (value) {
     final String text when text.isNotEmpty => text,
     _ => throw PikPakException(missing),
@@ -554,9 +546,8 @@ class PikPakClient {
   Future<Json> offlineTask(String id) =>
       _request('GET', '/drive/v1/tasks/${Uri.encodeComponent(id)}');
 
-  /// Deletes an offline task and permanently deletes what it downloaded;
-  /// the task's own file deletion only moves them to the trash, which still
-  /// counts against the drive quota.
+  /// Also deletes what it downloaded: the task's own file deletion only moves
+  /// that to the trash, which still counts against the quota.
   Future<void> deleteOffline(String id) async {
     final file = '${(await offlineTask(id))['file_id'] ?? ''}';
     await _request(
@@ -624,8 +615,8 @@ class PikPakClient {
     return _scratch = folder;
   }
 
-  /// The scratch folder for leases, emptied of objects an earlier run left
-  /// behind when it stopped between a lease's create and delete.
+  /// Empties the folder of files an earlier run left when it stopped between a
+  /// lease's create and delete.
   Future<String> _scratchFolder() async {
     final root = await _request(
       'GET',
@@ -676,9 +667,8 @@ class PikPakClient {
       (error.code == 9 && error.reason.startsWith('captcha')) ||
       error.code == 4002;
 
-  /// Sends a request, and once more when the network failed it; a POST not
-  /// [idempotent] only when it never left, as it may add a file or use up a
-  /// refresh token.
+  /// A POST not [idempotent] may add a file or use up a refresh token, so it is
+  /// sent again only when it never left.
   Future<Json> _send(
     String method,
     Uri uri, {
@@ -788,7 +778,6 @@ class PikPakClient {
   }
 }
 
-/// A whole number from PikPak's JSON, which sends some as strings;
-/// [fallback] when [value] is neither.
+/// PikPak's JSON sends some numbers as strings.
 int pikPakInt(Object? value, {int fallback = 0}) =>
     value is num ? value.toInt() : int.tryParse('$value') ?? fallback;

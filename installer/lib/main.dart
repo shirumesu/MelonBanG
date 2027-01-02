@@ -7,9 +7,8 @@ import 'silent.dart';
 import 'uninstall.dart';
 import 'uninstall_page.dart';
 
-/// `--payload <zip>` installs, from the bootstrapper; `--uninstall <dir>`
-/// removes that installation, from uninstall.exe. With `/S` there is no
-/// window to show anything in.
+/// `--payload <zip>` comes from the bootstrapper, `--uninstall <dir>` from
+/// uninstall.exe; `/S` runs without a window.
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   if (arguments.contains('/S')) {

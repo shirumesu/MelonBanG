@@ -18,15 +18,10 @@ import '../core/skin.dart';
 import '../core/theme.dart';
 import '../core/tone.dart';
 
-/// All episodes as numbered cells, the specials on rows of their own after
-/// the main episodes, behind an SP label; past 100 main episodes, fifty at
-/// a time with the specials on a page of their own. A click plays the
-/// episode's cache or opens its resources, a right-click offers more and a
-/// long press marks, the cell filling while it is held; still pressed,
-/// dragging selects the range from the pressed cell to the pointer.
-/// Releasing well outside the cells, the right button or Escape cancels the
-/// mark. From the keyboard the arrows move between cells, Enter plays and
-/// the menu key or Shift+F10 offers the rest, marking included.
+/// A click plays the episode's cache or opens its resources; a long press
+/// marks, and dragging on selects a range. Releasing well outside the cells,
+/// the right button or Escape cancels the mark. The keyboard marks from the
+/// menu, on the menu key or Shift+F10.
 class EpisodeGrid extends StatefulWidget {
   const EpisodeGrid({
     super.key,
@@ -49,7 +44,6 @@ class EpisodeGrid extends StatefulWidget {
   final EpisodeStatus Function(Episode) statusOf;
   final bool Function(Episode) aired;
 
-  /// Whether the episode has a playable cache, shown as a primary outline.
   final bool Function(Episode) cached;
   final ValueChanged<Episode> onSelect;
   final ValueChanged<Episode> onOpen;
@@ -70,34 +64,31 @@ class _EpisodeGridState extends State<EpisodeGrid>
   static const _cancelMargin = 48.0;
   static const _holdDuration = Duration(milliseconds: 600);
 
-  /// Main episodes past which the grid pages, and how many a page holds:
-  /// a year-round show's thousand episodes would fill screens.
+  /// Past [_pagedFrom] main episodes the grid pages: a year-round show's
+  /// thousand would fill screens.
   static const _pagedFrom = 100;
   static const _pageSize = 50;
   bool expanded = false;
 
-  /// The page chosen; until then the one holding [EpisodeGrid.nextId].
+  /// Null shows the page of [EpisodeGrid.nextId], else of the latest aired.
   int? page;
 
-  /// The episode under the pointer, by id as the cells may be laid out anew
-  /// under it. Its outline is drawn over the cells, so moving between them
-  /// rebuilds none.
+  /// By id, as the cells may be laid out anew under the pointer. The outline is
+  /// drawn over the cells, so moving between them rebuilds none.
   final hovered = ValueNotifier<int?>(null);
 
-  /// The episode held down, by id, its cell filling over [_holdDuration]
-  /// until it marks.
+  /// The episode held down, by id, until [_holdDuration] marks it.
   final pressing = ValueNotifier<int?>(null);
   late final _hold = AnimationController(vsync: this, duration: _holdDuration);
 
-  /// Pending mark while a long press is held: the range between the pressed
-  /// and the current episode, by id so it survives data refreshes.
+  /// The pending mark and the range it covers, by id so it survives data
+  /// refreshes.
   EpisodeStatus? dragStatus;
   int? anchorId;
   int? currentId;
   bool outside = false;
 
-  /// Main episodes in order, then the specials by number as Bangumi lists
-  /// them.
+  /// Main episodes, then the specials by number as Bangumi lists them.
   late List<Episode> ordered = _order();
 
   List<Episode> _order() => [
@@ -146,7 +137,6 @@ class _EpisodeGridState extends State<EpisodeGrid>
     setState(() => page = value);
   }
 
-  /// The page holding the next episode to watch, else the latest aired.
   int _autoPage(List<Episode> episodes, int main, int pages) {
     final next = episodes.indexWhere((e) => e.id == widget.nextId);
     if (next >= 0) return next < main ? next ~/ _pageSize : pages - 1;
@@ -218,8 +208,7 @@ class _EpisodeGridState extends State<EpisodeGrid>
     }
   }
 
-  /// How many cells fit across [maxWidth] and the width of each, a hair
-  /// under its share so that rounding never wraps the last one.
+  /// A hair under an even share, so rounding never wraps the last cell.
   static ({int columns, double width}) _cells(double maxWidth) {
     final columns = math.max(
       1,
@@ -248,9 +237,8 @@ class _EpisodeGridState extends State<EpisodeGrid>
             pages.length - 1,
           )
         : 0;
-    // Cells by position: the specials start a row after the main
-    // episodes, behind the SP label at [label]; other gaps are null.
-    // Paged, each page holds one kind.
+    // The specials start a row after the main episodes, behind the SP label;
+    // other gaps are null. A page holds one kind.
     final slots = <Episode?>[
       if (paged)
         ...pages[current]
@@ -454,8 +442,6 @@ class _EpisodeGridState extends State<EpisodeGrid>
     );
   }
 
-  /// What [builder] makes of the episode [id] over its cell; nothing while
-  /// there is none or its cell does not show.
   Widget _overCell(
     _GridLayout layout,
     int? id,
@@ -474,8 +460,7 @@ class _EpisodeGridState extends State<EpisodeGrid>
     );
   }
 
-  /// The held cell filling toward its mark: after a quarter of the hold, so
-  /// a click shows nothing; under reduced motion it brightens in place.
+  /// Starts a quarter into the hold, so a click shows nothing.
   Widget _holdFill(BuildContext context, _GridLayout layout) {
     final scheme = Theme.of(context).colorScheme;
     final reduced = motionReduced(context);
@@ -507,7 +492,6 @@ class _EpisodeGridState extends State<EpisodeGrid>
     );
   }
 
-  /// The outline of the cell under the pointer, while not marking.
   Widget _hoverOutline(BuildContext context, _GridLayout layout) {
     final scheme = Theme.of(context).colorScheme;
     return ValueListenableBuilder<int?>(
@@ -529,7 +513,6 @@ class _EpisodeGridState extends State<EpisodeGrid>
   }
 }
 
-/// Where [EpisodeGrid]'s cells go for the width it has, and which it shows.
 class _GridLayout {
   const _GridLayout({
     required this.columns,
@@ -547,15 +530,13 @@ class _GridLayout {
   });
   final int columns;
 
-  /// A cell's width.
   final double width;
   final double maxWidth;
   final int main;
   final int specials;
   final bool paged;
 
-  /// Paged, the main episodes [_EpisodeGridState._pageSize] at a time and
-  /// then the specials; else empty.
+  /// The main episodes in pages, then the specials; empty unless [paged].
   final List<List<Episode>> pages;
   final int current;
 
@@ -583,7 +564,6 @@ class _GridLayout {
     return index < visible.length ? visible[index] : null;
   }
 
-  /// Whether [position] is far enough outside the cells to cancel a mark.
   bool away(Offset position) {
     const margin = _EpisodeGridState._cancelMargin;
     return position.dx < -margin ||
@@ -593,7 +573,6 @@ class _GridLayout {
   }
 }
 
-/// Turns [EpisodeGrid]'s pages: by one, or to a range picked from a menu.
 class _PageBar extends StatelessWidget {
   const _PageBar({
     required this.pages,
@@ -648,7 +627,6 @@ class _PageBar extends StatelessWidget {
   );
 }
 
-/// A gap among the cells, holding the SP label when [label].
 class _EmptySlot extends StatelessWidget {
   const _EmptySlot({required this.width, required this.label});
   final double width;
@@ -679,8 +657,6 @@ class _MenuIntent extends Intent {
   const _MenuIntent();
 }
 
-/// A cell, also a keyboard stop: Enter and Space play it like a click, the
-/// menu key and Shift+F10 open its menu at the cell.
 class _EpisodeCell extends StatefulWidget {
   const _EpisodeCell({
     required this.episode,
@@ -696,11 +672,10 @@ class _EpisodeCell extends StatefulWidget {
   final bool watched;
   final bool aired;
 
-  /// Has a playable cache, shown as a primary outline.
   final bool cached;
   final VoidCallback onSelect;
 
-  /// Opens the cell's menu at a point of the window.
+  /// Takes a point of the window.
   final ValueChanged<Offset> onMenu;
 
   @override
@@ -785,8 +760,6 @@ class _EpisodeCellState extends State<_EpisodeCell> {
   }
 }
 
-/// What the cells' colors mean, then how to use them or the pending mark,
-/// and a way to expand or collapse the grid when given [expandLabel].
 class _Legend extends StatelessWidget {
   const _Legend({
     required this.anyCached,
@@ -797,10 +770,9 @@ class _Legend extends StatelessWidget {
   });
   final bool anyCached;
 
-  /// The pending mark, if any.
   final String? hint;
 
-  /// The pointer is far enough out for releasing to cancel the mark.
+  /// Releasing now would cancel the mark.
   final bool outside;
   final String? expandLabel;
   final VoidCallback onExpand;
@@ -849,12 +821,11 @@ class _Legend extends StatelessWidget {
   }
 }
 
-/// [EpisodeGrid]'s cells in grey while the episodes load, as many as the
-/// collapsed grid would show; until [shown], only the space.
+/// As many cells as the collapsed grid would show; only the space until [shown].
 class EpisodeGridSkeleton extends StatelessWidget {
   const EpisodeGridSkeleton({super.key, this.count, this.shown = true});
 
-  /// The subject's episode count; a dozen when unknown.
+  /// A dozen when unknown.
   final int? count;
   final bool shown;
 

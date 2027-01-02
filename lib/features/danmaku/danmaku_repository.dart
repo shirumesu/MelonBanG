@@ -7,7 +7,6 @@ import '../../domain/catalog.dart';
 import '../../domain/danmaku.dart';
 import '../acquisition/resource_metadata.dart';
 
-/// What a playback session offers danmaku matching.
 class DanmakuTarget {
   const DanmakuTarget({
     this.matchKey,
@@ -19,7 +18,7 @@ class DanmakuTarget {
     this.remote = false,
   });
 
-  /// Saved manual matches: file path, or the stable online resume key.
+  /// The key of manual matches: the file path, or the stable online resume key.
   final String? matchKey;
 
   /// A locator supplied by the stream itself, as (provider, locator).
@@ -29,11 +28,10 @@ class DanmakuTarget {
   final String? path;
   final int? fileSize;
 
-  /// Streamed or remote media: match by file name only.
+  /// Streamed or remote media, matched by file name only.
   final bool remote;
 }
 
-/// Danmaku providers plus their persisted manual matches.
 class DanmakuRepository {
   DanmakuRepository(this.store, this.catalog, this.matchers);
   final AppStore store;
@@ -51,8 +49,8 @@ class DanmakuRepository {
   Future<void> saveLocator(String key, String provider, String locator) =>
       store.put(_matchScope, '$key:$provider', {'locator': locator});
 
-  /// The episode last picked by hand for the subject, as (locator, episode
-  /// number), which its other episodes follow.
+  /// The episode last picked by hand for the subject, which its other episodes
+  /// follow.
   Future<(String, double)?> followed(int subjectId, String provider) async =>
       switch (await store.get(followScope, '$subjectId:$provider')) {
         {'locator': final String locator, 'number': final num number} => (
@@ -75,7 +73,7 @@ class DanmakuRepository {
     followChanges.add(null);
   }
 
-  /// Forgets the matches picked by hand, or those picked before [before].
+  /// Forgets the matches picked by hand, or only those before [before].
   Future<void> forgetPicks({DateTime? before}) async {
     await store.clear(pickScopes, before: before);
     followChanges.add(null);
@@ -85,7 +83,6 @@ class DanmakuRepository {
   static const _matchScope = 'danmaku_matches';
   static const List<String> pickScopes = [followScope, _matchScope];
 
-  /// Fires when a show's hand-picked danmaku match changes here.
   final followChanges = StreamController<void>.broadcast(sync: true);
 
   Future<DanmakuEpisode> episode(DanmakuTarget target) async {

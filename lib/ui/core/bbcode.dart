@@ -11,18 +11,15 @@ import 'image_viewer.dart';
 import 'text_blocks.dart';
 import 'theme.dart';
 
-/// Bangumi BBCode as Bangumi shows it: stickers and images inline, spoilers
-/// blacked out until hovered or tapped, quotes, code, alignment, colour,
-/// size and links, selectable as text. Parsing follows bangumi/frontend's
-/// `packages/utils/bbcode`: a tag that does not close or fails its check
-/// stays as plain text.
+/// Bangumi's BBCode, parsed as `packages/utils/bbcode` in bangumi/frontend
+/// does: a tag that does not close or fails its check stays plain text.
 class BBCode extends StatefulWidget {
   const BBCode(this.source, {super.key, this.style, this.inAppLink});
   final String source;
   final TextStyle? style;
 
-  /// What opening a link does, given its address and text, when the app
-  /// shows that page itself; null opens the browser.
+  /// Gives what opening a link does when the app shows that page itself; null
+  /// opens the browser.
   final VoidCallback? Function(Uri address, String text)? inAppLink;
 
   @override
@@ -37,11 +34,11 @@ class _BBCodeState extends State<BBCode> {
   /// Spoilers shown, by their order in the text.
   final _revealed = <int>{};
 
-  /// Hover changes waiting to apply to a spoiler, by its order in the text.
+  /// Hover changes waiting to apply, by the same order.
   final _pending = <int, Timer>{};
 
-  /// Tap handlers by the order of their links and spoilers; kept across
-  /// rebuilds so revealing a spoiler does not drop a tap in progress.
+  /// By the order of their links and spoilers; kept across rebuilds so
+  /// revealing a spoiler does not drop a tap in progress.
   final _taps = <TapGestureRecognizer>[];
 
   @override
@@ -67,9 +64,8 @@ class _BBCodeState extends State<BBCode> {
     setState(() => value ? _revealed.add(spoiler) : _revealed.remove(spoiler));
   }
 
-  /// A spoiler shows once the pointer rests on it, so reading past one does
-  /// not give it away, and covers again shortly after it leaves, which also
-  /// carries the pointer across the gaps between the spoiler's spans.
+  /// Delayed, so reading past a spoiler does not reveal it, and crossing the
+  /// gaps between its spans does not cover it.
   void _hover(int spoiler, bool over) {
     _pending.remove(spoiler)?.cancel();
     if (over == _revealed.contains(spoiler)) return;
@@ -111,8 +107,8 @@ class _BBCodeState extends State<BBCode> {
   }
 }
 
-/// Builds one pass of widgets; links and spoilers are numbered in the order
-/// they appear, so their state survives the next pass.
+/// Numbers links and spoilers in the order they appear, so their state
+/// survives the next pass.
 class _Renderer {
   _Renderer(this.state, this.context);
   final _BBCodeState state;
@@ -140,8 +136,7 @@ class _Renderer {
     'indent',
   };
 
-  /// Paragraphs and block tags, top to bottom. The line breaks around a
-  /// block belong to it.
+  /// The line breaks around a block belong to it.
   List<Widget> blocks(List<_Node> nodes, TextStyle style) {
     final result = <Widget>[];
     var inline = <_Node>[];
@@ -176,7 +171,6 @@ class _Renderer {
   static final _bbLeadingNewline = RegExp(r'^\n');
   static final _bbDigits = RegExp(r'\d+');
 
-  /// [nodes] without the line breaks at their ends.
   static List<_Node> _trimBreaks(List<_Node> nodes) {
     final result = [...nodes];
     if (result.firstOrNull case _Text(:final text)) {
@@ -198,7 +192,6 @@ class _Renderer {
     return result;
   }
 
-  /// [tag], one of [_blockTags].
   Widget _block(_Tag tag, TextStyle style) {
     final _Tag(:name, :value, :children) = tag;
     Widget column(List<Widget> children) => Column(
@@ -233,7 +226,7 @@ class _Renderer {
     }
   }
 
-  /// [nodes] as spans in [style]; [mask] is the spoiler they sit in.
+  /// [mask] is the spoiler [nodes] sit in.
   List<InlineSpan> inline(List<_Node> nodes, TextStyle style, {int? mask}) {
     final spans = <InlineSpan>[];
     final hidden = mask != null && !state._revealed.contains(mask);
@@ -317,8 +310,7 @@ class _Renderer {
         decoration: TextDecoration.combine([?style.decoration, decoration]),
       );
 
-  /// A spoiler is a dark bar in the text colour until the pointer rests on
-  /// it or it is tapped, as Bangumi's `text_mask`.
+  /// As Bangumi's `text_mask`.
   List<InlineSpan> _spoiler(List<_Node> children, TextStyle style) {
     final id = _mask++;
     final revealed = state._revealed.contains(id);
@@ -338,7 +330,7 @@ class _Renderer {
         mask: id,
       ))
         switch (span) {
-          // A link in it opens on a click and hovers like the rest.
+          // A link inside keeps its own click.
           TextSpan(:final text, :final style, :final recognizer) => TextSpan(
             text: text,
             style: style,
@@ -471,8 +463,6 @@ class _Renderer {
     );
   }
 
-  /// A picture at most 360×240, opened large on a click unless it is a
-  /// link's.
   InlineSpan _image(String address, {required bool hidden}) {
     const maxWidth = 360.0;
     const maxHeight = 240.0;
@@ -538,7 +528,6 @@ class _Renderer {
 
 final _bbCssHex = RegExp(r'^#?([0-9a-f]{3}|[0-9a-f]{6})$');
 
-/// CSS colours Bangumi posts use: `#rgb`, `#rrggbb` and the common names.
 Color? _cssColor(String value) {
   final text = value.trim().toLowerCase();
   final hex = _bbCssHex.firstMatch(text);
@@ -634,8 +623,6 @@ class _Invalid implements Exception {
   const _Invalid();
 }
 
-/// A port of bangumi/frontend's BBCode parser: stickers in parentheses,
-/// tags in brackets, and anything that does not parse kept as text.
 class _Parser {
   _Parser(this.input);
   final String input;
@@ -665,7 +652,6 @@ class _Parser {
       } on _Invalid {
         node = _Text(input.substring(start, math.min(pos, input.length)));
       }
-      // Adjacent text merges, so spans and line breaks stay simple.
       if (node is _Text && nodes.lastOrNull is _Text) {
         nodes.last = _Text((nodes.last as _Text).text + node.text);
       } else {
@@ -730,8 +716,7 @@ class _Parser {
     500, 501, 505, 515, 516, 517, 518, 519, 521, 522, 523, //
   };
 
-  /// Bangumi 娘 and Blake 娘, 1–118; 97 and 98 are Blake's alone. Shown at
-  /// 55 px like Bangumi.
+  /// 97 and 98 are Blake's alone.
   static _Sticker? _character(String set, String digits) {
     final n = int.parse(digits);
     final canonical = n < 100 ? n.toString().padLeft(2, '0') : '$n';
@@ -821,8 +806,8 @@ class _Parser {
       pos = end + '[/code]'.length;
       return _Code(text);
     }
-    // Posts are anyone's text: tags nested past any real use stay text
-    // rather than recursing until the stack runs out.
+    // Posts are anyone's text: nesting past any real use stays text rather
+    // than overflowing the stack.
     if (_depth >= 32) throw const _Invalid();
     _depth++;
     final children = parse();

@@ -23,9 +23,8 @@ String downloadStatus(DownloadTask task) => switch (task.status) {
   DownloadStatus.failed => '需要重试',
 };
 
-/// The speeds [tasks] run at together: down while any downloads, up while
-/// any shares. A finished task still receives a little of the protocol's own
-/// traffic, which is no download.
+/// A finished task still receives a little of the protocol's own traffic,
+/// which is no download.
 List<String> transferRates(Iterable<DownloadTask> tasks, ByteUnits units) {
   var down = 0;
   var up = 0;
@@ -43,8 +42,6 @@ List<String> transferRates(Iterable<DownloadTask> tasks, ByteUnits units) {
   ];
 }
 
-/// What a running task is doing: [status], by default its status text, then
-/// its speed and, for BT, its connected peers while it downloads.
 String transferLine(DownloadTask task, ByteUnits units, {String? status}) => [
   status ?? downloadStatus(task),
   if (task.status == DownloadStatus.downloading) ...[
@@ -53,15 +50,13 @@ String transferLine(DownloadTask task, ByteUnits units, {String? status}) => [
   ],
 ].join('  ');
 
-/// Where a task comes from beside its status: PikPak, or the online source;
-/// null for BT.
 String? downloadOrigin(DownloadTask task) => switch (task.method) {
   CacheMethod.bt => null,
   CacheMethod.pikpak => 'PikPak',
   CacheMethod.online => task.source ?? CacheMethod.online.label,
 };
 
-/// Why none of the task's videos can be played yet; null when one can.
+/// Null when one of the task's videos can be played.
 String? playBlocked(DownloadTask task) => switch (task.status) {
   DownloadStatus.checking => '正在校验本地文件',
   DownloadStatus.failed => '下载失败，请先重试',
@@ -75,7 +70,6 @@ String? playBlocked(DownloadTask task) => switch (task.status) {
   },
 };
 
-/// The label and tooltip of a task's pause/resume control.
 String toggleLabel(TaskToggle toggle) => switch (toggle) {
   TaskToggle.pause => '暂停',
   TaskToggle.resume => '继续下载',
@@ -83,9 +77,7 @@ String toggleLabel(TaskToggle toggle) => switch (toggle) {
   TaskToggle.resumeSeeding => '继续做种',
 };
 
-/// The BT counters behind a task's status, for its tooltip: how the swarm
-/// is found while it downloads, and what it gave back; null for PikPak and
-/// online tasks.
+/// Null for PikPak and online tasks.
 String? transferDetails(DownloadTask task, ByteUnits units) {
   if (!task.seeds) return null;
   final swarm = task.swarm;
@@ -109,8 +101,7 @@ String? transferDetails(DownloadTask task, ByteUnits units) {
   ].join('\n');
 }
 
-/// Said under a BT download that can find no peer at all: no tracker
-/// answers, DHT has no nodes and no peer is known.
+/// Only when no tracker answers, DHT has no nodes and no peer is known.
 String? stalledHint(DownloadTask task) {
   final swarm = task.swarm;
   final stalled =

@@ -4,9 +4,8 @@ import '../../core/json.dart';
 import '../../domain/transfer.dart';
 import 'records.dart';
 
-/// A transfer that runs its tasks one at a time: which one runs, how it is
-/// stopped, and which one follows. What a run does, how far a task has come
-/// and what is deleted with it are for the transfer itself.
+/// Runs its tasks one at a time. What a run does, how far a task has come and
+/// what is deleted with it are for the transfer itself.
 abstract class QueuedTransfer implements Transfer {
   final _changes = StreamController<void>.broadcast();
   @override
@@ -26,11 +25,9 @@ abstract class QueuedTransfer implements Transfer {
   /// Fetches [task] until it is done, fails, or [halt] completes.
   Future<void> run(Json task, Completer<void> halt);
 
-  /// Saves [task] with how far it has come.
   Future<void> persist(Json task);
 
-  /// Deletes [task], which no longer runs, with its files. Throws
-  /// [TaskFilesInUse] when nothing was deleted.
+  /// [task] no longer runs. Throws [TaskFilesInUse] when nothing was deleted.
   Future<void> discard(Json task);
 
   /// Ends everything and saves the tasks; [close] calls it once.
@@ -46,13 +43,11 @@ abstract class QueuedTransfer implements Transfer {
 
   Json record(String id) => records[id] ?? (throw StateError('下载任务不存在'));
 
-  /// The task that fetches [fingerprint]; null when there is none.
   Json? recordOf(String fingerprint) => records.values
       .where((task) => task['fingerprint'] == fingerprint)
       .firstOrNull;
 
-  /// The removal under way of the task that fetches [fingerprint]: until it
-  /// ends the task may come back.
+  /// The removal under way: until it ends, the task may come back.
   Future<void>? removal(String fingerprint) => _removing[fingerprint];
 
   void requireOpen() {
@@ -63,19 +58,18 @@ abstract class QueuedTransfer implements Transfer {
     if (!_closed) _changes.add(null);
   }
 
-  /// Whether [task] was not removed. Once it was, its folder is being
-  /// deleted, and its record must not come back.
+  /// False once removed: its folder is being deleted, and its record must not
+  /// come back.
   bool kept(Json task) => identical(records['${task['id']}'], task);
 
   bool active(Json task) =>
       !_closed && kept(task) && task['manualPaused'] != true;
 
-  /// Whether the run [halt] stops goes on: a task paused and resumed before
-  /// it ended waits for a run of its own.
+  /// Whether the run [halt] stops goes on: a task paused and resumed before it
+  /// ended waits for a new one.
   bool runs(Json task, Completer<void> halt) =>
       !halt.isCompleted && active(task);
 
-  /// The task whose turn it is; null when none waits.
   Json? next() => records.values
       .where(
         (task) =>
@@ -85,13 +79,12 @@ abstract class QueuedTransfer implements Transfer {
       )
       .firstOrNull;
 
-  /// Whether a run has not ended yet, which one of a removed task may not.
+  /// A removed task's run may still be ending.
   bool get busy => _worker != null;
 
   /// The task that runs; null when none does or it was removed.
   Json? get running => records[_runningId];
 
-  /// Has [task], new or known, wait for its turn.
   Future<void> enqueue(Json task) async {
     records['${task['id']}'] = task;
     task['status'] = 'queued';
@@ -100,7 +93,6 @@ abstract class QueuedTransfer implements Transfer {
     emit();
   }
 
-  /// Runs the next task unless one still runs.
   void schedule() {
     if (_closed || busy) return;
     final task = next();
@@ -116,7 +108,6 @@ abstract class QueuedTransfer implements Transfer {
     });
   }
 
-  /// Ends the run under way, if any.
   Future<void> stopRun() async {
     if (_halt?.isCompleted == false) _halt!.complete();
     await _worker;
@@ -133,8 +124,7 @@ abstract class QueuedTransfer implements Transfer {
     ifAbsent: () => bytes,
   );
 
-  /// Sets every task's speed to the bytes counted since the last call, a
-  /// second ago; whether any changed.
+  /// Called once a second. True when any speed changed.
   bool updateSpeeds() {
     var changed = false;
     for (final task in records.values) {
@@ -220,13 +210,11 @@ abstract class QueuedTransfer implements Transfer {
     await _changes.close();
   }
 
-  /// Ends the run and the removals under way.
   Future<void> settle() async {
     await stopRun();
     await settleAll(_removing.values);
   }
 
-  /// Saves every task as it is with nothing running.
   Future<void> persistAll() async {
     for (final task in records.values) {
       task['downloadSpeedBytesPerSecond'] = 0;

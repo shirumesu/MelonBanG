@@ -59,8 +59,6 @@ import '../integrations/transfer/pikpak.dart';
 import '../integrations/transfer/pikpak_client.dart';
 import 'retry_notice.dart';
 
-/// The services the window uses: [start] builds them in dependency order,
-/// [close] closes them in reverse.
 class AppServices {
   AppServices({
     required this.configuration,
@@ -69,34 +67,28 @@ class AppServices {
     required this.locations,
   });
 
-  /// Routes HTTP and online playback; installed before any client exists.
+  /// Installed before any client exists.
   final NetworkProxy proxy;
   final ServiceConfiguration configuration;
 
-  /// Every saved setting; see the catalog.
   final Settings settings;
 
-  /// For what the user waits on: a notice tells of a request sent again.
+  /// For what the user waits on: a notice tells of retries.
   late final api = ApiClient(
     onRetry: (uri, recovered) => unawaited(_retryNotice.watch(uri, recovered)),
   );
   late final _retryNotice = RetryNotice(notices);
 
-  /// For what runs unasked or shows its own progress, such as covers,
-  /// sources and syncing.
+  /// For what runs unasked or shows its own progress.
   final quietApi = ApiClient();
 
-  /// The cards in the window's corner; services post to it, the window
-  /// shows it.
   final notices = Notices();
   late final Credentials credentials;
 
-  /// A data directory set for the process, which skips storage locations.
   static final String? _dataOverride =
       Platform.environment['MELONBANG_DATA_DIR'];
 
-  /// Where the data and media are, null with [_dataOverride]. What kept it
-  /// from being read fails [start].
+  /// Null with [_dataOverride]; an error reading them fails [start].
   final Future<StorageLocations?> locations;
   String? dataDirectory;
   StorageLocations? storage;
@@ -115,7 +107,7 @@ class AppServices {
   late final LibtorrentTransfer bt;
   late final PikPakTransfer pikpakTransfer;
 
-  /// The Bilibili account the Bilibili video source and danmaku read as.
+  /// Both the Bilibili video source and danmaku read as it.
   late final BilibiliAccount bilibili;
   late final ReleaseSearch releases;
   late final SubscriptionController subscriptions;
@@ -132,13 +124,11 @@ class AppServices {
   late final ConnectivityCheck connectivity;
   late final AppUninstall uninstall;
 
-  /// Keeps the synced settings the same on the account's other devices.
   late final SettingsSync sync;
 
-  /// The subscriptions and per-show records, when their sync is on.
   late final LibrarySync librarySync;
 
-  /// The search shown on the resources page.
+  /// The search on the resources page; others come from [newResourceSearch].
   late final ResourceSearchController resources;
   late final DownloadsController downloadList;
   late final ResumeController resume;
@@ -150,12 +140,11 @@ class AppServices {
     return _starting ??= _start();
   }
 
-  /// Finds [locations] before the services exist: the settings, which the
-  /// window opens with, are in the data folder.
+  /// Before the services exist: the settings, which the window opens with, are
+  /// in the data folder.
   static Future<StorageLocations?> findLocations() async =>
       _dataOverride == null ? await StorageLocations.open() : null;
 
-  /// The data folder of [locations], which a pending move changes.
   static String dataFolderOf(StorageLocations? locations) =>
       locations?.data ?? _dataOverride!;
 
@@ -168,8 +157,7 @@ class AppServices {
     _buildSources();
     _openSubscriptions();
     _openPlayback();
-    // Independent reads of their own state; a failure reaches the start
-    // screen as itself, not wrapped.
+    // Not `.wait`, so a failure reaches the start screen unwrapped.
     await Future.wait([
       bilibili.initialize(),
       pikpak.initialize(),
@@ -199,8 +187,7 @@ class AppServices {
         _tellUndeleted(storage.undeleted);
       }
     } finally {
-      // After the move, which takes the folder along. What stopped it, or
-      // kept the settings from being read, goes to the log too.
+      // After the move, which takes the folder along.
       dataDirectory = dataFolderOf(storage);
       appLog.open(p.join(dataDirectory!, 'logs'));
     }
@@ -226,8 +213,7 @@ class AppServices {
     );
   }
 
-  /// Builds the Bangumi and Bilibili accounts and what reads through them;
-  /// returns the identity the credentials are kept under.
+  /// Returns the identity the credentials are kept under.
   String _buildAccounts() {
     final credentialFolder = p.join(dataDirectory!, 'credentials');
     // A keyring entry (macOS, Linux) outlives a moved data folder.
@@ -283,8 +269,7 @@ class AppServices {
     }
   }
 
-  /// Builds the download transfers; returns the folder they save to and the
-  /// PikPak client to initialize concurrently.
+  /// Returns the media folder and the PikPak client, yet to be initialized.
   (String, PikPakClient) _buildDownloads() {
     final pikpak = PikPakClient(credentials);
     _dispose.add(() async => pikpak.close());
@@ -377,7 +362,6 @@ class AppServices {
 
   void _openSubscriptions() {
     releases = ReleaseSearch(quietApi, sources, downloads);
-    // Closed before the downloads it adds to.
     subscriptions = SubscriptionController(
       store: store,
       catalog: catalog,
@@ -412,8 +396,8 @@ class AppServices {
       notices,
     )..shaderFolder = p.join(dataDirectory!, 'shaders');
     selection.remember = () => playback.settings.rememberSource;
-    // A subscribed show picks as its subscription does; others as a new
-    // subscription would start, the preferred groups after the named ones.
+    // A subscribed show picks as its subscription does, others as a new one
+    // would.
     selection.taste = (subjectId) {
       final preferred = playback.settings.preferredGroups;
       final filter =
@@ -456,8 +440,8 @@ class AppServices {
       api: quietApi,
       settings: settings,
       token: account.accessToken,
-      // An expired login waits for a sign-in as a signed-out one does: the
-      // sign-in then reads as an account change, and syncs.
+      // An expired login counts as signed out, so that signing in again
+      // reads as an account change and syncs.
       userId: () => account.profile == null || account.sessionExpired
           ? null
           : account.userId,
@@ -494,7 +478,6 @@ class AppServices {
     );
   }
 
-  /// A separate search, e.g. for the player's resource sheet.
   ResourceSearchController newResourceSearch() =>
       ResourceSearchController(selection, playback);
 
@@ -506,12 +489,9 @@ class AppServices {
     quietApi.close();
   }
 
-  /// Closes the services. With [upload], a synced change still waiting to
-  /// go up first gets that long to: the place an episode was just left at
-  /// goes up only after a pause in playing, so quitting right after
-  /// watching would leave the account's other devices an older place until
-  /// this one starts again. A caller with little time, such as the end of
-  /// the system session, leaves it out.
+  /// A synced change still waiting to go up gets [upload] to do so. The place
+  /// an episode was just left at goes up only after a pause in playing, so
+  /// without it other devices would get it at this one's next start.
   Future<void> close({Duration upload = Duration.zero}) =>
       _closing ??= _close(upload);
   Future<void> _close(Duration upload) async {
@@ -523,14 +503,14 @@ class AppServices {
     try {
       await _starting;
     } on Object catch (_) {
-      // The failed start already shows; what it did start still needs closing.
+      // It already shows; what did start still needs closing.
     }
     if (upload > Duration.zero) await _flushSync?.call(upload);
     _closeNetwork();
     try {
       await _restoringDownloads;
     } on Object catch (_) {
-      // The failure already shows on the downloads page, as [downloadIssue].
+      // It already shows, as [downloadIssue].
     }
     (Object, StackTrace)? failure;
     for (final close in [

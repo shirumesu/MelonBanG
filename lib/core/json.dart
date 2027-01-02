@@ -16,8 +16,8 @@ final _bangumiCover = RegExp(
   r'^https?://lain\.bgm\.tv/(?:r/\d+/)?pic/cover/[a-z]/(.+)$',
 );
 
-/// Bangumi covers resolve to one 400 px rendition, the size the catalogue
-/// API serves, so every page shares a single cached image per subject.
+/// The one 400 px rendition the catalogue API also serves, so every page
+/// shares a single cached image per subject.
 String? coverAddress(Object? value) {
   if (value is! String) return null;
   final address = value.trim();
@@ -33,8 +33,7 @@ String? coverAddress(Object? value) {
       : 'https://lain.bgm.tv/r/400/pic/cover/l/${cover[1]}';
 }
 
-/// The cover at [address] as it was uploaded, for viewing it large; an
-/// address that is not a Bangumi cover stays as it is.
+/// The cover as it was uploaded; any other address stays as it is.
 String coverOriginal(String address) {
   final cover = _bangumiCover.firstMatch(address);
   return cover == null

@@ -24,8 +24,8 @@ const _keywords =
     '同时分享 每任务连接上限 监听端口 dht 节点发现 upnp nat 自动端口映射 ipv6 '
     '仅连接加密用户 恢复推荐值';
 
-/// BT downloading and seeding, shown once cache tasks are restored; a row
-/// per setting, so the search finds just that row.
+/// Shown once cache tasks are restored. Each setting is a row of its own, so
+/// the search finds just that one.
 SettingsSection downloadsSection({
   required ValueListenable<bool> available,
   required ValueListenable<String?> issue,
@@ -126,7 +126,6 @@ typedef _FormRowBuilder = Widget Function(
   _BitTorrentForm form,
 );
 
-/// One row of the BT settings, editing the form the rows on the page share.
 class _BitTorrentRow extends StatefulWidget {
   const _BitTorrentRow({
     required this.settings,
@@ -175,9 +174,8 @@ class _BitTorrentRowState extends State<_BitTorrentRow> {
   );
 }
 
-/// The BT download and sharing settings being edited, shared by their rows
-/// while any of them shows. Switches, menus and sliders apply at once; a
-/// number applies when its field is submitted or left, after validation.
+/// Shared by the rows while any of them shows. Switches, menus and sliders
+/// apply at once; a number when its field is submitted or left.
 class _BitTorrentForm extends ChangeNotifier {
   _BitTorrentForm._(BitTorrentSettings settings, this.units, this.onSave) {
     for (final key in _titles.keys) {
@@ -197,8 +195,7 @@ class _BitTorrentForm extends ChangeNotifier {
   static BitTorrentSettings? _seen;
 
   /// What forms saved since [_seen]: a form made again before the page is
-  /// rebuilt, such as when the search brings the rows back, starts from what
-  /// was saved, not the older copy.
+  /// rebuilt, as when a search ends, starts from this and not the older copy.
   static BitTorrentSettings? _saved;
 
   factory _BitTorrentForm.acquire(
@@ -214,9 +211,9 @@ class _BitTorrentForm extends ChangeNotifier {
     return _shared ??= _BitTorrentForm._(_saved ?? settings, units, onSave);
   }
 
-  /// Takes up what changed in [settings] elsewhere, such as on another
-  /// device, keeping what is being typed. Settings handed over while a save
-  /// is under way are older than the draft and about to be replaced.
+  /// Takes up only what changed elsewhere, such as on another device. Settings
+  /// handed over during a save are older than the draft and about to be
+  /// replaced.
   void follow(BitTorrentSettings settings) {
     if (identical(settings, _seen)) return;
     _seen = settings;
@@ -231,8 +228,8 @@ class _BitTorrentForm extends ChangeNotifier {
     });
   }
 
-  /// Makes a [change] that a row being built calls for once the frame is
-  /// done, as the fields of the other rows cannot change before.
+  /// For a [change] called for by a row being built: the other rows' fields
+  /// cannot change until the frame is done.
   void _afterBuild(VoidCallback change) =>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_disposed) return;
@@ -240,9 +237,8 @@ class _BitTorrentForm extends ChangeNotifier {
         _changed();
       });
 
-  /// When the last row goes, such as when a search leaves none, numbers typed
-  /// but not yet committed are saved when valid; [notices] name the others,
-  /// since the fields that would say why are gone.
+  /// Without rows left, such as in a search that finds none, valid numbers not
+  /// yet committed are saved and [notices] name the others.
   void release() {
     if (--_users > 0) return;
     _shared = null;
@@ -269,7 +265,6 @@ class _BitTorrentForm extends ChangeNotifier {
 
   final Future<void> Function(BitTorrentSettings) onSave;
 
-  /// Tell what the rows no longer can.
   late Notices notices;
   final fields = <String, TextEditingController>{};
   final focusNodes = <String, FocusNode>{};
@@ -280,10 +275,9 @@ class _BitTorrentForm extends ChangeNotifier {
   bool _disposed = false;
   Future<void> _saving = Future.value();
 
-  /// How many saves are under way.
+  /// Saves under way.
   int _unsaved = 0;
 
-  /// The numbers typed, by the titles of their rows.
   static const _titles = {
     'downloadKiB': '下载速度',
     'uploadKiB': '上传速度',
@@ -307,7 +301,6 @@ class _BitTorrentForm extends ChangeNotifier {
     });
   }
 
-  /// A limit stored in KiB/s, in [units]' megabytes.
   String _speed(int kib) =>
       double.parse((kib * 1024 / _mega).toStringAsFixed(2))
           .toString()
@@ -335,7 +328,6 @@ class _BitTorrentForm extends ChangeNotifier {
     fieldErrors.clear();
   }
 
-  /// Puts the draft's number for [key] into its field.
   void _fill(String key) {
     var value = '${draft[key]}';
     if (key.endsWith('KiB')) {
@@ -345,12 +337,9 @@ class _BitTorrentForm extends ChangeNotifier {
     fields[key]!.text = value;
   }
 
-  /// The number field whose change was just saved, marked for a moment.
   String? savedField;
   Timer? _savedMark;
 
-  /// Validates the draft with the typed numbers and saves it when valid;
-  /// a change typed into [field] is marked saved once it is.
   void commit({String? field}) {
     if (_disposed) return;
     final (:values, :errors) = _check();
@@ -411,13 +400,11 @@ class _BitTorrentForm extends ChangeNotifier {
   }
 
   void _save(Map<String, dynamic> values, {String? field}) {
-    // Typed numbers join the draft, which a change of byte units shows
-    // again and the next commit starts from.
+    // The next commit and a change of byte units start from the draft.
     draft = values;
     final settings = BitTorrentSettings.fromJson(values);
     _saved = settings;
-    // Saves apply in order, so a later change never lands before an
-    // earlier one.
+    // In order, so a later change never lands before an earlier one.
     _unsaved++;
     _saving = _saving.then((_) async {
       try {
@@ -452,8 +439,6 @@ class _BitTorrentForm extends ChangeNotifier {
     commit();
   }
 
-  /// A number, saved when submitted or left; a check in the field says a
-  /// change was saved, as the proxy address says 已保存.
   Widget numberField(String key, {String? unit, String? hint}) => SizedBox(
     width: 220,
     child: Builder(
@@ -494,7 +479,7 @@ class _BitTorrentForm extends ChangeNotifier {
     ),
   );
 
-  /// How many tasks run at once, up to [maximum], then without a limit.
+  /// One step past [maximum] means no limit.
   Widget taskSlider(String key, String title, int maximum) {
     final count = draft[key] as int;
     return SettingSlider(
@@ -546,7 +531,6 @@ class _BitTorrentForm extends ChangeNotifier {
     ),
   );
 
-  /// The seeding plan, with its targets when it stops by itself.
   Widget seeding() {
     const divider = InsetDivider();
     return Column(
@@ -611,7 +595,6 @@ class _BitTorrentForm extends ChangeNotifier {
   );
 }
 
-/// Shown instead of the BT settings until download tasks are restored.
 class _DownloadsUnavailable extends StatelessWidget {
   const _DownloadsUnavailable({this.issue});
   final String? issue;

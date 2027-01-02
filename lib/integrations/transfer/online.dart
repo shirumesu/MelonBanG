@@ -20,11 +20,8 @@ import '../../domain/transfer.dart';
 import 'queued_transfer.dart';
 import 'records.dart';
 
-/// Online entries saved into the media cache, one task at a time. HLS is
-/// fetched segment by segment over several connections, AES-128 segments
-/// decrypted, and joined into one file; a direct stream is fetched as a
-/// file with its separate audio track beside it. Expired links are read
-/// from the source again. Until a task completes, it plays from the source.
+/// HLS segments are joined into one file; a direct stream's separate audio
+/// track is saved beside it.
 class OnlineDownloads extends QueuedTransfer implements OnlineTransfer {
   OnlineDownloads(this.store, String directory, this.api, this.resolve)
     : directory = p.normalize(p.absolute(directory));
@@ -119,7 +116,6 @@ class OnlineDownloads extends QueuedTransfer implements OnlineTransfer {
 
   @override
   Future<void> run(Json task, Completer<void> halt) async {
-    // Counts speed and saves progress once a second while a task runs.
     _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     try {
       task['status'] = 'metadata';
@@ -282,7 +278,6 @@ class _Expired implements Exception {
   const _Expired();
 }
 
-/// One run of a task: its current stream, read again when links expire.
 class _Job {
   _Job(this.transfer, this.task, this.halt, this.stream) {
     halt.future.whenComplete(() {
@@ -308,8 +303,7 @@ class _Job {
   String get savePath => '${task['savePath']}';
   bool get active => transfer.runs(task, halt);
 
-  /// Reads the stream again; three reads in a row without a successful
-  /// fetch fail the task.
+  /// Three reads in a row without a successful fetch fail the task.
   Future<void> _refresh() => _refreshing ??= () async {
     if (++_refreshes > 3) throw StateError('视频源的地址反复失效，请稍后重试');
     final fresh = await transfer.resolve(transfer._ref(task));
@@ -325,10 +319,9 @@ class _Job {
     stream = fresh;
   }().whenComplete(() => _refreshing = null);
 
-  /// Runs [action], reading the stream again when its links expire and
-  /// retrying network failures a few times. One that resumes where it
-  /// stopped tells how far it [reached]: a failure past the furthest point
-  /// yet is the first again, so a long file outlasts any number of drops.
+  /// Retries network failures a few times. An [action] that resumes where it
+  /// stopped tells how far it [reached]: a failure past the furthest point yet
+  /// counts as the first again, so a long file outlasts any number of drops.
   Future<T> _retry<T>(
     Future<T> Function() action, {
     int Function()? reached,
@@ -453,14 +446,13 @@ class _Job {
     'mediaKind': kind,
   };
 
-  /// Fetches the segments not yet on disk, then joins them in order.
   Future<void> hls() async {
     final initial = await _retry(() => _playlist(stream));
     media = initial;
     final count = initial.segments.length;
     final folder = Directory(p.join(savePath, 'segments'));
-    // Segments of an earlier run are kept only for the same version of the
-    // stream. Tasks saved before layouts were recorded match by count.
+    // An earlier run's segments fit only the same version of the stream. Tasks
+    // saved before layouts were recorded match by count.
     final same =
         task['segmentCount'] == count &&
         switch (task['segmentLayout']) {
@@ -528,8 +520,7 @@ class _Job {
     return bytes;
   }
 
-  /// Fetches [pending] into [folder] over several connections, adding each
-  /// one saved to [finished]; [bytes] were saved before.
+  /// Adds each segment saved to [finished]; [bytes] were saved before.
   Future<void> _fetchSegments(
     Directory folder,
     List<int> pending,
@@ -574,8 +565,6 @@ class _Job {
         : await _decrypt(raw, await _key(part.key!), part.iv!);
   }
 
-  /// Joins the [count] segments in [folder], after its init segment
-  /// [withInit], into the task's file, then removes [folder].
   Future<void> _join(
     Directory folder,
     int count, {
@@ -638,8 +627,6 @@ class _Job {
     return output.materialize().asUint8List();
   }
 
-  /// Fetches the video file and its separate audio track, resuming partial
-  /// files.
   Future<void> direct() async {
     final extension = switch (p
         .extension(Uri.parse(stream.url).path)
@@ -710,10 +697,9 @@ class _Media {
   /// The initialization section fragmented MP4 segments share.
   final Uri? map;
 
-  /// A digest of the segments' durations. Links and hosts change between
-  /// reads of one version of the stream, but its durations stay, and a
-  /// version encoded again almost never cuts its segments at the same times
-  /// even when it has as many.
+  /// A digest of the segments' durations. They stay the same while links and
+  /// hosts change between reads, and a version encoded again almost never cuts
+  /// its segments at the same times.
   final String layout;
 
   static final _lineBreak = RegExp(r'\r?\n');

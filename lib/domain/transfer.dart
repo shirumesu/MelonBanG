@@ -3,8 +3,6 @@ import 'dart:typed_data';
 import '../core/labeled.dart';
 import 'sources.dart';
 
-/// How a task's bytes are fetched: a release over BT or through PikPak, or
-/// an online source's stream.
 enum CacheMethod implements Labeled {
   bt('BT'),
   pikpak('PikPak'),
@@ -26,11 +24,10 @@ enum DownloadStatus {
   failed,
 }
 
-/// Why a finished BT task no longer seeds; [trimmed] once some of its files
-/// were deleted, which leaves the rest as plain cached files.
+/// [trimmed] once some files were deleted, which leaves the rest as plain
+/// cached files.
 enum SeedStop { manual, ratio, time, disabled, trimmed }
 
-/// What a task's pause/resume control does now.
 enum TaskToggle { pause, resume, stopSeeding, resumeSeeding }
 
 class DownloadFile {
@@ -50,7 +47,7 @@ class DownloadFile {
   final bool video;
 }
 
-/// BT swarm state; null fields are not known yet.
+/// Null fields are not known yet.
 class SwarmStats {
   const SwarmStats({
     this.peers = 0,
@@ -103,7 +100,6 @@ class DownloadTask {
   final DownloadStatus status;
   final double progress;
 
-  /// When it was added.
   final DateTime createdAt;
   final double seedSeconds;
   final int? subjectId;
@@ -119,14 +115,13 @@ class DownloadTask {
   final bool seedingStopped;
   final SeedStop? seedStop;
 
-  /// Finished, with some of its files deleted since: adding the resource
-  /// again fetches them.
+  /// Finished, with some files deleted since; adding the resource again fetches
+  /// them.
   final bool trimmed;
   final SwarmStats swarm;
   final List<DownloadFile> files;
 
-  /// How far PikPak's servers have downloaded the resource into the drive,
-  /// while they still do.
+  /// PikPak's own download into the drive, while it still runs.
   final double? cloudProgress;
 
   /// The online source and line an online download saves.
@@ -136,19 +131,17 @@ class DownloadTask {
   final String? fingerprint;
 
   /// The source, or `pikpak`, that the network kept a failed task from; null
-  /// for one that failed otherwise. It goes on once that is reached again.
+  /// when it failed otherwise.
   final String? cutOffFrom;
 
   bool get complete => progress >= 1;
   bool get cloud => method == CacheMethod.pikpak;
 
-  /// Only BT tasks share what they downloaded.
   bool get seeds => method == CacheMethod.bt;
 
-  /// Null while verifying, once a finished PikPak or online task is done,
-  /// and when the seeding settings stopped a finished BT task. A PikPak or
-  /// online task with every byte that failed putting its file in place
-  /// resumes, which tries that again: it cannot play while failed.
+  /// Null while verifying and when nothing is left to do. A PikPak or online
+  /// task with every byte that failed putting its file in place resumes, which
+  /// tries that again.
   TaskToggle? get toggle {
     final resumable =
         status == DownloadStatus.paused ||
@@ -165,7 +158,6 @@ class DownloadTask {
         : null;
   }
 
-  /// Files can be opened unless the task is verifying or has failed.
   bool get playable =>
       status != DownloadStatus.checking && status != DownloadStatus.failed;
   List<DownloadFile> get videos => [
@@ -188,7 +180,6 @@ class TransferSnapshot {
         ];
 }
 
-/// A task's video file selected for playback.
 class TransferMedia {
   const TransferMedia({
     required this.file,
@@ -210,11 +201,11 @@ class TransferMedia {
   /// The separate audio track of a saved online stream.
   final String? audioPath;
 
-  /// The danmaku the saved online stream supplied, as (provider, locator).
+  /// (provider, locator), as the saved online stream supplied it.
   final (String, String)? danmaku;
 
-  /// Set by [Transfer.openMedia] while an online download is incomplete: the
-  /// entry plays from its source meanwhile.
+  /// Set by [Transfer.openMedia] while an online download is incomplete: what
+  /// plays from the source meanwhile.
   final ResolvedStream? online;
 
   /// Set by [Transfer.openMedia] when an incomplete file has to be streamed.
@@ -245,8 +236,7 @@ class TransferMedia {
   );
 }
 
-/// A transfer cannot fetch this resource. It is reported, not retried with
-/// another transfer the user did not choose.
+/// Reported, not retried with another transfer the user did not choose.
 class TransferUnavailable implements Exception {
   const TransferUnavailable(this.message);
   final String message;
@@ -254,28 +244,22 @@ class TransferUnavailable implements Exception {
   String toString() => message;
 }
 
-/// PikPak's content index, for search results it can deliver at once.
+/// PikPak's index of the content it can deliver at once.
 abstract interface class CloudIndex {
-  /// Signed in and usable now.
   bool get available;
 
-  /// Whether the index holds a video of the torrent [infoHash], so its
-  /// download starts from PikPak's CDN without a cloud download first.
+  /// A torrent held downloads from PikPak's CDN without a cloud download first.
   Future<bool> holds(String infoHash);
 }
 
-/// The owner of one method's download tasks.
 abstract interface class Transfer {
   CacheMethod get method;
 
-  /// Where the tasks' files are saved.
   String get directory;
 
-  /// Fires whenever [tasks] may have changed.
   Stream<void> get changes;
 
-  /// Restores saved tasks; finished tasks whose files were all deleted from
-  /// disk are removed.
+  /// Finished tasks whose files were all deleted from disk are removed.
   Future<void> initialize();
   List<DownloadTask> tasks();
   bool contains(String id);
@@ -283,23 +267,18 @@ abstract interface class Transfer {
   Future<void> resume(String id);
   Future<void> remove(String id);
 
-  /// The task's video, or the [fileId] one; throws [StateError] when none can
-  /// be played yet.
+  /// Throws [StateError] when no video can be played yet.
   TransferMedia media(String id, {String? fileId});
   Future<TransferMedia> openMedia(String id, {String? fileId});
 
-  /// Stops media streams opened by [openMedia], except [keep].
   void releaseStreamsExcept(int? keep);
 
-  /// The parts of stream [streamId]'s file known to be on disk, as sorted
-  /// `[start, end)` byte ranges, for the player's progress bar; null for a
-  /// stream this transfer did not open.
+  /// Sorted `[start, end)` byte ranges on disk; null for a stream this transfer
+  /// did not open.
   List<(int, int)>? streamedRanges(int streamId);
   Future<void> close();
 }
 
-/// A way of turning a magnet or torrent into local files: BT through
-/// libtorrent, or PikPak reading content it already stores from its CDN.
 abstract interface class TorrentTransfer implements Transfer {
   Future<DownloadTask> addMagnet(
     Uri magnet, {
@@ -318,19 +297,16 @@ abstract interface class TorrentTransfer implements Transfer {
     List<String> releaseGroups,
   });
 
-  /// Deletes [fileIds] of a finished task and keeps its other files, which
-  /// leaves it [DownloadTask.trimmed].
+  /// Leaves a finished task [DownloadTask.trimmed].
   Future<void> removeFiles(String id, Set<String> fileIds);
 }
 
 /// A transfer slow to start, readied when a task is likely to follow.
 abstract interface class PreparedTransfer {
-  /// Starts what adding a task would wait on, as when releases are searched.
   void prepare();
 }
 
-/// Saves online entries: HLS segments or direct files, read again from the
-/// source whenever its links expire.
+/// Entries are read again from the source whenever their links expire.
 abstract interface class OnlineTransfer implements Transfer {
   Future<DownloadTask> addOnline(
     StreamRef ref, {
@@ -342,8 +318,7 @@ abstract interface class OnlineTransfer implements Transfer {
   });
 }
 
-/// A torrent holding several videos, none chosen yet: the user picks one in
-/// the cache list rather than waiting for one.
+/// The user picks one in the cache list rather than waiting for one.
 class MultipleVideos extends StateError {
   MultipleVideos() : super('资源包含多个视频，请在缓存列表中选择具体文件');
 }

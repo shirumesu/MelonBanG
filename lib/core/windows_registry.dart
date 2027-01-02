@@ -5,7 +5,6 @@ import 'package:ffi/ffi.dart';
 
 import 'error_message.dart';
 
-/// A registry call that failed for a reason other than the value missing.
 class RegistryException implements UserFacingError {
   const RegistryException(this.action, this.status);
 
@@ -105,7 +104,7 @@ abstract final class WindowsRegistry {
   static Uint8List? binary(String key, String name) =>
       _bytes(key, name, _restrictBinary);
 
-  /// Writes a string value, creating [key] when missing.
+  /// Creates [key] when missing.
   static void setString(String key, String name, String value) =>
       using((arena) {
         final data = value.toNativeUtf16(allocator: arena);
@@ -172,7 +171,7 @@ abstract final class WindowsRegistry {
 }
 
 extension on Uint8List {
-  /// The UTF-16 text these bytes hold, up to its terminating zero.
+  /// Up to the terminating zero.
   String get utf16Text {
     final units = buffer.asUint16List(offsetInBytes, length ~/ 2);
     final end = units.indexOf(0);

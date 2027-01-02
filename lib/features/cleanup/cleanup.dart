@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import '../../core/app_log.dart';
 import '../../core/labeled.dart';
 
-/// How old something has to be to be cleaned.
 enum CleanupRange implements Labeled {
   all('全部'),
   week('7 天前'),
@@ -14,8 +13,7 @@ enum CleanupRange implements Labeled {
   @override
   final String label;
 
-  /// Reckoned at [now]: what was used or changed from then on stays; null
-  /// when nothing does.
+  /// What was used or changed from then on stays; null when nothing does.
   DateTime? before(DateTime now) => switch (this) {
     all => null,
     week => now.subtract(const Duration(days: 7)),
@@ -24,11 +22,9 @@ enum CleanupRange implements Labeled {
   };
 }
 
-/// What an item holds: its size, and what that is where it says more, such as
-/// a number of episodes.
+/// `note` says more than the size, such as a number of episodes.
 typedef CleanupUsage = ({int bytes, String? note});
 
-/// One sort of thing the user can clean.
 class CleanupItem {
   const CleanupItem({
     required this.label,
@@ -44,8 +40,8 @@ class CleanupItem {
   /// fills again by itself.
   final String Function()? risk;
 
-  /// Whether its parts have a time. One without is cleaned whole in every
-  /// range, and always measured and cleaned with none.
+  /// Whether its parts have a time. One without is always measured and cleaned
+  /// whole.
   final bool dated;
 
   /// Whether the app starts again afterwards.
@@ -56,8 +52,6 @@ class CleanupItem {
   bool get cache => risk == null;
 }
 
-/// What is in the cleaning window: what there is to clean, what of it is
-/// picked and how old, and how the last cleaning went.
 class Cleanup extends ChangeNotifier {
   Cleanup(this.items, {required this.compact})
     : picked = {
@@ -71,10 +65,9 @@ class Cleanup extends ChangeNotifier {
   final Set<CleanupItem> picked;
   CleanupRange range = CleanupRange.all;
 
-  /// What each item holds in all and within [range]; absent until measured.
+  /// Absent until measured.
   Map<CleanupItem, ({CleanupUsage all, CleanupUsage within})> usages = {};
 
-  /// Why an item could not be measured or cleaned.
   Map<CleanupItem, String> get issues => {..._uncleaned, ..._unmeasured};
   Map<CleanupItem, String> _unmeasured = {};
   final _uncleaned = <CleanupItem, String>{};
@@ -88,7 +81,6 @@ class Cleanup extends ChangeNotifier {
   int _measurement = 0;
   bool _disposed = false;
 
-  /// What the caches take in all.
   Future<int> cacheBytes() async {
     final usages = await Future.wait([
       for (final item in items)
@@ -100,8 +92,7 @@ class Cleanup extends ChangeNotifier {
   DateTime? _before(CleanupItem item, DateTime now) =>
       item.dated ? range.before(now) : null;
 
-  /// Whether [item] has something to clean within [range]; true until that
-  /// is known.
+  /// True until measured.
   bool holds(CleanupItem item) => switch (usages[item]?.within) {
     (:final bytes, :final note) => bytes > 0 || note != null,
     null => true,
@@ -112,7 +103,6 @@ class Cleanup extends ChangeNotifier {
   bool get destructive => _due.any((item) => !item.cache);
   bool get idle => _due.isEmpty;
 
-  /// What cleaning now frees.
   int get bytes =>
       _due.fold(0, (sum, item) => sum + (usages[item]?.within.bytes ?? 0));
 
@@ -156,8 +146,8 @@ class Cleanup extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Cleans what is picked, in the order listed; one that fails says so and
-  /// the others go on. Returns whether the app has to start again.
+  /// One that fails says so and the others go on. Returns whether the app has
+  /// to start again.
   Future<bool> run() async {
     final due = _due.toList();
     final now = DateTime.now();

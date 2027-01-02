@@ -12,7 +12,6 @@ import '../core/page_widgets.dart';
 import '../core/theme.dart';
 import '../tracking/community_posts.dart';
 
-/// The episode's Bangumi comments, oldest first like the site.
 class PlayerDiscussionPane extends StatefulWidget {
   const PlayerDiscussionPane({
     super.key,

@@ -43,7 +43,6 @@ SettingsSection appearanceSection(
   id: 'appearance',
   title: '外观',
   icon: Icons.palette_outlined,
-  // The options of a skin show while it is worn.
   listenable: appearance,
   groups: () => [
     _themeGroup(appearance, skins),
@@ -232,7 +231,6 @@ class _AccentPicker extends StatelessWidget {
                         )
                       : null,
                 ),
-                // A skin has its mark there until it is chosen.
                 child: Stack(
                   alignment: Alignment.center,
                   children: [

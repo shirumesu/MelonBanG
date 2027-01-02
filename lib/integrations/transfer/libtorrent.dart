@@ -16,8 +16,6 @@ import '../../domain/torrent_identity.dart';
 import '../../domain/transfer.dart';
 import 'records.dart';
 
-/// BT through libtorrent: queueing, seeding policy and streaming of
-/// incomplete files.
 class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   LibtorrentTransfer(this.store, this.preferences, String directory)
     : directory = p.normalize(p.absolute(directory)) {
@@ -29,18 +27,15 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
       unawaited(
         _apply(
           BitTorrentSettings.fromJson(object(preferences.get(settingsSetting))),
-        ).catchError(
-          // Errors surface on affected tasks or initialize().
-          (Object error) => appLog.ignored('应用 BT 设置', error),
-        ),
+        ).catchError((Object error) => appLog.ignored('应用 BT 设置', error)),
       );
     });
   }
   final AppStore store;
   final Settings preferences;
 
-  /// The download policy. Seeding follows the account; speeds, queues and
-  /// the network side fit this computer and its connection, so they stay.
+  /// Seeding follows the account; speeds, queues and the network side fit this
+  /// computer and its connection, so they stay on it.
   static const settingsSetting = JsonSetting(
     'bittorrent',
     fallback: <String, dynamic>{},
@@ -89,7 +84,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   Future<void>? _closing;
   bool _closed = false;
 
-  /// How BT runs; a change made here or synced from another device tells.
   ValueListenable<BitTorrentSettings> get settingsListenable => _settings;
   final ValueNotifier<BitTorrentSettings> _settings = ValueNotifier(
     const BitTorrentSettings(),
@@ -110,21 +104,17 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     await _apply(value);
   }
 
-  /// Runs the engine and the tasks by [value].
   Future<void> _apply(BitTorrentSettings value) async {
     // Before restoring, the tasks read the value as they start.
     if (_restoring == null) {
       _settings.value = value;
       return;
     }
-    // One that failed is for the caller of [initialize]; the settings still
-    // take effect.
     await settleAll([?_restoring]);
     if (_closed) return;
     _settings.value = value;
     if (_initializing != null) {
       await _initializing;
-      // Closing disposes the engine meanwhile.
       if (_closed) return;
       lt.MelonLibtorrent.instance.configureSession(_engineConfig(settings));
       _schedule();
@@ -141,7 +131,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   Future<void> loadPreferences() => _loadingPreferences ??= _loadPreferences();
 
   Future<void> _loadPreferences() async {
-    // Kept in the database before settings had one home; moved once.
+    // Older versions kept it in the database.
     if (!preferences.isSet(settingsSetting)) {
       if (await store.get('settings', 'bittorrent') case final saved?) {
         await preferences.set(settingsSetting, saved);
@@ -198,8 +188,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
       }
       _tasks['${task['id']}'] = task;
     }
-    // Without a task to seed or download, the engine waits for [prepare] or
-    // the first magnet instead of loading at startup.
+    // Without a task to seed or download, startup does without the engine.
     final toAttach = [
       for (final task in _tasks.values)
         if (task['detached'] != true) task,
@@ -222,15 +211,15 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
   }
 
   /// A cold DHT takes tens of seconds to find peers: started by a release
-  /// search, it is warm by the time the magnet it finds is added. After a
-  /// failed start that add starts it again, and reports a second failure.
+  /// search, it is warm by the time the magnet is added. After a failed start
+  /// that add tries again, and reports a second failure.
   @override
   void prepare() {
     if (!_closed) _engine().ignore();
   }
 
-  /// Starts the engine once; a start that failed, as on a disk not plugged
-  /// in, leaves the next caller to try again.
+  /// A failed start, as on a disk not plugged in, is tried again by the next
+  /// caller.
   Future<void> _engine() =>
       _initializing ??= _startEngine().onError<Object>((error, stack) {
         _initializing = null;
@@ -270,8 +259,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
     _schedule();
     _persistChanged(before, now);
-    // The engine reports every poll; a seeding task with no peers changes
-    // nothing anyone sees.
+    // The engine reports every poll, often with nothing new to show.
     if (filesRead ||
         shown.length != _tasks.length ||
         _tasks.values.any((t) => !_sameShown(shown[t['id']], _shown(t)))) {
@@ -279,8 +267,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
   }
 
-  /// Takes [info], the engine's report on [task], into it; true when its
-  /// files were read again.
+  /// True when the task's files were read again.
   bool _updateTask(
     String id,
     int handle,
@@ -318,8 +305,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     return true;
   }
 
-  /// Whether [id]'s files were never read, or were read 3 s ago while it
-  /// downloads.
   bool _filesStale(
     String id,
     lt.TorrentInfo info,
@@ -417,8 +402,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
   }
 
-  /// Saves each task whose status changed since [before], and every 30 s
-  /// those still changing.
   void _persistChanged(Map<String, Object?> before, int now) {
     final periodic = now - _lastSaved >= 30000;
     for (final task in _tasks.values) {
@@ -430,7 +413,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
           before['${task['id']}'] != task['status']) {
         unawaited(
           _persist('${task['id']}', task).catchError((Object _) {
-            // The error is visible on the task; the next snapshot retries saving.
+            // Shown on the task; the next periodic save tries again.
             _emit();
           }),
         );
@@ -454,10 +437,9 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     'seedStopReason',
   ];
 
-  /// What the downloads page shows of [task], seeding time in minutes.
-  /// Swarm diagnostics (DHT nodes, trackers) count only while a task fetches
-  /// metadata or downloads, where its hints read them; a seeding or paused
-  /// task would otherwise redraw every second as the DHT fluctuates.
+  /// What the downloads page shows. Swarm diagnostics count only while a task
+  /// fetches metadata or downloads: a seeding or paused one would otherwise
+  /// redraw every second as the DHT fluctuates.
   static List<Object?> _shown(Json task) {
     final active =
         task['status'] == 'metadata' || task['status'] == 'downloading';
@@ -521,8 +503,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
   }
 
-  /// Sets [task]'s status by its state and the settings, taking a seeding
-  /// or download slot when it would run; whether it runs.
+  /// Returns whether the task runs, which takes one of the slots.
   bool _settleStatus(
     Json task, {
     required bool Function() seedSlot,
@@ -569,8 +550,8 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     final metadata = task['metadataPath'];
     final localMetadata = metadata != null && File('$metadata').existsSync();
     final resume = restoring && File(_resumePath(task)).existsSync();
-    // Verify restored local data without entering a network transfer state;
-    // with resume data that only compares file sizes.
+    // Restored data is verified before any transfer; with resume data that only
+    // compares file sizes.
     final verify =
         restoring && (task['kind'] == 'torrent' || localMetadata || resume);
     final handle = resume
@@ -606,8 +587,8 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
   }
 
-  /// Where the task's fast-resume data is kept: written once it finishes
-  /// and at close, so a restart does not hash its files again.
+  /// Fast-resume data, written once a task finishes and at close, so a restart
+  /// does not hash its files again.
   String _resumePath(Json task) =>
       p.join(directory, 'metadata', '${task['fingerprint']}.resume');
 
@@ -719,7 +700,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
         episodeId,
         resolvedCover,
       );
-      // Adding a torrent some files of which were deleted fetches them again.
+      // Some of its files were deleted: they are fetched again.
       if (existing['detached'] == true) {
         await _engine();
         _requireOpen();
@@ -787,9 +768,7 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     _emit();
   }
 
-  /// Deletes [fileIds] of a finished task. Its torrent leaves the session
-  /// for good, since it cannot seed without them: the other files stay as
-  /// plain cached files.
+  /// The torrent leaves the session for good, as it cannot seed without them.
   @override
   Future<void> removeFiles(String id, Set<String> fileIds) async {
     await ready;
@@ -827,9 +806,8 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
   }
 
-  /// Deletes a file of a torrent that just left the session; the engine
-  /// closes its files shortly after, and Windows refuses to delete them until
-  /// it has.
+  /// The engine closes a removed torrent's files a moment later, and Windows
+  /// refuses to delete them until then.
   Future<void> _deleteReleased(String path) async {
     final file = File(path);
     for (var attempt = 1; ; attempt++) {
@@ -901,11 +879,9 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     await _deleteFolder(id, '${task['savePath']}');
   }
 
-  /// Deletes the folder of task [id], which the engine leaves behind, with
-  /// the files of a task whose torrent already left the session, as after
-  /// [removeFiles]. The engine lets go of files a moment after removing a
-  /// torrent, so the delete is retried; a folder still held, as by another
-  /// program, fails the removal with its path for the user to delete.
+  /// Deletes what the engine left of task [id]'s folder, tried again for the
+  /// same reason as [_deleteReleased]. A folder another program holds fails the
+  /// removal with its path, for the user to delete.
   Future<void> _deleteFolder(String id, String path) async {
     if (!p.isWithin(directory, path) || p.basename(path) != id) return;
     final folder = Directory(path);
@@ -928,7 +904,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
   }
 
-  /// Deletes a task's record, metadata and resume data.
   Future<void> _discard(Json task) async {
     await _writes;
     await store.remove('downloads', '${task['id']}');
@@ -951,8 +926,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
 
   Json _task(String id) => _tasks[id] ?? (throw StateError('下载任务不存在'));
 
-  /// Stops the player's streams of task [id], whose torrent is about to
-  /// leave the session: they cannot read on without it.
   void _stopStreams(String id) {
     for (final stream in _streams.keys.toList()) {
       if (_streams[stream] != id) continue;
@@ -961,7 +934,6 @@ class LibtorrentTransfer implements TorrentTransfer, PreparedTransfer {
     }
   }
 
-  /// Drops the running state kept for task [id].
   void _forget(String id) {
     _running.remove(id);
     _verifying.remove(id);

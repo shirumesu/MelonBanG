@@ -2,9 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
-/// What [painter] draws, kept as a picture. The window is put together
-/// again for every frame of the snow, and copying a picture costs next to
-/// nothing where fine lines and soft edges would be worked out each time.
+/// What [painter] draws, kept as a picture: the window is put together again
+/// for every frame of the snow, and copying a picture costs next to nothing.
 class Baked extends StatefulWidget {
   const Baked(this.painter, {super.key});
   final CustomPainter painter;

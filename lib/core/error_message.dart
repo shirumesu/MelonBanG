@@ -8,23 +8,20 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 final _chinese = RegExp('[一-鿿]');
 final _endsPlain = RegExp(r'[!-~]$');
 
-/// Whether [text] has Chinese in it, as what the user is told does.
 bool hasChinese(String text) => _chinese.hasMatch(text);
 
-/// [text] as it goes before Chinese, which stands apart from Latin text and
-/// numbers.
+/// Adds the space that sets Latin text and numbers apart from Chinese.
 String beforeChinese(String text) =>
     _endsPlain.hasMatch(text) ? '$text ' : text;
 
-/// A failure of the app's own whose [userMessage] is written for the user;
-/// its `toString` may keep diagnostics, which are never shown.
+/// [userMessage] is written for the user; `toString` may keep diagnostics,
+/// which are never shown.
 abstract interface class UserFacingError implements Exception {
   String get userMessage;
 }
 
-/// One plain sentence for the user saying what [error] was: the app's own
-/// Chinese message, or the kind of a system or library failure. What a
-/// library said in its own words is for the log alone.
+/// One plain sentence: the app's own Chinese message, or the kind of a system
+/// or library failure, whose own words are for the log alone.
 String errorMessage(Object error) => switch (error) {
   String() => error,
   UserFacingError(:final userMessage) => userMessage,
@@ -53,12 +50,11 @@ String errorMessage(Object error) => switch (error) {
     _own('$error'.replaceFirst(RegExp(r'^Exception:\s*'), '')) ?? _fault(error),
 };
 
-/// [message] when it is the app's own words, which are Chinese.
+/// The app's own words are the Chinese ones.
 String? _own(String? message) =>
     message != null && hasChinese(message) ? message.trim() : null;
 
-/// A fault in the app itself, by its kind: nothing the user can act on, but
-/// they can name it and find the rest in the log.
+/// The user cannot act on it, but can name it and find the rest in the log.
 String _fault(Object error) {
   final kind = switch (error) {
     StackOverflowError() => '栈溢出错误',
@@ -85,8 +81,7 @@ const _diskGone = '磁盘没有响应，可能已断开或损坏';
 const _denied = '没有权限读写这个位置';
 const _missing = '文件不存在或已被移动';
 
-/// A file operation's failure by its system error code, or as a Chinese
-/// system puts it.
+/// By the system error code, else as a Chinese system puts it.
 String fileFailure(OSError? error) =>
     (Platform.isWindows ? _windowsFailure : _posixFailure)(error?.errorCode) ??
     _own(error?.message) ??
@@ -103,7 +98,6 @@ String? _windowsFailure(int? code) => switch (code) {
   _ => null,
 };
 
-/// The same on macOS and Linux.
 String? _posixFailure(int? code) => switch (code) {
   1 || 13 => _denied,
   2 => _missing,
@@ -112,7 +106,6 @@ String? _posixFailure(int? code) => switch (code) {
   _ => null,
 };
 
-/// Which site could not be reached, by its host alone, and why.
 String _unreachable(Object error) {
   final host = switch (error) {
     http.ClientException(:final uri?) || HttpException(:final uri?) => uri.host,
@@ -126,8 +119,7 @@ String _unreachable(Object error) {
   };
 }
 
-/// What the system or a library says of a failed connection, without the
-/// address it was to.
+/// What the system says of a failed connection, without the address.
 String _systemWords(Object error) => switch (error) {
   SocketException(:final message, :final osError) ||
   TlsException(
@@ -139,7 +131,7 @@ String _systemWords(Object error) => switch (error) {
   _ => '$error',
 };
 
-/// Why a connection failed, when its error names a known cause.
+/// Null when the error names no known cause.
 String? networkFailure(Object error) {
   if (error is HandshakeException) return '安全连接失败';
   final text = _systemWords(error);
@@ -157,8 +149,7 @@ String? networkFailure(Object error) {
   return null;
 }
 
-/// What an mpv or FFmpeg error line means for the user; [host] is where an
-/// online video comes from.
+/// For an mpv or FFmpeg error line; [host] is where an online video is from.
 String playerFailure(String line, {String? host}) {
   final text = line.toLowerCase();
   if (text.contains('audio device') || text.contains('audio output')) {
@@ -182,7 +173,6 @@ String playerFailure(String line, {String? host}) {
   return _own(line) ?? '播放器报告了错误，$seeLog';
 }
 
-/// What a libtorrent task error means for the user.
 String torrentFailure(String message) {
   final text = message.toLowerCase();
   if (text.contains('no space') || text.contains('disk full')) {

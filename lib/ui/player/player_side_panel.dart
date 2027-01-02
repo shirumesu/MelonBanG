@@ -24,9 +24,6 @@ import 'player_episodes_pane.dart';
 
 enum PlayerPanelTab { episodes, discussion, danmaku }
 
-/// The panel beside the video: the subject's episodes with the playing
-/// source and cache, the episode's Bangumi comments, and danmaku sources.
-/// It follows the app's light or dark theme.
 class PlayerSidePanel extends StatefulWidget {
   const PlayerSidePanel({
     super.key,
@@ -54,10 +51,8 @@ class PlayerSidePanel extends StatefulWidget {
   final Subject? subject;
   final PlaybackSession? session;
 
-  /// The source chosen for the session, when one was.
   final PlayCandidate? source;
 
-  /// The source the subject remembers for its next episodes.
   final RememberedSource? remembered;
   final VoidCallback onForgetSource;
   final ValueListenable<TransferSnapshot> downloads;
@@ -103,7 +98,6 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
     _ => null,
   };
 
-  /// Marks [episode] and offers to take the mark back for a few seconds.
   Future<void> mark(Episode episode, EpisodeStatus status) async {
     if (!await _save(episode, status)) return;
     if (!mounted || widget.subject?.id != episode.subjectId) return;
@@ -114,7 +108,7 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
     );
   }
 
-  /// False when it was not saved, which is reported.
+  /// False when it was not saved, which is reported here.
   Future<bool> _save(Episode episode, EpisodeStatus status) async {
     try {
       await widget.onMarkEpisode(episode, status);
@@ -215,8 +209,6 @@ class _PlayerSidePanelState extends State<PlayerSidePanel> {
   };
 }
 
-/// The subject's title over the playing episode, and the way to its detail
-/// page when [onOpenSubject] is set.
 class _PanelHeading extends StatelessWidget {
   const _PanelHeading({
     required this.title,
@@ -266,7 +258,6 @@ class _PanelHeading extends StatelessWidget {
   }
 }
 
-/// Leaves the player for the subject's detail page.
 class _DetailButton extends StatelessWidget {
   const _DetailButton({required this.onPressed});
   final VoidCallback onPressed;
@@ -290,12 +281,11 @@ class _DetailButton extends StatelessWidget {
   }
 }
 
-/// Room the panel takes beside the video.
 double sidePanelWidth(double contentWidth) =>
     math.min(contentWidth < 900 ? 296.0 : 336.0, contentWidth * .45);
 
-/// Subscribes to [listenable] only while [active], preserving child state
-/// without rebuilding offstage while the panel is folded.
+/// Keeps the child's state without rebuilding it offstage while the panel is
+/// folded.
 class _VisibleValueBuilder<T> extends StatefulWidget {
   const _VisibleValueBuilder({
     super.key,

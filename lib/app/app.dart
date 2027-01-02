@@ -96,29 +96,26 @@ class MelonApp extends StatefulWidget {
   final AppServices service;
   final Settings settings;
 
-  /// Started at sign-in: the window stays hidden while there are
-  /// subscriptions to check from the tray.
+  /// Started at sign-in: stays hidden if subscriptions keep it in the tray.
   final bool startHidden;
   @override
   State<MelonApp> createState() => _MelonAppState();
 }
 
-/// The window: navigation, history, title bar, sidebar and full screen. Page
-/// state and requests belong to the feature controllers.
+/// The window and navigation. Page state belongs to the feature controllers.
 class _MelonAppState extends State<MelonApp>
     with WidgetsBindingObserver
     implements PlaybackShell {
   final navigation = GlobalKey<NavigatorState>();
   final playerPageKey = GlobalKey<PlayerPageState>();
 
-  /// The player's side panel; null until the player picks a default.
+  /// Null until the player picks a default.
   final playerPanel = ValueNotifier<bool?>(null);
   final search = TextEditingController();
   final searchFocus = FocusNode(debugLabel: 'Catalogue search');
   final pageStorage = PageStorageBucket();
 
-  /// Sidebar pages shown so far, kept so coming back to one does not build
-  /// it again.
+  /// Sidebar pages shown so far; they stay built.
   final kept = <String>{};
   final List<_PageLocation> history = [];
   final subscriptions = <StreamSubscription<dynamic>>[];
@@ -127,7 +124,6 @@ class _MelonAppState extends State<MelonApp>
   String selectedSection = 'home';
   String get route => _route;
 
-  /// The schedule's heat stays current while the schedule is shown.
   set route(String value) {
     _route = value;
     if (ready) discovery.followHeat(value == 'calendar');
@@ -139,8 +135,6 @@ class _MelonAppState extends State<MelonApp>
   late bool sidebarVisible = widget.settings.get(sidebarVisibleSetting);
   bool windowFullScreen = false;
 
-  /// The player alone in a small window above the others, and where the
-  /// window was before it, to go back to.
   bool miniPlayer = false;
   Rect? _miniRestore;
   bool _miniMaximized = false;
@@ -149,52 +143,43 @@ class _MelonAppState extends State<MelonApp>
 
   final launchAtLogin = LaunchAtLogin();
 
-  /// Which shows the home page's 继续观看 lists.
   late final continueRange = ContinuePreference(widget.settings);
   late final scheduleFilter = SchedulePreference(widget.settings);
 
-  /// How many posters a row of 追番 holds.
   late final trackingZoom = PosterZoom(
     widget.settings,
     trackingPosterZoomSetting,
   );
 
-  /// Set when the window's close quits rather than going to the background.
+  /// The window's close quits rather than going to the background.
   bool quitting = false;
 
-  /// While the first close asks whether to stay in the background.
   bool askingClose = false;
 
-  /// Set once everything is shut down and the window may close for good.
+  /// Everything is shut down, so the window's close may pass.
   bool exiting = false;
   ListenerId? windowListener;
 
-  /// The tray icon while there are subscriptions.
   AppTray? tray;
   AiringReminders? reminders;
   NetworkRecovery? recovery;
   bool? keptAwake;
   CoverColors? covers;
 
-  /// The cover the theme colour is taken from, and that colour once read.
   String? coverSeedUrl;
   Color? coverSeed;
 
-  /// Set when quitting to uninstall, which skips a waiting update.
   bool uninstalling = false;
 
   bool get dark => appearance.dark(
     WidgetsBinding.instance.platformDispatcher.platformBrightness,
   );
 
-  /// Relaunch once the prepared update has been swapped in on exit.
   bool restartForUpdate = false;
 
-  /// Set when quitting to start again after a failed startup.
   bool relaunching = false;
   String? startError;
 
-  /// Set on a first launch until the download location is confirmed.
   Completer<void>? storageSetup;
   List<String> recentSearches = [];
   Listenable? _coverWatch;
@@ -206,8 +191,8 @@ class _MelonAppState extends State<MelonApp>
   Future<void> _fullScreenOperations = Future.value();
   Completer<void>? _fullScreenTransition;
 
-  /// The player starts with the sidebar collapsed so the video gets the width;
-  /// toggling it there does not change the other pages.
+  /// Apart from the other pages' sidebar, and collapsed so the video gets the
+  /// width.
   bool playerSidebarVisible = false;
 
   Window get window => widget.window;
@@ -233,7 +218,6 @@ class _MelonAppState extends State<MelonApp>
         _ => false,
       };
 
-  /// Whether the page lacks what it could not load.
   bool get loadFailed =>
       ready &&
       switch (route) {
@@ -246,9 +230,7 @@ class _MelonAppState extends State<MelonApp>
         _ => false,
       };
 
-  /// Whether the title-bar progress shows: for a subject only while the
-  /// page has none to show, since its parts hold grey lines while they load;
-  /// never for resources, whose page shows each site's progress.
+  /// Whether the title bar shows progress; a page that shows its own does not.
   bool get busy =>
       loading &&
       route != 'resources' &&
@@ -275,7 +257,6 @@ class _MelonAppState extends State<MelonApp>
       connectServices();
       setState(() => ready = true);
       syncTray();
-      // Started at sign-in, subscriptions keep going from the tray.
       if (!service.subscriptions.active) {
         revealStartedAtLogin();
       } else if (widget.startHidden) {
@@ -295,7 +276,6 @@ class _MelonAppState extends State<MelonApp>
         refreshPlaybackAvailability(),
       ]);
     } on Object catch (e, stack) {
-      // Once the window works, a failed first load is an ordinary error.
       if (ready) {
         showError(appLog.failed('首次读取', e, stack));
       } else {
@@ -307,13 +287,11 @@ class _MelonAppState extends State<MelonApp>
     }
   }
 
-  /// Shows the window [MelonApp.startHidden] kept hidden.
   void revealStartedAtLogin() {
     if (widget.startHidden) showWindow();
   }
 
-  /// On a first launch, waits until the download location is confirmed;
-  /// false when the window closed meanwhile.
+  /// On a first launch; false when the window closed meanwhile.
   Future<bool> awaitStorageSetup() async {
     if (!((await service.locate())?.fresh ?? false)) return true;
     if (!mounted || closing) return false;
@@ -325,7 +303,6 @@ class _MelonAppState extends State<MelonApp>
     return true;
   }
 
-  /// Listens to the started services and gives them the window's hooks.
   void connectServices() {
     covers = CoverColors(service.cache);
     coordinator.shell = this;
@@ -349,8 +326,6 @@ class _MelonAppState extends State<MelonApp>
     service.subscriptions.addListener(syncTray);
     downloads.active.addListener(syncTray);
     service.sync.addListener(syncChanged);
-    // A change stays here when the upload fails; say so, and the next
-    // sync takes it up.
     service.sync.onFailed = (message) => service.notices.show(
       Notice(
         '设置已保存在这台设备，没能同步到云端',
@@ -360,7 +335,6 @@ class _MelonAppState extends State<MelonApp>
       ),
     );
     recovery = NetworkRecovery(service, recoverHome: recoverHome);
-    // Places left on other devices show in 继续观看 at once.
     service.librarySync.onPlacesArrived = availabilityChanged;
     subscriptions.add(
       service.tracking.changes.stream.listen((_) {
@@ -371,7 +345,6 @@ class _MelonAppState extends State<MelonApp>
     );
   }
 
-  /// Notices for what subscriptions cache, end and find.
   void announceSubscriptions() {
     final showCache = NoticeAction('查看缓存', openDownloads);
     service.subscriptions.onCached = (subscription, episode) =>
@@ -430,7 +403,6 @@ class _MelonAppState extends State<MelonApp>
   void servicesChanged() {
     if (mounted && !closing) {
       setState(() {
-        // Trigger rebuild when observed app-level state changes.
         return;
       });
     }
@@ -440,19 +412,15 @@ class _MelonAppState extends State<MelonApp>
     if (!mounted || closing || !appearance.coverColor) return;
     if (themeCover != coverSeedUrl) {
       setState(() {
-        // Recompute cover-derived accent color only when the active cover changes.
         return;
       });
     }
   }
 
-  /// The conflicts last asked about, so one waiting choice asks only once;
-  /// later the choice waits in Settings › 账户与同步.
+  /// The conflicts last asked about, so one waiting choice asks only once.
   List<SettingConflict>? askedConflicts;
 
-  /// Tells of settings changed on both devices, to pick a side when it suits
-  /// the user: a dialog would cover whatever they are doing. A failure told
-  /// of is over once a sync goes through.
+  /// A notice, since a dialog would cover whatever the user is doing.
   void syncChanged() {
     const key = 'sync-conflict';
     final sync = service.sync;
@@ -496,7 +464,6 @@ class _MelonAppState extends State<MelonApp>
     return homeFeedback.run('刷新首页', () => discovery.loadHome(refresh: true));
   }
 
-  /// Refreshes the home page if it shows that a feed failed.
   void recoverHome() {
     if (homeFeedback.issue != null ||
         discovery.trendingError != null ||
@@ -505,9 +472,6 @@ class _MelonAppState extends State<MelonApp>
     }
   }
 
-  /// Pulls the Bangumi collection, whose failure keeps the saved one and
-  /// shows on the tracking page, then the episode progress of recently
-  /// played subjects; the tracking changes refresh the pages.
   Future<void> pullProgress() async {
     await personal.pull();
     await resume.pull();
@@ -528,11 +492,10 @@ class _MelonAppState extends State<MelonApp>
 
   void rememberLocation() {
     history.add(location);
-    // Each location keeps its page's results; older steps are dropped.
+    // Each location holds its page's results.
     if (history.length > 50) history.removeAt(0);
   }
 
-  /// Stops requests that belong to the page being left.
   void nextNavigation() {
     resources.cancel();
     discovery.cancelSearch();
@@ -557,8 +520,7 @@ class _MelonAppState extends State<MelonApp>
       if (subjects.subject?.id case final id?) PosterFocus.returnTo(id);
     }
     leavePlayer();
-    // Leaving the player always unloads its video, so a remembered player
-    // has nothing to return to; playback.uri may not be cleared yet.
+    // Leaving the player unloads its video, so there is nothing to return to.
     while (history.lastOrNull?.route == 'player') {
       history.removeLast();
     }
@@ -661,12 +623,9 @@ class _MelonAppState extends State<MelonApp>
   void showError(String issue) =>
       showMessage(service.notices, issue, tone: NoticeTone.failed);
 
-  /// The update's phase when last seen, so each change is told once.
   UpdatePhase? updatePhase;
 
-  /// Tells of a downloaded update, of one found while downloads wait for a
-  /// click, and of a download that failed. The settings page says the same
-  /// in place, so nothing shows while it is open.
+  /// Nothing shows on the settings page, which says the same in place.
   void updateChanged() {
     final update = service.update;
     final previous = updatePhase;
@@ -725,7 +684,6 @@ class _MelonAppState extends State<MelonApp>
     }
   }
 
-  /// Runs [action], which the log calls [doing], and shows its failure.
   Future<void> perform(String doing, Future<void> Function() action) async {
     try {
       await action();
@@ -741,8 +699,6 @@ class _MelonAppState extends State<MelonApp>
 
   void syncProgress() => unawaited(perform('同步观看进度', pullProgress));
 
-  /// Opens [item]'s detail page; unless [remember] is false, back returns
-  /// to the current page.
   Future<void> openSubject(Subject item, {bool remember = true}) async {
     if (item.id <= 0) {
       showError('这部番暂时没有详情');
@@ -760,9 +716,7 @@ class _MelonAppState extends State<MelonApp>
     await perform('读取番剧详情', () => opening);
   }
 
-  /// The player's detail entry: back to the detail page the player was
-  /// opened from, otherwise to a new one; back from it skips the stopped
-  /// player.
+  /// Goes back to the detail page the player was opened from, if it was.
   void openPlayerSubject(Subject item) {
     final previous = history.lastOrNull;
     if (previous?.route == 'subject' && previous?.subject?.id == item.id) {
@@ -782,23 +736,19 @@ class _MelonAppState extends State<MelonApp>
     setState(() => route = 'player');
   }
 
-  /// Waits, at most a second, for a frame without the video texture, so its
-  /// native rendering context can be disposed. A hidden window draws no
-  /// frames and has no texture on screen.
+  /// Waits for a frame without the video texture, so its native rendering
+  /// context can be disposed. A hidden window draws no frames.
   @override
   Future<void> videoDetached() async {
     if (!window.isVisible) return;
     await WidgetsBinding.instance.endOfFrame.timeout(
       const Duration(seconds: 1),
       onTimeout: () {
-        // Proceed after waiting at most one second for a clean frame.
         return;
       },
     );
   }
 
-  /// A playing player searches in its own sheet instead of leaving for the
-  /// resources page.
   @override
   Future<void> openResources(Subject subject, Episode episode) async {
     final player = playerPageKey.currentState;
@@ -862,14 +812,12 @@ class _MelonAppState extends State<MelonApp>
         ),
       );
     } finally {
-      // Stop network work immediately; [_DisposingScope] disposes [search]
-      // once the dialog exit transition unmounts the view.
+      // [_DisposingScope] disposes [search] once the exit transition ends.
       search.cancel();
     }
   }
 
-  /// Plays [item] where its subject page's play button would: the episode
-  /// to resume, else the next one not watched, once it has aired.
+  /// Plays what the subject page's play button would.
   void watchNext(Subject item) =>
       unawaited(coordinator.prepareNext(item, () => _nextToWatch(item)));
 
@@ -893,8 +841,6 @@ class _MelonAppState extends State<MelonApp>
     return (detail, episode);
   }
 
-  /// Opens the resources page for [subject], or one of its chapters, seeded
-  /// with the catalogue title and chapter number; the page then searches.
   void findResources(Subject? subject, {Episode? episode}) {
     leavePlayer();
     if (route != 'resources') rememberLocation();
@@ -949,19 +895,16 @@ class _MelonAppState extends State<MelonApp>
     unawaited(widget.settings.set(recentSearchesSetting, recentSearches));
   }
 
-  /// Titles for the search field to offer while typing.
   Future<List<Subject>> suggestSubjects(String keyword) async =>
       (await service.catalog.search(SubjectQuery(keyword: keyword))).items;
 
-  /// Opens a title the search field offered.
   void openSuggestedSubject(Subject subject) {
     searchFocus.unfocus();
     unawaited(openSubject(subject));
   }
 
-  /// Searches typed text, where `#百合` searches the tag 百合. On the search
-  /// page the filters stay, so empty text searches by them alone; elsewhere
-  /// it lists every anime.
+  /// On the search page the filters stay, so empty text searches by them
+  /// alone; elsewhere it lists every anime.
   Future<void> searchSubjects({String? query}) async {
     final typed = SubjectQuery.parse(query ?? search.text);
     await searchCatalogue(
@@ -974,7 +917,6 @@ class _MelonAppState extends State<MelonApp>
     );
   }
 
-  /// Opens the search page for [query].
   Future<void> searchCatalogue(SubjectQuery query) async {
     if (!ready) return;
     search.text = query.text;
@@ -987,13 +929,11 @@ class _MelonAppState extends State<MelonApp>
     await discovery.searchSubjects(query);
   }
 
-  /// Changes the filters or order of the search page in place.
   Future<void> refineSearch(SubjectQuery query) {
     search.text = query.text;
     return discovery.searchSubjects(query, keepShown: true);
   }
 
-  /// Where [openSettings] last led on the settings page.
   SettingsTarget? settingsTarget;
 
   void openSettings(String section) {
@@ -1002,8 +942,7 @@ class _MelonAppState extends State<MelonApp>
     navigate('settings');
   }
 
-  /// Closes every dialog and menu. Notices lie over them, so a page that one
-  /// leads to would open underneath.
+  /// Notices lie over dialogs, so a page one leads to would open underneath.
   void closeDialogs() =>
       navigation.currentState!.popUntil((route) => route.isFirst);
 
@@ -1060,7 +999,6 @@ class _MelonAppState extends State<MelonApp>
     unawaited(widget.settings.set(sidebarVisibleSetting, sidebarVisible));
   }
 
-  /// Brings the window back from the background or the Dock.
   void showWindow() {
     if (window.isMinimized) window.restore();
     window
@@ -1068,8 +1006,6 @@ class _MelonAppState extends State<MelonApp>
       ..focus();
   }
 
-  /// Keeps the tray icon, and macOS awake enough for the timers, while
-  /// there are subscriptions.
   void syncTray() {
     if (!ready || closing) return;
     final subscriptions = service.subscriptions;
@@ -1094,24 +1030,19 @@ class _MelonAppState extends State<MelonApp>
     );
   }
 
-  /// Quits for good: from the tray, Command-Q, settings, an update or
-  /// uninstalling, past staying in the background.
   void quit() {
     quitting = true;
     unawaited(closeWindow());
   }
 
-  /// The window's close requests, focus and full screen.
   void windowEvent(WindowEvent event) {
     if (event case WindowCloseRequestedEvent(:final request)) {
-      // The title bar's close, Alt-F4 and our own close button all go
-      // through [closeWindow]; only its final close passes.
+      // Every way to close ends in [closeWindow]; only its final close passes.
       if (exiting) return;
       request.cancel();
       unawaited(closeWindow());
     } else if (event is WindowFocusedEvent) {
-      // System colours, motion and proxy settings can change while the app
-      // runs.
+      // The system's settings can change while the app runs.
       unawaited(appearance.refreshSystemAccent());
       unawaited(appearance.refreshSystemMotion());
       unawaited(service.proxy.refresh(probeLocal: false));
@@ -1126,10 +1057,8 @@ class _MelonAppState extends State<MelonApp>
     }
   }
 
-  /// Closing the window while subscriptions run keeps the app going in
-  /// the background, once asked; otherwise, or when [quitting], it quits.
-  /// A quit goes on past the question still open, since macOS waits on it
-  /// to log out or shut down.
+  /// Goes to the background while subscriptions run, once asked. A quit goes
+  /// past the open question, since macOS waits on it to log out or shut down.
   Future<void> closeWindow() async {
     if (closing || (askingClose && !quitting)) return;
     if (!quitting && ready && service.subscriptions.active) {
@@ -1152,10 +1081,8 @@ class _MelonAppState extends State<MelonApp>
     await exitProcess();
   }
 
-  /// Runs one [step] of closing the app, for [limit] at most, and says
-  /// whether it succeeded. A failure goes to the log and the app closes all
-  /// the same: a window that stayed would be blank, and keep macOS from
-  /// logging out or shutting down.
+  /// A step that fails or passes [limit] only goes to the log: a window that
+  /// stayed would be blank, and keep macOS from logging out or shutting down.
   Future<bool> closingStep(
     String doing,
     Future<void> Function() step, {
@@ -1176,15 +1103,12 @@ class _MelonAppState extends State<MelonApp>
     }
   }
 
-  /// Saves where the window is as the app goes; the small player's place is
-  /// not the window's.
   Future<void> keepPlace() async {
     if (!miniPlayer) widget.placement.follow();
     await widget.placement.settle();
   }
 
-  /// What closing the window does, asked the first time; null when the
-  /// question could not be asked or went unanswered.
+  /// Null when the question could not be asked or went unanswered.
   Future<CloseAction?> closeAction() async {
     final preferences = service.subscriptions.preferences;
     if (preferences.closeAction case final saved?) return saved;
@@ -1206,13 +1130,10 @@ class _MelonAppState extends State<MelonApp>
     return action;
   }
 
-  /// Closes the player, then the services, and applies a waiting update,
-  /// though not over services still running.
+  /// A waiting update is not applied over services still running.
   Future<void> closeServices() async {
     final closed = await closingStep('关闭服务', () async {
       if (ready) await closingStep('关闭播放器', coordinator.close);
-      // The place just left goes up first, so another device resumes
-      // there; a slow network keeps it for this one's next start.
       await service.close(upload: const Duration(seconds: 2));
     }, limit: const Duration(seconds: 20));
     if (closed && ready && !uninstalling) {
@@ -1230,18 +1151,13 @@ class _MelonAppState extends State<MelonApp>
     if (Platform.isLinux) {
       window.close();
     } else {
-      // The macOS runner stays open without windows and quits itself;
-      // the Windows runner posts its own WM_CLOSE, which destroys its
-      // view before leaving the message loop. window.close() would
-      // send that WM_CLOSE inside this Dart call and hang the engine.
+      // window.close() would hang the engine, see [Background.quit].
       await Background.quit();
     }
   }
 
-  /// Windows is logging out or shutting down, and ends the process soon
-  /// after this returns: stop playback and close the services, so the
-  /// downloads keep what they need to resume and the database is closed.
-  /// The runner waits four seconds at most, then closes the window.
+  /// Windows is logging out or shutting down; the runner waits four seconds at
+  /// most, hence the limits.
   Future<void> endSession() async {
     Background.yieldResources(false);
     if (mounted && !closing) setState(() => closing = true);
@@ -1259,8 +1175,7 @@ class _MelonAppState extends State<MelonApp>
     exiting = true;
   }
 
-  /// Hides the window, or minimizes it on Linux, whose desktops may have no
-  /// tray to come back from; the player stops and lets go of its video.
+  /// Linux desktops may have no tray to come back from, so it minimizes there.
   Future<void> toBackground() async {
     if (route == 'player') goBack();
     if (fullScreen) await setFullScreen(false);
@@ -1268,8 +1183,7 @@ class _MelonAppState extends State<MelonApp>
       window.minimize();
     } else {
       window.hide();
-      // Nothing shows from the tray: the covers decoded for pages no longer
-      // on screen are let go, and decode again when the window returns.
+      // Covers decoded for pages no longer on screen decode again on return.
       PaintingBinding.instance.imageCache.clear();
     }
   }
@@ -1279,9 +1193,8 @@ class _MelonAppState extends State<MelonApp>
     quit();
   }
 
-  /// Cancels a failed pending storage move and relaunches into the original
-  /// folders. A move that could not be cancelled would only fail the next
-  /// start as well, so the page says why instead.
+  /// A move that could not be cancelled would fail the next start as well, so
+  /// the page says why instead.
   Future<void> cancelMigrationAndRelaunch() async {
     try {
       await service.storage!.cancel();
@@ -1293,20 +1206,16 @@ class _MelonAppState extends State<MelonApp>
     relaunch();
   }
 
-  /// Quits and opens the app again, since partly started services cannot be
-  /// started a second time in this process.
+  /// Partly started services cannot be started again in this process.
   void relaunch() {
     relaunching = true;
     quit();
   }
 
-  /// Hidden to the tray or minimized, the app gives way to whatever the user
-  /// does now, unless a video still plays on.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Notices wait while the window cannot be seen. Inactive is a window
-    // still on screen with another app in front, as the small window often
-    // is; their time runs there.
+    // Inactive is still on screen behind another app, as the small window often
+    // is, so notices' time runs there.
     service.notices.away = switch (state) {
       AppLifecycleState.resumed || AppLifecycleState.inactive => false,
       AppLifecycleState.hidden ||
@@ -1324,13 +1233,11 @@ class _MelonAppState extends State<MelonApp>
   void didChangePlatformBrightness() {
     if (appearance.mode == ThemeChoice.system) {
       setState(() {
-        // Rebuild to apply the updated platform brightness.
         return;
       });
     }
   }
 
-  /// The cover the current page takes its colour from, while that is on.
   String? get themeCover {
     if (!ready || !appearance.coverColor) return null;
     return switch (route) {
@@ -1344,12 +1251,10 @@ class _MelonAppState extends State<MelonApp>
     };
   }
 
-  /// The skin worn, which is chosen in place of a theme colour.
+  /// A skin is chosen in place of a theme colour.
   SkinLook? get skin =>
       skins.where((skin) => skin.id == appearance.accent).firstOrNull;
 
-  /// The theme colour: the page's cover colour once read, else the skin's
-  /// or the chosen one.
   Color get themeAccent {
     final cover = themeCover;
     if (cover != coverSeedUrl) {
@@ -1422,12 +1327,10 @@ class _MelonAppState extends State<MelonApp>
     if (mounted) setState(() => windowFullScreen = value);
   }
 
-  /// Width of the small window's video; its height follows the video.
   static const _miniWidth = 480.0;
 
-  /// Puts the player alone in a small window above every other one, in the
-  /// bottom right of where the window was, shaped like the video; leaving
-  /// puts the window back where and as it was.
+  /// A small window above every other one, at the bottom right of where the
+  /// window was; leaving puts the window back where and as it was.
   Future<void> setMiniPlayer(bool value) async {
     if (value == miniPlayer || closing) return;
     if (value) {
@@ -1518,9 +1421,8 @@ class _MelonAppState extends State<MelonApp>
 
   Color? windowBackground;
 
-  /// While a resize runs ahead of the next frame the native window shows its
-  /// own background at the edges, so it takes the colour of the page: a
-  /// light strip flashing beside the video, or a dark page, read as flicker.
+  /// A resize runs ahead of the next frame and bares the native window at the
+  /// edges, where any other colour reads as flicker.
   void followWindowBackground(Color color) {
     if (color == windowBackground) return;
     windowBackground = color;
@@ -1546,15 +1448,11 @@ class _MelonAppState extends State<MelonApp>
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'MelonBanG',
-      // One animated theme for the whole window, dialogs included:
-      // switching it fades between light and dark. A reveal replaces the
-      // fade.
       themeAnimationDuration: instantTheme || reducedMotion
           ? Duration.zero
           : const Duration(milliseconds: 300),
       themeAnimationCurve: MotionCurves.fade,
-      // The motion helpers read reduced motion from here, which Flutter
-      // leaves unset on Windows and macOS.
+      // Flutter leaves this unset on Windows and macOS.
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(disableAnimations: reducedMotion),
         child: SkinWearer(
@@ -1569,7 +1467,7 @@ class _MelonAppState extends State<MelonApp>
     );
   }
 
-  /// What wraps every page and dialog: the notices over them all.
+  /// Wraps every page and dialog.
   Widget _app(Widget child) => LampTracker(
     child: ThemeReveal(
       key: themeReveal,
@@ -1590,8 +1488,7 @@ class _MelonAppState extends State<MelonApp>
                 )
               else
                 child,
-              // Over every page and dialog; the player shows them on
-              // the video instead.
+              // The player shows them on the video instead.
               if (route != 'player')
                 Positioned(
                   right: Gap.lg,
@@ -1620,7 +1517,6 @@ class _MelonAppState extends State<MelonApp>
         const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): goBack,
       },
     },
-    // The mouse's back button goes back like the title-bar action.
     child: Listener(
       onPointerDown: (event) {
         if (event.buttons & kBackMouseButton != 0 && history.isNotEmpty) {
@@ -1789,10 +1685,9 @@ class _MelonAppState extends State<MelonApp>
 
   final themeReveal = GlobalKey<ThemeRevealState>();
 
-  /// While the title bar's switch opens the new theme from the pointer.
+  /// Skips the fade between themes while a reveal opens the new one.
   bool instantTheme = false;
 
-  /// The title bar's switch: the other theme spreads out from the pointer.
   void revealTheme() {
     final reveal = themeReveal.currentState;
     final next = dark ? ThemeChoice.light : ThemeChoice.dark;
@@ -1868,7 +1763,6 @@ class _MelonAppState extends State<MelonApp>
     ),
   ];
 
-  /// [content] once cache tasks are restored, until then their state.
   Widget restoredDownloads(Widget Function() content) => ListenableBuilder(
     listenable: Listenable.merge([
       service.downloadsAvailable,
@@ -1892,7 +1786,6 @@ class _MelonAppState extends State<MelonApp>
     },
   );
 
-  /// The kept sidebar pages, the current one shown, over any other page.
   Widget pages() {
     if (_sections.contains(route)) kept.add(route);
     return Stack(
@@ -2150,9 +2043,8 @@ class _MelonAppState extends State<MelonApp>
   );
 }
 
-/// The page while the services start: the home page's skeleton, and what
-/// the start is doing, named only once it takes a while, such as moving the
-/// data to a new folder.
+/// Names what the start is doing only once it takes a while, such as moving
+/// the data to a new folder.
 class _StartingPage extends StatelessWidget {
   const _StartingPage({
     required this.home,
@@ -2201,10 +2093,9 @@ class _StartingPage extends StatelessWidget {
 // The pages the sidebar leads to.
 const _sections = ['home', 'tracking', 'downloads', 'sources', 'settings'];
 
-/// A sidebar page kept once shown. Hidden, it keeps what it last built,
-/// stops its animations and takes no focus; shown again, it appears at once,
-/// as a sidebar switch does in native apps: its [PageEntrance] plays on the
-/// first showing only, since fading in from dim read as a stall.
+/// Hidden, a page keeps what it last built, without animations or focus. Its
+/// [PageEntrance] plays on the first showing only: fading in on each switch
+/// read as a stall.
 class _KeptPage extends StatefulWidget {
   const _KeptPage({
     required super.key,
@@ -2221,11 +2112,10 @@ class _KeptPage extends StatefulWidget {
 class _KeptPageState extends State<_KeptPage> {
   Widget? page;
 
-  /// Holds the page, to tell whether the keyboard was in it.
+  /// Only tells whether the keyboard is in the page.
   final _area = FocusNode(skipTraversal: true, canRequestFocus: false);
 
-  /// Where the keyboard was when the page was hidden, given back when it
-  /// shows again; a pointer user's focus is not moved.
+  /// Given back when the page shows again; a pointer user's focus stays put.
   FocusNode? _lastFocus;
 
   @override
@@ -2276,9 +2166,8 @@ class _KeptPageState extends State<_KeptPage> {
   }
 }
 
-/// Holds the theme a kept page last showed with while it is hidden: the
-/// window's fades between themes, as when a cover's colour arrives, then
-/// rebuild only the page in front.
+/// Holds the last shown theme while hidden, so the window's fades between
+/// themes rebuild only the page in front.
 class _ThemeWhileShown extends StatefulWidget {
   const _ThemeWhileShown({required this.shown, required this.child});
   final bool shown;
@@ -2304,8 +2193,7 @@ class _ThemeWhileShownState extends State<_ThemeWhileShown> {
   }
 }
 
-/// Calls [onDispose] once its subtree leaves the tree, tying transient
-/// dialog controllers to the actual route exit animation.
+/// Disposes a dialog's controller after its exit animation, not at the pop.
 class _DisposingScope extends StatefulWidget {
   const _DisposingScope({required this.onDispose, required this.child});
   final VoidCallback onDispose;
@@ -2326,7 +2214,6 @@ class _DisposingScopeState extends State<_DisposingScope> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// A page to return to, with what it showed.
 class _PageLocation {
   const _PageLocation({
     required this.route,

@@ -3,9 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'motion.dart';
 import 'theme.dart';
 
-/// The ring buttons show when the keyboard reaches them ([focusRingSide]),
-/// for anything else: drawn over [child] just inside [borderRadius], fading
-/// in while [focused] and the keyboard, not the pointer, moved the focus.
+/// The buttons' ring ([focusRingSide]) for anything else, over [child] while
+/// [focused], except after a touch.
 class FocusRing extends StatefulWidget {
   const FocusRing({
     super.key,
@@ -37,7 +36,7 @@ class _FocusRingState extends State<FocusRing> {
   void _modeChanged(FocusHighlightMode mode) {
     if (!widget.focused) return;
     setState(() {
-      // The ring shows for the keyboard's focus only.
+      // [build] reads the highlight mode.
       return;
     });
   }

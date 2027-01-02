@@ -9,18 +9,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/settings.dart';
 
-/// Space between posters in a grid, across and down.
 const posterSpacing = Offset(16, 20);
 
-/// A poster cell's width over its height, the cover and the line under it.
+/// A cell's width over its height, with the cover and the line under it.
 const posterAspect = .65;
 
-/// Columns a poster grid [extent] wide shows unzoomed: posters about 184
-/// pixels wide, at most eight to a row.
 int standardPosterColumns(double extent) => (extent / 184).floor().clamp(1, 8);
 
-/// Columns at zoom [level]: each level one column more, or fewer when
-/// negative, with posters kept between 112 and 400 pixels wide.
+/// Each [level] is one column more, or fewer when negative, with posters kept
+/// between 112 and 400 pixels wide.
 int posterColumns(double extent, int level) {
   final standard = standardPosterColumns(extent);
   final fewest = math.min(
@@ -37,13 +34,12 @@ int posterColumns(double extent, int level) {
   return (standard + level).clamp(fewest, most);
 }
 
-/// The distance from one row's top to the next in a grid of [columns].
 double posterRowStride(double extent, int columns) =>
     (extent - (columns - 1) * posterSpacing.dx) / columns / posterAspect +
     posterSpacing.dy;
 
-/// Where a zoomable grid last laid out: its scroll view, where it starts in
-/// it, how wide it is and how many posters it holds.
+/// Where a zoomable grid last laid out; `top` is where it starts in the scroll
+/// view.
 typedef PosterGridLayout = ({
   ScrollPosition? position,
   double top,
@@ -51,9 +47,9 @@ typedef PosterGridLayout = ({
   int count,
 });
 
-/// How many posters a row of a grid holds, as a zoom level over the
-/// standard count, which follows the window's width. Saved per device: the
-/// same level means a different size on another screen.
+/// A zoom level over the standard column count, which follows the window's
+/// width. Saved per device: the same level means a different size on another
+/// screen.
 class PosterZoom extends ChangeNotifier {
   PosterZoom(this.settings, this.setting) : _level = settings.get(setting);
   final Settings settings;
@@ -65,14 +61,13 @@ class PosterZoom extends ChangeNotifier {
   /// Set by the grid each time it lays out.
   PosterGridLayout? layout;
 
-  /// The columns the grid shows now; null before it lays out.
+  /// Null before the grid lays out.
   int? get columns => switch (layout) {
     final layout? => posterColumns(layout.extent, _level),
     null => null,
   };
 
-  /// Shows [columns] to a row, keeping the poster at [focus] (a point in
-  /// the scroll view) where it is.
+  /// Keeps the poster at [focus], a point in the scroll view, where it is.
   void show(int columns, Offset focus, {required double viewportWidth}) {
     final layout = this.layout;
     if (layout == null) return;
@@ -87,7 +82,6 @@ class PosterZoom extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Back to the standard count.
   void reset(Offset focus, {required double viewportWidth}) {
     final layout = this.layout;
     if (layout == null) return;
@@ -98,8 +92,6 @@ class PosterZoom extends ChangeNotifier {
     );
   }
 
-  /// Scrolls so the poster at [focus] stays under it once rows reflow from
-  /// [from] columns to [to]; above the grid nothing moves.
   static void _keep(
     PosterGridLayout layout,
     int from,
@@ -145,9 +137,8 @@ class PosterZoom extends ChangeNotifier {
   }
 }
 
-/// Zooms the poster grid in [child], a scroll view filling this region:
-/// the wheel with ctrl (⌘ on macOS), a trackpad pinch, and ctrl or ⌘ with
-/// +, - and 0 while the page shows.
+/// Zooms the poster grid in [child]: ctrl (⌘ on macOS) with the wheel or with
+/// +, - and 0, and a trackpad pinch.
 class PosterZoomRegion extends StatefulWidget {
   const PosterZoomRegion({super.key, required this.zoom, required this.child});
   final PosterZoom zoom;
@@ -229,8 +220,6 @@ class _PosterZoomRegionState extends State<PosterZoomRegion> {
 
   void _signal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || !_modifier) return;
-    // Registered before the scroll view under it, which then leaves the
-    // event alone.
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
       final delta = event.scrollDelta.dy;
       if (delta == 0) return;

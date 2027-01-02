@@ -10,19 +10,15 @@ import '../downloads/download_repository.dart';
 import 'resource_metadata.dart';
 import 'source_registry.dart';
 
-/// Torrent search across the usable index sources, and enqueueing of its
-/// results with their subject/chapter context.
 class ReleaseSearch {
   ReleaseSearch(this.api, this.registry, this.downloads);
   final ApiClient api;
   final SourceRegistry registry;
   final DownloadRepository downloads;
 
-  /// Searches every name of [terms], each with its episode term. Each
-  /// keyword/source pair publishes through [onUpdate] as soon as its RSS
-  /// arrives; optional metadata pages enrich results later and never discard
-  /// usable downloads. Releases they list beyond a search feed's limit join
-  /// when their title holds every word of the keyword.
+  /// Publishes through [onUpdate] as each keyword/source pair answers. Optional
+  /// metadata pages enrich results later; releases they list beyond a search
+  /// feed's limit join when their title holds every word of the keyword.
   Future<ReleaseSearchResult> search(
     Subject subject,
     ResourceTerms terms, {
@@ -103,8 +99,7 @@ class ReleaseSearch {
 
 final _keywordWhitespace = RegExp(r'\s+');
 
-/// Whether [title] holds every word of [keyword], as the site search matched
-/// it, ignoring case and script.
+/// Matches as the site search did, ignoring case and script.
 bool _mentions(String title, String keyword) {
   String fold(String text) => simplifiedChinese(text).toLowerCase();
   final text = fold(title);
@@ -114,8 +109,6 @@ bool _mentions(String title, String keyword) {
       .every(text.contains);
 }
 
-/// One [ReleaseSearch.search]: its sources' progress and the candidates
-/// found so far.
 class _ReleaseSearchRun {
   _ReleaseSearchRun(
     this.registry,
@@ -174,7 +167,7 @@ class _ReleaseSearchRun {
         coverUrl: subject.coverUrl,
       );
 
-  /// Searches [source] for [name]; true when its feed answered.
+  /// True when the feed answered.
   Future<bool> searchKeyword(SourceInstance source, String name) async {
     try {
       final rows = await registry
@@ -226,8 +219,7 @@ class _ReleaseSearchRun {
           ? SearchStatus.error
           : SearchStatus.partial,
     );
-    // The Sources page and sidebar learn how the index did once
-    // every keyword answered.
+    // Reported once, when every keyword answered.
     if (completed == state.total && current()) {
       if (state.failed < state.total) {
         registry.succeeded(source.id);

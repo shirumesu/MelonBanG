@@ -3,12 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A snow crystal on the glass: where its middle is, how far its arms reach,
-/// how it is turned and how strongly it shows.
 typedef IceFlower = ({Offset at, double radius, double turn, double strength});
 
-/// Snow crystals frozen to a pane, each with six arms that branch at 60° as
-/// ice does. Offsets are from the pane's top left corner.
+/// Offsets are from the pane's top left corner.
 class IceFlowersPainter extends CustomPainter {
   const IceFlowersPainter({required this.flowers, required this.color});
   final List<IceFlower> flowers;

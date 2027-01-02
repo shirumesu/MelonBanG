@@ -7,7 +7,7 @@ import 'art.dart';
 import 'lights.dart';
 import 'snow/sprites.dart';
 
-/// [child] with a picture laid over it, which takes no room and no clicks.
+/// The picture over [child] takes no room and no clicks.
 class Adorned extends StatelessWidget {
   const Adorned({
     super.key,
@@ -44,7 +44,7 @@ class Adorned extends StatelessWidget {
   );
 }
 
-/// [child] in the middle of a wreath of [size], which takes no room.
+/// The wreath round [child] takes no room.
 class Wreathed extends StatelessWidget {
   const Wreathed({
     super.key,
@@ -73,8 +73,6 @@ class Wreathed extends StatelessWidget {
   );
 }
 
-/// A bell in place of the mark that something is done; it swings as it
-/// comes in.
 class DoneBell extends StatefulWidget {
   const DoneBell({super.key, required this.onRing});
   final VoidCallback onRing;
@@ -132,8 +130,6 @@ class _DoneBellState extends State<DoneBell>
   );
 }
 
-/// A snow crystal turning in place of the ring that says something is
-/// under way.
 class CrystalSpinner extends StatefulWidget {
   const CrystalSpinner({super.key, required this.color});
   final Color color;

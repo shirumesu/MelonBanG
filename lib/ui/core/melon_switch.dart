@@ -8,16 +8,11 @@ import 'press.dart';
 import 'skin.dart';
 import 'theme.dart';
 
-/// An on/off switch sized for the desktop: a 40×22 track sunk into its
-/// panel, with a knob that glides across on a spring, stretches toward
-/// where it will go while pressed, and follows a drag; the knob ends up on
-/// the side it was let go nearer. Its colours are the theme's
-/// [SwitchThemeData], so over the video it takes the overlay's.
+/// An on/off switch sized for the desktop, in the theme's [SwitchThemeData],
+/// so over the video it takes the overlay's.
 class MelonSwitch extends StatefulWidget {
   const MelonSwitch({super.key, required this.value, required this.onChanged});
   final bool value;
-
-  /// Null holds it, such as while the system decides.
   final ValueChanged<bool>? onChanged;
 
   static const _width = 40.0;
@@ -104,8 +99,7 @@ class _MelonSwitchState extends State<MelonSwitch>
     _settle(on);
     if (on == widget.value) return;
     widget.onChanged!(on);
-    // The knob crossed before the change was made; one that failed brings
-    // it back.
+    // A change that failed brings the knob back.
     await Future<void>.delayed(MelonSwitch._glide);
     if (mounted && !_dragging && widget.value != on) _settle(widget.value);
   }
@@ -199,8 +193,6 @@ class _SwitchPainter extends CustomPainter {
   final Color knobOn;
   final Color hover;
   final bool rtl;
-
-  /// What a skin draws on the knob.
   final KnobFace? face;
 
   static final _fill = Paint();
@@ -224,8 +216,6 @@ class _SwitchPainter extends CustomPainter {
 
     const inset = MelonSwitch._inset;
     const knob = MelonSwitch._knob;
-    // Wider while held, toward the far side; a touch narrower as it springs
-    // back.
     final width = knob + 4 * stretch.value;
     final along = rtl ? 1 - on : on;
     final left = inset + along * (size.width - 2 * inset - width);

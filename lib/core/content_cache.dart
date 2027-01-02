@@ -23,8 +23,7 @@ class ContentCache {
   final AppStore store;
   static const retention = Duration(days: 120);
 
-  /// Catalogue entries named by the day they are for, which no later day
-  /// reads.
+  /// Catalogue entries for a single day, which no later day reads.
   static const _daily = ['today:', 'week-forward:'];
   static const int maxImageBytes = 100 * 1024 * 1024;
   static const int _trimSlackBytes = 4 * 1024 * 1024;
@@ -44,15 +43,14 @@ class ContentCache {
   int? _imageBytes;
   int get generation => _generation;
 
-  /// Addresses whose bytes have just been read, so views that failed earlier
-  /// can show them without waiting for their own retry.
+  /// Addresses just read, so views that failed earlier can show them without
+  /// waiting for their own retry.
   Stream<String> get available => _available.stream;
 
   /// Hosts whose failed images can be asked for again.
   Stream<String> get retries => _retries.stream;
   final _retries = StreamController<String>.broadcast();
 
-  /// Has the views whose image from [host] failed ask for it again.
   void retryFailed(String host) => _retries.add(host);
 
   void initialize() {
@@ -75,7 +73,7 @@ class ContentCache {
     });
   }
 
-  /// Moves a queued download ahead of older requests, e.g. when it is shown again.
+  /// Ahead of older requests, e.g. when it is shown again.
   void prioritize(String url) =>
       _downloads[Uri.tryParse(url)?.host]?.prioritize(url);
 
@@ -207,9 +205,7 @@ class ContentCache {
     return bytes;
   }
 
-  // Image downloads are scheduled here rather than in the API client queue,
-  // whose deadline includes waiting time: a busy page must not time out the
-  // artwork queued behind it.
+  // Queued here as well, since the API client's own queue runs oldest first.
   Future<Uint8List> _download(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasAuthority) throw MissingImage(url);
@@ -257,10 +253,9 @@ class ContentCache {
     await batch.commit(noResult: true);
   }
 
-  /// Removes what [retention] and [maxImageBytes] leave no room for.
   Future<void> prune() => _inTurn(_removeExpired);
 
-  /// What the images take, or those last shown before [before].
+  /// With [before], only the images last shown before it.
   Future<int> imageUsage({DateTime? before}) async {
     await _flushTouched();
     return (await store.database.rawQuery(
@@ -271,7 +266,6 @@ class ContentCache {
         as int;
   }
 
-  /// Removes what [imageUsage] counts.
   Future<void> clearImages({DateTime? before}) async {
     if (before == null) {
       // An image on its way is shown but not saved.
@@ -381,7 +375,6 @@ class ContentCache {
       queue.close();
     }
     await _cleaning;
-    // Each request's caller gets its error; closing only waits for them.
     await Future.wait(
       _requests.values.toList().map((request) async {
         try {
@@ -397,8 +390,8 @@ class ContentCache {
   }
 }
 
-/// Per-host download slots, granted newest request first so artwork on the
-/// current screen is not stuck behind requests from views already left.
+/// Newest request first, so artwork on the current screen is not stuck
+/// behind views already left.
 class _ImageQueue {
   int active = 0;
   final waiting = <String, Completer<void>>{};

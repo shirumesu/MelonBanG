@@ -1,7 +1,6 @@
 import '../../domain/catalog.dart';
 import 'schedule_filter.dart';
 
-/// Which of a day's shows the schedule lists.
 enum ScheduleScope {
   all('全部'),
   watching('在追'),
@@ -11,8 +10,6 @@ enum ScheduleScope {
   const ScheduleScope(this.label);
   final String label;
 
-  /// [watching] are the shows the user is watching; 新番 began this season
-  /// and 跨季 earlier ([isFromPastSeason]).
   bool includes(Subject subject, DateTime now, Set<int> watching) =>
       switch (this) {
         all => true,
@@ -22,9 +19,8 @@ enum ScheduleScope {
       };
 }
 
-/// Why a show waits at the end of its day, folded, rather than in the
-/// timeline: shows few of the schedule's viewers follow. Popular ones of
-/// each kind, such as 柯南 or 宝可梦, stay in the timeline.
+/// Why a show waits folded at the end of its day rather than in the timeline:
+/// few of the schedule's viewers follow it.
 enum ScheduleFold {
   kids('儿童向', '儿童向的番剧，Bangumi 上在看不到 200 人'),
   longRunning('长篇', '40 话以上或播出一年以上，Bangumi 上在看不到 200 人'),
@@ -33,32 +29,27 @@ enum ScheduleFold {
   const ScheduleFold(this.label, this.reason);
   final String label;
 
-  /// What sets it apart, for a tooltip.
   final String reason;
 
-  /// The value saved in the schedule's filter.
+  /// Saved in the schedule's filter.
   String get key => name;
 
   /// Bangumi users watching below which a children's or long-running show
-  /// folds. The week of 2026-11-23 split there: 柯南 11,058, 宝可梦 1,677,
-  /// 蜡笔小新 702, 哆啦A梦 615 above; 面包超人 7, 神秘面包小子 25 below.
+  /// folds: 哆啦A梦 has 615, 神秘面包小子 25.
   static const watchingFloor = 200;
 
-  /// Collections below which a show folds once three weeks old. That week's
-  /// shows thinned out between 138 and 157: below were short and children's
-  /// shows and 动态漫画, above 海螺小姐 and 新网球王子. Newer shows keep their
-  /// place while they gather viewers.
+  /// Collections below which a show folds once [settleTime] old: 海螺小姐 and 新网球王子
+  /// stay above it, short and children's shows and 动态漫画 fall below. Newer shows
+  /// keep their place while they gather viewers.
   static const collectionFloor = 150;
   static const settleTime = Duration(days: 21);
 }
 
-/// Tagged 子供向 (for children) on Bangumi.
 bool isForChildren(Subject subject) =>
     subject.metaTags.contains('子供向') ||
     subject.tags.take(12).any((tag) => tag.name == '子供向');
 
-/// Why [subject] folds, or null to list it; a show without counts yet
-/// stays listed.
+/// Null to list [subject]; one without counts yet stays listed.
 ScheduleFold? scheduleFold(Subject subject, DateTime now) {
   final stats = subject.collectionStats;
   if (stats.isEmpty) return null;
@@ -76,12 +67,11 @@ ScheduleFold? scheduleFold(Subject subject, DateTime now) {
       : null;
 }
 
-/// A show's place in the week's heat chart, its heat, and its move since the
-/// week before: positive up, null for a show not ranked then.
+/// `move` is since the week before: positive up, null for a show not ranked
+/// then.
 typedef ChartEntry = ({ScheduleSlot slot, ShowHeat heat, int rank, int? move});
 
-/// The week's shows by [heat], among those [accepts] lists; `ChartEntry.move`
-/// compares with the week before's heat among the same shows.
+/// Both weeks rank only the shows [accepts] lists, so a move is among them.
 List<ChartEntry> weeklyChart(
   ScheduleWeek week,
   WeekHeat heat,
@@ -122,7 +112,6 @@ List<ChartEntry> weeklyChart(
 bool chartComparable(WeekHeat heat) =>
     heat.shows.values.any((show) => show.previousHeat != null);
 
-/// The week's final episodes in air order, one per show.
 List<ScheduleSlot> weekFinales(
   ScheduleWeek week,
   bool Function(Subject) accepts,

@@ -12,7 +12,6 @@ enum PlayKind {
   final String label;
 }
 
-/// What playing a candidate opens.
 sealed class PlayTarget {
   const PlayTarget();
 }
@@ -74,9 +73,8 @@ class PlayCandidate {
   final int order;
   int health;
 
-  /// A torrent is one candidate per site however its groups are enriched.
-  /// Worked out once: ranking and grouping read it many times, and a
-  /// torrent's identity parses its whole locator.
+  /// The same however a torrent's groups are enriched. Worked out once, since
+  /// ranking reads it often and a torrent's identity parses its whole locator.
   late final String id = switch (target) {
     DownloadTarget(:final downloadId, :final fileId) =>
       '${kind.name}:$provider:$line:$downloadId:${fileId ?? ''}',
@@ -86,8 +84,8 @@ class PlayCandidate {
       '${kind.name}:$provider:${torrentIdentity(candidate.release.locator)}',
   };
 
-  /// The sites listing this result: one torrent may come from several index
-  /// sites, and a PikPak copy from the sites listing its torrent.
+  /// One torrent may come from several index sites, and a PikPak copy from the
+  /// sites listing its torrent.
   List<String> get providers => switch (target) {
     ReleaseTarget(:final candidate) => [
       candidate.sourceId,
@@ -96,8 +94,7 @@ class PlayCandidate {
     DownloadTarget() || OnlineTarget() => [provider],
   };
 
-  /// Where the source comes from (online, BT or PikPak), which
-  /// [continuityKey] starts with.
+  /// Where the source comes from; [continuityKey] starts with it.
   String get family => kind == PlayKind.online
       ? 'online'
       : switch (target) {
@@ -109,19 +106,14 @@ class PlayCandidate {
       ? 'online:$provider:$line'
       : '$family:$line:${quality ?? ''}';
 
-  /// The site listing this source.
   String get site => providerLabel ?? provider;
 
-  /// The source without its site: the release group or line, then the
-  /// quality, two spaces apart; a line that is only a number reads 线路 N.
   String get sourceName => [
     if (line.isNotEmpty)
       if (int.tryParse(line) == null) line else '线路 $line',
     ?quality,
   ].join('  ');
 
-  /// How the source is named everywhere it is shown: [sourceName], then
-  /// the [site].
   String get sourceLabel =>
       [if (sourceName.isNotEmpty) sourceName, site].join('  ');
 }

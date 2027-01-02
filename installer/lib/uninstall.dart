@@ -4,9 +4,9 @@ import 'package:path/path.dart' as p;
 
 import 'install.dart';
 
-/// Removes an installed MelonBanG. uninstall.exe in the install directory
-/// starts a temporary copy of this UI as `uninstall.exe --uninstall <dir>`,
-/// so the install directory can be deleted while it runs.
+/// uninstall.exe in the install directory starts a temporary copy of this UI as
+/// `uninstall.exe --uninstall <dir>`, so that directory can be deleted while it
+/// runs.
 class Uninstaller {
   Uninstaller(this.location);
 
@@ -15,15 +15,14 @@ class Uninstaller {
 
   final String location;
 
-  /// The installed program's own fonts.
   String get fonts =>
       p.join(location, 'data', 'flutter_assets', 'assets', 'fonts');
 
   late final Future<Map<String, Object?>> _storage = storage();
 
-  /// Every existing folder of the program's data, none inside another unless
-  /// it is a link, such as media moved to another drive by a junction: no
-  /// listing here follows links, which may lead to anything outside.
+  /// Every existing data folder, none inside another unless it is a link, such
+  /// as media moved to another drive by a junction: no listing here follows
+  /// links, which may lead to anything outside.
   late final Future<List<String>> data = () async {
     final storage = await _storage;
     final kept = <String>[];
@@ -43,7 +42,6 @@ class Uninstaller {
     return kept;
   }();
 
-  /// Bytes the program's data takes.
   late final Future<int> dataSize = () async {
     var total = 0;
     for (final folder in await data) {
@@ -56,15 +54,14 @@ class Uninstaller {
     return total;
   }();
 
-  /// Removes shortcuts, program files and, with [wipe], all data. Returns
-  /// the folders and shortcuts that could not be removed; the installed apps
-  /// entry is only removed with the program files.
+  /// Returns the folders and shortcuts that could not be removed; the installed
+  /// apps entry only goes with the program files.
   Future<List<String>> uninstall({
     required bool wipe,
     void Function(double progress, String task)? onProgress,
   }) async {
     final media = mediaIn(await _storage);
-    // Media is kept beside the program by default; keeping data keeps it.
+    // Media inside the install folder is data too, which is kept.
     final kept = !wipe && p.isWithin(location, media) ? media : null;
     final roots = await _roots(wipe: wipe);
 
@@ -105,8 +102,6 @@ class Uninstaller {
     return left;
   }
 
-  /// The install folder and, with [wipe], each data folder outside it or
-  /// linked from it.
   Future<List<String>> _roots({required bool wipe}) async => [
     location,
     if (wipe)
@@ -116,8 +111,8 @@ class Uninstaller {
           folder,
   ];
 
-  /// Deletes every file under [roots] except those in [kept], and returns
-  /// the roots where a file could not be deleted or a folder not be read.
+  /// Returns the roots where a file could not be deleted or a folder not be
+  /// read.
   Future<Set<String>> _deleteFiles(
     List<String> roots, {
     required String? kept,
@@ -160,8 +155,7 @@ class Uninstaller {
     return left;
   }
 
-  /// Removes each root not in [left], adding to [left] the ones that could
-  /// not be removed; the install folder keeps [kept].
+  /// Adds to [left] the roots that could not be removed.
   Future<void> _removeRoots(
     List<String> roots, {
     required String? kept,

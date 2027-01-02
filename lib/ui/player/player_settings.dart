@@ -12,8 +12,8 @@ import '../core/theme.dart';
 import 'player_glyphs.dart';
 import 'player_popovers.dart';
 
-/// The playback options worth changing mid-episode, behind the gear left of
-/// super-resolution; the rest stay in settings.
+/// Only the playback options worth changing mid-episode; the rest stay in
+/// settings.
 class PlaybackMenu extends StatelessWidget {
   const PlaybackMenu({
     super.key,
@@ -84,8 +84,7 @@ class PlaybackMenu extends StatelessWidget {
   }
 }
 
-/// The danmaku options changed while watching, over the video. Sources,
-/// matching and blocking live in the side panel's 弹幕 tab.
+/// Sources, matching and blocking are in the side panel's 弹幕 tab instead.
 class DanmakuQuickSettings extends StatelessWidget {
   const DanmakuQuickSettings({
     super.key,
@@ -97,11 +96,10 @@ class DanmakuQuickSettings extends StatelessWidget {
   });
   final DanmakuPreferences preferences;
 
-  /// How far it has faded in.
   final double visibility;
   final VoidCallback onClose;
 
-  /// Shows the panel's danmaku tab; null while the panel cannot show.
+  /// Null while the panel cannot show.
   final VoidCallback? onOpenSources;
   final FocusNode? closeFocusNode;
 
@@ -172,7 +170,6 @@ class DanmakuQuickSettings extends StatelessWidget {
     ),
   );
 
-  /// How comments look and how many show.
   List<Widget> _lookRows() {
     final prefs = preferences;
     return [
@@ -237,7 +234,6 @@ class DanmakuQuickSettings extends StatelessWidget {
     ];
   }
 
-  /// Which comments show, and how they are drawn.
   List<Widget> _kindRows() {
     final prefs = preferences;
     Widget filter(String label, bool value, void Function(bool) change) =>
@@ -272,8 +268,7 @@ class DanmakuQuickSettings extends StatelessWidget {
   }
 }
 
-/// A slider that previews [change] while dragged and saves on release,
-/// with the value [shown] beside it.
+/// Previews [change] while dragged and saves on release.
 class _SliderRow extends StatelessWidget {
   const _SliderRow({
     required this.preferences,
@@ -375,7 +370,6 @@ class _SwitchRow extends StatelessWidget {
   );
 }
 
-/// An on/off chip, dimmed when off.
 class _Toggle extends StatelessWidget {
   const _Toggle({
     required this.label,

@@ -6,7 +6,6 @@ import '../core/motion.dart';
 import '../core/overlay_glass.dart';
 import '../core/theme.dart';
 
-/// Jumps past the OP or ED the file's chapters mark.
 class SkipButton extends StatelessWidget {
   const SkipButton({
     super.key,
@@ -45,9 +44,6 @@ class SkipButton extends StatelessWidget {
   );
 }
 
-/// Something about to happen on its own, such as skipping the OP: a ring
-/// running down its seconds, what it is with a detail under it, and buttons
-/// to call it off or do it at once.
 class CountdownCard extends StatelessWidget {
   const CountdownCard({
     super.key,
@@ -66,7 +62,7 @@ class CountdownCard extends StatelessWidget {
   final String confirm;
   final int seconds;
 
-  /// The part of the countdown left, from 1 to 0.
+  /// From 1 to 0.
   final double remaining;
 
   /// Milliseconds the ring takes to reach a new [remaining].
@@ -140,8 +136,6 @@ class CountdownCard extends StatelessWidget {
   }
 }
 
-/// The frosted row the corner's timed controls share; [onTap] makes the
-/// whole card a button.
 class _GlassCard extends StatelessWidget {
   const _GlassCard({required this.children, this.onTap, this.visibility = 1});
   final List<Widget> children;
@@ -162,8 +156,6 @@ class _GlassCard extends StatelessWidget {
   }
 }
 
-/// A faint track with the part of the countdown left drawn over it from the
-/// top, clockwise.
 class _CountdownRing extends CustomPainter {
   _CountdownRing(this.remaining);
   final double remaining;

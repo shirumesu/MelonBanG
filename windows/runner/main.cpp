@@ -9,10 +9,8 @@
 
 namespace {
 
-// Brings back the copy already running for this user, such as one waiting
-// in the tray when the shortcut is opened again, so that two processes
-// never share the database and the downloads; one started at sign-in leaves
-// it where it is. Returns whether one runs. A separate MELONBANG_DATA_DIR
+// Returns whether a copy already runs for this user, so that two processes
+// never share the database and the downloads. A separate MELONBANG_DATA_DIR
 // keeps its own data, and may run beside it.
 bool ActivateRunningCopy(bool bring_forward) {
   if (::GetEnvironmentVariableW(L"MELONBANG_DATA_DIR", nullptr, 0) > 0) {
@@ -74,20 +72,18 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
-  // Impeller's OpenGL ES renderer draws every frame into a full-window 4x
-  // MSAA target: on a 4K screen fullscreen takes about 100 ms a frame (Skia
-  // about 1 ms), and video plays at a few frames a second
-  // (flutter/flutter#197444). Back to the default once that is fixed.
+  // Impeller's OpenGL ES renderer draws every frame into a full-window 4x MSAA
+  // target, so that video plays at a few frames a second fullscreen on a 4K
+  // screen (flutter/flutter#197444). Back to the default once that is fixed.
   project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project, /*show_on_first_frame=*/!at_login);
-  // Create at the app's final logical size, centered on the primary work area,
-  // so Flutter builds its initial GPU swapchain once without a startup resize.
+  // Created at its final size, so that Flutter builds its GPU swapchain once.
   // Below the 44 px title bar and inside the hidden title bar's invisible
   // resize borders (about 7 px at the sides and bottom), the player's video
-  // area is then 16:9. A smaller work area shrinks it in proportion.
+  // area is then 16:9.
   constexpr int kWidth = 1360;
   constexpr int kHeight = 808;
   int width = kWidth;

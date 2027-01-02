@@ -64,26 +64,22 @@ class SubjectPage extends StatelessWidget {
   final List<DateTime> airings;
   final SubjectCommunitySource community;
 
-  /// Reads the pages of the subject's characters and staff.
   final Catalog catalog;
   final ValueChanged<Episode?> onFindResources;
   final ValueChanged<Episode> onPlayEpisode;
 
-  /// An episode cell clicked: plays its cache, or lets the user pick a source.
+  /// Plays the episode's cache, or lets the user pick a source.
   final ValueChanged<Episode> onOpenEpisode;
   final ValueChanged<Subject> onOpenSubject;
 
-  /// A tag, the air quarter or the kind clicked: searches the catalogue.
   final ValueChanged<SubjectQuery> onSearch;
   final ValueChanged<String> onError;
 
-  /// The theme colour is the cover's; the main panel's top takes a wash of it.
+  /// The theme colour is then the cover's, and so is the main panel's wash.
   final bool coverTint;
 
-  /// The button subscribing to a show, or showing its subscription.
   final Widget Function(Subject subject)? subscribeButton;
 
-  /// Shows why [action], which the log calls [doing], failed.
   void _report(String doing, Future<void> action) => unawaited(
     action.catchError(
       (Object e, StackTrace stack) => onError(appLog.failed(doing, e, stack)),
@@ -164,8 +160,7 @@ class _SubjectDetail extends StatefulWidget {
   final PlaybackResume? resume;
   final Set<int>? cachedEpisodeIds;
 
-  /// Saves the change, returning the episodes it marked
-  /// ([SubjectController.saveCollection]).
+  /// Returns the episodes it marked ([SubjectController.saveCollection]).
   final Future<Map<int, EpisodeStatus>> Function(
     int subjectId,
     CollectionChange,
@@ -179,7 +174,7 @@ class _SubjectDetail extends StatefulWidget {
   final ValueChanged<Subject> onOpenSubject;
   final ValueChanged<SubjectQuery> onSearch;
 
-  /// Loads the parts that failed again.
+  /// Loads only the parts that failed.
   final VoidCallback onRetry;
   @override
   State<_SubjectDetail> createState() => _SubjectDetailState();
@@ -188,29 +183,25 @@ class _SubjectDetail extends StatefulWidget {
 class _SubjectDetailState extends State<_SubjectDetail> {
   String? _feedback;
 
-  /// Whether [_feedback] says that the show has joined the collection.
   bool _joined = false;
   String? _collectionError;
   String? _nudge;
 
-  /// Fields that restore the collection before the last quick edit.
   CollectionChange? _undo;
   int _nudges = 0;
 
-  /// The edits still being saved, oldest first; they show already.
+  /// Still being saved, oldest first; shown already.
   var _unsaved = <CollectionChange>[];
 
-  /// The episode marks still being saved, oldest first; they show already.
   var _unsavedMarks = <Map<int, EpisodeStatus>>[];
 
-  /// Ends when the last edit or mark made has been saved or has failed.
+  /// Ends when the latest edit or mark has been saved or has failed.
   Future<void> _saves = Future.value();
   bool _summaryExpanded = false;
   bool _infoExpanded = false;
   bool _tagsExpanded = false;
 
-  /// Wide layout: 我的收藏 and 收藏统计 stacked, which the main panel matches,
-  /// and the summary's room there, both as last laid out.
+  /// As last laid out in the wide layout; see [_fit].
   double? _sideHeight;
   double? _summaryRoom;
   final GlobalKey<State<StatefulWidget>> _sideKey = GlobalKey();
@@ -223,7 +214,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
 
   final _episodeUndo = EpisodeUndo();
 
-  /// The episode under the pointer; only the summary beside 剧集 follows it.
+  /// Only the summary beside 剧集 listens to it.
   final _hoverEpisode = ValueNotifier<Episode?>(null);
 
   bool _loadingPart(String part) {
@@ -240,7 +231,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   bool get _episodesLoading =>
       _loadingPart('episodes') && (widget.subject?.episodes.isEmpty ?? true);
 
-  /// The collection as the user left it, saved or still being saved.
   SubjectCollection get _collection => _unsaved.fold(
     widget.subject?.collection ?? const SubjectCollection(),
     (collection, change) => collection.apply(change),
@@ -278,7 +268,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   DateTime? _releaseAt;
   Timer? _releaseTimer;
 
-  /// Rebuilds when the next episode airs, so it becomes playable.
   void _rebuildAt(DateTime? at) {
     if (at == _releaseAt) return;
     _releaseAt = at;
@@ -286,8 +275,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     if (at != null) _awaitRelease(at);
   }
 
-  /// Reads the clock again each minute rather than wait for [at] at once:
-  /// timers stand still while the computer sleeps.
+  /// Reads the clock again each minute: timers stand still while the computer
+  /// sleeps.
   void _awaitRelease(DateTime at) {
     const minute = Duration(minutes: 1);
     final wait = at.difference(DateTime.now());
@@ -304,8 +293,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
 
   bool _aired(Episode episode) => episodeAired(episode, widget.airings);
 
-  /// Runs [save] once the edits and marks made before have been saved or
-  /// have failed.
+  /// Saves run one at a time, whether those before succeed or fail.
   Future<T> _afterEarlier<T>(Future<T> Function() save) async {
     final earlier = _saves;
     final ended = Completer<void>();
@@ -318,9 +306,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     }
   }
 
-  /// Shows [fields] at once and saves them after the edits made before; then
-  /// says [label] and offers [undo], which also puts back the episodes the
-  /// save marked. False when they were not saved, and no longer show.
+  /// Shows [fields] at once. [undo] also puts back the episodes the save
+  /// marked. False when they were not saved, and no longer show.
   Future<bool> _saveFields(
     CollectionChange fields, {
     required String label,
@@ -359,7 +346,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     return marked != null;
   }
 
-  /// Says what the last edit did, for a few seconds.
   void _saved(
     Map<int, EpisodeStatus> marked, {
     required String label,
@@ -496,7 +482,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     }
   }
 
-  /// Marks [episodes] and offers to take the mark back for a few seconds.
   Future<void> _markEpisodes(
     List<Episode> episodes,
     EpisodeStatus status,
@@ -517,8 +502,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     );
   }
 
-  /// Saves each episode's status in [changes], showing them at once; false
-  /// when saving failed, which then shows under the grid.
+  /// Shows [changes] at once; false when saving failed.
   Future<bool> _saveEpisodes(Map<int, EpisodeStatus> changes) async {
     final subjectId = widget.subject!.id;
     final save = widget.onSaveEpisodes;
@@ -611,8 +595,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   @override
   Widget build(BuildContext context) {
     final item = widget.subject;
-    // Opened from a card, the page always has one; the title bar shows the
-    // rare load without.
+    // Opened from a card the page always has one; the title bar shows the rare
+    // load without.
     if (item == null) return const SizedBox.shrink();
     return MotionReflow(
       widths: const [twoColumnPageWidth],
@@ -625,9 +609,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     );
   }
 
-  /// Wide, two columns that each run on by themselves: the main panel heads
-  /// the left, 我的收藏 and 收藏统计 the right, so unfolding the summary moves
-  /// only what sits under the main panel.
+  /// Each column runs on by itself, so unfolding the summary moves only what
+  /// sits under the main panel.
   Widget _columns(Subject item) {
     final subjectId = item.id;
     final user = widget.community.userId;
@@ -739,8 +722,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     ],
   );
 
-  /// Measures once after a frame that laid out the main panel, its summary
-  /// or the cards beside it.
   void _scheduleFit() {
     if (_fitScheduled) return;
     _fitScheduled = true;
@@ -750,8 +731,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     });
   }
 
-  /// In the wide layout, gives the summary the main panel's room left beside
-  /// 我的收藏 and 收藏统计, so both columns end level.
+  /// Gives the summary the room the main panel has left beside 我的收藏 and
+  /// 收藏统计, so both columns end level.
   void _fit() {
     double? height(GlobalKey key) =>
         switch (key.currentContext?.findRenderObject()) {
@@ -776,9 +757,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     }
   }
 
-  /// The main panel; [skeleton] once the parts still loading have taken
-  /// [busyDelay], when grey lines hold their places. [wide] beside 我的收藏
-  /// and 收藏统计, whose height it fills.
   Widget _hero(Subject item, {required bool skeleton, required bool wide}) {
     final episodes = item.episodes;
     final next = _nextEpisode(episodes);
@@ -817,8 +795,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
         ),
       ],
     );
-    // Given a height to fill, the room a whole summary line can't take
-    // opens above the episodes, which stay level with the cards beside.
+    // The room a whole summary line can't take opens above the episodes, which
+    // stay level with the cards beside.
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -856,8 +834,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     ]..sort()).firstOrNull;
   }
 
-  /// Counted as Bangumi counts progress: every watched episode, specials
-  /// included, up to the episode count.
+  /// As Bangumi counts progress: every watched episode, specials included, up
+  /// to the episode count.
   ({int watched, int total}) _progress(Subject item) {
     final episodes = item.episodes;
     final total = math.max(
@@ -873,8 +851,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
 
   Widget _badges(Subject item) {
     final date = DateTime.tryParse('${item.airDate}');
-    // The date and kind badges already show time tags (2025, 2025年10月,
-    // 10月) and the platform.
+    // The date and kind badges already show the platform and time tags such as
+    // 2025, 2025年10月 and 10月.
     final tags = item.tags
         .where(
           (tag) =>
@@ -927,7 +905,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   }
 
   Widget _actions(Subject item, Episode? next) {
-    // Like Animeko, a finished subject offers its last episode quietly.
+    // A finished subject offers its last episode quietly.
     final done =
         next != null &&
         !_episodesLoading &&
@@ -972,9 +950,8 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     );
   }
 
-  /// The summary, folded to three lines or, given [room], to as many as
-  /// fill it beside 展开简介; all of it, in paragraphs if they fit, when it
-  /// fits.
+  /// Folded to three lines or, given [room], to as many as fill it. What fits
+  /// shows whole, in paragraphs when those fit too.
   Widget _summary(
     Subject item, {
     required bool skeleton,
@@ -1035,8 +1012,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
                           ),
                   ),
           ),
-          // While loading, 展开简介's room: most summaries run past three
-          // lines.
+          // Most summaries run past three lines and will show 展开简介 here.
           if (loading)
             const SizedBox(height: _toggleHeight)
           else if (folded || (_summaryExpanded && !whole))
@@ -1060,8 +1036,7 @@ class _SubjectDetailState extends State<_SubjectDetail> {
     },
   );
 
-  /// Where each line of [text] ends, from the top, set as the summary
-  /// [width] wide.
+  /// Where each line of [text] ends, from the top.
   List<double> _lineBottoms(BuildContext context, String text, double width) {
     final defaults = DefaultTextStyle.of(context);
     var style = defaults.style.merge(_summaryStyle);
@@ -1437,7 +1412,6 @@ class _SubjectDetailState extends State<_SubjectDetail> {
   }
 }
 
-/// Shakes and outlines its child each time [trigger] changes.
 class _Nudge extends StatelessWidget {
   const _Nudge({required this.trigger, required this.child});
   final int trigger;
@@ -1469,8 +1443,6 @@ class _Nudge extends StatelessWidget {
   }
 }
 
-/// The main panel's frame, its top washed with the cover's colour when
-/// [tint]; at least [minHeight] tall when given.
 class _HeroPanel extends StatelessWidget {
   const _HeroPanel({
     required this.tint,
@@ -1523,7 +1495,6 @@ class _HeroPanel extends StatelessWidget {
   }
 }
 
-/// The cover beside [child], smaller where that has less room.
 class _CoverBeside extends StatelessWidget {
   const _CoverBeside({required this.item, required this.child});
   final Subject item;
@@ -1585,8 +1556,6 @@ class _HeroTitle extends StatelessWidget {
   }
 }
 
-/// The public score and rank, then the watch progress; the progress count
-/// is a grey line while the episodes [loading].
 class _HeroRating extends StatelessWidget {
   const _HeroRating({
     required this.item,
@@ -1673,8 +1642,7 @@ class _HeroRating extends StatelessWidget {
   }
 }
 
-/// A row of 我的收藏: [label] in a narrow column before [child], on its
-/// first line when [top], otherwise centred on it.
+/// On the first line of [child] when [top], otherwise centred on it.
 class _CollectionField extends StatelessWidget {
   const _CollectionField({
     required this.label,
@@ -1706,7 +1674,6 @@ class _CollectionField extends StatelessWidget {
   );
 }
 
-/// The panels around the main one, built once for either layout.
 typedef _Panels = ({
   List<Widget> cards,
   List<Widget> main,
@@ -1724,8 +1691,8 @@ Widget _box(Widget child) => SliverToBoxAdapter(
 const _toggleHeight = 30.0;
 const _summaryStyle = TextStyle(fontSize: FontSize.body, height: 1.75);
 
-/// Calls [onLayout] each time its child is laid out, so a size read after
-/// that frame is current.
+/// Tells of each layout of its child, so a size read after that frame is
+/// current.
 class _LayoutProbe extends SingleChildRenderObjectWidget {
   const _LayoutProbe({super.key, required this.onLayout, super.child});
   final VoidCallback onLayout;
@@ -1754,8 +1721,6 @@ class _RenderLayoutProbe extends RenderProxyBox {
 
 final _timeTag = RegExp(r'^(\d{4}(年(\d{1,2}月)?)?|\d{1,2}月)$');
 
-/// The play button's label while the next episode has not aired, kept
-/// current as the time nears.
 class _ReleaseCountdown extends StatelessWidget {
   const _ReleaseCountdown(this.release);
   final Release release;

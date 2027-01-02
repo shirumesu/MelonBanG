@@ -12,12 +12,11 @@ import '../../domain/transfer.dart';
 import '../acquisition/title_matching.dart';
 import '../downloads/download_repository.dart';
 
-/// Saved position of an episode.
 typedef EpisodeProgress = ({double position, double duration, bool completed});
 
 /// A recently watched, unfinished episode, here or on a device whose places
 /// synced here. It need not have a cache: playing it picks a source as any
-/// episode does, and the place is kept by episode, whatever played it.
+/// episode does.
 class PlaybackResume {
   const PlaybackResume({
     required this.subject,
@@ -42,8 +41,7 @@ class PlaybackLibrary {
 
   static const progressScope = 'playback_progress';
 
-  /// Fires as an episode's place is saved here, every few seconds while it
-  /// plays.
+  /// Fires every few seconds while an episode plays.
   final progressChanges = StreamController<void>.broadcast(sync: true);
   final DownloadRepository downloads;
   final Catalog catalog;
@@ -149,7 +147,7 @@ class PlaybackLibrary {
     return saved == null ? null : _progress(saved);
   }
 
-  /// Forgets where every episode was left, or those last played before
+  /// Forgets where every episode was left, or only those last played before
   /// [before].
   Future<void> clearProgress({DateTime? before}) async {
     await store.clear(const [progressScope], before: before);
@@ -162,8 +160,6 @@ class PlaybackLibrary {
     completed: row['completed'] == true,
   );
 
-  /// The episodes of [subjectId] a download or bound file plays now, worked
-  /// out in one pass over the subject's downloads.
   Future<Set<int>> playableEpisodes(int subjectId) async {
     final subject = await catalog.cached(subjectId);
     final bindings = await store.entries(
@@ -192,9 +188,8 @@ class PlaybackLibrary {
     };
     final available = <int>{};
     for (final id in ids) {
-      // A bound file that no longer plays, as after deleting it from a
-      // batch, leaves the episode to its other downloads, such as one
-      // cached later.
+      // A bound file that no longer plays, as after deleting it from a batch,
+      // leaves the episode to its other downloads.
       final binding = bindings['$subjectId:$id'];
       if (binding?['downloadId'] case final String downloadId
           when downloads.contains(downloadId)) {
@@ -216,9 +211,8 @@ class PlaybackLibrary {
   }
 
   /// Whether [media] names a video that plays now: one still downloading
-  /// streams, a finished one needs its file. A download that cannot supply
-  /// it, not yet knowing its files or checking them, says so with a
-  /// [StateError].
+  /// streams, a finished one needs its file. A [StateError] means the download
+  /// does not know its files yet, or is checking them.
   bool _playable(TransferMedia Function() media) {
     final TransferMedia found;
     try {
@@ -230,7 +224,6 @@ class PlaybackLibrary {
     return found.incomplete || File(found.file.path).existsSync();
   }
 
-  /// The episode of [subjectId] that played last, with its saved progress.
   Future<({int episodeId, EpisodeProgress progress})?> lastPlayed(
     int subjectId,
   ) async {
@@ -248,7 +241,7 @@ class PlaybackLibrary {
     };
   }
 
-  /// When an episode of each subject last played, most recent first.
+  /// Most recent first.
   Future<Map<int, DateTime>> playedSubjects() async {
     final played = <int, DateTime>{};
     for (final MapEntry(:key, :value) in (await store.updatedAt(
@@ -261,8 +254,8 @@ class PlaybackLibrary {
     return played;
   }
 
-  /// The latest unfinished episode of each recently played subject; with
-  /// [accept], a subject whose latest one it rejects is left out.
+  /// The latest unfinished episode of each recently played subject; a subject
+  /// whose latest one [accept] rejects is left out.
   Future<List<PlaybackResume>> recent({
     int limit = 8,
     int? forSubject,

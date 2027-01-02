@@ -6,10 +6,8 @@ import 'external_link.dart';
 import 'text_blocks.dart';
 import 'theme.dart';
 
-/// Markdown in the app's text styles, selectable as text: headings,
-/// paragraphs, lists, quotes and GitHub alerts, code, tables and rules, with
-/// bold, italic, strikethrough, inline code and links that open in the
-/// browser. Inline HTML stays as written; an image shows its description.
+/// Markdown in the app's text styles, selectable. Inline HTML stays as
+/// written; an image shows its description.
 class MarkdownText extends StatefulWidget {
   const MarkdownText(this.source, {super.key});
   final String source;
@@ -32,7 +30,7 @@ List<md.Node> _parse(String source) => md.Document(
 class _MarkdownTextState extends State<MarkdownText> {
   late List<md.Node> _nodes = _parse(widget.source);
 
-  /// Tap handlers of the links, in the order they appear.
+  /// By the order of their links, so they carry over to the next pass.
   final _taps = <TapGestureRecognizer>[];
 
   @override
@@ -65,8 +63,6 @@ final _trailingNewline = RegExp(r'\n$');
 Widget _column(List<Widget> children) =>
     Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
 
-/// Builds one pass of widgets; links take their tap handlers in order, so
-/// the handlers carry over to the next pass.
 class _Renderer {
   _Renderer(this.state, this.context)
     : text = Theme.of(context).textTheme,
@@ -77,7 +73,7 @@ class _Renderer {
   final ColorScheme scheme;
   int _tap = 0;
 
-  /// Body text at [FontSize.body], the smallest size bold may take.
+  /// At [FontSize.body], the smallest size bold may take.
   TextStyle get body => text.titleSmall!.copyWith(fontWeight: FontWeight.w400);
 
   static const _blockTags = {
@@ -100,8 +96,8 @@ class _Renderer {
   static bool _isBlock(md.Node node) =>
       node is md.Element && _blockTags.contains(node.tag);
 
-  /// [nodes] top to bottom, a run of inline nodes (a tight list item's
-  /// text) making one paragraph. A heading at the [top] has no space above.
+  /// A run of inline nodes, such as a tight list item's text, makes one
+  /// paragraph. A heading at the [top] has no space above.
   List<Widget> blocks(
     List<md.Node> nodes, {
     TextStyle? style,
@@ -201,7 +197,7 @@ class _Renderer {
     ]);
   }
 
-  /// A GitHub alert (`> [!IMPORTANT]`): a quote under its kind's name.
+  /// A GitHub alert, such as `> [!IMPORTANT]`.
   Widget _alert(md.Element alert, TextStyle style) {
     final kind = alert.attributes['class']!.split('markdown-alert-').last;
     final quoted = style.copyWith(color: QuoteBlock.quoteColor(context));
@@ -260,7 +256,6 @@ class _Renderer {
     );
   }
 
-  /// [nodes] as spans in [style].
   List<InlineSpan> spans(List<md.Node> nodes, TextStyle style) => [
     for (final node in nodes)
       ...switch (node) {

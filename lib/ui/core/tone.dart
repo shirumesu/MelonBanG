@@ -3,9 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/notices.dart';
 import 'overlay_glass.dart';
 
-/// The colour of [tone]'s icon, and of a short status word standing alone
-/// without one, such as 受限; a sentence beside a tone icon keeps the normal
-/// text colour. [glass] is for text on [OverlayGlass].
+/// For an icon, or a short status word standing alone without one, such as
+/// 受限; a sentence beside a tone icon keeps the normal text colour. [glass] is
+/// for text on [OverlayGlass].
 Color toneColor(BuildContext context, NoticeTone tone, {bool glass = false}) {
   final scheme = Theme.of(context).colorScheme;
   return switch (tone) {
@@ -16,7 +16,6 @@ Color toneColor(BuildContext context, NoticeTone tone, {bool glass = false}) {
   };
 }
 
-/// The fill of a banner or strip in [tone].
 Color toneContainer(BuildContext context, NoticeTone tone) {
   final scheme = Theme.of(context).colorScheme;
   return switch (tone) {
@@ -27,8 +26,6 @@ Color toneContainer(BuildContext context, NoticeTone tone) {
   };
 }
 
-/// A [FilledButton] in [tone], such as a subscription that failed; the words
-/// stay as readable as on any other.
 ButtonStyle toneButtonStyle(ColorScheme scheme, NoticeTone tone) {
   final (fill, ink) = switch (tone) {
     NoticeTone.info => (scheme.surfaceContainerHigh, scheme.onSurface),

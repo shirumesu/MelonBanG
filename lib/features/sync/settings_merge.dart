@@ -1,20 +1,17 @@
-/// Three-way merge of synced settings, as settings sync in editors does:
-/// each side is compared with the copy both last agreed on (the base), so
-/// a change made on only one side wins without asking, and only a setting
-/// changed differently on both sides is a conflict. Objects merge field by
-/// field, so changing the danmaku size here and its opacity elsewhere keeps
-/// both.
+/// Three-way merge: each side is compared with the copy both last agreed on
+/// (the base), so only a setting changed differently on both sides is a
+/// conflict. Objects merge field by field, so changing the danmaku size here
+/// and its opacity elsewhere keeps both.
 library;
 
-/// A setting (or one field of it) changed differently on both sides.
 class SettingConflict {
   const SettingConflict(this.key, this.field, this.local, this.remote);
 
-  /// The setting's key, and the field of an object setting, if any.
+  /// [field] is null when the whole setting conflicts.
   final String key;
   final String? field;
 
-  /// Each side's value; null where that side removed it (back to default).
+  /// Null where that side removed it (back to default).
   final Object? local;
   final Object? remote;
 
@@ -24,13 +21,11 @@ class SettingConflict {
 class SettingsMerge {
   const SettingsMerge(this.merged, this.conflicts);
 
-  /// The merged settings, with each conflict holding this device's value
-  /// until [resolve] picks.
+  /// Each conflict holds this device's value until [resolve] picks.
   final Map<String, Object?> merged;
   final List<SettingConflict> conflicts;
 
-  /// [merged] with each conflict in [useRemote] (by [SettingConflict.id])
-  /// taking the remote value instead.
+  /// [useRemote] holds the [SettingConflict.id]s that take the remote value.
   Map<String, Object?> resolve(Set<String> useRemote) {
     var result = merged;
     for (final conflict in conflicts) {
@@ -46,7 +41,6 @@ class SettingsMerge {
   }
 }
 
-/// The value at [key], or at its object's [field].
 Object? valueAt(Map<String, Object?> values, String key, String? field) =>
     switch ((field, values[key])) {
       (null, final value) => value,
@@ -54,8 +48,8 @@ Object? valueAt(Map<String, Object?> values, String key, String? field) =>
       _ => null,
     };
 
-/// A copy of [values] with [value] at [key], or at its object's [field]
-/// (making it an object if it was not); null removes it.
+/// Null [value] removes it. Setting a [field] turns a non-object into an
+/// object.
 Map<String, Object?> withValueAt(
   Map<String, Object?> values,
   String key,
@@ -84,8 +78,8 @@ Map<String, Object?> withValueAt(
   return result;
 }
 
-/// [atomic] keys compare their objects as a whole: a record whose fields
-/// only make sense together, such as a place in an episode and its time.
+/// [atomic] keys compare as a whole: a record whose fields only make sense
+/// together, such as a place in an episode and its time.
 SettingsMerge mergeSettings({
   required Map<String, Object?> base,
   required Map<String, Object?> local,
@@ -132,7 +126,7 @@ SettingsMerge mergeSettings({
   return SettingsMerge(merged, conflicts);
 }
 
-/// Equal as JSON: maps by content whatever their order, numbers by value.
+/// Maps compare by content whatever their order, numbers by value.
 bool sameJson(Object? a, Object? b) {
   if (a is num && b is num) return a == b;
   if (a is Map && b is Map) {

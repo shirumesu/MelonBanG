@@ -29,8 +29,7 @@ class CredentialInteractionRequired implements Exception {
   String toString() => '没有获得钥匙串授权，无法同步到 Bangumi';
 }
 
-/// Caches successful reads and runs each credential's reads and writes one
-/// at a time.
+/// Caches successful reads; each credential's reads and writes run in turn.
 class CachedCredentials implements Credentials {
   CachedCredentials(this.storage);
   final Credentials storage;
@@ -48,7 +47,6 @@ class CachedCredentials implements Credentials {
   Future<T> _serial<T>(String key, Future<T> Function() operation) {
     final previous = _pending[key] ?? Future<void>.value();
     final result = previous.then((_) => operation());
-    // The caller gets [result]'s error; the chain only waits for it.
     final settled = _settle(result);
     _pending[key] = settled;
     unawaited(
@@ -79,12 +77,11 @@ class CachedCredentials implements Credentials {
   });
 }
 
-/// Store account tokens in the login keychain on macOS or the Secret Service
-/// keyring on Linux, isolated by data directory.
+/// The login keychain on macOS, the Secret Service keyring on Linux; each
+/// data directory has its own items.
 class KeyringCredentials implements Credentials {
   KeyringCredentials(String directory) : _service = serviceFor(directory);
 
-  /// The keyring service holding the items of [directory]'s data.
   static String serviceFor(String directory) =>
       'org.melonbang.credentials.${sha256.convert(utf8.encode(p.normalize(p.absolute(directory))))}';
 
@@ -147,7 +144,7 @@ typedef _CryptDart = int Function(
   Pointer<_DataBlob>,
 );
 
-/// Encrypt credentials using the current Windows user's DPAPI identity.
+/// Encrypted with the current Windows user's DPAPI identity.
 class WindowsCredentials implements Credentials {
   WindowsCredentials(this.directory);
   final String directory;
@@ -198,9 +195,8 @@ class WindowsCredentials implements Credentials {
       return utf8.decode(_crypt(raw, true));
     } on _WindowsCredentialException catch (error) {
       appLog.ignored('解密登录信息', error);
-      // Encrypted by another Windows user or installation, as when the data
-      // folder was restored elsewhere: it can never be read, so it counts as
-      // signed out until the next sign-in replaces it.
+      // Encrypted by another Windows user or installation, it can never be
+      // read: signed out until the next sign-in replaces it.
       return null;
     } on FormatException catch (error) {
       // A damaged file reads the same way.

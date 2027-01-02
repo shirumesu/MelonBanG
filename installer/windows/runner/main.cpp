@@ -37,8 +37,8 @@ std::wstring ModuleDirectory() {
   return directory.substr(0, directory.find_last_of(L'\\'));
 }
 
-// Copies this program to [copy], with the engine and C runtime of the app
-// beside it in [app_dir] and its own Dart files in "setup".
+// The copy takes the engine and C runtime of the app, and its own Dart files
+// from "setup".
 bool CopyProgram(const std::wstring& app_dir, const std::wstring& copy) {
   wchar_t self[MAX_PATH];
   GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -81,8 +81,8 @@ bool StartCopy(const std::wstring& app_dir, const std::wstring& copy,
   return true;
 }
 
-// Runs a temporary copy of this program on [app_dir], so that the install
-// directory can be deleted once this process has exited.
+// The temporary copy lets the install directory be deleted once this process
+// has exited.
 int RelaunchFromTemp(const std::wstring& app_dir, bool silent) {
   wchar_t temp[MAX_PATH];
   GetTempPathW(MAX_PATH, temp);
@@ -91,7 +91,6 @@ int RelaunchFromTemp(const std::wstring& app_dir, bool silent) {
   if (CopyProgram(app_dir, copy) && StartCopy(app_dir, copy, silent)) {
     return EXIT_SUCCESS;
   }
-  // SHFileOperation needs a double-NUL-terminated list.
   const std::wstring from = copy + L'\0';
   SHFILEOPSTRUCTW operation{};
   operation.wFunc = FO_DELETE;
@@ -137,8 +136,6 @@ void WaitForExit(DWORD pid) {
   }
 }
 
-// Runs until the window closes or a silent run finishes, and returns the
-// exit code either gives.
 int RunMessageLoop() {
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {
@@ -156,7 +153,7 @@ int RunSilently(const flutter::DartProject& project) {
 
 int RunInWindow(const flutter::DartProject& project, const wchar_t* title) {
   FlutterWindow window(project);
-  // Centered on the primary work area; sizes are in logical pixels.
+  // Sizes are in logical pixels.
   RECT work{};
   SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
   const double scale = GetDpiForSystem() / 96.0;

@@ -16,35 +16,25 @@ import '../features/update/app_update.dart';
 import '../integrations/transfer/libtorrent.dart';
 import '../skins/skins.dart';
 
-/// Every setting the app saves. A setting is declared next to the feature
-/// that owns it, with whether it syncs, and listed here; [Settings] refuses
-/// any key missing from this list, so nothing is saved outside it.
-///
-/// Not here: credentials (the keychain), where files live (`storage.json`),
-/// and per-show data in the database (subscriptions, progress, the source
-/// each show last played).
+/// Every setting the app saves; [Settings] refuses a key missing here. Kept
+/// elsewhere: credentials (the keychain), where files live (`storage.json`)
+/// and per-show data (the database).
 final List<Setting<Object?>> _settings = [
-  // 外观与首页
   ...Appearance.all,
   ContinuePreference.setting,
   SchedulePreference.setting,
   for (final skin in skins)
     for (final option in skin.options) option.setting,
-  // 播放与资源选择
   ...PlaybackPreferences.all,
   Playback.rateSetting,
   Playback.volumeSetting,
   Playback.mutedSetting,
-  // 弹幕
   DanmakuPreferences.displaySetting,
   DanmakuPreferences.filtersSetting,
-  // 订阅与下载
   ...SubscriptionPreferences.all,
   LibtorrentTransfer.settingsSetting,
-  // 数据源
   SourceRegistry.rulesSetting,
   SourceRegistry.rulesEtagSetting,
-  // 窗口、网络、更新与本机状态
   WindowPlacement.rememberSetting,
   WindowPlacement.placeSetting,
   NetworkProxy.modeSetting,
@@ -56,36 +46,33 @@ final List<Setting<Object?>> _settings = [
   sidebarVisibleSetting,
   recentSearchesSetting,
   trackingPosterZoomSetting,
-  // 设置同步自己的状态
   SettingsSync.enabledSetting,
   SettingsSync.baseSetting,
   LibrarySync.joinedSetting,
   LibrarySync.subscriptionsSetting,
 ];
 
-/// Settings named by an id: one switch per source, one place per file.
 final List<SettingFamily<Object?>> _families = [
   SourceRegistry.enabledFamily,
   Playback.progressFamily,
 ];
 
-/// Whether the sidebar stands beside the pages. How much room it takes from
-/// them is another matter on another screen, so it stays here.
+/// Stays on this device: another screen has other room beside the pages.
 const sidebarVisibleSetting = BoolSetting(
   'sidebar-visible',
   true,
   sync: SettingSync.local,
 );
 
-/// The title bar's recent searches, newest first: this device's history.
+/// Newest first.
 const recentSearchesSetting = StringListSetting(
   'recentSearches',
   [],
   sync: SettingSync.local,
 );
 
-/// How many more posters a row of the tracking page holds than standard;
-/// the same level is another size on another screen, so it stays here.
+/// How many more posters a row holds than standard. Stays on this device, as
+/// the same level is another size on another screen.
 const trackingPosterZoomSetting = IntSetting(
   'tracking-poster-zoom',
   0,

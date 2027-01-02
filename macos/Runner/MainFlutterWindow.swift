@@ -14,7 +14,6 @@ class MainFlutterWindow: NSWindow {
   /// logout or shutdown with `.terminateLater`.
   static var pendingTerminate = false
 
-  /// Lets the quit through: answers the one AppKit waits on, or starts one.
   /// Runs after the current Dart call returns, since AppKit shuts the engine
   /// down as it quits, which cannot happen while Dart is running.
   static func allowTerminate() {
@@ -81,10 +80,10 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
-  /// Flutter draws a 44-point title bar; AppKit centres the window buttons
-  /// on its default 28-point one, which leaves them above the bar's other
-  /// controls. Grow the button container to the bar and centre the buttons,
-  /// spaced like a unified toolbar inside the 78 points Flutter leaves them.
+  /// Flutter draws a 44-point title bar, while AppKit centres the window
+  /// buttons on its default 28-point one. Grow the button container to the bar
+  /// and centre them, spaced like a unified toolbar inside the 78 points
+  /// Flutter leaves them.
   private func centerWindowButtons() {
     guard !styleMask.contains(.fullScreen),
       let close = standardWindowButton(.closeButton),
@@ -107,8 +106,6 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
-  /// The accent colour, the reduced motion setting and the manual proxy
-  /// configuration of the system.
   private static func handleSystem(_ call: FlutterMethodCall, result: FlutterResult) {
     switch call.method {
     case "reduceMotion":
@@ -178,8 +175,8 @@ class MainFlutterWindow: NSWindow {
     var status: OSStatus
     switch call.method {
     case "read":
-      // Login keychain items use the file-based API; SecItem's authentication
-      // context does not suppress its UI. Scope the legacy switch to this call.
+      // SecItem's authentication context does not suppress the UI of the
+      // file-based login keychain; this legacy switch does, for this call only.
       let quiet = arguments["allowInteraction"] as? Bool == false
       var previousInteraction: DarwinBoolean = true
       if quiet {
@@ -235,8 +232,7 @@ class MainFlutterWindow: NSWindow {
   }
 }
 
-// File-based login Keychain ACLs require this legacy switch for quiet reads.
-// Keep the deprecation exception confined to the two audited compatibility calls.
+// Confines the deprecation exception to these two calls.
 #if compiler(>=6.4)
 @diagnose(DeprecatedDeclaration, as: ignored, reason: "SecItem authentication flags do not suppress file-based Keychain ACL dialogs")
 #endif

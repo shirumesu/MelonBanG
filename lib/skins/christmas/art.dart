@@ -17,7 +17,6 @@ const _names = [
   'wreath',
 ];
 
-/// One of the skin's pictures, purely for looks.
 class SkinArt extends StatelessWidget {
   const SkinArt(this.name, {super.key, this.width});
   final String name;
@@ -34,16 +33,13 @@ ImageConfiguration get _screen => ImageConfiguration(
       WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio,
 );
 
-/// Frees the memory of every picture, once the skin is taken off.
 void forgetArt() {
   for (final name in _names) {
     unawaited(AssetImage(_path(name)).evict(configuration: _screen));
   }
 }
 
-/// A picture for a painter.
 class SkinPicture {
-  /// Calls [onReady] once it can be drawn.
   SkinPicture(String name, VoidCallback onReady) {
     _stream = AssetImage(_path(name)).resolve(_screen)
       ..addListener(

@@ -9,8 +9,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'settings.dart';
 
-/// Opens the window where it was last left, while [remember] is on. Screens
-/// differ between devices, so neither the switch nor the place syncs.
+/// Screens differ between devices, so neither the switch nor the place syncs.
 class WindowPlacement extends ChangeNotifier {
   WindowPlacement(this._settings, this._window) {
     _settings.watch([rememberSetting.key], notifyListeners);
@@ -32,15 +31,15 @@ class WindowPlacement extends ChangeNotifier {
     sync: SettingSync.local,
   );
 
-  /// The window's place while neither maximized nor full screen.
+  /// While neither maximized nor full screen.
   late Rect _bounds;
   bool _maximized = false;
   Timer? _settling;
 
   bool get remember => _settings.get(rememberSetting);
 
-  /// Turned off, the place is forgotten too, so turning it on again does
-  /// not bring back an old one.
+  /// Turning it off forgets the place, so turning it on again does not bring
+  /// back an old one.
   Future<void> setRemember(bool value) async {
     await _settings.set(rememberSetting, value);
     if (value) {
@@ -50,7 +49,7 @@ class WindowPlacement extends ChangeNotifier {
     }
   }
 
-  /// Puts the window where it was left; before it is shown.
+  /// Call before the window is shown.
   void restore() {
     // Null without any screen, as in a disconnected remote session.
     final primary = DisplayManager.instance.getPrimary();
@@ -92,8 +91,7 @@ class WindowPlacement extends ChangeNotifier {
     _ => null,
   };
 
-  /// Notes the window's place after it moved or changed size, and saves it
-  /// once it rests.
+  /// Saves the place once the window rests.
   void follow() {
     if (_window.isFullScreen || _window.isMinimized) return;
     // A zoomed macOS window is an ordinary one that fills the screen.
@@ -106,8 +104,7 @@ class WindowPlacement extends ChangeNotifier {
     );
   }
 
-  /// Saves the last place noted at once: quitting is over before the window
-  /// has rested.
+  /// Quitting is over before the window has rested.
   Future<void> settle() {
     _settling?.cancel();
     return _save();
@@ -131,9 +128,9 @@ class WindowPlacement extends ChangeNotifier {
   }
 }
 
-/// [saved] on the screens connected now, given by their work areas. It stays
-/// where it was as long as its title bar can be reached, shrunk to a screen
-/// that became smaller; otherwise it is centred on the [primary] one.
+/// Given the work areas of the [screens] connected now, [saved] stays where it
+/// was as long as its title bar can be reached, shrunk to a screen that became
+/// smaller; otherwise it is centred on the [primary] one.
 Rect placeOn(Rect saved, List<Rect> screens, {required Rect primary}) {
   final bar = Rect.fromLTWH(saved.left, saved.top, saved.width, 44);
   double reach(Rect screen) {

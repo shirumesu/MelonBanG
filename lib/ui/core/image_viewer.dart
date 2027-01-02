@@ -10,10 +10,9 @@ import 'overlay_glass.dart';
 import 'progress_line.dart';
 import 'theme.dart';
 
-/// Shows the picture at [address] large and zoomable, fitted to the window
-/// at its shape ([aspectRatio] until known) but no larger than itself, unless
-/// [original], a larger rendition laid over it once loaded, will fill it.
-/// [browsable] adds opening [address] in the browser.
+/// Shows [address] large and zoomable, no larger than itself unless
+/// [original], a larger rendition, will fill it. [aspectRatio] stands in until
+/// the picture is known; [browsable] adds opening it in the browser.
 Future<void> showImageViewer(
   BuildContext context, {
   required String address,
@@ -55,7 +54,7 @@ class _ImageViewerState extends State<_ImageViewer> {
   late final _listener = ImageStreamListener(
     _loaded,
     onError: (_, _) {
-      // Base failure is rendered by the CachedImage widget below.
+      // Shown by the [CachedImage] below, which loads the same picture.
       return;
     },
   );
@@ -63,8 +62,7 @@ class _ImageViewerState extends State<_ImageViewer> {
   int? _maxOriginalWidth;
   bool _originalReady = false;
 
-  /// The picture's size in pixels, once decoded. Its failure shows through
-  /// the [CachedImage] below, which listens to the same stream.
+  /// In pixels, once decoded.
   Size? _natural;
 
   @override
@@ -97,8 +95,6 @@ class _ImageViewerState extends State<_ImageViewer> {
     super.dispose();
   }
 
-  /// As large as the window allows at the picture's shape; no larger than
-  /// the picture itself unless an original will fill it.
   Size _box(Size window) {
     final natural = _natural;
     final aspect = natural == null || natural.isEmpty
@@ -213,7 +209,6 @@ class _ImageViewerState extends State<_ImageViewer> {
   );
 }
 
-/// A larger rendition laid over the picture, fading in once loaded.
 class _OriginalImage extends StatelessWidget {
   const _OriginalImage(
     this.url, {
@@ -274,7 +269,6 @@ class _ViewerButton extends StatelessWidget {
   );
 }
 
-/// A line over the picture, readable on any picture.
 class _ViewerNote extends StatelessWidget {
   const _ViewerNote(this.text);
   final String text;

@@ -4,16 +4,13 @@ import '../core/cancellation.dart';
 import '../core/error_message.dart';
 import '../core/json.dart';
 
-/// Highest rule engine version this client can run. Rules with a higher
-/// `minEngine` are listed but never executed. 3: RSS feeds stating info
-/// hashes apart from numbered .torrent links (Nyaa), and RSS mirrors.
+/// Rules with a higher `minEngine` are listed but never executed. 3 added RSS
+/// mirrors, and feeds stating info hashes apart from the .torrent link (Nyaa).
 const sourceEngineVersion = 3;
 
-/// What a source instance yields: instant streams or torrent releases.
 enum SourceKind { online, torrent }
 
-/// One maintained source, declared by a rule. The engine is code; everything
-/// site-specific lives in [config] and is interpreted only by that engine.
+/// Everything site-specific lives in [config], which only the engine reads.
 final class SourceInstance {
   SourceInstance({
     required this.id,
@@ -65,7 +62,6 @@ final class SourceInstance {
   bool get supported => minEngine <= sourceEngineVersion;
 }
 
-/// A versioned rule set, as served by Melon API or bundled with the app.
 final class SourceSnapshot {
   SourceSnapshot({
     required this.version,
@@ -103,7 +99,7 @@ class SourceVerificationRequired implements UserFacingError {
   String toString() => '$userMessage：$url';
 }
 
-/// A title on an online site. [data] is private to the producing engine.
+/// [data] is private to the producing engine.
 final class SourceSubject {
   const SourceSubject({
     required this.id,
@@ -131,7 +127,6 @@ final class SourceSubject {
   /// The entry is a single upload whose parts must be chosen explicitly.
   final bool choosePart;
 
-  /// Total length, publication time and uploader tags of an upload.
   final int? durationSeconds;
   final DateTime? publishedAt;
   final List<String> tags;
@@ -142,13 +137,13 @@ final class SourceSubject {
   /// Comments posted on an upload, across its parts.
   final int? danmakuCount;
 
-  /// Looked up by an identifier the user entered rather than found by title,
-  /// so it is never filtered out as a mismatch.
+  /// Looked up by an identifier the user entered, so it is never filtered out
+  /// as a mismatch.
   final bool direct;
   final Json data;
 }
 
-/// Engine-private locator of one playable entry.
+/// [data] is private to the producing engine.
 final class StreamRef {
   const StreamRef(this.sourceId, this.data);
   final String sourceId;
@@ -170,8 +165,8 @@ final class SourceEpisode {
   final String line;
   final String? description;
 
-  /// The name an uploader gave this part of an upload, which may state the
-  /// episode it holds (`第6话`, `06`, `(6)`).
+  /// The uploader's name for this part of an upload, which may state its
+  /// episode (`第6话`, `06`, `(6)`).
   final String? part;
   final StreamRef ref;
 }
@@ -205,7 +200,7 @@ final class ResolvedStream {
   /// Filtered HLS manifest to play instead of [url].
   final String? playlist;
 
-  /// Separate audio track played alongside the video at [url].
+  /// A separate audio track for the video at [url].
   final String? audioUrl;
   final String? line;
   final String? quality;
@@ -226,7 +221,6 @@ final class ResolvedStream {
   );
 }
 
-/// A torrent offered by an index site.
 final class TorrentRelease {
   const TorrentRelease({
     required this.title,
@@ -247,7 +241,6 @@ final class TorrentRelease {
   /// Authoritative groups from site metadata, never parsed from the title.
   final List<String> releaseGroups;
 
-  /// Adds site metadata found for the same torrent.
   TorrentRelease enrich(TorrentRelease metadata) => TorrentRelease(
     title: title,
     locator: locator,
@@ -261,8 +254,6 @@ final class TorrentRelease {
   );
 }
 
-/// The maintained rule snapshot: one bundled with the app, and conditional
-/// reads of the current one.
 abstract interface class SourceRules {
   SourceSnapshot get bundled;
 
@@ -270,7 +261,7 @@ abstract interface class SourceRules {
   Future<({SourceSnapshot snapshot, String? etag})?> fetch({String? etag});
 }
 
-/// Creates the engine that runs [instance]; keyed by the rule `engine` name.
+/// Keyed by the rule's `engine` name.
 typedef SourceEngineFactory = SourceEngine Function(SourceInstance instance);
 
 abstract interface class SourceEngine {
@@ -297,9 +288,8 @@ abstract interface class TorrentSourceEngine implements SourceEngine {
     RequestCancellation? cancel,
   });
 
-  /// Optional site pages carrying release groups and sizes, published as
-  /// they arrive; empty when the instance declares none. [pages] shares page
-  /// reads between the keywords of one search.
+  /// Site pages carrying release groups and sizes, published as they arrive.
+  /// [pages] shares page reads between the keywords of one search.
   Stream<List<TorrentRelease>> metadata(
     String keyword, {
     Map<Uri, Future<String>>? pages,
@@ -307,7 +297,6 @@ abstract interface class TorrentSourceEngine implements SourceEngine {
   });
 }
 
-/// A torrent search result bound to the subject and chapter it was found for.
 final class ReleaseCandidate {
   const ReleaseCandidate({
     required this.candidateId,
@@ -327,7 +316,7 @@ final class ReleaseCandidate {
   final int? episodeId;
   final String? coverUrl;
 
-  /// Other index sites listing the same torrent; DMHY and Mikan share many.
+  /// Other index sites listing the same torrent.
   final List<String> otherSources;
 
   ReleaseCandidate withRelease(TorrentRelease value) => ReleaseCandidate(
@@ -341,7 +330,6 @@ final class ReleaseCandidate {
     otherSources: otherSources,
   );
 
-  /// This result, also listed by [source].
   ReleaseCandidate listedBy(String source) =>
       source == sourceId || otherSources.contains(source)
       ? this
@@ -359,7 +347,6 @@ final class ReleaseCandidate {
 
 enum SearchStatus { loading, ready, partial, error }
 
-/// Per-source progress of a multi-keyword release search.
 final class SourceProgress {
   const SourceProgress({
     required this.sourceId,
@@ -411,5 +398,4 @@ final class ReleaseSearchResult {
   final List<SourceProgress> sources;
 }
 
-/// In-memory health of a source in this run; never reported or persisted.
 enum SourceHealth { enabled, error, verification, update, disabled }

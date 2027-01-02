@@ -11,8 +11,7 @@ import 'motion.dart';
 import 'skin.dart';
 import 'theme.dart';
 
-/// A subject cover that is missing, still loading or failed to load: one
-/// picture-off glyph on the neutral surface.
+/// A subject cover that is missing, still loading or failed to load.
 class CoverPlaceholder extends StatelessWidget {
   const CoverPlaceholder({super.key, this.label = ''});
   final String label;
@@ -39,8 +38,8 @@ class CoverPlaceholder extends StatelessWidget {
   }
 }
 
-/// A cover's rounded clip with a hairline just inside its edge, so a pale
-/// cover keeps its outline on a pale page. [shadow] casts [posterShadows].
+/// A cover's rounded clip, with a hairline so a pale cover keeps its outline on
+/// a pale page.
 class CoverFrame extends StatelessWidget {
   const CoverFrame({
     super.key,
@@ -112,10 +111,10 @@ class SubjectCover extends StatefulWidget {
   final int id;
   final BoxFit fit;
 
-  /// Whether a click or Enter on the cover opens it large.
+  /// A click or Enter opens it large.
   final bool viewable;
 
-  /// A backdrop: the cover blurred, and nothing where there is none.
+  /// The cover blurred as a backdrop, and nothing where there is none.
   final bool blurred;
 
   @override
@@ -155,15 +154,13 @@ class _SubjectCoverState extends State<SubjectCover> {
     _subscription = null;
   }
 
-  /// Only subscribes to global cover-resolution updates while this cover
-  /// actually lacks an address, eliminating hundreds of idle stream listeners.
+  /// Only while the address is missing, sparing hundreds of idle listeners.
   void _syncSubscription() {
     final needsUpdate = _catalog != null && widget.id > 0 && _address == null;
     if (needsUpdate && _subscription == null) {
       _subscription = _catalog!.coverUpdates.listen((id) {
         if (mounted && id == widget.id) {
           setState(() {
-            // Rebuild to pick up the resolved cover address.
             return;
           });
           if (_address != null) _cancelSubscription();
@@ -174,8 +171,7 @@ class _SubjectCoverState extends State<SubjectCover> {
     }
   }
 
-  // The item's own address comes first; the catalogue's latest cover for the
-  // subject fills in when it is absent or turned out to be unusable.
+  // The catalogue's cover fills in when the item's own is absent or unusable.
   String? get _address => [
     coverAddress(widget.url),
     _catalog?.coverFor(widget.id),
@@ -194,8 +190,7 @@ class _SubjectCoverState extends State<SubjectCover> {
       _retry = Timer(const Duration(seconds: 2), _resolve);
     }
 
-    // Missing metadata or a failed catalogue request is asked once more, as
-    // CachedImage retries its bytes once; then the placeholder stays until
+    // Asked once more, as [CachedImage] does; then the placeholder stays until
     // the cover is built anew.
     unawaited(
       catalog
@@ -268,8 +263,6 @@ class _SubjectCoverState extends State<SubjectCover> {
   }
 }
 
-/// A cover that opens large on a click or Enter: it lightens a little under
-/// the pointer and takes a ring when reached from the keyboard.
 class _ViewableCover extends StatefulWidget {
   const _ViewableCover({
     required this.address,

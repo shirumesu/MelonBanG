@@ -4,10 +4,9 @@ import FlutterMacOS
 @main
 class AppDelegate: FlutterAppDelegate {
   override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    // Route Command-Q, the Dock, the menu bar, logging out and shutting down
-    // through Dart's playback and download shutdown lifecycle, also while
-    // the window is hidden. The quit waits rather than being cancelled, so a
-    // logout or shutdown goes on once Dart is done and calls back "quit".
+    // Dart shuts playback and downloads down first, also while the window is
+    // hidden. The quit waits rather than being cancelled, so a logout or
+    // shutdown goes on once Dart is done and calls back "quit".
     if !MainFlutterWindow.quitAllowed, let channel = MainFlutterWindow.systemChannel {
       if MainFlutterWindow.pendingTerminate { return .terminateLater }
       MainFlutterWindow.pendingTerminate = true
@@ -28,7 +27,6 @@ class AppDelegate: FlutterAppDelegate {
     return false
   }
 
-  /// Clicking the Dock icon brings back a window closed to the background.
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     if !flag { showMainWindow() }
     return true

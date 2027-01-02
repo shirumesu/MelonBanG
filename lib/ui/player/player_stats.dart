@@ -15,9 +15,8 @@ import '../core/copy_button.dart';
 import '../core/overlay_glass.dart';
 import '../core/theme.dart';
 
-/// 详细参数 over the video's top left: what plays and how, read from mpv
-/// once a second, to see why a video stutters or looks wrong and to paste
-/// into a report.
+/// 详细参数: read from mpv once a second, to see why a video stutters or looks
+/// wrong and to paste into a report.
 class PlayerStatsPanel extends StatefulWidget {
   const PlayerStatsPanel({
     super.key,
@@ -28,7 +27,6 @@ class PlayerStatsPanel extends StatefulWidget {
   });
   final Playback playback;
 
-  /// The source the session plays, when one was chosen.
   final PlayCandidate? source;
   final ValueListenable<TransferSnapshot> downloads;
   final VoidCallback onClose;
@@ -42,7 +40,7 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
   PlaybackDetails? details;
   bool _reading = false;
 
-  /// Errors reading the properties are shown in place of them.
+  /// Why the properties could not be read, shown in place of them.
   String? error;
 
   @override
@@ -124,7 +122,6 @@ class _PlayerStatsPanelState extends State<PlayerStatsPanel> {
     ];
   }
 
-  /// The rows as text for a report, with the app and system first.
   String report(List<(String, String)> rows) {
     return [
       AppUpdate.description,
@@ -232,7 +229,6 @@ class _StatsTable extends StatelessWidget {
   );
 }
 
-/// The non-empty [parts], spaced apart; null when none is left.
 String? _join(List<String?> parts) {
   final shown = parts.whereType<String>().where((e) => e.isNotEmpty);
   return shown.isEmpty ? null : shown.join('  ');
@@ -244,7 +240,7 @@ List<(String, String?)> _videoRows(PlaybackDetails? details) => [
     '视频',
     _join([
       details?.videoCodec?.toUpperCase(),
-      // Read one after the other, between which the video can change.
+      // Read one after the other, and the video can change in between.
       if (details case PlaybackDetails(:final width?, :final height?))
         '$width×$height',
       if (details?.fps case final fps?) '${_trim(fps, 3)} fps',
@@ -334,7 +330,6 @@ final _trailingDot = RegExp(r'\.$');
 final _depthP0 = RegExp(r'^p0(\d{2})');
 final _depthSuffix = RegExp(r'p(\d{2})(le|be)?$');
 
-/// [value] with at most [digits] decimals and no trailing zeros.
 String _trim(double value, int digits) {
   final text = value.toStringAsFixed(digits);
   return text.contains('.')
@@ -344,15 +339,13 @@ String _trim(double value, int digits) {
 
 String _size(Size size) => '${size.width.round()}×${size.height.round()}';
 
-/// Bits per second as kbps or Mbps.
 String? _bits(int? bits) => switch (bits) {
   null || <= 0 => null,
   >= 1000000 => '${_trim(bits / 1000000, 1)} Mbps',
   _ => '${(bits / 1000).round()} kbps',
 };
 
-/// The colour depth a pixel format names: `yuv420p10` and `p010` are 10
-/// bit; one that names none is 8 bit.
+/// `yuv420p10` and `p010` are 10 bit; a format that names no depth is 8 bit.
 String? _depth(String? format) {
   if (format == null) return null;
   final bits =
@@ -361,6 +354,5 @@ String? _depth(String? format) {
   return '${bits ?? 8} bit';
 }
 
-/// FFmpeg's version without its build suffix.
 String? _ffmpeg(String? version) =>
     version == null ? null : 'FFmpeg ${version.split('-').first}';

@@ -7,15 +7,13 @@ import '../features/update/app_update.dart';
 import 'app_services.dart';
 
 /// Tries again what failed elsewhere once a network test reaches the service
-/// it failed at, so that a failure does not outlast the outage the test just
-/// found over. Only what shows a failure is asked for again.
+/// it failed at. Only what shows a failure is asked for again.
 class NetworkRecovery {
   NetworkRecovery(this._services, {required this.recoverHome}) {
     _tests = _services.connectivity.reached.listen(_reached);
   }
   final AppServices _services;
 
-  /// Loads the home page's feeds again when one failed.
   final void Function() recoverHome;
   late final StreamSubscription<String> _tests;
 
@@ -64,7 +62,7 @@ class NetworkRecovery {
     if (_services.sources.updateIssue != null) {
       unawaited(
         _services.sources.refreshRules().catchError((Object _) {
-          // Noted as the registry's updateIssue.
+          // Kept as the registry's updateIssue.
           return;
         }),
       );

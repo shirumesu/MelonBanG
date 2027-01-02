@@ -12,7 +12,6 @@ import '../core/theme.dart';
 
 const showcaseHeight = 328.0;
 
-/// The spotlight and ranking in grey while 本季热度 loads.
 class ShowcaseSkeleton extends StatelessWidget {
   const ShowcaseSkeleton({super.key, required this.wide});
   final bool wide;
@@ -115,7 +114,6 @@ class TrendingShowcase extends StatefulWidget {
 class _TrendingShowcaseState extends State<TrendingShowcase> {
   int index = 0;
 
-  /// Which way the last change moved, so the next title enters from there.
   int direction = 1;
 
   @override
@@ -269,8 +267,6 @@ class _Spotlight extends StatelessWidget {
 
 final _spotlightSpaces = RegExp(r'\s+');
 
-/// The cover, blurred, past the panel's edges; the old and new ones
-/// cross-fade.
 class _SpotlightBackdrop extends StatelessWidget {
   const _SpotlightBackdrop(this.item);
   final Subject item;
@@ -422,7 +418,6 @@ class _SpotlightPoster extends StatelessWidget {
   );
 }
 
-/// The score, then up to five tags.
 class _SpotlightTags extends StatelessWidget {
   const _SpotlightTags(this.item);
   final Subject item;
@@ -489,9 +484,7 @@ class _SpotlightActions extends StatelessWidget {
         FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: white,
-            // The button stays white in both themes,
-            // so its text takes the accent's ink
-            // from the light theme.
+            // White in both themes, so its text takes the light theme's ink.
             foregroundColor: lightContainerInk(accentOf(context).accent),
           ),
           onPressed: onOpen,

@@ -18,8 +18,6 @@ import '../core/tone.dart';
 import '../downloads/download_labels.dart';
 import 'resource_labels.dart';
 
-/// Width of the download and play columns; rows and the table header share
-/// them.
 double _downloadWidth({required bool labelled}) => labelled ? 84 : 36;
 double _playWidth({required bool labelled}) => labelled ? 76 : 36;
 const double _actionGap = Gap.sm;
@@ -31,7 +29,6 @@ const double _chevronWidth = IconSize.small + Gap.xxs;
 /// highlight, which puts their text under the title.
 const double resourceDetailInset = Gap.lg + _chevronWidth - Gap.sm;
 
-/// A compact action of a result row: an icon, and a label when wide.
 class _ResourceAction extends StatelessWidget {
   const _ResourceAction({
     required this.icon,
@@ -104,8 +101,6 @@ class _ResourceAction extends StatelessWidget {
   );
 }
 
-/// Downloads a torrent or online entry into the cache; one in the download
-/// list follows its task.
 class ResourceDownloadButton extends StatelessWidget {
   const ResourceDownloadButton({
     super.key,
@@ -198,7 +193,7 @@ class ResourceDownloadButton extends StatelessWidget {
   }
 }
 
-/// Plays a result as its chapter; a torrent is added to the cache first.
+/// A torrent is added to the cache first.
 class ResourcePlayButton extends StatelessWidget {
   const ResourcePlayButton({
     super.key,
@@ -239,7 +234,6 @@ class ResourcePlayButton extends StatelessWidget {
   }
 }
 
-/// Downloads a chosen range of a series' episodes.
 class ResourceBatchButton extends StatelessWidget {
   const ResourceBatchButton({
     super.key,
@@ -252,8 +246,7 @@ class ResourceBatchButton extends StatelessWidget {
   /// Null when none of the episodes belongs to the subject.
   final VoidCallback? onPressed;
 
-  /// Every episode is in the download list; [loading] reads the entries
-  /// first.
+  /// Every episode is in the download list.
   final bool added;
   final bool loading;
   final bool showLabel;
@@ -296,9 +289,8 @@ class ResourceBatchButton extends StatelessWidget {
   }
 }
 
-/// A running search's progress. Sites are waited on under a progress bar
-/// until [settled]; then the sites still loading, and the PikPak and release
-/// group lookups that only add to what shows, are a quiet line.
+/// Sites are waited on under a progress bar until [settled]; then what still
+/// loads, and the PikPak and release group lookups, is a quiet line.
 class ResourceSearchStatus extends StatelessWidget {
   const ResourceSearchStatus({
     super.key,
@@ -309,8 +301,8 @@ class ResourceSearchStatus extends StatelessWidget {
   final List<SourceProgress> providers;
   final SourceProgress? cloud;
 
-  /// Whether results show and the search has run past its patience, so a
-  /// slow site no longer holds the page.
+  /// Results show and the search has run past its patience, so a slow site no
+  /// longer holds the page.
   final bool settled;
 
   @override
@@ -385,20 +377,18 @@ class ResourceResultRow extends StatelessWidget {
   final bool playing;
   final VoidCallback onExpand;
 
-  /// Annotations beside the title's own, such as 上次选择.
+  /// Beside the title's own, such as 上次选择.
   final List<String> notes;
 
-  /// Annotations that need attention, such as match certainty or health.
+  /// Such as match certainty or health.
   final List<String> warnings;
-
-  /// The download button, given whether the row is wide.
   final Widget Function(bool wide)? download;
 
   /// Null when the row cannot be played from here.
   final VoidCallback? onPlay;
   final String? error;
 
-  /// The group, size and date columns.
+  /// The group, size and date.
   (String, String, String) _columns(BuildContext context) {
     final units = ByteUnitsScope.of(context);
     final groups = resourceGroupLabel(info);
@@ -533,8 +523,8 @@ class _ResourceRowFrame extends StatelessWidget {
   final bool spanConflict;
   final VoidCallback onExpand;
 
-  /// The episodes the row covers, highlighted; in error colours when they
-  /// contradict the title.
+  /// The episodes the row covers; in error colours when they contradict the
+  /// title.
   final String? span;
   final List<String> labels;
   final List<String> notes;
@@ -542,8 +532,6 @@ class _ResourceRowFrame extends StatelessWidget {
 
   /// Shown under the tags.
   final List<Widget> details;
-
-  /// The row's buttons, given whether the row is wide.
   final Widget? Function(bool wide) actions;
 
   @override
@@ -632,7 +620,6 @@ class _ResourceRowFrame extends StatelessWidget {
     ],
   );
 
-  /// The group, size and date columns of a wide row.
   List<Widget> _columns(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall;
@@ -666,8 +653,6 @@ class _ResourceRowFrame extends StatelessWidget {
   }
 }
 
-/// The tags of a resource row: whether it is recommended, its kind and
-/// episodes, then its labels, notes and warnings.
 class _RowTags extends StatelessWidget {
   const _RowTags({
     required this.recommended,
@@ -732,8 +717,7 @@ class _RowTags extends StatelessWidget {
   }
 }
 
-/// A release's original [title] and a link to its page, unfolding when the
-/// title is given.
+/// Unfolds when [title] is given.
 class _OriginalTitle extends StatelessWidget {
   const _OriginalTitle({
     required this.title,
@@ -773,8 +757,6 @@ class _OriginalTitle extends StatelessWidget {
   );
 }
 
-/// Turns down while its row is [expanded]; [tooltip] says what expanding
-/// shows.
 class _RowChevron extends StatelessWidget {
   const _RowChevron({required this.expanded, required this.tooltip});
   final bool expanded;
@@ -817,10 +799,9 @@ Widget _tag(
   ),
 );
 
-/// The heading of a series: one group's single-episode releases of it on
-/// one site, or an online site subject. It shows the episodes it covers and
-/// the tags they share, so its episodes list only what sets them apart.
-/// Tapping it shows the episodes; its action downloads a range of them.
+/// The heading of a series: one group's single-episode releases on one site,
+/// or an online site's subject. It shows the tags its episodes share, so they
+/// list only what sets them apart.
 class ResourceSeriesRow extends StatelessWidget {
   const ResourceSeriesRow({
     super.key,
@@ -849,19 +830,16 @@ class ResourceSeriesRow extends StatelessWidget {
   final String size;
   final String date;
 
-  /// The episodes it covers, once known.
+  /// Null until known.
   final String? coverage;
 
-  /// The tags, when not [info]'s own: a series in several subtitle
-  /// versions names each.
+  /// Null for [info]'s own; a series in several subtitle versions names each.
   final List<String>? labels;
   final bool expanded;
   final bool recommended;
   final VoidCallback onExpand;
   final List<String> notes;
   final List<String> warnings;
-
-  /// The batch download button, given whether the row is wide.
   final Widget Function(bool wide)? action;
 
   @override
@@ -916,15 +894,10 @@ class ResourceVersionPicker extends StatelessWidget {
   );
 }
 
-/// The episodes of an expanded series, inset under its title on a tinted
-/// panel whose rows keep the table's columns.
+/// Inset under the series' title; its rows keep the table's columns.
 class ResourceEpisodePanel extends StatelessWidget {
   const ResourceEpisodePanel({super.key, this.versions, required this.rows});
-
-  /// Above the rows, for a series in several versions.
   final ResourceVersionPicker? versions;
-
-  /// The rows, given whether the table is wide.
   final List<Widget> Function(bool wide) rows;
 
   @override
@@ -964,9 +937,7 @@ class ResourceEpisodePanel extends StatelessWidget {
   );
 }
 
-/// One episode of an expanded series: its number and what sets it apart,
-/// with the table's size and date columns and actions. Tapping it shows the
-/// original title when it has one.
+/// One episode of an expanded series, showing what sets it apart.
 class ResourceEpisodeRow extends StatelessWidget {
   const ResourceEpisodeRow({
     super.key,
@@ -988,7 +959,7 @@ class ResourceEpisodeRow extends StatelessWidget {
   final bool wide;
   final bool expanded;
 
-  /// The original title and release page, shown when expanded.
+  /// Shown when expanded.
   final String? title;
   final String? detailUrl;
   final VoidCallback? onExpand;
@@ -1056,7 +1027,6 @@ class ResourceEpisodeRow extends StatelessWidget {
     ),
   );
 
-  /// The episode's label and tags, with its size and date when narrow.
   Widget _heading(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final meta = [size, date].where((e) => e.isNotEmpty && e != '—');
@@ -1109,7 +1079,6 @@ class ResourceEpisodeRow extends StatelessWidget {
   }
 }
 
-/// A size or date in its table column, beside the episode's label.
 class _FigureCell extends StatelessWidget {
   const _FigureCell({required this.width, required this.text});
   final double width;

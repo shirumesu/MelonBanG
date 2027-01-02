@@ -7,16 +7,15 @@ import 'app_log.dart';
 import 'files.dart';
 import 'json.dart';
 
-/// The values of all settings by key, saved as one JSON file in the data
-/// folder and read whole when the app starts.
+/// All settings in one JSON file in the data folder, read when the app starts.
 class SettingsFile {
   SettingsFile._();
 
   static const _name = 'settings.json';
 
-  /// The file in [folder], which names the data folder as it is at the time
-  /// of each call. What keeps it from being read fails [ensureRead] rather
-  /// than this, so that the window can open and say so.
+  /// [folder] names the data folder as it is at the time of each call. What
+  /// keeps the file from being read fails [ensureRead] rather than this, so
+  /// that the window can open and say so.
   static Future<SettingsFile> open(
     Future<String Function()> Function() folder,
   ) async {
@@ -41,8 +40,7 @@ class SettingsFile {
   (Object, StackTrace)? _unread;
   bool _absent = false;
 
-  /// Told why values were not saved; most settings change in passing, with
-  /// nothing waiting for the save.
+  /// Told why values were not saved, as most saves are not waited for.
   void Function(String issue)? onFailed;
 
   Future<void> _queue = Future.value();
@@ -50,10 +48,10 @@ class SettingsFile {
 
   File get _file => File(p.join(_folder(), _name));
 
-  /// Whether nothing has been saved in the data folder yet.
+  /// Nothing has been saved in the data folder yet.
   bool get absent => _absent && _unread == null;
 
-  /// Fails with what kept the file from being read.
+  /// Throws what kept the file from being read.
   void ensureRead() {
     if (_unread case (final error, final stack)?) {
       Error.throwWithStackTrace(error, stack);
@@ -63,7 +61,7 @@ class SettingsFile {
   Iterable<String> get keys => _values.keys;
   Object? get(String key) => _values[key];
 
-  /// Saves [value], or forgets [key] for null.
+  /// Null forgets [key].
   Future<void> put(String key, Object? value) => putAll({key: value});
 
   Future<void> putAll(Json values) async {
@@ -83,12 +81,11 @@ class SettingsFile {
   }
 
   /// Runs [action] while nothing is being written, such as moving the folder
-  /// the file is in. With nothing to do it waits for what is.
+  /// the file is in. Without one it waits for what is.
   Future<void> between([Future<void> Function()? action]) {
     final done = _queue.then((_) => action?.call());
     _queue = done.then(
       (_) {
-        // Later writes wait for completion only.
         return;
       },
       onError: (Object _) {

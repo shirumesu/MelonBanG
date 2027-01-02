@@ -1,7 +1,6 @@
 import '../../core/settings.dart';
 import '../../ui/core/skin.dart';
 
-/// What the Christmas skin lets the user turn off.
 abstract final class ChristmasOptions {
   static const snow = BoolSetting(
     'skin-christmas-snow',

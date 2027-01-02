@@ -7,9 +7,8 @@ import '../../domain/catalog.dart';
 import '../tracking/tracking_repository.dart';
 import 'playback_library.dart';
 
-/// Recently watched episodes, which episodes of one subject can play from
-/// local files, and the episode lists of the subjects being watched. Bangumi
-/// progress overrides saved positions: one it has passed is not offered.
+/// Bangumi progress overrides saved positions: an episode it has passed is not
+/// offered.
 class ResumeController extends ChangeNotifier {
   ResumeController(this.library, this.tracking);
   final PlaybackLibrary library;
@@ -20,39 +19,34 @@ class ResumeController extends ChangeNotifier {
   /// When each subject last played, most recent first.
   Map<int, DateTime> played = {};
 
-  /// The subjects being watched that have a saved detail, with their
-  /// episodes and recorded progress.
+  /// The subjects being watched that have a saved detail.
   Map<int, Subject> watching = {};
 
-  /// The subjects being watched that are not in [watching] because loading
-  /// their detail failed.
+  /// The subjects being watched whose detail failed to load.
   Set<int> unread = {};
 
-  /// Locally playable episodes of each subject in [watching].
+  /// By subject in [watching].
   Map<int, Set<int>> watchingPlayable = {};
   int? _subjectId;
   PlaybackResume? _resume;
   Set<int>? _playable;
   int _ticket = 0;
 
-  /// The resume point of [subjectId], once loaded for it.
+  /// Null until loaded for [subjectId].
   PlaybackResume? resumeOf(int? subjectId) =>
       subjectId != null && subjectId == _subjectId ? _resume : null;
 
-  /// Locally playable episodes of [subjectId], once loaded for it.
   Set<int>? playableOf(int? subjectId) =>
       subjectId != null && subjectId == _subjectId ? _playable : null;
 
-  /// Pulls Bangumi progress of the recently played subjects; the tracking
-  /// change it reports refreshes the resume points.
+  /// The tracking change this reports refreshes the resume points.
   Future<void> pull() async {
     await tracking.refreshProgress({
       for (final item in await library.recent()) item.subject.id,
     });
   }
 
-  /// Where [subjectId] was left, without making it the subject [resumeOf]
-  /// and [playableOf] answer for.
+  /// Does not make [subjectId] the one [resumeOf] and [playableOf] answer for.
   Future<PlaybackResume?> resumeFor(int subjectId) async =>
       (await library.recent(
         limit: 1,
@@ -97,7 +91,6 @@ class ResumeController extends ChangeNotifier {
     unawaited(_loadAiring(ticket));
   }
 
-  /// Loads those of [unread] again.
   Future<void> reload() {
     unread = {};
     notifyListeners();
@@ -109,11 +102,8 @@ class ResumeController extends ChangeNotifier {
       if (item.status == CollectionStatus.watching) item.id,
   ];
 
-  /// Requests, a few at a time, the details of watched subjects with none
-  /// saved or still airing. Every listed episode having aired is not
-  /// enough: an airing show often lists only those so far, fewer than its
-  /// episode count. One that fails keeps what was saved; a newer refresh
-  /// takes over.
+  /// Requests the details of watched subjects with none saved or still airing.
+  /// One that fails keeps what was saved; a newer refresh takes over.
   Future<void> _loadAiring(int ticket) async {
     final now = DateTime.now();
     final pending = [

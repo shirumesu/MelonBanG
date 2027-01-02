@@ -14,7 +14,6 @@ enum ContinueRange implements Labeled {
   @override
   final String label;
 
-  /// The first day a show must air on or after to be listed; null for all.
   DateTime? from(DateTime now) => switch (this) {
     all => null,
     season => seasonStart(now),
@@ -24,7 +23,6 @@ enum ContinueRange implements Labeled {
   };
 }
 
-/// The saved [ContinueRange].
 class ContinuePreference extends ChangeNotifier {
   ContinuePreference(this._settings) {
     _settings.watch([setting.key], notifyListeners);

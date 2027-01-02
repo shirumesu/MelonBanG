@@ -3,20 +3,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-/// What a notice is about: a plain message, something finished, something
-/// to look at, or something that failed.
 enum NoticeTone { info, done, warning, failed }
 
-/// A button on a notice; pressing it also closes the notice.
+/// Pressing it also closes the notice.
 class NoticeAction {
   const NoticeAction(this.label, this.onPressed);
   final String label;
   final VoidCallback onPressed;
 }
 
-/// A message shown as a card in the window's corner: what happened, to which
-/// show and why in further lines, and what to do about it. A show's name can
-/// take two lines, so in the title it would hide what happened.
+/// Which show it is about goes into [detail]: a name can take two lines, so in
+/// the title it would hide what happened.
 class Notice {
   const Notice(
     this.title, {
@@ -33,18 +30,15 @@ class Notice {
   final List<NoticeAction> actions;
 
   /// A notice with the key of one still shown takes its place instead of
-  /// adding a card, so a state that changes says so once.
+  /// adding a card.
   final Object? key;
 
-  /// Stays until closed, acted on or withdrawn, for a choice that waits,
-  /// such as an update to restart for, or something still under way.
+  /// Stays until closed, acted on or withdrawn.
   final bool sticky;
 
-  /// Clicking the card itself, such as opening the show it is about.
+  /// For a click on the card itself.
   final VoidCallback? onOpen;
 
-  /// Long enough to read: 4–9 s by length, 3 s more with buttons, and at
-  /// least 8 s for a failure.
   Duration get duration {
     final length = title.length + (detail?.length ?? 0);
     var milliseconds = (3000 + 60 * length).clamp(4000, 9000);
@@ -56,7 +50,6 @@ class Notice {
   }
 }
 
-/// A notice on screen, with the time it has left.
 class ShownNotice {
   ShownNotice._(this.id, this.notice, this._owner) : _left = notice.duration;
   final int id;
@@ -67,15 +60,14 @@ class ShownNotice {
   Timer? _timer;
   bool _held = false;
 
-  /// The time left before it closes itself.
   Duration get left {
     if (_timer == null) return _left;
     final left = _left - _running.elapsed;
     return left.isNegative ? Duration.zero : left;
   }
 
-  /// Whether that time is running now: not while the pointer rests on it,
-  /// the window cannot be seen, or it waits for a decision.
+  /// Not while the pointer rests on it, the window cannot be seen, or it waits
+  /// for a decision.
   bool get running => _timer != null;
 
   void _resume() {
@@ -96,7 +88,6 @@ class ShownNotice {
     if (_left.isNegative) _left = Duration.zero;
   }
 
-  /// Starts its time over, for a notice that replaced the one shown.
   void _restart(Notice next) {
     notice = next;
     _pause();
@@ -105,13 +96,9 @@ class ShownNotice {
   }
 }
 
-/// The notices the window shows, oldest first. Their time pauses only while
-/// the window is minimized or hidden to the tray; behind another app
-/// (inactive) the cards still show, so time runs.
-///
-/// Listeners also hear when a notice's time stops or runs again.
+/// Oldest first. Listeners also hear when a notice's time stops or runs again.
 class Notices extends ChangeNotifier {
-  /// Cards shown at once; a new one beyond them closes the oldest.
+  /// Cards shown at once.
   static const limit = 4;
 
   final _shown = <ShownNotice>[];
@@ -154,14 +141,13 @@ class Notices extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Closes the notice shown with [key], if any: what it was about is over.
   void withdraw(Object key) {
     for (final entry in shown) {
       if (entry.notice.key == key) dismiss(entry);
     }
   }
 
-  /// Pauses [entry]'s time while the pointer rests on it.
+  /// While the pointer rests on [entry].
   void hold(ShownNotice entry, bool held) {
     if (entry._held == held) return;
     entry._held = held;

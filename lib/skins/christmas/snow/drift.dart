@@ -114,7 +114,6 @@ class _DriftPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) => drift._paint(canvas, size);
 
-  // Only colours change without a beat, and the next one draws them.
   @override
   bool shouldRepaint(_DriftPainter old) => true;
 }

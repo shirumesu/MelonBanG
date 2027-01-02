@@ -18,8 +18,8 @@ final _mikanLeftbar = RegExp(r'leftbar-nav[\s\S]*?</ul>');
 final _magnetPattern = RegExp(r'magnet:\?[^\s<>"\x27]+');
 final _sha1Hex = RegExp(r'^[0-9a-fA-F]{40}$');
 
-/// A Mikan series' releases and its groups' failures, keyed by the series
-/// page a search reads once however many of its keywords find the series.
+/// Keyed by the series page, which a search reads once however many of its
+/// keywords find the series.
 final _mikanSeries =
     Expando<Future<(List<TorrentRelease>, List<(Object, StackTrace)>)>>(
       'mikanSeries',
@@ -45,7 +45,7 @@ class RssEngine implements TorrentSourceEngine {
         ),
       );
 
-  /// [uri]'s text, or with [end] only up to where it matches.
+  /// With [end], only up to where it matches.
   Future<String> _read(
     Uri uri,
     Json step,
@@ -70,8 +70,8 @@ class RssEngine implements TorrentSourceEngine {
     RequestCancellation? cancel,
   }) async {
     final step = object(instance.config['search']);
-    // One that answers with something else than a feed (a challenge page)
-    // fails like one that is down.
+    // Parsed in here so a mirror answering with a challenge page fails like one
+    // that is down.
     return await _mirrors.read((base) async {
       final uri = _address(step, keyword, base);
       return await _releases(
@@ -114,13 +114,11 @@ class RssEngine implements TorrentSourceEngine {
       case 'dmhy':
         yield await _releases(dmhyMetadata, await page(uri), uri);
       case 'mikan':
-        // Mikan can be slow (2026-10-27: about 10 KB/s for a 530 KB search
-        // page, past the request timeout), but the series list and a series'
-        // group list sit in the first 15 KB, so only that is read. Each
-        // group's feed holds all its releases, past the search feed's 100
-        // (2026-10-21: 二十世纪电气目录 lost a group's first two episodes).
-        // Series publish as they arrive, one failing holds back none of the
-        // others, and the first failure is thrown once all have arrived.
+        // Mikan can take longer than the request timeout for a whole search
+        // page, but the series list and a series' group list sit in the first
+        // 15 KB, so only that is read. A group's feed holds all its releases,
+        // past the search feed's 100. One series failing holds back none of the
+        // others; the first failure is thrown once all have arrived.
         final series = await _parse(
           mikanSeriesPages,
           await page(uri, end: _mikanAnUl),
@@ -167,15 +165,12 @@ class RssEngine implements TorrentSourceEngine {
   }
 }
 
-/// Parses a feed or page off the UI isolate: a whole-subject search reads
-/// many large ones at once. [parse] must be a top-level function, so the
-/// closure carries nothing but the text.
+/// [parse] must be a top-level function, so the isolate gets only the text.
 Future<T> _parse<T>(T Function(String, Uri) parse, String body, Uri base) =>
     Isolate.run(() => parse(body, base));
 
-/// Parses releases like [_parse], along with what a search works out from
-/// each: its identity and title annotations, which the UI isolate then only
-/// looks up. Working them out there stalled it for a page of releases.
+/// Like [_parse], and works out each release's identity and title annotations
+/// there too, so the UI isolate only looks them up.
 Future<List<TorrentRelease>> _releases(
   List<TorrentRelease> Function(String, Uri) parse,
   String body,
@@ -194,9 +189,7 @@ Future<List<TorrentRelease>> _releases(
   return rows;
 }
 
-/// Reads every group feed of the Mikan series at [address]; a group whose
-/// feed fails to load or parse is listed with its failure, the others still
-/// count.
+/// A group whose feed fails is returned as a failure; the others still count.
 Future<(List<TorrentRelease>, List<(Object, StackTrace)>)> _mikanSeriesReleases(
   Future<String> seriesPage,
   Uri address,
@@ -230,8 +223,7 @@ Future<(List<TorrentRelease>, List<(Object, StackTrace)>)> _mikanSeriesReleases(
   );
 }
 
-/// Parses group feeds in one isolate, crediting each release to its group,
-/// like [_releases]; a feed that does not parse is returned as a failure.
+/// Like [_releases], for a series' group feeds.
 Future<(List<TorrentRelease>, List<(Object, String)>)> _creditedReleases(
   List<(String?, String)> feeds,
   Uri base,
@@ -305,7 +297,6 @@ TorrentRelease? _rssRelease(XmlElement item, Uri base) {
   );
 }
 
-/// The magnet or .torrent address of feed [item], resolved against [base].
 String? _rssLocator(XmlElement item, Uri base) {
   final enclosure = item.getElement('enclosure');
   var raw = switch (enclosure?.getAttribute('url')?.trim()) {
@@ -343,8 +334,8 @@ String? _childText(XmlElement item, String name) => item.childElements
     ?.innerText
     .trim();
 
-/// [link] resolved against [base] when it is a web page: release pages
-/// open in the browser, and a feed's link may be anything.
+/// Null unless a web page: release pages open in the browser, and a feed's link
+/// may be anything.
 String? _webPage(Uri base, String? link) {
   final page = link == null ? null : resolveLink(base, link);
   return page != null && page.isWebAddress ? page.toString() : null;
@@ -390,9 +381,8 @@ List<Uri> mikanSeriesPages(String body, Uri base) => html
     .toSet()
     .toList();
 
-/// A Mikan series page's groups as (id, name), from the list at its top.
-/// The name is null for 202, 生肉/不明字幕, where Mikan files releases of no
-/// known group.
+/// The name is null for 202, 生肉/不明字幕, where Mikan files releases of no known
+/// group.
 List<(String, String?)> mikanGroups(String body, Uri _) => [
   for (final link
       in html

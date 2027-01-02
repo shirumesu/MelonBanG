@@ -81,7 +81,6 @@ class PlayerPage extends StatefulWidget {
   final Future<void> Function(bool) onWindowFullScreenChanged;
   final Subject? subject;
 
-  /// Set while the player was opened before a source started.
   final PreparingPlayback? preparing;
   final VoidCallback onRetryPreparing;
   final VoidCallback onChoosePreparing;
@@ -92,36 +91,28 @@ class PlayerPage extends StatefulWidget {
   final Future<void> Function(PlayCandidate candidate, Episode episode)
   onPlayCandidate;
 
-  /// Continues a resource-sheet search on the resources page.
   final void Function(ResourceSearchController search) onOpenResources;
 
-  /// Leaves for the Sources page.
   final VoidCallback onOpenSources;
 
-  /// Leaves for the cache page.
   final VoidCallback onOpenDownloads;
 
-  /// Whether the side panel shows; null until the first layout picks a
-  /// default from the width. The title bar toggles it too.
+  /// Null until the first layout picks a default from the width.
   final ValueNotifier<bool?> panelOpen;
   final SubjectCommunitySource community;
 
-  /// The source chosen for the session, when one was.
   final PlayCandidate? source;
 
-  /// The source the subject remembers, and forgetting it.
   final RememberedSource? remembered;
   final VoidCallback onForgetSource;
 
-  /// Why the chosen source stopped; the video stays paused under it.
   final PlaybackFailure? failure;
   final VoidCallback onRetryFailure;
   final Future<void> Function(Episode episode, EpisodeStatus status)
   onMarkEpisode;
   final ValueChanged<Subject> onOpenSubject;
 
-  /// The player alone in a small window above the others; dragging the
-  /// video moves it.
+  /// The player alone in a small window above the others.
   final bool mini;
   final Future<void> Function(bool) onMiniChanged;
   final VoidCallback onDragWindow;
@@ -136,12 +127,10 @@ class PlayerPageState extends State<PlayerPage>
   final menuCloseFocus = FocusNode();
   final danmakuMenuFocus = FocusNode();
 
-  /// The video and the danmaku settings, outside which a tap closes them.
   final menuTapGroup = Object();
   final danmakuDraft = TextEditingController();
   final danmakuInput = FocusNode();
 
-  /// The comment field's placeholder, picked anew for each episode.
   String danmakuHint = _danmakuHint();
 
   bool controls = true;
@@ -153,7 +142,6 @@ class PlayerPageState extends State<PlayerPage>
   int? resourceEpisode;
   bool danmakuMenu = false;
 
-  /// 详细参数 over the video's top left.
   bool stats = false;
   PlayerPanelTab panelTab = PlayerPanelTab.episodes;
 
@@ -167,20 +155,18 @@ class PlayerPageState extends State<PlayerPage>
   final dragging = ValueNotifier<double?>(null);
   int seekTicket = 0;
 
-  /// Where a drag on the seek bar started from.
   double? seekFrom;
 
-  /// Where the viewer was before jumping away, to go back to; see [noteJump].
+  /// Where the viewer was before a jump; see [noteJump].
   double? returnTo;
   DateTime? lastJumpAt;
   double? lastPosition;
 
-  /// Pictures for the seek bar while a complete local file plays.
   SeekPreview? preview;
   late final StreamSubscription<Duration> positionSubscription;
   String? feedback;
 
-  /// The last confirmation shown, kept while it fades out.
+  /// Kept while it fades out.
   String shownFeedback = '';
   bool shownBoost = false;
   Timer? hideTimer;
@@ -190,8 +176,8 @@ class PlayerPageState extends State<PlayerPage>
   ThemeData? _baseTheme;
   late ThemeData _playerTheme;
 
-  /// The share of the overload card's six seconds left, run down like a
-  /// notice's: held while the pointer rests on it, closing it at zero.
+  /// The share left of the overload card's six seconds, held while the pointer
+  /// rests on it.
   late final overloadLeft =
       AnimationController(
         vsync: this,
@@ -239,7 +225,6 @@ class PlayerPageState extends State<PlayerPage>
       // Shell changes reparent the player; restore focus after it reattaches.
       WidgetsBinding.instance.addPostFrameCallback((_) => focusView());
     } else if ((oldWidget.preparing == null) != (widget.preparing == null)) {
-      // The keys go to whichever of the video and the preparing view shows.
       WidgetsBinding.instance.addPostFrameCallback((_) => focusView());
     }
   }
@@ -297,8 +282,6 @@ class PlayerPageState extends State<PlayerPage>
     super.dispose();
   }
 
-  /// Shows the controls and starts their wait to hide again: short over the
-  /// picture, longer while the pointer rests on them.
   void reveal({bool force = false}) {
     if (!mounted) return;
     final now = DateTime.now();
@@ -315,7 +298,6 @@ class PlayerPageState extends State<PlayerPage>
     hideTimer = Timer(controlsHovered ? _restingHide : _idleHide, hideControls);
   }
 
-  /// Something the controls are in use for keeps them up.
   bool get controlsHeld =>
       !playback.playing ||
       dragging.value != null ||
@@ -335,7 +317,7 @@ class PlayerPageState extends State<PlayerPage>
     reveal();
   }
 
-  /// Brief on-screen confirmation for actions without a visible control.
+  /// Confirms an action that has no visible control.
   void showFeedback(String text) {
     if (!mounted) {
       // A comment that failed to send after the player was left.
@@ -344,13 +326,11 @@ class PlayerPageState extends State<PlayerPage>
     }
     feedbackTimer?.cancel();
     setState(() => feedback = text);
-    // Long enough to read: a word flashes by, a sentence stays a little.
     feedbackTimer = Timer(Duration(milliseconds: 400 + 40 * text.length), () {
       setState(() => feedback = null);
     });
   }
 
-  /// A new overload suggestion goes away by itself after a while.
   void syncOverload() {
     if (playback.overloaded == overload) return;
     overload = playback.overloaded;
@@ -386,7 +366,6 @@ class PlayerPageState extends State<PlayerPage>
     unawaited(playback.boost(false));
   }
 
-  /// A tap of → seeks 5 seconds on release; holding it plays at 3×.
   KeyEventResult handleRight(KeyEvent event) {
     if (event is KeyUpEvent) {
       if (boosting) {
@@ -416,7 +395,6 @@ class PlayerPageState extends State<PlayerPage>
     null => null,
   };
 
-  /// The episode broadcast before, chosen as [nextEpisode] is.
   Episode? get previousEpisode => switch (playback.session?.episodeId) {
     final id? => widget.subject?.before(
       id,
@@ -439,9 +417,9 @@ class PlayerPageState extends State<PlayerPage>
     reveal();
   }
 
-  /// Closes the danmaku settings. Focus returns to their button for the
-  /// keyboard, else to the video, where Space plays and pauses; a tap
-  /// outside the player leaves it where the tap put it.
+  /// Focus returns to the settings button for the keyboard, else to the video,
+  /// where Space plays and pauses. Without [refocus] it stays where a tap
+  /// outside the player put it.
   void closeMenu({bool refocus = true}) {
     if (!danmakuMenu) return;
     setState(() => danmakuMenu = false);
@@ -453,8 +431,7 @@ class PlayerPageState extends State<PlayerPage>
     reveal();
   }
 
-  /// Opens the resource sheet over the video for [episode], leaving the
-  /// small window, which has no room for it.
+  /// Leaves the small window, which has no room for the sheet.
   void findResources(Episode? episode) {
     playback.cancelAutoplay();
     if (widget.mini) unawaited(widget.onMiniChanged(false));
@@ -472,8 +449,8 @@ class PlayerPageState extends State<PlayerPage>
     reveal();
   }
 
-  /// Seeks to [seconds] and keeps showing that position until the player
-  /// reports it, so a slow network seek never flashes the previous one.
+  /// Shows [seconds] until the player reports it, so a slow network seek never
+  /// flashes the position before.
   Future<void> seekTo(double seconds) async {
     playback.userActed();
     final ticket = ++seekTicket;
@@ -499,7 +476,6 @@ class PlayerPageState extends State<PlayerPage>
     if (mounted && ticket == seekTicket) dragging.value = null;
   }
 
-  /// The seeks of one run of presses one way, which the feedback sums.
   int _seekRun = 0;
   DateTime? _seekAt;
 
@@ -542,8 +518,8 @@ class PlayerPageState extends State<PlayerPage>
     }
   }
 
-  /// The preparing view has no controls; Escape and F still leave or enter
-  /// fullscreen, which an episode autoplayed there would otherwise trap.
+  /// The preparing view has no controls: an episode autoplayed in fullscreen
+  /// would trap the viewer there.
   KeyEventResult handlePreparingKey(FocusNode _, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
@@ -567,8 +543,6 @@ class PlayerPageState extends State<PlayerPage>
     }
   }
 
-  /// A text field has the keys: the comment being written, or a time typed
-  /// over the position.
   bool get typing =>
       FocusManager.instance.primaryFocus?.context
           ?.findAncestorWidgetOfExactType<EditableText>() !=
@@ -578,7 +552,6 @@ class PlayerPageState extends State<PlayerPage>
     if (typing) return handleTypingKey(event);
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowRight) return handleRight(event);
-    // Held arrows repeat seeks and volume steps like other players.
     final pressed =
         event is KeyDownEvent ||
         (event is KeyRepeatEvent && _repeatingKeys.contains(key));
@@ -596,7 +569,6 @@ class PlayerPageState extends State<PlayerPage>
     return KeyEventResult.handled;
   }
 
-  /// Typing: keys edit the text, and Escape returns to the video.
   KeyEventResult handleTypingKey(KeyEvent event) {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
@@ -606,9 +578,8 @@ class PlayerPageState extends State<PlayerPage>
     return KeyEventResult.ignored;
   }
 
-  /// Escape first calls off autoplay, then closes the resource sheet; the
-  /// open danmaku settings hold every other key. Null lets the key through
-  /// to the video's shortcuts.
+  /// The open danmaku settings hold every key but Escape. Null lets the key
+  /// through to the video's shortcuts.
   KeyEventResult? handleLayerKey(LogicalKeyboardKey key) {
     final escape = key == LogicalKeyboardKey.escape;
     if (escape && playback.autoplayTarget != null) {
@@ -687,7 +658,6 @@ class PlayerPageState extends State<PlayerPage>
   Episode? get episode =>
       widget.subject?.episode(playback.session?.episodeId ?? -1);
 
-  /// Saves the frame on screen in the pictures folder's MelonBanG folder.
   Future<void> screenshot() async {
     final notices = NoticesScope.of(context);
     final at = formatTime(player.state.position.inMilliseconds / 1000)
@@ -776,8 +746,7 @@ class PlayerPageState extends State<PlayerPage>
     }
   }
 
-  /// The notices in the bottom right of a page with no video, where the
-  /// rest of the app shows them; the small window has no room for them.
+  /// The notices of a page with no video, where the rest of the app shows them.
   Widget notices() => Positioned(
     key: const ValueKey('player-notices'),
     bottom: pageGutter,
@@ -787,7 +756,6 @@ class PlayerPageState extends State<PlayerPage>
         : NoticeStack(notices: NoticesScope.of(context), glass: true),
   );
 
-  /// Whether autoplay counts down or says why it did not, in the corner.
   bool get autoplayShown =>
       playback.autoplayTarget != null || playback.autoplayMessage != null;
 
@@ -815,8 +783,6 @@ class PlayerPageState extends State<PlayerPage>
     return LayoutBuilder(builder: playerLayout);
   }
 
-  /// Leaving fullscreen or the small window, offered where the controls are
-  /// missing; null when the player shows in the window.
   VoidCallback? get exitImmersiveAction =>
       immersive ? () => unawaited(exitImmersive()) : null;
 
@@ -867,8 +833,7 @@ class PlayerPageState extends State<PlayerPage>
   );
 
   Widget playerLayout(BuildContext context, BoxConstraints constraints) {
-    // Open the panel by default only when the video keeps room; it stays
-    // out of the way in immersive modes and returns after them.
+    // Open the panel by default only when the video keeps room.
     final wide = constraints.maxWidth >= 1080;
     if (widget.panelOpen.value == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -952,7 +917,6 @@ class PlayerPageState extends State<PlayerPage>
     onClose: closeResources,
   );
 
-  /// The controls and the title show while either is wanted.
   bool get controlsShown => controls || danmakuMenu;
 
   /// The pointer over a control holds the controls up longer. Hiding them
@@ -969,11 +933,10 @@ class PlayerPageState extends State<PlayerPage>
         shownBoost = boosting;
         shownFeedback = boosting ? '3× 快进中' : feedback!;
       }
-      // The prompts and popovers over the video read the picture behind
-      // their glass once between them.
+      // All glass over the video shares one read of the picture behind it.
       return BackdropGroup(
-        // A tap on the video closes the danmaku settings itself, without
-        // also playing or pausing; one beside it closes them as well.
+        // A tap on the video closes the danmaku settings without also playing
+        // or pausing; one beside the video closes them as well.
         child: TapRegion(
           groupId: menuTapGroup,
           child: Focus(
@@ -986,7 +949,6 @@ class PlayerPageState extends State<PlayerPage>
             },
             child: MouseRegion(
               onHover: (_) => reveal(),
-              // Leaving the picture hides them at once.
               onExit: (_) => hideControls(),
               cursor: controlsShown
                   ? SystemMouseCursors.basic
@@ -1027,7 +989,7 @@ class PlayerPageState extends State<PlayerPage>
           failed: failure != null,
           menuOpen: danmakuMenu,
         ),
-        // In the middle, just above the paused play button.
+        // Just above the paused play button.
         Positioned.fill(
           key: const ValueKey('player-feedback'),
           bottom: 144,
@@ -1059,10 +1021,7 @@ class PlayerPageState extends State<PlayerPage>
         if (playback.overloaded case final mode? when failure == null)
           overloadCard(context, mode),
         if (stats && !widget.mini) statsPanel(),
-        // Above the controls, whose gradient would catch its clicks:
-        // the window's notices, then the player's prompts nearest the
-        // corner, over the transport bar while it shows and while
-        // autoplay counts down, so its buttons stay put.
+        // Above the controls, whose gradient would catch its clicks.
         cornerPrompts(context, constraints, failed: failure != null),
       ],
     );
@@ -1078,10 +1037,9 @@ class PlayerPageState extends State<PlayerPage>
     unawaited(seekTo(seconds));
   }
 
-  /// Marks where the viewer was before a jump of [_jumpReach] or more, to go
-  /// back to: the place left by the latest jump. Jumps within [_lookAround]
-  /// of the one before are one search, which keeps the place it started
-  /// from, unless they land back there.
+  /// Marks the place left by a jump of [_jumpReach] or more. Jumps within
+  /// [_lookAround] of the one before are one search, which keeps the place it
+  /// started from, unless they land back there.
   void noteJump(double from, double to) {
     if ((to - from).abs() < _jumpReach) return;
     final now = DateTime.now();
@@ -1096,8 +1054,7 @@ class PlayerPageState extends State<PlayerPage>
     if (!searching) setState(() => returnTo = from);
   }
 
-  /// Going back is a jump too: the place left is marked in turn, so two
-  /// places can be switched between.
+  /// The place left is marked in turn, so two places can be switched between.
   void jumpBack() {
     final back = returnTo;
     if (back == null) return;
@@ -1131,8 +1088,7 @@ class PlayerPageState extends State<PlayerPage>
   Widget videoSurface() => GestureDetector(
     onTap: tapVideo,
     onSecondaryTapUp: (details) => unawaited(openMenu(details.globalPosition)),
-    // The small window has no title bar: the video moves
-    // it, and a double click brings the window back.
+    // The small window has no title bar to move it by.
     onPanStart: widget.mini ? (_) => widget.onDragWindow() : null,
     onDoubleTap: widget.mini
         ? () => unawaited(widget.onMiniChanged(false))
@@ -1176,9 +1132,6 @@ class PlayerPageState extends State<PlayerPage>
     top: 0,
     right: 0,
     bottom: 0,
-    // Folded, it stays out of sight until the pointer comes
-    // near the right edge, anywhere along its height; clicks
-    // there still reach the video.
     child: MouseRegion(
       opaque: false,
       onEnter: (_) => setState(() => handleHovered = true),
@@ -1386,10 +1339,8 @@ class PlayerPageState extends State<PlayerPage>
     curve: MotionCurves.standard,
     right: pageGutter,
     bottom: controls || autoplayShown ? _transportInset : pageGutter,
-    // Holds the controls, and so the corner's place, while
-    // the pointer is in it. It stays when its cards go, so
-    // leaving is always heard, and lets the pointer through
-    // where nothing is drawn.
+    // Holds the controls, and so the corner's place, while the pointer is
+    // in it. It stays when its cards go, so leaving is always heard.
     child: MouseRegion(
       opaque: false,
       onEnter: (_) => hoverControls(hovered: true),
@@ -1398,7 +1349,6 @@ class PlayerPageState extends State<PlayerPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          // The small window has no room for them.
           if (!widget.mini)
             NoticeStack(notices: NoticesScope.of(context), glass: true),
           if (playback.openingEnding != null)
@@ -1430,15 +1380,16 @@ const _jumpReach = 10;
 /// Jumps this soon after the one before belong to the same search.
 const _lookAround = Duration(seconds: 5);
 
-/// How long the controls wait, while playing, for the pointer to move.
+/// How long the controls stay with the pointer over the picture, and resting
+/// on them.
 const _idleHide = Duration(seconds: 2);
 const _restingHide = Duration(seconds: 5);
 
 /// Room the transport bar takes at the bottom of the video.
 const _transportInset = 108.0;
 
-/// How far from the right edge the folded panel handle shows up; wide
-/// enough to still steer onto it on the way there.
+/// How close to the right edge the pointer brings up the folded panel's
+/// handle: wide enough to steer onto it.
 const _handleReach = 160.0;
 
 const _danmakuHints = ['发个友善的弹幕见证当下', '请输入文本', '前方高能？', '我掌握了弹幕的核心！'];
@@ -1466,8 +1417,6 @@ bool get _modifierHeld {
       keyboard.isShiftPressed;
 }
 
-/// The side panel folding out from the video's right edge; under reduced
-/// motion it appears and goes at once.
 class _FoldOut extends StatelessWidget {
   const _FoldOut({required this.open, required this.child});
   final bool open;
@@ -1512,9 +1461,7 @@ class _FoldOut extends StatelessWidget {
   }
 }
 
-/// The resource sheet rising and fading in over the video; under reduced
-/// motion it only fades. Closed, it stays in the tree offstage, so the
-/// sheet keeps its state.
+/// Closed, it stays in the tree offstage, so the sheet keeps its state.
 class _RiseIn extends StatelessWidget {
   const _RiseIn({required this.open, required this.child});
   final bool open;
@@ -1560,8 +1507,6 @@ class _RiseIn extends StatelessWidget {
   }
 }
 
-/// Sits on the video's edge beside the side panel, so folding or unfolding
-/// it is a short move from either side.
 class _PanelHandle extends StatelessWidget {
   const _PanelHandle({required this.open, required this.onPressed});
   final bool open;

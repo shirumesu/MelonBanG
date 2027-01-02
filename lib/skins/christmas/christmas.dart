@@ -6,9 +6,7 @@ import 'christmas_skin.dart';
 import 'options.dart';
 import 'small_parts.dart';
 
-/// Christmas: evergreen on a wintry blue, with snow that lies on the
-/// interface, lights along the top and mist on the glass. Red is kept for
-/// small ornaments, where it says nothing about failures.
+/// Red is kept for small ornaments, where it says nothing about failures.
 final christmas = SkinLook(
   id: 'christmas',
   name: '圣诞主题',

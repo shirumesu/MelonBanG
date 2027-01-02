@@ -6,9 +6,7 @@ import 'floating_surface.dart';
 import 'motion.dart';
 import 'theme.dart';
 
-/// Opens a menu where a secondary click landed, [position] in global
-/// coordinates, and gives the chosen value, or null when dismissed. [theme]
-/// draws it in another theme, such as the overlay's over the video.
+/// Opens a menu at [position], in global coordinates; null when dismissed.
 Future<T?> showContextMenu<T>(
   BuildContext context, {
   required Offset position,
@@ -68,7 +66,6 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   Duration get reverseTransitionDuration =>
       Duration(milliseconds: reduced ? 100 : 120);
 
-  /// The panel's corner less its inset, so both share a centre.
   BorderRadius get _itemCorner =>
       insetRadius(borderRadius, padding.resolve(TextDirection.ltr).left);
 
@@ -95,9 +92,7 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Each its own Material, so an item's highlight takes the
-                  // corner inset in the panel's, as menu items do elsewhere:
-                  // ink paints on the nearest Material, clipped to its shape.
+                  // Each its own Material: ink is clipped to the nearest one.
                   for (final item in items)
                     Material(
                       type: MaterialType.transparency,
@@ -127,8 +122,7 @@ class _ContextMenuRoute<T> extends PopupRoute<T> {
   }
 }
 
-/// Opens toward the side the entrance grows to ([up], [left]), turning to
-/// the other only where the menu would not fit.
+/// Opens toward [up] and [left], turning where the menu would not fit.
 class _ContextMenuLayout extends SingleChildLayoutDelegate {
   _ContextMenuLayout(this.position, {required this.up, required this.left});
   final Offset position;
@@ -168,12 +162,10 @@ class _ContextMenuLayout extends SingleChildLayoutDelegate {
       old.position != position || old.up != up || old.left != left;
 }
 
-/// Sets groups of a context menu's entries apart.
 const contextMenuDivider = PopupMenuDivider(height: Gap.sm + Stroke.hairline);
 
-/// An entry of a context menu. With [checked] set, every entry of the menu
-/// should set it, so the labels line up after the room kept for the mark.
-/// [destructive] ones, such as deleting, read in the failure colour.
+/// With [checked] set, every entry of the menu should set it, so the labels
+/// line up.
 PopupMenuItem<T> contextMenuItem<T>(
   T value,
   String label, {

@@ -12,7 +12,6 @@ import '../../core/service_configuration.dart';
 import '../../domain/danmaku.dart';
 import 'matching.dart';
 
-/// Dandanplay: Bangumi mapping, then title search, then file matching.
 class DandanplayDanmaku implements DanmakuSearch {
   DandanplayDanmaku(this.api, this.configuration);
   final ApiClient api;
@@ -116,7 +115,7 @@ class DandanplayDanmaku implements DanmakuSearch {
     } on RequestCancelled {
       rethrow;
     } on Object catch (error) {
-      // Mapping availability is independent of episode search.
+      // The title search may still find the episode.
       appLog.ignored('查询弹弹play 的对应条目', error);
     }
     if (match.empty && !episode.special) {
@@ -255,7 +254,6 @@ class DandanplayDanmaku implements DanmakuSearch {
         : DanmakuMatch.suggested(list);
   }
 
-  /// [rows] to choose from; one without an episode has no comments.
   List<DanmakuCandidate> _candidates(Iterable<Json> rows) => [
     for (final item in rows)
       if (positiveId(item['episodeId']) case final id?)
@@ -280,7 +278,6 @@ class DandanplayDanmaku implements DanmakuSearch {
   }
 }
 
-/// [failed], with the reason [answer] gives when it does.
 StateError _refused(String failed, Json answer) =>
     StateError(switch (answer['errorMessage']) {
       final String reason when reason.trim().isNotEmpty => '$failed：$reason',
@@ -343,7 +340,6 @@ class _DigestSink implements Sink<Digest> {
   void add(Digest data) => value = data;
   @override
   void close() {
-    // Nothing to flush.
     return;
   }
 }

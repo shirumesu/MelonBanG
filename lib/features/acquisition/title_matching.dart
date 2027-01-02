@@ -34,11 +34,10 @@ const _seasonNumbers = {
   'ⅳ': 4,
 };
 
-/// [normalizeSourceTitle] with the season only when the title states one:
-/// 第2季, 第3期, Season 2, 2nd Season or S2. With [ending], a catalogue name
-/// may also state it by a final number or Roman numeral (`边缘行者 2`,
-/// `転生したら剣でしたII`); a site's titles end with episode numbers, so
-/// theirs are not read that way.
+/// The season only when the title states one: 第2季, 第3期, Season 2, 2nd Season or
+/// S2. With [ending], a catalogue name may also state it by a final number or
+/// Roman numeral (`边缘行者 2`, `転生したら剣でしたII`); a site's titles end with episode
+/// numbers, so theirs are not read that way.
 (String, int?) _normalize(String input, {bool ending = false}) {
   var title = simplifiedChinese(
     String.fromCharCodes(
@@ -95,7 +94,6 @@ double sourceMatchScore(
   Iterable<String> names,
 ) {
   var best = 0.0;
-  // Pre-normalize catalogue names and bigrams once across all titles/aliases.
   final expectedList = [
     for (final name in names)
       () {
@@ -122,7 +120,7 @@ double sourceMatchScore(
   return _adjustedByDetails(best, subject, site).clamp(0, 1);
 }
 
-/// Dice similarity of two titles' bigrams; 0 when either is too short.
+/// 0 when either title is too short.
 double _dice(Set<String>? a, Set<String>? b) {
   if (a == null || b == null) return 0;
   var overlap = 0;
@@ -133,7 +131,6 @@ double _dice(Set<String>? a, Set<String>? b) {
   return 2 * overlap / (a.length + b.length);
 }
 
-/// [score] adjusted by whether the site's year and episode count agree.
 double _adjustedByDetails(double score, Subject subject, SourceSubject site) {
   var adjusted = score;
   final year = int.tryParse((subject.airDate ?? '').split('-').first);
@@ -147,7 +144,6 @@ double _adjustedByDetails(double score, Subject subject, SourceSubject site) {
   return adjusted;
 }
 
-/// Precomputed episode lookup tables per [Subject] instance.
 class _EpisodeIndex {
   _EpisodeIndex(Subject subject) {
     for (final episode in subject.episodes) {
@@ -202,23 +198,20 @@ Episode? sourceEpisode(Subject subject, String label) {
     return null;
   }
   if (stated.special) return index.specialsBySort[stated.number];
-  // Sites mostly number within the season, so that reading goes first
-  // where a number could be either.
+  // Sites mostly number within the season, so that reading goes first.
   return index.bySort[stated.number] ?? index.byAbsolute[stated.number];
 }
 
-/// The season the subject's titles state, if any.
 int? _subjectSeason(Subject subject) => [
   subject.title,
   ?subject.name,
   ?subject.nameCn,
 ].map(resourceSeason).nonNulls.firstOrNull;
 
-/// The episode of [subject] a single-episode release holds. Releases of a
-/// sequel number it within the season (`第三季 - 03`) or across seasons
-/// (`[51]`, `03(51)`); a release without a season counts across seasons
-/// there, since it is more likely an earlier season's. A release naming
-/// another season holds none.
+/// The episode of [subject] a single-episode release holds. A sequel's releases
+/// number it within the season (`第三季 - 03`) or across seasons (`[51]`,
+/// `03(51)`); one without a season counts across seasons there, since it is
+/// more likely an earlier season's. One naming another season holds none.
 Episode? releaseEpisode(Subject subject, ResourceTitleInfo info) {
   final number = info.episode;
   if (number == null) return null;
@@ -236,10 +229,9 @@ Episode? releaseEpisode(Subject subject, ResourceTitleInfo info) {
   return index.bySort[number];
 }
 
-/// The main episodes of [subject] a batch holds, numbered within the season
-/// or across seasons (`[25-48]`). Like [releaseEpisode], a batch of a
-/// sequel naming no season counts across seasons, as `[01-24]` is more
-/// likely the first season's; one naming another season holds none.
+/// The main episodes of [subject] a batch holds, its range (`[25-48]`) read as
+/// [releaseEpisode] reads a number: a sequel's `[01-24]` is more likely the
+/// first season's.
 List<Episode> batchEpisodes(Subject subject, ResourceTitleInfo info) {
   if (!info.batch || info.episodeConflict) return const [];
   final index = _indexOf(subject);
@@ -261,12 +253,11 @@ List<Episode> batchEpisodes(Subject subject, ResourceTitleInfo info) {
   ];
 }
 
-/// The videos of [task], a download of [subject], by the episode each
-/// holds: its own episode for a single video cached for one, otherwise the
-/// number a video's name gives (`S02E03`, `[03]`, ` - 03(51)`), within the
-/// season or across seasons. The task already belongs to the subject, so the
-/// season a name states is checked only against one the subject's title
-/// states. Episodes that several videos claim are left out.
+/// The videos of [task], a download of [subject], by the episode each holds:
+/// its own for a single video cached for one, otherwise the one its name gives
+/// (`S02E03`, `[03]`, ` - 03(51)`). The task already belongs to the subject, so
+/// a name's season is checked only against one the subject's title states.
+/// Episodes that several videos claim are left out.
 Map<int, DownloadFile> episodeFiles(Subject subject, DownloadTask task) {
   final videos = task.videos;
   if (task.episodeId case final id? when videos.length == 1) {
@@ -295,16 +286,13 @@ Map<int, DownloadFile> episodeFiles(Subject subject, DownloadTask task) {
   return found;
 }
 
-/// The episodes [task] holds: the one it was cached for and those
-/// [episodeFiles] finds.
 Set<int> taskEpisodeIds(Subject subject, DownloadTask task) => {
   ?task.episodeId,
   ...episodeFiles(subject, task).keys,
 };
 
-/// Whether a release may hold [episode]: a single-episode release must be
-/// it, a batch must span it within or across seasons, and a special needs a
-/// special. Titles stating no episode may hold any.
+/// Whether a release may hold [episode]; titles stating no episode may hold
+/// any.
 bool releaseMayHold(Subject subject, Episode episode, ResourceTitleInfo info) {
   if (info.episode != null) {
     return releaseEpisode(subject, info)?.id == episode.id;
@@ -320,9 +308,9 @@ bool releaseMayHold(Subject subject, Episode episode, ResourceTitleInfo info) {
   return within(episode.sort) || within(episode.absolute);
 }
 
-/// Whether a site subject a search found may hold [subject]'s episodes: one
-/// looked up by an identifier the user entered, an upload passing
-/// [uploadMatches], or a season scoring at least a possible match.
+/// Whether a site subject may hold [subject]'s episodes: one looked up by an
+/// identifier the user entered, an upload passing [uploadMatches], or a season
+/// scoring at least a possible match.
 bool siteMatches(
   Subject subject,
   Episode? episode,
@@ -334,11 +322,8 @@ bool siteMatches(
         ? uploadMatches(subject, episode, site, names)
         : sourceMatchScore(subject, site, names) >= .55);
 
-/// Openings/endings, soundtracks and songs, audio tracks, recaps, tutorials,
-/// merchandise, audiobooks, radio shows, live-action adaptations, ambience
-/// and foreigners' reactions reuse a title without holding an episode.
-/// Uploaders also disguise full episodes as `reaction`, so that word alone
-/// says nothing.
+/// These reuse a title without holding an episode. `reaction` is left out:
+/// uploaders also disguise full episodes as one.
 final _notEpisode = RegExp(
   'NCOP|NCED|OST|原声|主题曲|片头曲|片尾曲|歌曲|音乐集|音轨|看完|解说|盘点|混剪|预告|教程|攻略|手办'
   '|有声|广播|真人版|白噪音|老外看',
@@ -348,8 +333,8 @@ final _notEpisode = RegExp(
 /// Whether an upload can hold the subject's episodes. Its title or tags must
 /// name the subject, tolerating the variant spellings uploaders use against
 /// takedowns: inserted punctuation, homophones and, for longer names, a wrong
-/// character. It must not state another season, must be about as long as an
-/// episode, and must not predate the subject's broadcast.
+/// character. It must not state another season, be much shorter than an episode
+/// or predate the broadcast.
 bool uploadMatches(
   Subject subject,
   Episode? episode,
@@ -389,15 +374,15 @@ bool uploadMatches(
   return false;
 }
 
-/// [episode]'s length in seconds, else the subject's first known one.
+/// In seconds; the subject's first known length when [episode] has none.
 int? episodeLength(Subject subject, Episode? episode) =>
     episode?.durationSeconds ??
     subject.episodes.map((e) => e.durationSeconds).nonNulls.firstOrNull;
 
-/// How an upload's title places [episode]: 0 when it names the episode or a
-/// range holding it (`第3集`, `EP03`, `1-12`, `全12集`), 2 when it names only
-/// other episodes, 1 when it names none, as fan works seldom do. A sequel's
-/// episode may go by its number across seasons too.
+/// 0 when the title names [episode] or a range holding it (`第3集`, `EP03`,
+/// `1-12`, `全12集`), 2 when it names only other episodes, 1 when it names none,
+/// as fan works seldom do. A sequel's episode may go by its number across
+/// seasons too.
 int uploadNamesEpisode(String title, Episode episode) {
   final text = simplifiedChinese(title).toUpperCase();
   final numbers = {episode.sort, ?episode.absolute};
@@ -420,13 +405,11 @@ int uploadNamesEpisode(String title, Episode episode) {
   return other ? 2 : 1;
 }
 
-/// The episode of [subject] each part of an upload titled [title] holds,
-/// in order. A part's name states it (`第6话`, `EP06`, `06`, `(6)`,
-/// `第三季1`), else a lone part's is the one the title states, else, when no
-/// part's name states one, each part is the episode at its position (`P3`
-/// holds the third). A name stating another season, a special or a range
-/// holds none. Like [releaseEpisode], a sequel's number may count across
-/// seasons.
+/// The episode of [subject] each part of an upload titled [title] holds, in
+/// order. A part's name states it (`第6话`, `EP06`, `06`, `(6)`, `第三季1`), else a
+/// lone part's is the one the title states, else, when no part's name states
+/// one, each part is the episode at its position. A name stating another
+/// season, a special or a range holds none.
 List<Episode?> uploadPartEpisodes(
   Subject subject,
   String title,
@@ -460,12 +443,12 @@ List<Episode?> uploadPartEpisodes(
 }
 
 /// The season and number of the episode [text] states, and whether it is a
-/// special's own number (`SP2`, `OVA 1`, `第SP1话`, `特别篇2`). Null for none,
-/// a range (`第1~5话`, `全12集`), a trailer or credits (`PV1`, `NCOP`) or a
-/// special without a number. With [bare], a text that is only a number
-/// (`06`, `(6)`, `6_合并`, `1 4K`, `01集`, `11.5`) states it too; an upload's
-/// title carries `4K` and `1080P`, so it must say 第6话 or EP06. A number
-/// after other words is theirs, not an episode's: `总集篇1` is a recap's.
+/// special's own number (`SP2`, `OVA 1`, `第SP1话`, `特别篇2`). Null for none, a
+/// range (`第1~5话`, `全12集`), a trailer or credits (`PV1`, `NCOP`) or a special
+/// without a number. With [bare], a text that is only a number (`06`, `(6)`,
+/// `6_合并`, `1 4K`, `01集`, `11.5`) states it too; an upload's title carries `4K`
+/// and `1080P`, so it must say 第6话 or EP06. A number after other words is
+/// theirs: `总集篇1` is a recap's.
 ({int? season, double number, bool special})? _statedEpisode(
   String text, {
   required bool bare,
@@ -542,7 +525,7 @@ Set<String> _soundsForRune(int rune) {
   };
 }
 
-/// Each character with its toneless readings, so homophones compare equal.
+/// Each character's toneless readings, so homophones compare equal.
 List<Set<String>> _sounds(String normalized) => [
   for (final rune in normalized.runes) _soundsForRune(rune),
 ];
@@ -550,8 +533,8 @@ List<Set<String>> _sounds(String normalized) => [
 bool _soundsOverlap(Set<String> a, Set<String> b) =>
     a.length <= b.length ? a.any(b.contains) : b.any(a.contains);
 
-/// Fewest edits turning [pattern] into some part of [text], stopping early
-/// once every column in a row exceeds [limit].
+/// Fewest edits turning [pattern] into some part of [text], stopping early once
+/// over [limit].
 int _closestDistance(
   List<Set<String>> pattern,
   List<Set<String>> text,

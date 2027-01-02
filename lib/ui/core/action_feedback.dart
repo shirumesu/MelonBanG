@@ -15,8 +15,7 @@ class ActionFeedback extends ChangeNotifier {
   Timer? _reset;
   bool _disposed = false;
 
-  /// Runs [action], which the log calls [doing]; what it returns is why it
-  /// did not succeed.
+  /// Runs [action], logged as [doing]; it returns why it failed, or null.
   Future<void> run(String doing, Future<String?> Function() action) async {
     if (busy || _disposed) return;
     _reset?.cancel();
@@ -74,7 +73,6 @@ class FeedbackButton extends StatelessWidget {
     builder: (context, _) => DelayedBusy(busy: feedback.busy, builder: _button),
   );
 
-  /// The button; [spinning] once the action has run long enough to show.
   Widget _button(BuildContext context, bool spinning) {
     final current = spinning
         ? runningLabel
@@ -117,8 +115,8 @@ class FeedbackButton extends StatelessWidget {
   }
 }
 
-/// The words of a button that change as it works: as wide as the widest of
-/// [labels], so [current] can change without moving what is beside it.
+/// As wide as the widest of [labels], so a button that changes its words as
+/// it works does not move what is beside it.
 class SteadyLabel extends StatelessWidget {
   const SteadyLabel({super.key, required this.labels, required this.current});
   final List<String> labels;
@@ -165,8 +163,6 @@ class FeedbackIssue extends StatelessWidget {
     this.margin = IssueBanner.above,
   });
   final ActionFeedback feedback;
-
-  /// Null when the issue offers no action.
   final VoidCallback? onRetry;
   final String actionLabel;
   final EdgeInsetsGeometry margin;
@@ -184,9 +180,8 @@ class FeedbackIssue extends StatelessWidget {
   );
 }
 
-/// A tinted strip naming what went wrong or needs a look, unfolding while
-/// [issue] is set. A whole operation failing is [NoticeTone.failed]; one
-/// part of several, with the rest still shown, [NoticeTone.warning].
+/// A tinted strip that unfolds while [issue] is set: [NoticeTone.failed] for
+/// a whole operation, [NoticeTone.warning] for one part of several.
 class IssueBanner extends StatefulWidget {
   const IssueBanner({
     super.key,
@@ -196,15 +191,13 @@ class IssueBanner extends StatefulWidget {
     this.margin = above,
   });
 
-  /// The [margin] over what the issue is about, and the one under it.
+  /// For a banner above, or below, what it is about.
   static const above = EdgeInsets.only(bottom: Gap.md);
   static const below = EdgeInsets.only(top: Gap.sm);
 
   final String? issue;
   final NoticeTone tone;
   final List<NoticeAction> actions;
-
-  /// Folds away with the banner.
   final EdgeInsetsGeometry margin;
 
   @override
@@ -212,7 +205,7 @@ class IssueBanner extends StatefulWidget {
 }
 
 class _IssueBannerState extends State<IssueBanner> {
-  /// The last issue, its tone and actions, kept while the banner folds away.
+  /// Kept while the banner folds away.
   String? _issue;
   NoticeTone _tone = NoticeTone.failed;
   List<NoticeAction> _actions = const [];
@@ -274,9 +267,8 @@ class _IssueBannerState extends State<IssueBanner> {
   }
 }
 
-/// One line naming what went wrong or needs a look, beside the row, card or
-/// field it is about; [IssueBanner] for a whole panel. Only the icon takes
-/// [tone]'s colour.
+/// One line beside the row, card or field it is about; [IssueBanner] is for
+/// a whole panel.
 class InlineIssue extends StatelessWidget {
   const InlineIssue(
     this.text, {
@@ -288,8 +280,6 @@ class InlineIssue extends StatelessWidget {
   });
   final String text;
   final NoticeTone tone;
-
-  /// Null when the issue offers no action.
   final VoidCallback? onRetry;
   final String actionLabel;
   final int? maxLines;

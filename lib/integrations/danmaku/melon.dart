@@ -7,10 +7,8 @@ import '../../domain/danmaku.dart';
 import '../melon_api/source_rules.dart' show melonApiOrigin;
 import 'matching.dart';
 
-/// MelonBanG's own danmaku on Melon API. Every episode bound to Bangumi has
-/// a library under its episode ID, so nothing needs matching; signed-in
-/// viewers send to it with their Bangumi token, one comment every three
-/// seconds and 200 a day.
+/// MelonBanG's own danmaku on Melon API, stored by Bangumi episode ID, so
+/// nothing needs matching.
 class MelonDanmaku implements DanmakuMatcher, DanmakuSender {
   MelonDanmaku(this.api, {required this.token, required this.signedIn});
   final ApiClient api;
@@ -80,8 +78,6 @@ class MelonDanmaku implements DanmakuMatcher, DanmakuSender {
   Future<DanmakuQuota> quota() async =>
       _quota(await _authorized(_uri('quota')));
 
-  /// A request with the Bangumi token; Melon API's refusals become
-  /// [DanmakuSendRejected] with its message.
   Future<Json> _authorized(Uri uri, {String method = 'GET', Json? body}) async {
     final response = await api.send(
       uri,

@@ -12,18 +12,14 @@ import '../core/sidebar_tile.dart';
 import '../core/theme.dart';
 import 'setting_rows.dart';
 
-/// Asks [SettingsPage] to show a section; each new one scrolls there, the
-/// same section again too.
+/// Compared by identity: a new one for the same section scrolls there again.
 class SettingsTarget {
   SettingsTarget(this.section);
 
-  /// The section's id.
   final String section;
 }
 
-/// Every setting on one scrolling page: the contents column jumps to a
-/// section and follows the scroll position, and the search box filters the
-/// rows. New settings join a section rather than adding pages.
+/// New settings join a section rather than adding pages.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.sections, this.target});
   final List<SettingsSection> sections;
@@ -41,12 +37,11 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _followScheduled = false;
   late Listenable _sectionChanges = _mergeSections();
 
-  /// The contents click still scrolling, so passing sections do not flash
-  /// in the column.
+  /// The contents click still scrolling: sections passed do not flash by in the
+  /// column.
   Object? _jump;
 
-  /// The section a contents click landed on, washed briefly; [flashes]
-  /// replays it on another click.
+  /// The section a contents click landed on; [flashes] replays its wash.
   String? flashing;
   int flashes = 0;
 
@@ -72,8 +67,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// Scrolls to [target] once the page is laid out, dropping a search that
-  /// may hide it.
+  /// Drops a search, which may hide the section.
   Future<void> _show(SettingsTarget target) async {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
@@ -121,7 +115,7 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
-  /// The last section whose heading has scrolled to the top of the page.
+  /// Marks the last section whose heading has reached the top of the page.
   void follow() {
     if (_jump != null) return;
     final box = viewport.currentContext?.findRenderObject() as RenderBox?;
@@ -232,9 +226,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   bool _onScroll(ScrollNotification notification) {
-    // Only the page's own scrolling. A list inside a setting can report
-    // while it is laid out, when positions cannot be read yet, so those
-    // wait for the frame to finish.
+    // Only the page's own scrolling, which can report during layout, when
+    // positions cannot be read yet.
     if (notification.depth != 0) return false;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
@@ -309,8 +302,6 @@ class _ContentsState extends State<_Contents> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _keepSelectedInView());
   }
 
-  /// In a low window the column scrolls on its own, away from the section
-  /// the page has reached.
   void _keepSelectedInView() {
     final tile = _tiles[widget.selected]?.currentContext;
     if (tile == null) return;
@@ -333,7 +324,6 @@ class _ContentsState extends State<_Contents> {
           child: Text('设置', style: Theme.of(context).textTheme.titleLarge),
         ),
         CallbackShortcuts(
-          // Esc clears the search before it leaves the field.
           bindings: {
             const SingleActivator(LogicalKeyboardKey.escape): () {
               if (widget.query.text.isEmpty) {
@@ -412,7 +402,7 @@ class _SectionView extends StatelessWidget {
   final SettingsSection section;
   final bool first;
 
-  /// Changes each time a contents click lands here, washing the first card.
+  /// Changes each time a contents click lands here.
   final int? flash;
 
   @override
@@ -475,8 +465,6 @@ class _SectionView extends StatelessWidget {
   }
 }
 
-/// Washes its card in the primary colour, fading out, each time [flash]
-/// changes to a new value.
 class _JumpFlash extends StatefulWidget {
   const _JumpFlash({required this.flash, required this.child});
   final int? flash;

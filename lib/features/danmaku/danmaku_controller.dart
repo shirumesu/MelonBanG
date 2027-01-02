@@ -37,9 +37,8 @@ class DanmakuSourceState {
   List<DanmakuCandidate> candidates = const [];
 }
 
-/// The current session's danmaku: per-source state and merged comments.
-/// Each load holds a per-source ticket; a newer load or a new session
-/// discards older results.
+/// Each load holds a per-source ticket; a newer load or a new session discards
+/// older results.
 class DanmakuController extends ChangeNotifier {
   DanmakuController(this.repository, this.preferences)
     : _enabled = preferences.enabled {
@@ -54,10 +53,8 @@ class DanmakuController extends ChangeNotifier {
   /// took from another.
   List<DanmakuComment> comments = const [];
 
-  /// How many copies merging dropped from [comments].
   int duplicates = 0;
 
-  /// [comments] after preferences.
   List<DanmakuComment> visible = const [];
 
   /// How many comments the per-episode limit left out of [visible].
@@ -68,8 +65,7 @@ class DanmakuController extends ChangeNotifier {
   RequestCancellation? _sessionCancel;
   Timer? _mergeTimer;
 
-  /// The latest merge, and the latest [visible] worked out: a result that
-  /// arrives after a newer one started is dropped.
+  /// A result that arrives after a newer one started is dropped.
   int _mergeTicket = 0;
   int _filterTicket = 0;
 
@@ -89,8 +85,7 @@ class DanmakuController extends ChangeNotifier {
   final _sent = StreamController<DanmakuComment>.broadcast();
   Stream<DanmakuComment> get sent => _sent.stream;
 
-  /// The media length automatic matching last ran with in this session;
-  /// null until it has.
+  /// The media length automatic matching last ran with in this session.
   double? _duration;
 
   void _cancelPending() {
@@ -106,8 +101,6 @@ class DanmakuController extends ChangeNotifier {
     _sourceCancels.clear();
   }
 
-  /// Drops all comments and cancels in-flight matching/loading when playback
-  /// unloads.
   void clear() {
     _cancelPending();
     _target = null;
@@ -123,7 +116,6 @@ class DanmakuController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts a session with each provider's saved default enable state.
   void begin(DanmakuTarget target) {
     _cancelPending();
     _sessionCancel = RequestCancellation();
@@ -148,11 +140,10 @@ class DanmakuController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Loads every enabled automatic source: a saved manual match, then the
-  /// stream's own locator, then the episode following one picked for another
-  /// episode of the subject, then the provider's own matching. A match the
-  /// viewer picked for this media goes first, as a Bilibili video's own
-  /// comments are only its default. [only] limits it to one source.
+  /// Tries, in order: a saved manual match, as a Bilibili video's own comments
+  /// are only its default; the stream's own locator; the episode following one
+  /// picked for another episode of the subject; the provider's own matching.
+  /// [only] limits it to one source.
   Future<void> autoMatch(
     double duration, {
     DanmakuTarget? target,
@@ -310,8 +301,8 @@ class DanmakuController extends ChangeNotifier {
     );
   }
 
-  /// Loads a chosen locator and remembers it for this media and, by episode
-  /// number, for the subject's other episodes to follow.
+  /// Remembers [locator] for this media and, by episode number, for the
+  /// subject's other episodes to follow.
   Future<void> load(String provider, String locator) => _load(
     provider,
     (cancel) async => (
@@ -325,8 +316,8 @@ class DanmakuController extends ChangeNotifier {
   bool searchable(String provider) =>
       repository.matcher(provider) is DanmakuSearch;
 
-  /// Search rows for [title]; rows standing for a resource search entry
-  /// keep only those resource search would offer for the playing subject.
+  /// Rows standing for a resource search entry keep only those resource search
+  /// would offer for the playing subject.
   Future<List<DanmakuCandidate>> search(String provider, String title) async {
     final target = _target;
     final rows = await (repository.matcher(provider) as DanmakuSearch).search(
@@ -480,18 +471,15 @@ class DanmakuController extends ChangeNotifier {
     }
   }
 
-  /// Whether any source takes comments.
   bool get sendable =>
       repository.matchers.whereType<DanmakuSender>().isNotEmpty;
 
-  /// What the viewer may still send, once known.
   DanmakuQuota? quota;
 
-  /// The next comment may go from then on.
   DateTime? sendAfter;
 
-  /// The source comments are sent to: an enabled source, loaded for this
-  /// episode, whose provider takes them now.
+  /// An enabled source, loaded for this episode, whose provider takes comments
+  /// now.
   DanmakuSourceState? get sendSource => sources
       .where(
         (source) =>
@@ -505,8 +493,8 @@ class DanmakuController extends ChangeNotifier {
       )
       .firstOrNull;
 
-  /// Why nothing can be sent now; null when [sendSource] can take a
-  /// comment. Waiting between comments does not block.
+  /// Null when [sendSource] can take a comment. Waiting between comments does
+  /// not block.
   String? get sendBlocked {
     if (_target == null) return '播放视频后发送弹幕';
     final senders = [
@@ -548,8 +536,7 @@ class DanmakuController extends ChangeNotifier {
     sendAfter = DateTime.now().add(value.wait);
   }
 
-  /// Sends [text] at [time] in the saved look and shows it at once, framed
-  /// as the viewer's own.
+  /// Shows the comment at once, framed as the viewer's own.
   Future<void> send(double time, String text) async {
     // Not blocked means there is a target and a source to send to.
     if (sendBlocked case final blocked?) throw StateError(blocked);
@@ -608,12 +595,10 @@ class DanmakuController extends ChangeNotifier {
     return list..insert(low, comment);
   }
 
-  /// Whether new sessions load [provider]; the current session follows
-  /// ([_preferencesChanged]).
+  /// For new sessions; the current one follows ([_preferencesChanged]).
   void setDefault(String provider, bool enabled) =>
       preferences.setProvider(provider, enabled);
 
-  /// Reads what the viewer may still send, for the data sources page.
   Future<void> refreshQuota() async {
     for (final provider in repository.matchers) {
       if (provider case final DanmakuSender sender) {
@@ -622,8 +607,7 @@ class DanmakuController extends ChangeNotifier {
     }
   }
 
-  /// Coalesces multiple providers completing near the same time before
-  /// running the full merge & filter off the UI isolate.
+  /// Waits a moment for other providers completing near the same time.
   void _scheduleMerge({required bool immediate}) {
     _mergeTimer?.cancel();
     if (immediate) {
@@ -631,7 +615,7 @@ class DanmakuController extends ChangeNotifier {
       unawaited(_runMerge());
       return;
     }
-    // Notify source status badges without re-running the merge yet.
+    // The source badges change before the merge.
     notifyListeners();
     _mergeTimer = Timer(const Duration(milliseconds: 140), () {
       _mergeTimer = null;
@@ -686,17 +670,17 @@ class DanmakuController extends ChangeNotifier {
   /// here 20 to 50 ms.
   static const _offIsolateFrom = 400;
 
-  /// Uploads with fewer comments are left out of the search rows.
+  /// Uploads with fewer comments are left out of the search rows: under 200 is
+  /// a few a minute.
   static const minUploadComments = 200;
 
-  /// How far a synced copy lands from its original: none from Bahamut's
-  /// tenths, and up to half a hundredth where 弹弹play rounds Bilibili's
-  /// milliseconds to hundredths; a little more absorbs floating point.
-  /// Wider takes in viewers repeating a comment a moment later.
+  /// Seconds between a synced copy and its original: none from Bahamut's
+  /// tenths, up to .005 where 弹弹play rounds Bilibili's milliseconds to
+  /// hundredths, and a little for floating point. Wider takes in viewers
+  /// repeating a comment a moment later.
   static const copyWindow = .006;
 
-  /// What [visible] depends on, when it last ran; size, opacity and the
-  /// other looks only lay the shown comments out again.
+  /// [DanmakuPreferences.shownBy] when [visible] was last worked out.
   Object? _shownBy;
 
   void _preferencesChanged() {
@@ -721,8 +705,6 @@ class DanmakuController extends ChangeNotifier {
     } else if (preferences.shownBy != _shownBy) {
       unawaited(_runRefresh());
     } else if (enabledChanged) {
-      // Master on/off toggle needs no re-merge or re-filter; just notify
-      // listeners such as the player toolbar button.
       notifyListeners();
     }
   }
@@ -777,19 +759,18 @@ typedef _MergedResult = ({
   int thinned,
 });
 
-/// Linear multiway merge of the enabled sources' sorted lists, then
-/// [filterVisibleDanmaku]. A comment matching one from another source
-/// within [DanmakuController.copyWindow] seconds, in either Chinese script,
-/// is a synced copy and dropped, the kept one shown in simplified spelling;
-/// viewers repeating it a moment apart stay.
+/// Merges the sources' sorted lists, then filters. A comment matching one from
+/// another source within [DanmakuController.copyWindow], in either Chinese
+/// script, is a synced copy and dropped, the kept one shown in simplified
+/// spelling; viewers repeating it a moment apart stay.
 _MergedResult _mergeAndFilter(
   List<List<DanmakuComment>> lists,
   DanmakuVisibilityConfig config,
 ) {
   final positions = List<int>.filled(lists.length, 0);
   final merged = <DanmakuComment>[];
-  // Simplified text → indices in merged of kept comments with it in the
-  // last copyWindow seconds.
+  // Kept comments of the last copyWindow seconds: indices in merged by
+  // simplified text.
   final recent = <String, List<int>>{};
   final window = Queue<(double time, String key, int index)>();
   var dropped = 0;
@@ -884,9 +865,9 @@ class _NoMatch implements Exception {
   final DanmakuMatch match;
 }
 
-// Uploads with few comments (under 200 is a few a minute), or naming
-// only other episodes (第7话 while the second plays), add little to
-// this one; an upload looked up by its own identifier stays.
+// Uploads with few comments, or naming only other episodes (第7话 while the
+// second plays), add little to this one; an upload looked up by its own
+// identifier stays.
 List<DanmakuCandidate> _offeredRows(
   List<DanmakuCandidate> rows,
   Subject subject,

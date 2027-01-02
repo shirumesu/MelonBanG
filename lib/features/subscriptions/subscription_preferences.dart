@@ -28,18 +28,14 @@ enum AutoUnsubscribe implements Labeled {
   final String label;
 }
 
-/// Settings shared by every subscription, and the filter the next one
-/// starts from.
 class SubscriptionPreferences extends ChangeNotifier {
   SubscriptionPreferences(this._settings, {required this.subtitleLanguage}) {
     _settings.watch([for (final setting in all) setting.key], notifyListeners);
   }
   final Settings _settings;
 
-  /// The player's subtitle language, which the first filter selects.
   final String Function() subtitleLanguage;
 
-  /// Staying in the tray is up to each computer.
   static const EnumSetting<CloseAction> closeActionSetting = EnumSetting(
     'closeAction',
     CloseAction.values,
@@ -69,8 +65,6 @@ class SubscriptionPreferences extends ChangeNotifier {
         label: '订阅与缓存 › 自动取消订阅',
       );
 
-  /// Whether a new episode of a show being watched, and not subscribed,
-  /// is told when it airs.
   static const airingReminderSetting = BoolSetting(
     'airingReminder',
     true,
@@ -78,14 +72,13 @@ class SubscriptionPreferences extends ChangeNotifier {
     label: '订阅与缓存 › 在看的番剧更新时提醒',
   );
 
-  /// The last answer of the subscribe dialog's checkbox on this device.
+  /// The last answer of the subscribe dialog's checkbox.
   static const cacheEarlierSetting = BoolSetting(
     'subscriptionEarlier',
     false,
     sync: SettingSync.local,
   );
 
-  /// What a new subscription starts from: the filter last subscribed with.
   static const filterSetting = JsonSetting(
     'subscriptionFilter',
     sync: SettingSync.synced,
@@ -113,15 +106,11 @@ class SubscriptionPreferences extends ChangeNotifier {
 
   bool get airingReminder => _settings.get(airingReminderSetting);
 
-  /// Whether a new subscription also caches the episodes aired before it,
-  /// as the last one offered did.
   bool get cacheEarlier => _settings.get(cacheEarlierSetting);
 
-  /// The filter last subscribed with, without the groups it named: those
-  /// were that show's, and another show's groups differ. Naming groups
-  /// carries over as the preferred ones while any are set. Before the
-  /// first, 1080p in the player's [subtitleLanguage] by the preferred
-  /// groups, or by any group while none are set.
+  /// The filter last subscribed with, without the groups it named, since
+  /// another show's groups differ: naming groups carries over as the preferred
+  /// ones while any are set.
   SubscriptionFilter defaultFilter(List<String> preferredGroups) {
     if (_settings.get(filterSetting) case final Map<String, dynamic> saved) {
       final filter = SubscriptionFilter.fromJson(saved);

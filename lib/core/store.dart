@@ -6,18 +6,16 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../domain/collection_edit.dart';
 import 'json.dart';
 
-/// Stored rows keyed by scope and id, null where a row was absent.
+/// Null where a row was absent.
 typedef DocumentSnapshot = Map<(String, String), Map<String, Object?>?>;
 
-/// A pull of `account`'s rows sent at `requestedAt` (milliseconds since the
-/// epoch): rows changed locally since then keep their local values.
+/// Rows changed locally since `requestedAt` (milliseconds since the epoch)
+/// keep their local values.
 typedef RemotePull = ({String account, int requestedAt});
 
-/// An edit of `account`'s `entity` queued to sync as `body`.
 typedef QueuedEdit = ({String account, String entity, Json body});
 
-/// [values] in runs short enough for one `IN (…)`, each after its
-/// placeholders.
+/// Runs short enough for one `IN (…)`, each after its placeholders.
 Iterable<(String, List<String>)> inSlices(Iterable<String> values) sync* {
   const length = 400;
   final all = values.toList();
@@ -27,21 +25,20 @@ Iterable<(String, List<String>)> inSlices(Iterable<String> values) sync* {
   }
 }
 
-/// The app's SQLite database: JSON documents by scope and id, the queue of
-/// collection edits waiting to sync, and the image cache.
+/// JSON documents by scope and id, the queue of collection edits waiting to
+/// sync, and the image cache.
 class AppStore {
   AppStore._(this.database);
 
-  /// The database's name in the data folder.
   static const fileName = 'melonbang.sqlite';
   final Database database;
   static bool _closeBound = false;
   static Future<AppStore> open(String path) async {
     sqfliteFfiInit();
-    // Dart binds each native SQLite call on its first use by opening the
-    // library file again. A bundle replaced while the app runs (a rebuild,
-    // an upgrade in place) then loads a second, uninitialized SQLite, and
-    // closing the database through it at quit crashes; bind close once.
+    // Dart binds each native SQLite call on first use by opening the library
+    // file again. One replaced while the app runs (a rebuild, an upgrade in
+    // place) loads a second, uninitialized SQLite, and closing the database
+    // through it crashes; bind close now.
     if (!_closeBound) {
       _closeBound = true;
       await (await databaseFactoryFfi.openDatabase(inMemoryDatabasePath))
@@ -188,7 +185,6 @@ class AppStore {
     };
   }
 
-  /// Documents of [scope] paired with when each last changed, in one query.
   Future<Map<String, ({Json body, DateTime updated})>> entriesWithUpdated(
     String scope,
   ) async => {
@@ -204,7 +200,7 @@ class AppStore {
       ),
   };
 
-  /// When each document of [scope] last changed, most recent first.
+  /// Most recent first.
   Future<Map<String, DateTime>> updatedAt(String scope) async => {
     for (final row in await database.query(
       'documents',
@@ -245,8 +241,7 @@ class AppStore {
     });
   }
 
-  /// Saves [body]; [updated] keeps a change's own time, such as one made
-  /// on another device, where order by time matters.
+  /// [updated] keeps a change's own time, such as one made on another device.
   Future<void> put(
     String scope,
     String id,
@@ -269,9 +264,8 @@ class AppStore {
     );
   }
 
-  /// How many documents [scopes] hold and what they take, a scope ending in
-  /// `*` standing for all that start with it; only those last changed before
-  /// [before], when given.
+  /// A scope ending in `*` stands for all that start with it; [before] counts
+  /// only the documents last changed before it.
   Future<({int count, int bytes})> usage(
     Iterable<String> scopes, {
     DateTime? before,
@@ -286,7 +280,6 @@ class AppStore {
     return (count: row['count']! as int, bytes: row['bytes']! as int);
   }
 
-  /// Removes what [usage] counts.
   Future<void> clear(Iterable<String> scopes, {DateTime? before}) async {
     final (where, arguments) = _within(scopes, before);
     await database.delete('documents', where: where, whereArgs: arguments);
@@ -301,18 +294,16 @@ class AppStore {
     [...scopes, ?before?.millisecondsSinceEpoch],
   );
 
-  /// Removes every edit queued to sync, of all accounts.
+  /// Of all accounts.
   Future<void> clearQueue() => database.delete('mutations');
 
-  /// Gives the space of what was removed back to the disk; it rewrites the
-  /// whole file.
+  /// Rewrites the whole file to give freed space back to the disk.
   Future<void> compact() => database.execute('VACUUM');
 
-  /// Saves the collection rows of [pull] into [scope], all of them with
-  /// [replace]. A field edited locally since the pull, queued, or named in
-  /// [preserveFields] keeps its local value, and so does the watched count
-  /// of a subject in [preserveEpisodeCounts] or with queued episode edits.
-  /// Returns whether anything saved changed; unchanged rows are not written.
+  /// [replace] when [pull] holds every row. A field edited locally since the
+  /// pull, queued, or named in [preserveFields] keeps its local value, and so
+  /// does the watched count of a subject in [preserveEpisodeCounts] or with
+  /// queued episode edits. Returns whether anything saved changed.
   Future<bool> mergeRemoteSubjects(
     String scope,
     Map<String, Json> values,
@@ -416,11 +407,9 @@ class AppStore {
     return rows;
   }
 
-  /// Saves the episode rows of [pull] for [subjectId] into [scope] and
-  /// recounts the subject's watched episodes in [collectionScope]. An
-  /// episode changed locally since the pull, queued, or in
-  /// [preserveEntities] keeps its local row. Returns whether an episode or
-  /// the count changed; unchanged episodes are not written.
+  /// Also recounts the subject's watched episodes in [collectionScope]. An
+  /// episode changed locally since the pull, queued, or in [preserveEntities]
+  /// keeps its local row. Returns whether an episode or the count changed.
   Future<bool> mergeRemoteEpisodes(
     String scope,
     Map<String, Json> values,
@@ -442,8 +431,6 @@ class AppStore {
       final merged = Map<String, Json>.from(values);
       final saved = _bodies(local);
       final updated = <String, int>{};
-      // Preserve edits made while the request was in flight, even if their
-      // queued writes were already acknowledged before the response arrived.
       for (final row in local) {
         final id = row['id']! as String;
         final rowUpdated = row['updated']! as int;
@@ -490,8 +477,7 @@ class AppStore {
       (entity: row['entity'], body: object(jsonDecode(row['body']! as String))),
   ];
 
-  /// Puts the local value of each of [fields] of subject [id] over the
-  /// pulled one in [merged], adding the local row when the pull lacks it.
+  /// Adds the local row when the pull lacks it.
   static void _keepLocalFields(
     Map<String, Json> merged,
     String id,
@@ -507,7 +493,7 @@ class AppStore {
   }
 
   /// The bookkeeping a merged subject keeps from its local [body], with the
-  /// local watched count when [keepWatched].
+  /// watched count when [keepWatched].
   static Json _localSubjectCounts(
     Json body,
     Json fieldTimes, {
@@ -518,8 +504,7 @@ class AppStore {
     '_episodeCountUpdated': body['_episodeCountUpdated'],
   };
 
-  /// Writes the rows of [merged] that differ from [saved]; returns whether
-  /// any did.
+  /// Skips rows that do not differ; returns whether any did.
   static Future<bool> _writeMerged(
     Transaction tx,
     String scope,
@@ -545,8 +530,7 @@ class AppStore {
     return true;
   }
 
-  /// Whether two bodies hold the same values, whatever the order of their
-  /// fields.
+  /// Whatever the order of their fields.
   static bool _sameValues(Json a, Json b) =>
       a.length == b.length &&
       a.entries.every(
@@ -554,10 +538,8 @@ class AppStore {
             b.containsKey(e.key) && jsonEncode(e.value) == jsonEncode(b[e.key]),
       );
 
-  /// Sets the collection row of [subjectId] to [count] watched episodes,
-  /// given its current body, when the subject is collected; returns whether
-  /// that changed it. Only a count [edited] here keeps the row from
-  /// [removeUnchanged].
+  /// Only a count [edited] here keeps the row from [removeUnchanged]. Returns
+  /// whether the count changed; false when the subject is not collected.
   static Future<bool> _updateWatchedCount(
     Transaction tx,
     String collectionScope,
@@ -587,7 +569,6 @@ class AppStore {
     return body['watchedEpisodes'] != before;
   }
 
-  /// The episodes of [subjectId] in [scope] marked watched.
   static Future<int> _watchedCount(
     Transaction tx,
     String scope,
@@ -601,8 +582,7 @@ class AppStore {
           )).single['count']!
           as int;
 
-  /// Writes [value] as [document] and, for a signed-in account, queues
-  /// [edit]; returns the queued sequence.
+  /// Queues [edit] for a signed-in account and returns its sequence.
   Future<int?> mutate(
     (String, String) document,
     Json value,
@@ -682,8 +662,7 @@ class AppStore {
     });
   });
 
-  /// Marks [episodeIds] with [status] and, for a signed-in [account], queues
-  /// the batch; returns the queued sequence.
+  /// Queues the batch for a signed-in [account] and returns its sequence.
   Future<int?> markEpisodes(
     String scope,
     String collectionScope,
@@ -743,7 +722,7 @@ class AppStore {
     );
   }
 
-  /// The stored rows of [ids], each `scope` and `id`, null where absent.
+  /// Each of [ids] is (scope, id).
   Future<DocumentSnapshot> snapshot(List<(String, String)> ids) async {
     final result = <(String, String), Map<String, Object?>?>{
       for (final key in ids) key: null,
@@ -768,8 +747,7 @@ class AppStore {
     return result;
   }
 
-  /// Puts back the rows of [snapshot] as they were and drops the queued
-  /// [sequences] that changed them.
+  /// Also drops the queued [sequences] that changed the rows.
   Future<void> restore(DocumentSnapshot snapshot, Iterable<int> sequences) =>
       database.transaction((tx) async {
         final batch = tx.batch();
@@ -794,8 +772,8 @@ class AppStore {
         await batch.commit(noResult: true);
       });
 
-  /// Removes [id] from [scope] unless it changed since [requestedAt] or
-  /// [entity] has queued edits.
+  /// Keeps a row changed since [requestedAt] or whose [entity] has queued
+  /// edits.
   Future<void> removeUnchanged(
     String scope,
     String id, {
@@ -818,8 +796,7 @@ class AppStore {
     );
   });
 
-  /// Refreshes the query planner's statistics, then closes; the last
-  /// connection closing checkpoints the write-ahead log by itself.
+  /// The last connection closing checkpoints the write-ahead log by itself.
   Future<void> close() async {
     try {
       await database.execute('PRAGMA optimize');

@@ -33,13 +33,11 @@ class SubjectCommunity extends StatefulWidget {
   final SubjectCommunitySource client;
   final int subjectId;
 
-  /// The signed-in user's collection, the source of the pinned own comment.
   final SubjectCollection? collection;
   final bool canWrite;
   final Future<void> Function(String comment) onSaveComment;
 
-  /// A comment left unsaved was kept in, or cleared from, the collection's
-  /// draft.
+  /// An unsaved comment was kept in the collection's draft, or cleared from it.
   final VoidCallback onDraftChanged;
 
   @override
@@ -51,23 +49,23 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   final _pages = <String, List<CommunityEntry>>{};
   final _totals = <String, int>{};
 
-  /// Discussion topics and full reviews read so far, by id; kept as
-  /// snapshots so rows rebuilt while scrolling show them at once.
+  /// Topics and full reviews by id, kept as snapshots so rows rebuilt while
+  /// scrolling show them at once.
   final _topics = <int, AsyncSnapshot<List<TopicPost>>>{};
   final _blogs = <int, AsyncSnapshot<String>>{};
   final _queuedReads = Queue<Future<void> Function()>();
   int _reads = 0;
 
   /// Keeps the posts' selectable text from sharing the page's saved scroll
-  /// offset; sharing it builds each row scrolled away, springing back.
+  /// offset, which would build each row scrolled away.
   final _storage = PageStorageBucket();
   final _feedback = ActionFeedback();
   final _commentFeedback = ActionFeedback();
   final _composer = TextEditingController();
   final _composerFocus = FocusNode();
 
-  /// Set once publishing found text Bangumi cannot keep, so the hint then
-  /// follows each edit.
+  /// Set once publishing found text Bangumi cannot keep: the hint then follows
+  /// each edit.
   bool _composerChecked = false;
   bool _editing = false;
   bool _confirmDelete = false;
@@ -138,8 +136,6 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   Future<void> _open(String path) =>
       openExternal(context, 'https://bgm.tv$path');
 
-  /// Starts reading [id] unless it is already read or being read; [retry]
-  /// reads it again.
   void _fetch<T>(
     Map<int, AsyncSnapshot<T>> cache,
     int id,
@@ -164,8 +160,7 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     _startReads();
   }
 
-  /// Starts queued reads, in the order rows asked, while fewer than four
-  /// run: a screen of topics would otherwise send a dozen at once.
+  /// At most four at once: a screen of topics would otherwise send a dozen.
   void _startReads() {
     while (_reads < 4 && _queuedReads.isNotEmpty) {
       _reads++;
@@ -282,10 +277,9 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     setState(() => _editing = false);
   }
 
-  /// Puts [comment] in the collection's draft, shared with the editing
-  /// drawer, beside its other unsaved fields; with nothing left unsaved
-  /// against the collection, whose comment is [saved] when given, the
-  /// draft goes.
+  /// Keeps [comment] in the draft shared with the editing drawer, which goes
+  /// once nothing in it differs from the collection. [saved] is the
+  /// collection's comment when it is newer than the widget's.
   void _keepDraft(String comment, {String? saved}) {
     final collection = (widget.collection ?? const SubjectCollection()).apply(
       CollectionChange(comment: saved),
@@ -321,7 +315,6 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
     unawaited(_saveComment(_composer.text));
   }
 
-  /// The user's own 吐槽: an input when empty, otherwise pinned above others.
   Widget _mine(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final profile = widget.client.profile;
@@ -650,13 +643,11 @@ class _SubjectCommunityState extends State<SubjectCommunity> {
   }
 }
 
-/// A review's or topic's title: the post reads here, and its title opens the
-/// thread on Bangumi, to reply or read it there.
 class _PostTitle extends StatelessWidget {
   const _PostTitle({required this.title, required this.onPressed});
   final String title;
 
-  /// Opens the thread on Bangumi; null for a post Bangumi has no page for.
+  /// Null for a post Bangumi has no page for.
   final VoidCallback? onPressed;
 
   @override

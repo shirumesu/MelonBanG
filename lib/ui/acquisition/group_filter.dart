@@ -10,13 +10,11 @@ import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
-/// The release group filter's menu: the preferred groups first, in their
-/// order, then the others by result count. Dragging a group above or below
-/// the line, or within the preferred ones, sets the preference and its
-/// order; a row drags from anywhere, and a click still toggles it. Hovering
-/// offers the same as text. The last row selects just the preferred groups,
-/// or clears the selection. Names are compared as the filter compares them,
-/// so a preferred 喵萌 stands for 喵萌奶茶屋 with its results.
+/// The release group filter's menu: the preferred groups in their order, then
+/// the others by result count. Dragging a group across the line, or within the
+/// preferred ones, sets the preference and its order; hovering offers the same
+/// as text. Names are compared as the filter compares them, so a preferred 喵萌
+/// stands for 喵萌奶茶屋 with its results.
 class GroupFilterPanel extends StatefulWidget {
   const GroupFilterPanel({
     super.key,
@@ -29,13 +27,13 @@ class GroupFilterPanel extends StatefulWidget {
   });
   final PlaybackPreferences prefs;
 
-  /// Groups of the results, the most common first.
+  /// The most common first.
   final List<String> names;
   final Map<String, int> counts;
   final Set<String> selected;
   final void Function(String name, bool selected) onToggle;
 
-  /// Replaces the selection with [names].
+  /// Replaces the whole selection.
   final ValueChanged<Set<String>> onSelect;
 
   @override
@@ -46,16 +44,15 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
   static const _line = '\u0000line';
   static const _rowHeight = 38.0;
 
-  /// The tallest the group list grows, leaving room in the menu for the
-  /// caption, the last row and the menu's 清除.
+  /// Leaves room in the menu for the caption, the last row and its 清除.
   static const _listHeight = 300.0;
 
-  /// Holds a row's result count or its preference button, so a name keeps
-  /// its width as the pointer passes.
+  /// For the result count or the preference button in its place, so a name
+  /// keeps its width on hover.
   static const _sideWidth = 68.0;
 
-  /// The row under the pointer, and the one the keyboard is on: either
-  /// offers its preference button.
+  /// The rows under the pointer and the keyboard: either offers its
+  /// preference button.
   String? hovered;
   String? focused;
 
@@ -135,7 +132,7 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
         : _row(index, rows[index], preferred),
   );
 
-  /// Alt+↑ and Alt+↓ move the preferred group at [index], as in Settings.
+  /// Alt+↑ and Alt+↓ move a preferred group, as in Settings.
   KeyEventResult _moveByKey(KeyEvent event, int index) {
     if (event is KeyUpEvent || !HardwareKeyboard.instance.isAltPressed) {
       return KeyEventResult.ignored;
@@ -156,7 +153,6 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
 
   bool _selected(String name) => groupsMatch(widget.selected, [name]);
 
-  /// How many results selecting [name] shows.
   int _count(String name) => widget.counts.entries
       .where((entry) => groupsMatch([entry.key], [name]))
       .fold(0, (sum, entry) => sum + entry.value);
@@ -171,8 +167,8 @@ class _GroupFilterPanelState extends State<GroupFilterPanel> {
       onExit: (_) => setState(() {
         if (hovered == name) hovered = null;
       }),
-      // Focus on the row or on its button keeps the button shown, and moves
-      // a preferred group without dragging it.
+      // Round the row and its button, so focus on either keeps the button
+      // shown and Alt+arrows working.
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
@@ -229,9 +225,8 @@ class _Caption extends StatelessWidget {
   );
 }
 
-/// A group's check, its place among the preferred ones, its name, and its
-/// result count, which hovering turns into the button that sets or clears
-/// the preference.
+/// Hovering turns the result count into the button that sets or clears the
+/// preference.
 class _GroupRowContent extends StatelessWidget {
   const _GroupRowContent({
     required this.name,
@@ -245,7 +240,7 @@ class _GroupRowContent extends StatelessWidget {
   final int count;
   final bool on;
 
-  /// The group's place among the preferred ones; null when not preferred.
+  /// Null when not preferred.
   final int? rank;
   final bool hovered;
   final VoidCallback onPrefer;
@@ -259,7 +254,6 @@ class _GroupRowContent extends StatelessWidget {
       child: Row(
         children: [
           const SizedBox(width: Gap.md),
-          // A group without results offers nothing to show.
           Opacity(
             opacity: count > 0 || on ? 1 : Dim.disabled,
             child: FilterCheck(on),
@@ -327,8 +321,6 @@ class _GroupRowContent extends StatelessWidget {
   }
 }
 
-/// The last row: selects just the preferred groups, or clears the
-/// selection; without preferred groups it is dimmed and does nothing.
 class _OnlyPreferredRow extends StatelessWidget {
   const _OnlyPreferredRow({required this.on, required this.onTap});
   final bool on;

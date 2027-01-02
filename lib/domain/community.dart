@@ -1,6 +1,5 @@
 import 'catalog.dart';
 
-/// A post on a subject's community tab.
 class CommunityEntry {
   const CommunityEntry({
     required this.id,
@@ -28,7 +27,6 @@ class CommunityEntry {
   final int? time;
 }
 
-/// A post in a discussion topic, with the replies nested under it.
 class TopicPost {
   const TopicPost({
     required this.id,
@@ -56,14 +54,11 @@ class CommunityPage {
   final int total;
 }
 
-/// A subject's community posts and related subjects, as the signed-in
-/// account sees them.
 abstract interface class SubjectCommunitySource {
-  /// The account whose view is shown; changes on sign-in and sign-out.
   String get userId;
   AccountProfile? get profile;
 
-  /// One page of `comments`, `reviews` or `topics`.
+  /// [segment] is `comments`, `reviews` or `topics`.
   Future<CommunityPage> page(
     int subjectId,
     String segment, {
@@ -71,13 +66,13 @@ abstract interface class SubjectCommunitySource {
     bool refresh = false,
   });
 
-  /// A discussion topic: its opening post, then the replies.
+  /// The opening post, then the replies.
   Future<List<TopicPost>> topic(int topicId);
 
-  /// The full BBCode of a review, whose listing holds only its start.
+  /// BBCode; a review's listing holds only its start.
   Future<String> blog(int entryId);
 
-  /// An episode's comments, oldest first, each with its replies.
+  /// Oldest first.
   Future<List<TopicPost>> episodeComments(
     int episodeId, {
     bool refresh = false,

@@ -81,7 +81,6 @@ class _Crystal {
   }
 }
 
-/// Where [crystals] are seen, over everything else.
 class CrystalLayer extends StatefulWidget {
   const CrystalLayer({super.key, required this.crystals});
   final Crystals crystals;

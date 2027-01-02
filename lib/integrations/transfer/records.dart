@@ -11,10 +11,8 @@ import '../../core/store.dart';
 import '../../domain/transfer.dart';
 import '../catalog.dart';
 
-/// Whether a file may be a video. Release names often lack or misstate the
-/// extension, so only extensions known to be something else rule a file out
-/// and the player recognises the rest by content; files under 1 MiB are not
-/// episodes.
+/// Release names often lack or misstate the extension, so only extensions known
+/// to be something else rule a file out. Files under 1 MiB are not episodes.
 bool mayBeVideo(String name, int size) =>
     size >= 1 << 20 && !_notVideo.contains(p.extension(name).toLowerCase());
 
@@ -33,7 +31,7 @@ const _notVideo = {
   '.sfv', '.md5', '.sha1', '.sha256', '.db', '.lnk',
 };
 
-/// Decodes a stored task record; every transfer shares these field names.
+/// Every transfer's stored tasks share these field names.
 DownloadTask downloadTask(Json task, CacheMethod method) {
   int? count(String key) =>
       task.containsKey(key) ? number(task[key]).toInt() : null;
@@ -84,13 +82,11 @@ DownloadTask downloadTask(Json task, CacheMethod method) {
   );
 }
 
-/// What to note as a task's `cutOffFrom` when [error] failed its reading from
-/// [service].
+/// A failed task's `cutOffFrom`: [service] when the network caused [error].
 String? cutOff(Object error, String service) =>
     networkFailed(error) || error is HttpException ? service : null;
 
-/// Waits for [saving], how far a running task has come: one that fails is
-/// made up by the next a few seconds on.
+/// A failed save is made up for by the next, a few seconds on.
 Future<void> savedInPassing(Future<void> saving) async {
   try {
     await saving;
@@ -110,9 +106,9 @@ Future<void> settleAll(Iterable<Future<void>> operations) => Future.wait(
   }),
 );
 
-/// The stored records of one transfer's tasks in [collection], each task
-/// keeping its files in a folder named after it under [directory]. Writes
-/// run one after another, each saving the task as it was when asked.
+/// One transfer's stored tasks, each with its files in a folder named after it
+/// under [directory]. Writes run one after another, each saving the task as it
+/// was when asked.
 class TaskRecords {
   TaskRecords(this.store, this.collection, this.directory);
   final AppStore store;
@@ -120,13 +116,11 @@ class TaskRecords {
   final String directory;
   Future<void> _writes = Future.value();
 
-  /// Whether [directory] is there. On an unplugged drive it is not, and what
-  /// is missing from it was not deleted.
+  /// False on an unplugged drive, where what is missing was not deleted.
   bool get present => Directory(directory).existsSync();
 
-  /// The stored tasks with their paths placed under [directory] and their
-  /// speed cleared. A task whose files were all deleted outside the app is
-  /// discarded instead, and so is one whose [discard] did not finish.
+  /// A task whose files were all deleted outside the app is discarded instead,
+  /// and so is one whose [discard] did not finish.
   Future<List<Json>> restore() async {
     final restored = <Json>[];
     for (final task in await store.list(collection)) {
@@ -175,11 +169,10 @@ class TaskRecords {
   Directory _discarding(String id) =>
       Directory(p.join(directory, '$id.removed'));
 
-  /// Deletes the folder and record of task [id] once earlier writes finish.
-  /// The folder is renamed first, which on Windows fails while another
-  /// program such as a player has a file in it open: the task then stays
-  /// whole. The record goes last, so when the app stops in between, the next
-  /// [restore] finds the renamed folder and deletes what is left of it.
+  /// The folder is renamed first, which on Windows fails while another program
+  /// such as a player has a file in it open: the task then stays whole. The
+  /// record goes last: if the app stops in between, the next [restore] deletes
+  /// what is left.
   Future<void> discard(String id) async {
     await _writes;
     final folder = Directory(p.join(directory, id));
@@ -200,12 +193,10 @@ class TaskRecords {
     await store.remove(collection, id);
   }
 
-  /// Completes once the writes asked for so far finish.
   Future<void> get settled => _writes;
 }
 
-/// A task's folder could not be deleted because another program has a file
-/// in it open; nothing was deleted, and the task stays.
+/// Nothing was deleted, and the task stays.
 class TaskFilesInUse implements UserFacingError {
   const TaskFilesInUse(this.cause);
   final FileSystemException cause;
@@ -217,8 +208,6 @@ class TaskFilesInUse implements UserFacingError {
   String toString() => 'TaskFilesInUse: $cause';
 }
 
-/// A stored finished task whose files were all deleted outside the app; its
-/// record goes with them, as [deletedOutside] decides.
 Future<bool> taskDeletedOutside(Json task, String directory) async =>
     task['complete'] == true &&
     await deletedOutside([
@@ -234,8 +223,6 @@ DownloadFile downloadFile(Json file) => DownloadFile(
   video: file['mediaKind'] == 'video',
 );
 
-/// Where a release being added belongs: its subject, episode and cover, and
-/// the groups it is credited to.
 typedef ReleasePlace = ({
   int? subjectId,
   int? episodeId,
@@ -243,11 +230,9 @@ typedef ReleasePlace = ({
   List<String> releaseGroups,
 });
 
-/// Places an existing [task], added again with [subjectId] and [episodeId],
-/// under them when it has none: a torrent first added by hand and later
-/// chosen from a subject joins that subject. A subject or episode the task
-/// already has is kept, and an episode is taken only from its own subject.
-/// True when the task changed.
+/// Gives a [task] added again the subject or episode it lacks: a torrent first
+/// added by hand joins the subject it is later chosen from. An episode is taken
+/// only from the task's own subject. True when the task changed.
 bool backfillPlace(
   Json task,
   int? subjectId,
@@ -271,8 +256,6 @@ bool backfillPlace(
   return changed;
 }
 
-/// Cover of a subject whose detail is cached locally, for tasks added
-/// without one.
 Future<String?> cachedCover(AppStore store, int? subjectId) async {
   if (subjectId == null) return null;
   final cover = (await cachedSubjectDetail(store, subjectId))?['coverUrl'];

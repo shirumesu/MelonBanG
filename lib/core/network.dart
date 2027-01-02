@@ -28,9 +28,8 @@ Future<dynamic> decodeJsonBytes(List<int> bytes) async {
 }
 
 extension AbortableSend on http.Client {
-  /// Sends a request that stops once [abort] completes, which it does on its
-  /// own when no response arrives within [timeout]; the request then fails
-  /// with [message].
+  /// [abort] also completes on its own when no response arrives within
+  /// [timeout]; the request then fails with [message].
   Future<http.StreamedResponse> sendAbortable(
     String method,
     Uri uri, {
@@ -105,14 +104,12 @@ class ApiException implements UserFacingError, HttpFailure {
     };
     final detail = reason?.trim();
     if (detail != null && detail.isNotEmpty) {
-      // Reasons in English are for the log alone.
       if (hasChinese(detail)) return '$detail（HTTP $status）';
     }
     return '$base（HTTP $status）';
   }
 }
 
-/// What the user calls the service at [host].
 String serviceName(String host) => switch (host) {
   _ when host.endsWith('bgm.tv') || host.contains('bangumi') => 'Bangumi',
   _ when host.contains('github') => 'GitHub',
@@ -138,17 +135,16 @@ class ApiClient {
   /// A subject page reads six parts from Bangumi at once.
   static const maxRequestsPerHost = 6;
 
-  /// How long each try of a request may take; see [retryOnce].
+  /// For each try of a request; see [retryOnce].
   final Duration timeout;
   final RetryListener? onRetry;
   final _active = <Completer<void>>{};
   final _hosts = <String, _HostRequests>{};
   bool _closed = false;
 
-  // A new TLS connection took 0.2–3 s on the user's network, against 0.1 s
-  // for a request on an open one; Dart drops idle connections after 15 s,
-  // so opening a page after reading another would connect again. Bangumi's
-  // and Melon API's servers (Cloudflare) close idle connections after 398 s.
+  // A new TLS connection can take seconds and Dart drops idle ones after 15 s,
+  // so opening a page after reading another would connect again. Cloudflare,
+  // before Bangumi and Melon API, keeps them open for 398 s.
   final client = RoutedClient(idleTimeout: const Duration(minutes: 5));
   http.Request _request(Uri uri, Future<void> abort, _Content content) {
     if (_closed) throw StateError('网络服务已关闭');
@@ -233,8 +229,8 @@ class ApiClient {
     _ => Repeat.never,
   };
 
-  /// POSTs [body] to something that only answers it, such as a search: unlike
-  /// a write it may try both ways to the site at once.
+  /// A POST that only asks, such as a search: unlike a write it may try both
+  /// ways to the site at once.
   Future<Json> ask(
     Uri uri,
     Json body, {
@@ -268,8 +264,7 @@ class ApiClient {
     },
   );
 
-  /// [uri]'s body, read only up to [maxBytes]: a larger one stops
-  /// downloading and fails with [tooLarge].
+  /// A body larger than [maxBytes] stops downloading and fails with [tooLarge].
   Future<Uint8List> bytes(
     Uri uri, {
     required int maxBytes,
@@ -297,9 +292,8 @@ class ApiClient {
     },
   );
 
-  /// [uri]'s text up to where [end] first matches, leaving the rest
-  /// undownloaded: what a large page on a slow site holds near its top. The
-  /// whole text when [end] never matches.
+  /// The text up to where [end] first matches, leaving the rest undownloaded;
+  /// the whole text when it never matches.
   Future<String> head(
     Uri uri,
     Pattern end, {
@@ -356,8 +350,8 @@ class ApiClient {
       final cancelled = abort.future.then<T>(
         (_) => throw const RequestCancelled(),
       );
-      // Waiting behind the host's other requests is not the request taking
-      // long: a search reading a dozen feeds of one site queues most of them.
+      // The caller's own time limit starts here, not in the queue: a search
+      // reading a dozen feeds of one site queues most of them.
       await Future.any([started.future, cancelled]);
       cancel?.onStarted?.call();
       final result = await Future.any([receiving, cancelled]);
@@ -410,7 +404,7 @@ class ApiClient {
     );
   }
 
-  /// [repeat] for what the [method] does not say, such as a POST that only
+  /// [repeat] says what the [method] does not, such as for a POST that only
   /// sets something.
   Future<dynamic> json(
     Uri uri, {

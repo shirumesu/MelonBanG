@@ -41,7 +41,7 @@ class DanmakuClock {
         if (error.abs() > (rate == _rate ? .5 : 2) ||
             native < _nativePosition - .1 ||
             (!_running && !running)) {
-          // Seeks and paused scrubbing must rebase, not animate through the gap.
+          // A seek must jump, not animate through the gap.
           _position = native;
           _correction = 0;
           _rate = rate;
@@ -64,12 +64,11 @@ class DanmakuClock {
   }
 }
 
-/// Turns frame timestamp intervals into the display's even cadence, as
-/// Animeko's FrameTimeSmoother does. Flutter on Windows stamps frames on a
-/// timer grid that is not locked to the display, so raw intervals jitter
-/// (0, 2, 1 periods…) while the screen refreshes evenly: a simple phase-locked
-/// loop advances one estimated period per frame and feeds the accumulated
-/// difference back slowly, so real drops are made up over a few frames.
+/// Turns frame intervals into the display's even cadence. Flutter on Windows
+/// stamps frames on a timer grid not locked to the display, so raw intervals
+/// jitter (0, 2, 1 periods…) while the screen refreshes evenly. This advances
+/// one estimated period per frame and feeds the accumulated difference back
+/// slowly, so real drops are made up over a few frames.
 class _FrameTimeSmoother {
   double _period = 0;
   double _error = 0;

@@ -12,7 +12,6 @@ import 'files.dart';
 import 'json.dart';
 import 'store.dart';
 
-/// How far the background copy of a pending move has got.
 class MoveCopy {
   const MoveCopy({
     this.done = 0,
@@ -32,12 +31,11 @@ class MoveCopy {
   final int? left;
 }
 
-/// Where the data and media folders are and their pending move, recorded in
-/// a small bootstrap file that stays in application support, outside them.
+/// Recorded in a small bootstrap file that stays in application support,
+/// outside the data and media folders.
 class StorageLocations {
   StorageLocations._(this.bootstrap, this.defaultData);
 
-  /// Reads where the folders are.
   static Future<StorageLocations> open() async {
     final support = (await getApplicationSupportDirectory()).path;
     final locations = StorageLocations._(
@@ -88,8 +86,8 @@ class StorageLocations {
 
   Future<void> _saving = Future.value();
 
-  /// Records the state [next] gives once the save before it is done, so that
-  /// it sees what that one left; null keeps the state as it is.
+  /// [next] runs once the save before it is done, so that it sees what that one
+  /// left; null keeps the state as it is.
   Future<void> _save(Json? Function() next) {
     final saving = _saving.then((_) async {
       final value = next();
@@ -104,10 +102,9 @@ class StorageLocations {
     return saving;
   }
 
-  /// The data and media folders after moving to [dataPath] or [mediaPath],
-  /// once each new one is known to be separate, writable and (unless
-  /// [allowNonEmptyMedia] for media) empty. Folders created only to check
-  /// are removed again.
+  /// Returns the data and media folders after the move. Each new one must be
+  /// separate, writable and (unless [allowNonEmptyMedia] for media) empty.
+  /// Folders created only to check are removed again.
   Future<(String, String)> check({
     String? dataPath,
     String? mediaPath,
@@ -156,8 +153,8 @@ class StorageLocations {
     return (nextData, nextMedia);
   }
 
-  /// Plans a move. Folders on another volume start copying in the
-  /// background; those on the same one move by renaming at the switch.
+  /// Folders on another volume start copying in the background; those on the
+  /// same one move by renaming at the switch.
   Future<void> schedule({
     String? dataPath,
     String? mediaPath,
@@ -192,8 +189,7 @@ class StorageLocations {
     unawaited(prepare());
   }
 
-  /// Whether [target] is on [source]'s volume, where a folder moves by
-  /// renaming; across volumes the rename fails.
+  /// Across volumes the rename fails.
   static Future<bool> _sameVolume(String source, String target) async {
     final probe = await Directory(p.join(target, '.melonbang-volume-check'))
         .create(recursive: true);
@@ -207,8 +203,8 @@ class StorageLocations {
     }
   }
 
-  /// Copies the pending move while the app keeps using the current folders,
-  /// so the next start only copies what has changed since.
+  /// Copies while the app keeps using the current folders, so the next start
+  /// only copies what has changed since.
   Future<void> prepare() =>
       _copying ??= _prepare().whenComplete(() => _copying = null);
 
@@ -244,7 +240,7 @@ class StorageLocations {
     }
   }
 
-  /// Drops the pending move and the files copied for it so far.
+  /// Also deletes the files copied so far.
   Future<void> cancel() async {
     final plan = pending;
     if (plan == null) return;
@@ -280,9 +276,8 @@ class StorageLocations {
     ];
   }
 
-  /// Copies the folders [plan] moves to another volume until it is
-  /// cancelled, reporting progress, and returns how many files were left for
-  /// a later pass.
+  /// Copies to another volume until cancelled; returns how many files were left
+  /// for a later pass.
   Future<int> _pass(
     Json plan,
     void Function(int done, int total, String file) report, {
@@ -300,13 +295,11 @@ class StorageLocations {
     report: report,
   );
 
-  /// Runs before any database, credentials or torrent handles have been
-  /// opened, once the background copy has finished: copies what has changed
-  /// since, renames folders on the same volume, switches to the new folders
-  /// and deletes what was copied from the old ones. Failing before the switch,
-  /// it puts back what it renamed, so that the old folders are whole should
-  /// the move be cancelled. Past the switch the move is done, whatever cannot
-  /// be deleted, which goes into [undeleted].
+  /// Runs before any database, credentials or torrent handles are open, once
+  /// the background copy has finished. Failing before the switch, it puts back
+  /// what it renamed, so that the old folders are whole should the move be
+  /// cancelled. Past the switch the move is done; what cannot be deleted goes
+  /// into [undeleted].
   Future<void> migrate() async {
     final plan = pending;
     if (plan == null || plan['copied'] != true) return;
@@ -341,8 +334,7 @@ class StorageLocations {
     }
   }
 
-  /// Renames those of [trees] that move by it and records the new folders of
-  /// [plan], adding to [undo] what reverses each step.
+  /// Adds what reverses each step to [undo].
   Future<void> _switch(
     Json plan,
     List<(String, String, String?, bool, bool)> trees,
@@ -374,8 +366,7 @@ class StorageLocations {
       ? '正在检查迁移的文件…'
       : '正在完成迁移 ${done * 100 ~/ total}%：$file';
 
-  /// Points the stored downloads, PikPak downloads and danmaku matches in
-  /// [databasePath] from [oldMedia] to [nextMedia].
+  /// For the stored downloads, PikPak downloads and danmaku matches.
   static Future<void> _moveMediaRecords(
     String databasePath,
     String oldMedia,
@@ -411,8 +402,7 @@ class StorageLocations {
     }
   }
 
-  /// The columns of document [row] that change once paths under [oldMedia]
-  /// are under [nextMedia].
+  /// Only the columns that change.
   static Map<String, Object?> _movedDocument(
     Map<String, Object?> row,
     String oldMedia,
@@ -449,16 +439,14 @@ class StorageLocations {
 /// Files Finder and Explorer leave in folders they show.
 const _systemFiles = {'.DS_Store', '.localized', 'desktop.ini', 'Thumbs.db'};
 
-/// Whether [path] holds nothing but files Finder and Explorer leave in
-/// folders they show, so a folder just made there still counts as empty.
+/// Without counting [_systemFiles], which a folder just made there can hold.
 Future<bool> isEmptyFolder(String path) =>
     Directory(path)
         .list()
         .every((entry) => _systemFiles.contains(p.basename(entry.path)));
 
-/// Whether [path] is in a folder a cloud drive keeps in sync: OneDrive on
-/// Windows; iCloud Drive and the drives of Dropbox, Google Drive and OneDrive
-/// on macOS.
+/// OneDrive on Windows; iCloud Drive, Dropbox, Google Drive and OneDrive on
+/// macOS.
 bool cloudSynced(String path) {
   final environment = Platform.environment;
   final roots = Platform.isWindows
@@ -483,16 +471,15 @@ const _marker = '.melonbang-migration';
 const _manifest = '.melonbang-migration-files';
 const _manifestTemporary = '$_manifest.tmp';
 
-/// Reads the [_manifest] at [file].
 Future<Json> _readManifest(File file) =>
     readObject(file, damaged: '迁移记录已损坏，请取消迁移再换个位置');
 
-/// Copies each (source, target, excluded) tree of move [id], skipping files
-/// an earlier pass copied that have not changed since. With [strict], at the
+/// Each tree is (source, target, excluded, allowNonEmpty). Skips files an
+/// earlier pass copied that have not changed since. With [strict], at the
 /// switch, every file must copy and copies of files since removed from a
-/// source are removed from its target; otherwise a file that cannot be
-/// copied now, such as one being written, is left for later, and the pass
-/// stops once [cancelled]. Returns how many files were left.
+/// source are removed from its target; otherwise a file that cannot be copied
+/// now, such as one being written, is left for later. Returns how many files
+/// were left.
 Future<int> _copyTrees(
   List<(String, String, String?, bool)> trees,
   String id, {
@@ -536,8 +523,8 @@ class _CopyPass {
   var _left = 0;
   var _saved = DateTime.now();
 
-  /// Claims [target] for this move and lists what [source] holds for it,
-  /// creating its folders and links in [target] right away.
+  /// Claims [target] for this move, creating [source]'s folders and links in it
+  /// right away.
   Future<void> scan(
     String source,
     String target,
@@ -594,7 +581,7 @@ class _CopyPass {
     }
   }
 
-  /// Makes [destination] point where [source] does and returns that.
+  /// Returns where it points.
   static Future<String> _copyLink(Link source, Link destination) async {
     final linkTarget = await source.target();
     if (destination.existsSync()) {
@@ -608,8 +595,8 @@ class _CopyPass {
     return linkTarget;
   }
 
-  /// Remove only files this move itself copied that have since left the
-  /// source; pre-existing files in a shared folder stay untouched.
+  /// Only files this move copied itself; pre-existing ones in a shared folder
+  /// stay untouched.
   static Future<void> _pruneRemoved(
     String target,
     Json copied,
@@ -646,7 +633,7 @@ class _CopyPass {
     report(_done, _total, file);
   }
 
-  /// Copies every scanned file and returns how many were left.
+  /// Returns how many files were left.
   Future<int> copy() async {
     // Each file is recorded before it is first written, unverified until it
     // has copied whole, so a later pass removes only what a pass created even
@@ -712,14 +699,12 @@ class _CopyPass {
   }
 }
 
-/// Whether [path] is [excluded] or inside it.
 bool _isExcluded(String? excluded, String path) =>
     excluded != null &&
     (p.equals(path, excluded) || p.isWithin(excluded, path));
 
-/// Copies [source] to [target] in 8 MiB blocks using reused [buffers], reading
-/// the next block while the last one is written; [copied] receives each
-/// block's length.
+/// Reads the next 8 MiB block while the last one is written; [copied] receives
+/// each block's length.
 Future<void> _copyFile(
   File source,
   File target,
@@ -747,8 +732,7 @@ Future<void> _copyFile(
 }
 
 /// Moves [source]'s entries into [target] on the same volume, leaving
-/// [excluded] in place, then removes [source] once empty. What moves each entry
-/// back is added to [undo].
+/// [excluded] in place. What moves each entry back is added to [undo].
 Future<void> _rename(
   String source,
   String target,
@@ -784,8 +768,8 @@ Future<void> _rename(
   if (await Directory(source).list().isEmpty) await Directory(source).delete();
 }
 
-/// Deletes [entity], or adds its path to [undeleted] when it cannot be, such
-/// as a video another program plays.
+/// Adds the path to [undeleted] when it cannot be deleted, such as that of a
+/// video another program plays.
 Future<void> _delete(FileSystemEntity entity, List<String> undeleted) async {
   try {
     await entity.delete();
@@ -819,8 +803,7 @@ Future<void> _removeMoved(
   }
 }
 
-/// Removes only what move [id] itself copied into [target], leaving any
-/// pre-existing files untouched.
+/// Only what move [id] copied itself; pre-existing files stay untouched.
 Future<void> _discard(String target, String id) async {
   final marker = File(p.join(target, _marker));
   if (!marker.existsSync() || await marker.readAsString() != id) return;

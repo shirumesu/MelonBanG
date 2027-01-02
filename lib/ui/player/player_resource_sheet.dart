@@ -30,7 +30,6 @@ class PlayerResourceSheet extends StatefulWidget {
   final VoidCallback onClose;
   final Future<void> Function(PlayCandidate candidate, Episode episode) onPlay;
 
-  /// Continues this search on the resources page.
   final void Function(ResourceSearchController search) onOpenPage;
   final VoidCallback onOpenSources;
   final VoidCallback onOpenDownloads;
@@ -49,8 +48,8 @@ class _PlayerResourceSheetState extends State<PlayerResourceSheet> {
         null => null,
       };
 
-  /// The search for the shown episode; another episode starts a new one, so
-  /// the previous view never sees the change.
+  /// Another episode starts a new search, so the previous view never sees the
+  /// change.
   ResourceSearchController searchFor(Episode? episode) {
     final current = search;
     if (current != null &&

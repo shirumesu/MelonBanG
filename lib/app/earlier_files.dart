@@ -5,10 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/files.dart';
 import '../core/settings_file.dart';
 
-/// Moves what versions up to 0.4.3 kept outside the data folder into it: the
-/// settings, from the system's preferences to [settings], which has none
-/// yet. The super-resolution shaders are copied from the app again when
-/// used, so theirs are only removed.
+/// Moves the settings that versions up to 0.4.3 kept in the system's
+/// preferences into the data folder, and removes their super-resolution
+/// shaders, which are copied from the app again when used.
 Future<void> adoptEarlierFiles(SettingsFile settings) async {
   final preferences = await SharedPreferences.getInstance();
   final keys = preferences.getKeys();

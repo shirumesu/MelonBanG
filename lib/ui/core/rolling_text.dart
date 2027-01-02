@@ -7,14 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'motion.dart';
 import 'tokens.dart';
 
-/// One line of text whose number rolls when it changes: the characters that
-/// differ leave upwards while the new ones arrive from below, the other way
-/// when the number falls. What stays the same stays put, and what follows
-/// glides over as the width changes.
-///
-/// For counts that change now and then. A value that changes every second,
-/// such as a speed, or under the pointer, as on a slider, is a plain [Text]:
-/// rolling, it would never rest.
+/// One line of text whose number rolls when it changes, for counts that change
+/// now and then. A value that changes every second or under the pointer, such
+/// as a speed or a slider's, is a plain [Text]: rolling, it would never rest.
 class RollingText extends StatefulWidget {
   const RollingText(this.text, {super.key, this.style});
   final String text;
@@ -52,7 +47,6 @@ class _RollingTextState extends State<RollingText>
   Widget build(BuildContext context) {
     final style = DefaultTextStyle.of(context).style
         .merge(widget.style)
-        // Digits of one width, so those that stay do not shift.
         .copyWith(fontFeatures: tabularFigures);
     final line = Text(
       widget.text,
@@ -73,7 +67,6 @@ class _RollingTextState extends State<RollingText>
   }
 }
 
-/// Paints its text child, or while [animation] runs the change to it.
 class _Roll extends SingleChildRenderObjectWidget {
   const _Roll({
     required this.animation,
@@ -116,7 +109,6 @@ class _RenderRoll extends RenderProxyBox {
     markNeedsLayout();
   }
 
-  /// The pieces of the change, made while it plays.
   _RollParts? _parts;
 
   double get _t => _roll.animation.value;
@@ -188,8 +180,7 @@ class _RenderRoll extends RenderProxyBox {
   }
 }
 
-/// Where one line differs from another: what they share at the start and the
-/// end, by length.
+/// [head] and [tail] are how many characters both lines share at each end.
 class _Change {
   _Change(this.before, this.after) {
     final shorter = math.min(before.length, after.length);
@@ -214,7 +205,7 @@ class _Change {
 
   bool get counts => _digit.hasMatch(old) || _digit.hasMatch(fresh);
 
-  /// Whether the number grew; the first one that differs decides.
+  /// The first number that differs decides.
   bool get rising {
     List<double> numbers(String text) => [
       for (final match in _number.allMatches(text))
@@ -228,7 +219,6 @@ class _Change {
   }
 }
 
-/// The pieces of a [_Change], laid out to paint.
 class _RollParts {
   factory _RollParts(_Roll roll) {
     final change = _Change(roll.before, roll.after);

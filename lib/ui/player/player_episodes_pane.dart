@@ -23,15 +23,14 @@ import '../core/theme.dart';
 import '../downloads/download_labels.dart';
 import '../downloads/download_task_widgets.dart';
 
-/// A download of one episode: a task cached for it, or the episode's video
-/// in a batch; `file` is null until the task's files are known.
+/// A task cached for one episode, or the episode's video in a batch. `file` is
+/// null until the task's files are known.
 typedef EpisodeCache = ({DownloadTask task, DownloadFile? file});
 
 extension on EpisodeCache {
   double get progress => file?.progress ?? task.progress;
   bool get complete => progress >= 1;
 
-  /// Its video can be played, finished or streaming.
   bool get playable => file != null && task.playable;
 }
 
@@ -40,7 +39,6 @@ String episodeLabel(Episode episode) => episode.title == '未命名'
     ? episode.placedLabel
     : '${episode.placedLabel}  ${episode.title}';
 
-/// The playing source, every episode as a cell, and the subject's cache.
 class PlayerEpisodesPane extends StatefulWidget {
   const PlayerEpisodesPane({
     super.key,
@@ -184,7 +182,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
       }
     }
     final source = sourceCard();
-    // The card's height is not known here; scroll by an estimate of it.
+    // Scrolls by an estimate: the card's height is not known here.
     reveal(source == null ? 40 : 170);
     return CustomScrollView(
       controller: scroll,
@@ -340,8 +338,7 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
     );
     final onTap = playing
         ? null
-        // An episode not yet aired plays only from a cache, perhaps of an
-        // early broadcast; otherwise its resources may have one.
+        // An episode not yet aired can have a cache of an early broadcast.
         : released || caches.isNotEmpty
         ? () => widget.onEpisode(episode)
         : () => widget.onFindResources(episode);
@@ -565,8 +562,6 @@ class _PlayerEpisodesPaneState extends State<PlayerEpisodesPane> {
   }
 }
 
-/// The playing source: its kind and name, how its download goes, and
-/// whether it is remembered for the subject.
 class _SourceCard extends StatelessWidget {
   const _SourceCard({
     required this.session,
@@ -685,7 +680,6 @@ class _SourceHeading extends StatelessWidget {
   final String kind;
   final String? name;
 
-  /// Set while an episode is playing.
   final VoidCallback? onFindResources;
 
   @override
@@ -758,8 +752,6 @@ class _RememberedLine extends StatelessWidget {
   }
 }
 
-/// An episode cell's number, or a mark while it plays, over the
-/// [progress] of its download.
 class _CellFace extends StatelessWidget {
   const _CellFace({
     required this.episode,

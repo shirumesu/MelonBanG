@@ -8,7 +8,6 @@ import '../../core/file_manager.dart';
 import '../../domain/transfer.dart';
 import 'download_repository.dart';
 
-/// The download list and its task operations.
 class DownloadsController {
   DownloadsController(this.downloads, {required this.stopSeeding}) {
     _accept(downloads.snapshot());
@@ -16,7 +15,6 @@ class DownloadsController {
   }
   final DownloadRepository downloads;
 
-  /// Stops seeding a finished BT task.
   final Future<void> Function(String id) stopSeeding;
   late final StreamSubscription<TransferSnapshot> _subscription;
 
@@ -24,11 +22,10 @@ class DownloadsController {
     const TransferSnapshot(),
   );
 
-  /// Tasks still fetching data.
+  /// How many tasks still fetch data.
   final ValueNotifier<int> active = ValueNotifier(0);
 
-  /// [DownloadRepository.availabilityRevision]: playable episodes may have
-  /// changed since the last one.
+  /// Bumped when the playable episodes may have changed.
   final ValueNotifier<int> availability = ValueNotifier(0);
 
   void _accept(TransferSnapshot value) {
@@ -50,11 +47,9 @@ class DownloadsController {
 
   Future<void> remove(String id) => downloads.remove(id);
 
-  /// Deletes [fileIds] of a finished task; a BT task then no longer seeds.
   Future<void> removeFiles(String id, Set<String> fileIds) =>
       downloads.removeFiles(id, fileIds);
 
-  /// Does what [DownloadTask.toggle] names.
   Future<void> toggle(DownloadTask task) => switch (task.toggle) {
     TaskToggle.pause => downloads.pause(task.id),
     TaskToggle.resume || TaskToggle.resumeSeeding => downloads.resume(task.id),
@@ -62,9 +57,9 @@ class DownloadsController {
     null => Future.value(),
   };
 
-  /// Shows the task's video, or its first file, selected in the system file
-  /// manager; its folder while nothing is written yet. A finished task whose
-  /// files were all deleted is removed instead.
+  /// Selects the task's video, or its first file, in the system file manager;
+  /// opens its folder while nothing is written yet. A finished task whose files
+  /// were all deleted is removed instead.
   Future<void> reveal(DownloadTask task) async {
     if (await downloads.forgetDeleted(task.id)) {
       throw StateError('文件已被删除，已从缓存中移除');

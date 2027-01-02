@@ -9,9 +9,8 @@ import '../core/app_log.dart';
 import '../ui/core/motion.dart';
 import '../ui/core/pointer_lamp.dart';
 
-/// Lets a theme switch spread from where it was asked for: the window as it
-/// was stays on top while a circle of the new theme opens out from the
-/// pointer to the far corner. One at the window's root.
+/// Shows a theme switch as a circle of the new theme that opens out from the
+/// pointer over a picture of the window before it. One at the window's root.
 class ThemeReveal extends StatefulWidget {
   const ThemeReveal({super.key, required this.child});
   final Widget child;
@@ -34,17 +33,13 @@ class ThemeRevealState extends State<ThemeReveal>
   @override
   void dispose() {
     _eased.dispose();
-    // A reveal under way never hears that its animation ended.
     _progress.dispose();
     _old?.dispose();
     super.dispose();
   }
 
-  /// Runs [change], which switches the theme at once rather than fading it
-  /// (the circle is the transition), behind a picture of the window, then
-  /// opens the new theme from the pointer (or the window's top-right corner,
-  /// where the title bar's switch is, without one). With reduced motion it
-  /// just runs [change].
+  /// [change] must switch the theme at once, as the circle is the transition.
+  /// Without a pointer it opens from where the title bar's switch is.
   Future<void> run(Future<void> Function() change) async {
     final duration = motionDuration(context, 560);
     if (duration == Duration.zero || _old != null) {
@@ -91,7 +86,6 @@ class ThemeRevealState extends State<ThemeReveal>
     } finally {
       if (mounted) {
         setState(() => _old = null);
-        // Once the frame without it is drawn.
         SchedulerBinding.instance.addPostFrameCallback((_) => image.dispose());
       }
     }
@@ -115,7 +109,6 @@ class ThemeRevealState extends State<ThemeReveal>
   }
 }
 
-/// The window before the switch, with a hole the new theme shows through.
 class _OldWindow extends CustomPainter {
   _OldWindow(this.image, this.center, this.progress) : super(repaint: progress);
   final ui.Image image;

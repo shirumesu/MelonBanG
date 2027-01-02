@@ -122,9 +122,8 @@ class _ProxyAddressState extends State<_ProxyAddress> {
     notices = NoticesScope.of(context);
   }
 
-  /// An address typed but not yet saved, when the row goes before the
-  /// field loses focus, such as on leaving settings: saved when valid, and
-  /// otherwise said in a notice, since the field that would say why is gone.
+  /// The row can go before the field loses focus, as on leaving settings. An
+  /// address not yet saved is then saved, or a notice says why it cannot be.
   @override
   void deactivate() {
     if (input.text.trim() != widget.proxy.address) {
@@ -204,8 +203,6 @@ class _ProxyAddressState extends State<_ProxyAddress> {
   );
 }
 
-/// The connectivity test: a summary that filters the results, then one row
-/// per group, open when the group has a problem or is opened by hand.
 class _Connectivity extends StatefulWidget {
   const _Connectivity({required this.check});
   final ConnectivityCheck check;
@@ -222,8 +219,8 @@ class _ConnectivityState extends State<_Connectivity> {
   /// Groups opened or closed by hand; the rest follow their results.
   final _toggled = <String, bool>{};
 
-  /// Tested again on their own: they stay listed among the problems, so that
-  /// how they did is seen.
+  /// Tested again on their own: they stay among the problems, so that how they
+  /// did is seen.
   final _retested = <String>{};
   bool _wasRunning = false;
 
@@ -275,8 +272,7 @@ class _ConnectivityState extends State<_Connectivity> {
                 children: [
                   _filters(targets, results),
                   const SizedBox(height: Gap.sm),
-                  // Grows with its open groups: the settings page scrolls,
-                  // so opened results are never clipped into a nested list.
+                  // Grows with its open groups, as the settings page scrolls.
                   _groups(context, targets, results),
                   if (check.proxy.throughTun &&
                       targets.any(
@@ -452,7 +448,6 @@ class _ConnectivityState extends State<_Connectivity> {
   }
 }
 
-/// Starts the test and says how far it got.
 class _ConnectivityHeader extends StatelessWidget {
   const _ConnectivityHeader({required this.check});
   final ConnectivityCheck check;
@@ -474,8 +469,7 @@ class _ConnectivityHeader extends StatelessWidget {
     final route = check.proxy.describe();
     return SettingRow(
       title: '检查各项服务能否连接',
-      // Only a proxy in use is worth a line; the proxy row above says
-      // the rest.
+      // Only a proxy in use is worth a line: the proxy row says the rest.
       subtitle: check.running
           ? '正在测试 $done/${targets.length}'
           : route.contains('经由')
@@ -563,9 +557,8 @@ class _ProbeRow extends StatelessWidget {
   );
 }
 
-/// A probe's outcome: latency when the service answered, otherwise why not.
-/// Probes go without a token, mostly to bare hosts, so 401 or 404 still
-/// means the service answered; only the limited codes are worth showing.
+/// Probes go without a token, mostly to bare hosts, so 401 or 404 still means
+/// the service answered.
 class ProbeStatus extends StatelessWidget {
   const ProbeStatus(this.result, {super.key});
   final ProbeResult? result;

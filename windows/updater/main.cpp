@@ -2,15 +2,11 @@
 //
 //   updater.exe --pid <pid> --app-dir <dir> --staging <dir> --version <v> [--restart]
 //
-// The app has already downloaded, verified and extracted the new version into
-// <staging> inside <app-dir>\.pending, so the swap is a few renames on one
-// volume. Each top-level entry of <staging> replaces the entry of the same
-// name; any failed rename rolls the swapped entries back, so the install is
-// not left half old and half new. Should a rollback rename stay blocked, the
-// old entries it could not put back stay in <app-dir>\.pending\backup, which
-// later runs leave alone, and reinstalling repairs the install. The app
-// copies this program to a temporary directory before running it, which lets
-// it replace itself.
+// The app has verified and extracted the new version into <staging> inside
+// <app-dir>\.pending, so the swap is a few renames on one volume. A failed
+// rename rolls the others back; old entries that could not be put back stay in
+// <app-dir>\.pending\backup, and reinstalling repairs the install. The app runs
+// a temporary copy of this program, which lets it replace itself.
 #include <windows.h>
 #include <shellapi.h>
 
@@ -24,7 +20,7 @@ constexpr wchar_t kUninstallKey[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MelonBanG";
 
 // Antivirus scans and handles released just after exit can block a rename
-// briefly, so renames are tried this many times, this far apart.
+// briefly.
 constexpr int kAttempts = 20;
 constexpr DWORD kRetryDelay = 500;
 
@@ -80,10 +76,10 @@ struct Move {
   std::wstring from, to;
 };
 
-// Puts back the renames in [done], newest first. The locks that failed the
-// swap can hold the entries just moved as well, so each is tried several
-// times. Returns false once one stays blocked, leaving the older renames as
-// they are, since a name's two renames only undo in order.
+// Newest first, each tried several times, as the locks that failed the swap can
+// hold the entries just moved too. Returns false once one stays blocked,
+// leaving the older renames as they are, since a name's two renames only undo
+// in order.
 bool Undo(const std::vector<Move>& done) {
   for (auto it = done.rbegin(); it != done.rend(); ++it) {
     bool moved = false;
@@ -103,8 +99,6 @@ struct SwapResult {
   bool restored = true;
 };
 
-// Moves every staged entry into place, recording each rename so a failure can
-// undo them in reverse order.
 SwapResult Swap(const Options& options, const std::wstring& backup,
                 const std::vector<std::wstring>& names) {
   std::vector<Move> done;
@@ -124,9 +118,9 @@ SwapResult Swap(const Options& options, const std::wstring& backup,
   return {};
 }
 
-// Updates the installed apps entry when it belongs to [app_dir]; a portable
-// copy updated beside an installed one leaves that entry alone. Installers
-// up to 0.4.3 recorded a quiet uninstall that still opened the window.
+// A portable copy updated beside an installed one leaves that one's entry
+// alone. Installers up to 0.4.3 recorded a quiet uninstall that still opened
+// the window.
 void RecordVersion(const std::wstring& app_dir, const std::wstring& version) {
   wchar_t location[MAX_PATH];
   DWORD size = sizeof(location);
@@ -210,8 +204,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ wchar_t*,
   const std::wstring repair =
       L"\n请重新运行 MelonBanG 安装程序修复，原来的文件保存在 " + backup +
       L"。";
-  // A full rollback leaves the backup empty; entries still in it are the
-  // only copy of what an earlier swap could not put back.
+  // Entries still here are the only copy of what an earlier swap could not put
+  // back.
   if (!Entries(backup).empty()) {
     const std::wstring message =
         L"上次更新没能换回全部程序文件，MelonBanG 可能无法正常运行，"
@@ -220,9 +214,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ wchar_t*,
     MessageBoxW(nullptr, message.c_str(), kTitle, MB_ICONERROR);
     return 1;
   }
-  // Gone since the app unpacked it, such as to an antivirus. Swapping in what
-  // is left would break the install or, with nothing left, pass for done.
-  // Removing it lets the app download the update again.
+  // Gone since the app unpacked it, such as to an antivirus: swapping in what
+  // is left would break the install. Removing it lets the app download the
+  // update again.
   if (!Exists(Join(options.staging, L"melonbang.exe"))) {
     RemoveTree(pending);
     MessageBoxW(nullptr,
@@ -234,8 +228,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ wchar_t*,
   CreateDirectoryW(backup.c_str(), nullptr);
   const auto names = Entries(options.staging);
 
-  // Each failed attempt is rolled back before the next; one that cannot be
-  // ends the attempts, since the install is then no longer the old one.
+  // A swap that could not be rolled back ends the attempts, since the install
+  // is then no longer the old one.
   SwapResult result;
   for (int attempt = 0; attempt < kAttempts; attempt++) {
     result = Swap(options, backup, names);

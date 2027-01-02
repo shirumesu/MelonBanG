@@ -10,17 +10,14 @@ import '../playback/playback_library.dart';
 import '../subscriptions/subscription_controller.dart';
 import 'settings_sync.dart';
 
-/// What this device does with the subscriptions of the account.
 enum SubscriptionSync implements Labeled {
-  /// This device's subscriptions stay here and other devices' stay away.
   off('不同步'),
 
   /// Other devices' subscriptions show here without caching: for a device
   /// used now and then to watch, not to keep a library.
   keep('只同步'),
 
-  /// Other devices' subscriptions cache their new episodes here too: the
-  /// default, a device used now and then is set to [keep] by the user.
+  /// Other devices' subscriptions cache their new episodes here too.
   cache('同步并缓存');
 
   const SubscriptionSync(this.label);
@@ -28,11 +25,9 @@ enum SubscriptionSync implements Labeled {
   final String label;
 }
 
-/// The subscriptions and what this device remembers per show (the source
-/// last played, the danmaku match picked by hand, where each episode was
-/// left), synced with the settings. Whether subscriptions sync and cache
-/// here is this device's choice ([subscriptionsSetting]); their cached
-/// files and book stay with the device that made them.
+/// The subscriptions and what this device remembers per show: the source last
+/// played, the danmaku match picked by hand, where each episode was left. A
+/// subscription's cached files and book stay with the device that made them.
 class LibrarySync implements SyncPart {
   LibrarySync({
     required this.settings,
@@ -62,11 +57,10 @@ class LibrarySync implements SyncPart {
     ];
   }
 
-  /// Whether this device's base already covers these records. Earlier
-  /// builds synced them only when turned on; a device that had them off
-  /// agreed on a base holding other devices' records as passed through, so
-  /// [SettingsSync.forgetBaseOf] runs once before merging them, or they
-  /// would read as removed here.
+  /// Whether this device's base already covers these records. Earlier builds
+  /// could leave them off, with a base holding other devices' records as passed
+  /// through; [SettingsSync.forgetBaseOf] runs once before merging them, or
+  /// they would read as removed here.
   static const joinedSetting = BoolSetting(
     'sync-library',
     false,
@@ -105,12 +99,11 @@ class LibrarySync implements SyncPart {
 
   SubscriptionSync get subscriptionSync => settings.get(subscriptionsSetting);
 
-  /// Set by the app once settings sync is built: [SettingsSync.forgetBase].
+  /// [SettingsSync.forgetBase], set by the app once settings sync is built.
   late Future<void> Function(bool Function(String key) keys) forgetBase;
 
-  /// Switches what this device does with the account's subscriptions.
-  /// Those from other devices follow at once: they cache here or stop, or
-  /// leave this device for [SubscriptionSync.off] (what they cached stays).
+  /// Subscriptions from other devices follow at once: they cache here or stop,
+  /// or leave this device for [SubscriptionSync.off] (what they cached stays).
   /// The other devices keep every subscription either way.
   Future<void> setSubscriptionSync(SubscriptionSync value) async {
     final previous = subscriptionSync;
@@ -143,9 +136,8 @@ class LibrarySync implements SyncPart {
       key.startsWith(_follow) ||
       key.startsWith(_progress);
 
-  /// Each record is one choice whose fields only make sense together: a
-  /// place with its time and length, a source with its site and line, a
-  /// danmaku match with its episode.
+  /// Each record is one choice whose fields only make sense together, such as a
+  /// place with its time and length.
   @override
   bool atomic(String key) =>
       key.startsWith(_progress) ||
@@ -165,8 +157,7 @@ class LibrarySync implements SyncPart {
     return at(conflict.remote) > at(conflict.local);
   }
 
-  /// Show titles for conflicts about shows not subscribed here, read from
-  /// the cached details by [prepare].
+  /// Titles of shows not subscribed here, for conflicts about them.
   final _titles = <int, String>{};
 
   @override
@@ -185,7 +176,7 @@ class LibrarySync implements SyncPart {
     }
   }
 
-  /// The show a record belongs to; its key starts with the subject id.
+  /// A record's key starts with the subject id.
   int? _subjectOf(String key) {
     for (final prefix in [_subscription, _source, _follow, _progress]) {
       if (key.startsWith(prefix)) {
@@ -222,8 +213,8 @@ class LibrarySync implements SyncPart {
     ...await _stamped(PlaybackLibrary.progressScope, _progress),
   };
 
-  /// The records of [scope] with when each was saved: a place's time orders
-  /// 继续观看, and either settles a conflict for the later one.
+  /// Stamps each record with when it was saved: a place's time orders 继续观看, and
+  /// either settles a conflict for the later one.
   Future<Map<String, Object?>> _stamped(String scope, String prefix) async {
     final saved = await store.entriesWithUpdated(scope);
     return {
@@ -232,14 +223,13 @@ class LibrarySync implements SyncPart {
     };
   }
 
-  /// [json]'s save time, taken out of it.
   DateTime? _takeAt(Json json) => switch (json.remove('at')) {
     final num at => DateTime.fromMillisecondsSinceEpoch(at.toInt()),
     _ => null,
   };
 
-  /// Told after places left on other devices were saved here, which
-  /// [PlaybackLibrary.progressChanges] leaves out: 继续观看 shows them.
+  /// Places left on other devices were saved here, which
+  /// [PlaybackLibrary.progressChanges] leaves out.
   void Function()? onPlacesArrived;
 
   @override

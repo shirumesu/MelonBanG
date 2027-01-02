@@ -21,12 +21,9 @@ import 'records.dart';
 /// A file of a resource: leased by its hash, or read from the drive copy.
 typedef _ListedFile = ({String path, int size, String? gcid, String? cloudId});
 
-/// PikPak as a download accelerator: files are read from its CDN over
-/// several connections into the media cache and served to the player as
-/// they arrive. Content PikPak already stores is leased without a drive
-/// file; anything else PikPak's servers download into the drive first, and
-/// that copy is deleted once the local one is complete. A resource PikPak
-/// refuses fails with the reason; switching to BT is the user's choice.
+/// PikPak as a download accelerator. Content it already stores is leased
+/// without a drive file; anything else its servers download into the drive
+/// first, and that copy is deleted once the local one is complete.
 class PikPakTransfer extends QueuedTransfer
     implements TorrentTransfer, CloudIndex {
   PikPakTransfer(this.store, String directory, this.client, this.notices)
@@ -230,8 +227,7 @@ class PikPakTransfer extends QueuedTransfer
     }
   }
 
-  /// The files of [input] PikPak can lease now; null when its servers have
-  /// to download the resource first.
+  /// Null when PikPak's servers have to download the resource first.
   Future<List<PikPakIndexedFile>?> _indexed(String input) async {
     final indexed = await client.resolveMagnet(input);
     if (indexed == null ||
@@ -262,9 +258,8 @@ class PikPakTransfer extends QueuedTransfer
     return files;
   }
 
-  /// Sets the files of [task] to [listed]. One it has already stays as it
-  /// is, as after others were deleted: the index and the drive may order and
-  /// nest the same files differently, so its name and size tell it.
+  /// A file [task] has already stays as it is. The index and the drive may
+  /// order and nest the same files differently, so its name and size tell it.
   void _list(Json task, Iterable<_ListedFile> listed) {
     final had = [..._files(task)];
     final used = {for (final file in had) _pathKey('${file['relativePath']}')};
@@ -279,8 +274,8 @@ class PikPakTransfer extends QueuedTransfer
     task.remove('trimmed');
   }
 
-  /// Takes the record of [file] out of [had], now read from where [file] is;
-  /// null when it is not there.
+  /// Moves the record of [file] out of [had], to be read from where [file] is
+  /// now; null when it has none.
   static Json? _taken(List<Json> had, _ListedFile file) {
     final name = file.path.split('/').last;
     final index = had.indexWhere(
@@ -341,8 +336,6 @@ class PikPakTransfer extends QueuedTransfer
     return cache[key] = kept;
   }
 
-  /// Files of the drive copy read their own link; leased files share one
-  /// per content hash.
   Future<String> _link(_Fetch fetch) => switch (fetch.file['cloudFileId']) {
     final String id => _cached(id, () => client.link(id)),
     _ => _lease(
@@ -354,7 +347,6 @@ class PikPakTransfer extends QueuedTransfer
     ),
   };
 
-  /// Drops [link] once the CDN rejects it, so the next request reads anew.
   void _expire(_Fetch fetch, Future<String> link) {
     final key = '${fetch.file['cloudFileId'] ?? fetch.file['gcid']}';
     if (identical(_links[key], link)) unawaited(_links.remove(key));
@@ -491,22 +483,20 @@ class PikPakTransfer extends QueuedTransfer
     await persist(task);
   }
 
-  /// Whether [_acquire] has to list the files of [task] before it can fetch
-  /// them.
+  /// Whether [_acquire] has to list the files first.
   static bool _unlisted(Json task) {
     final files = _files(task);
     return files.isEmpty || _relisting(task) || files.any(_sourceless);
   }
 
-  /// Whether [file] is still to be fetched, but the drive copy it came from
-  /// is gone.
+  /// Still to be fetched, but the drive copy it came from is gone.
   static bool _sourceless(Json file) =>
       file['complete'] != true &&
       file['gcid'] == null &&
       file['cloudFileId'] == null;
 
-  /// Whether files deleted from [task] are being fetched again and are yet to
-  /// be listed: until then it holds only the ones that stayed.
+  /// Deleted files are being fetched again but not listed yet: until then the
+  /// task holds only the ones that stayed.
   static bool _relisting(Json task) =>
       task['trimmed'] == true && task['complete'] != true;
 
@@ -530,8 +520,8 @@ class PikPakTransfer extends QueuedTransfer
     () => _Fetch(this, task, file),
   );
 
-  /// Renames a fully fetched file once no player connection reads it; an
-  /// open file cannot be renamed on Windows.
+  /// Does nothing while a player connection reads the file: Windows cannot
+  /// rename an open one.
   Future<void> _finish(_Fetch fetch) async {
     final task = fetch.task;
     bool current() => !closed && kept(task);
@@ -576,12 +566,11 @@ class PikPakTransfer extends QueuedTransfer
     task['errorMessage'] = null;
     task['progress'] = 1.0;
     task['downloadSpeedBytesPerSecond'] = 0;
-    // The drive copy only fed the local one.
     _releaseDriveCopy(task);
   }
 
-  /// Deletes the drive copy of [task]. What is still to be fetched from it
-  /// is downloaded into the drive again when the task runs.
+  /// What is still to be fetched from it is downloaded into the drive again
+  /// when the task runs.
   void _releaseDriveCopy(Json task) {
     task.remove('cloudProgress');
     for (final file in _files(task)) {
@@ -592,9 +581,8 @@ class PikPakTransfer extends QueuedTransfer
     }
   }
 
-  /// Deletes the drive copy of cloud task [id]. One left behind keeps using
-  /// the drive's quota and nothing else removes it, so a failure says so,
-  /// unless the copy was gone already.
+  /// A copy left behind keeps using the drive's quota and nothing else removes
+  /// it, so a failure says so.
   void _dropDriveCopy(String id) {
     unawaited(
       client.deleteOffline(id).catchError((Object error) {
@@ -615,7 +603,6 @@ class PikPakTransfer extends QueuedTransfer
     );
   }
 
-  /// Counts speeds once a second while anything downloads.
   void _startTicker() {
     if (closed) return;
     _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _tick());
@@ -639,7 +626,6 @@ class PikPakTransfer extends QueuedTransfer
       }
     }
     if (!changed) {
-      // Idle: no wakeups until the next download starts.
       if (!busy && fetching.isEmpty) {
         _ticker?.cancel();
         _ticker = null;
@@ -649,12 +635,12 @@ class PikPakTransfer extends QueuedTransfer
     emit();
   }
 
-  /// Has [task] say what is on disk: a file deleted outside the app is
-  /// fetched again, and so is what its part file no longer holds.
+  /// A file deleted outside the app is fetched again, and so is what its part
+  /// file no longer holds.
   Future<void> _reconcile(Json task) async {
     final files = _files(task);
     for (final file in files) {
-      // Tasks completed before this was removed with the drive copy.
+      // Older versions kept it after deleting the drive copy.
       if (task['cloudTaskId'] == null) file.remove('cloudFileId');
       final size = pikPakInt(file['size']);
       if (File('${file['path']}').existsSync() &&
@@ -747,13 +733,12 @@ class PikPakTransfer extends QueuedTransfer
     );
   }
 
-  /// The signed-in account's name; null when signed out.
   String? get accountName =>
       client.isSignedIn ? client.account ?? 'PikPak' : null;
   bool get needsAuthorization => client.needsAuthorization;
   Uri? get verificationUrl => client.verificationUrl;
 
-  /// Releases credentials held behind system authorization.
+  /// Lets the keychain ask for access to the saved sign-in.
   Future<void> unlock() => _changeAccount(client.unlock);
   Future<void> signIn(String username, String password) =>
       _changeAccount(() => client.signIn(username, password));
@@ -776,8 +761,6 @@ class PikPakTransfer extends QueuedTransfer
     emit();
   }
 
-  /// Deletes [fileIds] of a finished task; its other files stay, and adding
-  /// the resource again fetches the deleted ones.
   @override
   Future<void> removeFiles(String id, Set<String> fileIds) async {
     requireOpen();
@@ -1015,9 +998,8 @@ class PikPakTransfer extends QueuedTransfer
   );
 }
 
-/// One file's transfer from the CDN into its `.part` file. Up to eight
-/// connections fetch ranges, chosen from where player connections read and
-/// otherwise in file order; the background download and playback share it.
+/// One file's transfer from the CDN into its `.part` file, shared by the
+/// background download and playback.
 class _Fetch {
   _Fetch(this.transfer, this.task, this.file)
     : size = pikPakInt(file['size']),
@@ -1090,7 +1072,6 @@ class _Fetch {
     _wake();
   }
 
-  /// Stops fetching and drops every player connection.
   Future<void> close() async {
     _holders = 0;
     readers.toList().forEach(closeReader);
@@ -1141,9 +1122,8 @@ class _Fetch {
     have.clip(await part.length());
   }
 
-  /// One connection. A connection that keeps failing for about fifteen
-  /// seconds without receiving data fails the fetch; a refusal from the API
-  /// fails it at once.
+  /// One connection. Failing for about fifteen seconds without receiving data
+  /// fails the fetch; a refusal from the API does at once.
   Future<void> _worker() async {
     var failures = 0;
     RandomAccessFile? output;
@@ -1281,8 +1261,8 @@ class _Fetch {
     return _Claim(start, end);
   }
 
-  /// Bytes from [offset] up to the end of the data held, waiting until it
-  /// arrives; null once the reader is closed or the fetch stopped.
+  /// The end of the data held from [offset] on, waiting for some to arrive;
+  /// null once the reader is closed or the fetch stopped.
   Future<int?> _readable(_Reader reader, int offset) async {
     while (true) {
       if (reader.closed || error != null) return null;
@@ -1326,7 +1306,6 @@ class _Fetch {
     victims.firstOrNull?.abort();
   }
 
-  /// Writes bytes up to [end] to the reader's socket as they arrive.
   Future<void> send(_Reader reader, int end) async {
     // The player may connect before the part file is there.
     await _preparing;

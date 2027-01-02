@@ -9,7 +9,6 @@ import '../../ui/core/motion.dart';
 import '../../ui/core/pointer_lamp.dart';
 import 'clock.dart';
 
-/// Where moisture gathers on a pane.
 enum MistShape {
   /// Round the edges of a small window, thickest at its foot.
   window,
@@ -18,9 +17,8 @@ enum MistShape {
   foot,
 }
 
-/// Moisture on the glass. The mouse wipes it as it passes, a drop or two
-/// runs down from there, and it slowly gathers again. It is one picture,
-/// drawn again only while it changes.
+/// The mouse wipes it as it passes, a drop or two runs down from there, and it
+/// slowly gathers again. It is one picture, drawn again only while it changes.
 class MistPane extends StatefulWidget {
   const MistPane({
     super.key,
@@ -98,8 +96,6 @@ class _MistPaneState extends State<MistPane> implements Moving {
     _full = null;
     _stale = true;
   }
-
-  // --- wiping
 
   void _follow() {
     final pointer = LampPointer.instance.position;
@@ -192,8 +188,6 @@ class _MistPaneState extends State<MistPane> implements Moving {
     return _drops.isNotEmpty;
   }
 
-  // --- drawing
-
   void _paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     if (size != _size) {
@@ -217,8 +211,7 @@ class _MistPaneState extends State<MistPane> implements Moving {
     }
   }
 
-  /// The mist less what was wiped, a pixel to a point: there is nothing
-  /// sharp in it.
+  /// A pixel to a point: there is nothing sharp in it.
   ui.Image _render(Size size) {
     final full = _full ??= _condense(size);
     final bounds = Offset.zero & size;
@@ -262,7 +255,6 @@ class _MistPaneState extends State<MistPane> implements Moving {
     return image;
   }
 
-  /// A soft round spot, for one place the glass was touched.
   static ui.Image _drawFinger() {
     const radius = 32.0;
     final recorder = ui.PictureRecorder();
@@ -281,8 +273,6 @@ class _MistPaneState extends State<MistPane> implements Moving {
     return _finish(recorder, const Size.square(radius * 2));
   }
 
-  /// The untouched glass: the shape, thinned out here and there, with fine
-  /// drops in it.
   ui.Image _condense(Size size) {
     // The same glass every time it is drawn.
     final random = math.Random(7);
@@ -340,7 +330,6 @@ class _MistPaneState extends State<MistPane> implements Moving {
     return _finish(recorder, size);
   }
 
-  /// What is left of the mist from place to place; one after another.
   List<ui.Shader> _fades(Rect bounds) {
     Shader up(List<double> alphas, List<double> stops) => LinearGradient(
       begin: Alignment.bottomCenter,
@@ -384,7 +373,6 @@ class _MistPainter extends CustomPainter {
   bool shouldRepaint(_MistPainter old) => pane._stale;
 }
 
-/// One place the glass was touched, until it has misted over again.
 class _Wipe {
   _Wipe(
     this.at, {
@@ -414,7 +402,6 @@ class _Drop {
   double _until = 0;
   double _trail = 0;
 
-  /// Has come far enough to leave another bit of its track.
   bool leavesTrail = false;
 
   bool move(double dt, math.Random random) {

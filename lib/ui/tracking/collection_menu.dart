@@ -16,9 +16,6 @@ import 'collection_editor.dart';
 
 enum _Action { watch, edit, subscribe, resources, bangumi, copy }
 
-/// The menu of a show in the collection: watching it, its status and
-/// collection entry, its subscription and resources, and its Bangumi page
-/// and title.
 class CollectionMenu {
   const CollectionMenu({
     required this.personal,
@@ -33,10 +30,9 @@ class CollectionMenu {
   final SubscriptionController subscriptions;
   final List<String> Function() preferredGroups;
 
-  /// Whether an episode of the subject was played here.
+  /// Whether an episode of the subject was played on this device.
   final bool Function(int id) played;
 
-  /// Plays the episode the subject's own play button would.
   final ValueChanged<Subject> onWatch;
   final ValueChanged<Subject> onFindResources;
   final ValueChanged<String> onError;
@@ -86,7 +82,7 @@ class CollectionMenu {
     }
   }
 
-  /// Saves [change], returning the episodes it marked; null when it failed.
+  /// The episodes it marked; null when it failed.
   Future<Map<int, EpisodeStatus>?> _save(
     Subject item,
     CollectionChange change,
@@ -99,8 +95,8 @@ class CollectionMenu {
     }
   }
 
-  /// Moves the show to [status], with the way back; moving it to 看过 also
-  /// marks the main episodes watched, which the way back puts back.
+  /// Moving the show to 看过 also marks the main episodes watched, which undoing
+  /// puts back.
   Future<void> _setStatus(
     BuildContext context,
     Subject item,

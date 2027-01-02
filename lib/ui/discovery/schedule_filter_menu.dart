@@ -9,13 +9,9 @@ import '../core/melon_switch.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
-/// The schedule's filter button and menu: chips for what to list, R18, what
-/// to hide and a lowest score, then a switch for each kind of show that
-/// folds to the end of its day. Each count is of the chosen day's shows: what
-/// the day would list with that chip picked, under the other choices, as 全部
-/// counts; a fold's count is the day's +N. Choices take effect on 保存;
-/// closing the menu otherwise drops them. [iconOnly] is the compact bar's
-/// button.
+/// A chip's count is what the chosen day would list with it picked under the
+/// other choices; a fold's is the day's +N. Choices take effect on 保存; closing
+/// the menu otherwise drops them.
 class ScheduleFilterMenu extends StatefulWidget {
   const ScheduleFilterMenu({
     super.key,
@@ -28,10 +24,8 @@ class ScheduleFilterMenu extends StatefulWidget {
   final SchedulePreference preference;
   final ScheduleWeek? week;
 
-  /// The day of the week shown, whose shows the options count.
   final int day;
 
-  /// The user's collection, which never folds.
   final Set<int> collectedIds;
   final bool iconOnly;
 
@@ -63,7 +57,6 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
       controller: _menu,
       maxWidth: _width,
       maxHeight: 620,
-      // Each opening starts from what is saved.
       onOpen: () => setState(() => draft = null),
       menuChildren: [_panel(filter)],
       footer: _footer(context, saved, filter),
@@ -99,7 +92,6 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
     );
   }
 
-  /// What the filter leaves out, in words: one per choice.
   static List<String> _chosen(ScheduleFilter filter) => [
     ...filter.kinds,
     ...filter.sources,
@@ -113,7 +105,6 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
 
   static String _score(double value) => value.toStringAsFixed(1);
 
-  /// 清除筛选 and 保存, kept in sight below the choices.
   Widget _footer(
     BuildContext context,
     ScheduleFilter saved,
@@ -208,7 +199,6 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
     );
   }
 
-  /// The kinds of show, then where they come from.
   Widget _kindChips(ScheduleFilter filter, _DayCounts day) => _chips([
     for (final kind in ScheduleFilter.kindOptions)
       _choice(
@@ -244,8 +234,7 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
       ? ({...values}..remove(value))
       : {...values, value};
 
-  /// A chip of a multiple choice: [choose] is the filter with these
-  /// values.
+  /// [choose] is the filter with the values it is given.
   Widget _choice(
     _DayCounts day,
     String label,
@@ -326,7 +315,6 @@ class _ScheduleFilterMenuState extends State<ScheduleFilterMenu> {
   );
 }
 
-/// The chosen day's shows, which the menu's options count.
 class _DayCounts {
   const _DayCounts({
     required this.shows,
@@ -339,8 +327,7 @@ class _DayCounts {
 
   bool _collected(Subject item) => collectedIds.contains(item.id);
 
-  /// How many of the day's shows [probe] lists rather than hides or folds,
-  /// among those [also] picks.
+  /// How many of the day's shows [probe] lists rather than hides or folds.
   String? counted(ScheduleFilter probe, [bool Function(Subject)? also]) {
     if (shows.isEmpty) return null;
     final listed = shows
@@ -376,7 +363,6 @@ class _DayCounts {
   }
 }
 
-/// A line of the menu: [title] in a column of its own, then [child].
 class _MenuLine extends StatelessWidget {
   const _MenuLine(this.title, this.child, {this.tooltip});
   final String title;
@@ -415,7 +401,6 @@ class _MenuLine extends StatelessWidget {
   }
 }
 
-/// A thin upright line between two groups of chips in one line.
 class _ChipSeparator extends StatelessWidget {
   const _ChipSeparator();
 
@@ -428,8 +413,8 @@ class _ChipSeparator extends StatelessWidget {
   );
 }
 
-/// The lowest score to list, in half points; 0 lists every score.
-/// [hidden] counts the day's shows it hides.
+/// In half points; 0 lists every score. [hidden] counts the day's shows it
+/// hides.
 class _ScoreSlider extends StatelessWidget {
   const _ScoreSlider({
     required this.value,
@@ -494,8 +479,6 @@ class _ScoreSlider extends StatelessWidget {
   }
 }
 
-/// A kind of show that folds, how many the day has, and why, with a switch;
-/// the whole row flips it.
 class _FoldSwitch extends StatelessWidget {
   const _FoldSwitch({
     required this.fold,

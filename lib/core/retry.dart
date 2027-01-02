@@ -6,12 +6,11 @@ import 'package:http/http.dart' as http;
 import 'app_log.dart';
 import 'routed_client.dart';
 
-/// A failure that is a site's answer, with its HTTP [status]; 0 for none.
+/// [status] is 0 without an HTTP answer.
 abstract interface class HttpFailure {
   int get status;
 }
 
-/// How a request may arrive more than once.
 enum Repeat {
   /// It adds something, such as a comment, or its second try goes elsewhere.
   never,
@@ -23,16 +22,14 @@ enum Repeat {
   freely,
 }
 
-/// Hears that a request to [uri] is sent again, and then whether it went
-/// through.
+/// Hears that a request is sent again, and then whether it went through.
 typedef RetryListener = void Function(Uri uri, Future<bool> recovered);
 
 const _pause = Duration(milliseconds: 600);
 
-/// Runs [send] with [client], and once more when the network failed it
-/// rather than the site; what may [Repeat.never] arrive twice only when it
-/// never left. The second try opens a connection of its own: those kept open
-/// may be as dead as the one that went silent.
+/// Sends once more when the network failed it rather than the site; what may
+/// [Repeat.never] arrive twice only when it never left. The second try opens a
+/// connection of its own, as those kept open may be just as dead.
 Future<T> retryOnce<T>(
   Uri uri,
   RoutedClient client,
@@ -55,8 +52,8 @@ Future<T> retryOnce<T>(
   onRetry?.call(uri, recovered.future);
   final fresh = RoutedClient();
   try {
-    // Some networks reset a few percent of new TLS connections (measured ~2%
-    // to api.bgm.tv); the next one opens without a wait.
+    // Some networks reset a few percent of new TLS connections; the next one
+    // opens without a wait.
     if (failure is! HandshakeException) {
       await Future.any([Future<void>.delayed(_pause), ?cancelled]);
     }
@@ -73,9 +70,8 @@ Future<T> retryOnce<T>(
   }
 }
 
-/// Every request that fails is in the log by its address, also one the app
-/// does without. A site's own refusal, such as 404 for a show not collected,
-/// is often what was asked about.
+/// Every failed request is logged, also one the app does without. A site's own
+/// refusal, such as 404 for a show not collected, is often the answer.
 void _log(Uri uri, Object error, Duration took, {bool again = false}) {
   final seconds = (took.inMilliseconds / 1000).toStringAsFixed(1);
   appLog.record(
@@ -90,9 +86,9 @@ bool _mayRepeat(Object error, Repeat repeat) =>
     networkFailed(error) &&
     (repeat != Repeat.never || RoutedClient.neverSent(error));
 
-/// Whether [error] is the network's doing, or a gateway's that did not reach
-/// the site behind it, so that a second try may go through. What the site
-/// answered stands, and so does a certificate that fails its check.
+/// The network's doing, or a gateway's that did not reach the site, so a second
+/// try may go through. What the site answered stands, and so does a certificate
+/// that fails its check.
 bool networkFailed(Object error) => switch (error) {
   http.RequestAbortedException() || CertificateException() => false,
   HandshakeException(:final osError) =>

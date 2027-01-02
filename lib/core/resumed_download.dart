@@ -2,17 +2,14 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-/// How much of a file [part] holds: nothing before its download began.
 int bytesKept(File part) => part.existsSync() ? part.lengthSync() : 0;
 
-/// Downloads a file into [part], going on from the bytes it already holds,
-/// and tells after each piece how many it has received of the total, 0 when
-/// the site does not say. [size] is how long the file is, 0 while that
-/// is not known; a connection that ends short of it is the failure of
-/// [source].
+/// Downloads into [part], going on from the bytes it already holds. `total` is
+/// 0 when the site does not say, and [size] while it is not known; a
+/// connection that ends short of it is the failure of [source].
 ///
-/// [request] asks for the file with the headers given, which name the rest
-/// of it; a refusal it fails with, but for one that is [pastEnd].
+/// [request] gets the headers that name the rest of the file. It may throw on
+/// a refusal, except on one that is [pastEnd].
 Stream<({int received, int total})> resumeDownload(
   File part, {
   required Future<http.StreamedResponse> Function(Map<String, String> headers)
@@ -58,8 +55,8 @@ Stream<({int received, int total})> resumeDownload(
   if (total > 0 && received < total) throw HttpException('$source连接提前结束');
 }
 
-/// Whether [response] says that the range [headers] ask for lies past the
-/// file's end, which leaves the file to be fetched whole.
+/// The range asked for lies past the file's end, which leaves the file to be
+/// fetched whole.
 bool pastEnd(http.BaseResponse response, Map<String, String> headers) =>
     response.statusCode == HttpStatus.requestedRangeNotSatisfiable &&
     headers.containsKey(HttpHeaders.rangeHeader);
@@ -70,10 +67,8 @@ final _range = RegExp(r'^bytes\s+(\d+)-\d+/(\d+|\*)$');
 String _rangeOf(http.StreamedResponse response) =>
     (response.headers[HttpHeaders.contentRangeHeader] ?? '').trim();
 
-/// Whether [response] to a range from [start] is not the rest of the file
-/// begun, [size] bytes long when that is known: the site now serves another
-/// version, such as another quality, or answered another range. Appending it
-/// would join two files.
+/// The site now serves another version, such as another quality, or answered
+/// another range; appending it would join two files. [size] is 0 when unknown.
 bool _anotherFile(http.StreamedResponse response, int start, int size) {
   if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
     return true;

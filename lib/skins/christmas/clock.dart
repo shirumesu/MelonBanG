@@ -3,18 +3,16 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// Something that moves with the [SkinClock].
 abstract interface class Moving {
   /// Moves on by [dt] seconds; false once it has come to rest, until the
   /// clock is woken for it.
   bool move(double dt);
 }
 
-/// Moves everything in the skin about 30 times a second: snow this slow
-/// looks the same at 60, for half the work of every frame. A ticker would
-/// have the window drawn at every refresh, moved or not, so a timer asks for
-/// the frames instead. Nothing asks while all is at rest or the window is
-/// out of sight.
+/// Moves everything in the skin about 30 times a second: snow this slow looks
+/// the same at 60, for half the work. A ticker would have the window drawn at
+/// every refresh, moved or not, so a timer asks for the frames instead, and for
+/// none while all is at rest or the window is out of sight.
 class SkinClock with WidgetsBindingObserver {
   SkinClock() {
     final binding = WidgetsBinding.instance..addObserver(this);
@@ -31,8 +29,7 @@ class SkinClock with WidgetsBindingObserver {
   Duration? _last;
   bool _seen = true;
 
-  /// Whether the window is the one in use. What moves for its own sake
-  /// comes to rest while it is not.
+  /// What moves for its own sake comes to rest while the window is not in use.
   bool get inUse => _inUse;
   bool _inUse = true;
 

@@ -10,8 +10,8 @@ import '../core/dialogs.dart';
 import '../core/motion.dart';
 import 'subscription_dialogs.dart';
 
-/// [showSubscription] for show [id], of which no more is known: the window
-/// opens at once and fills in once the episodes are read.
+/// [showSubscription] for a show known only by [id]: the window opens at once
+/// and fills in once the episodes are read.
 Future<void> openSubscription(
   BuildContext context, {
   required SubscriptionController controller,

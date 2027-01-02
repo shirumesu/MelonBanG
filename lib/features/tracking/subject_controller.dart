@@ -3,8 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../domain/catalog.dart';
 import 'tracking_repository.dart';
 
-/// The subject detail page: the shown subject, its loading state and
-/// collection edits. A newer [open] or [cancel] discards older results.
+/// A newer [open] or [cancel] discards older results.
 class SubjectController extends ChangeNotifier {
   SubjectController(this.tracking);
   final TrackingRepository tracking;
@@ -12,17 +11,15 @@ class SubjectController extends ChangeNotifier {
   Subject? subject;
   bool loading = false;
 
-  /// Whether the running load has yet to show a detail: until then the page
-  /// has only the card it was opened from. Afterwards its sections show
-  /// their own progress, and a saved detail refreshes without one.
+  /// Whether the running load has yet to show a detail. Afterwards the page's
+  /// sections show their own progress.
   bool waiting = false;
   int _ticket = 0;
   int _saveTicket = 0;
 
   int? get id => subject?.id;
 
-  /// Shows [item] at once, then its detail and personal progress as they
-  /// arrive.
+  /// Shows [item] at once, then its detail and progress as they arrive.
   Future<void> open(Subject item) async {
     final ticket = ++_ticket;
     subject = item;
@@ -60,14 +57,11 @@ class SubjectController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Stops delivering the running load.
   void cancel() {
     _ticket++;
     loading = waiting = false;
   }
 
-  /// Saves [change], returning the episodes it marked
-  /// ([TrackingRepository.setCollection]).
   Future<Map<int, EpisodeStatus>> saveCollection(
     int subjectId,
     CollectionChange change,
@@ -105,8 +99,7 @@ class SubjectController extends ChangeNotifier {
     ),
   );
 
-  /// Saves the edit of [subjectId] to Bangumi, then reflects it and what
-  /// [write] returns in the detail if that is still the one shown.
+  /// Reflects the saved edit in the detail only if that is still the one shown.
   Future<T> _save<T>(
     int subjectId,
     Future<T> Function() write,
@@ -125,7 +118,7 @@ class SubjectController extends ChangeNotifier {
     return result;
   }
 
-  /// Reloads the shown detail after an edit; navigation or a newer edit wins.
+  /// Navigation or a newer edit wins over this reload.
   Future<void> reload() async {
     final current = subject;
     if (current == null) return;

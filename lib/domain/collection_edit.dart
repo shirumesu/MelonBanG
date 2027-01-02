@@ -20,8 +20,7 @@ final _unprintable = RegExp(
 
 const _unprintableNames = {0x3000: '全角空格', 0xA0: '不换行空格'};
 
-/// Why Bangumi would garble or refuse [text] in a 吐槽 or tag, or null when
-/// it keeps the text as typed.
+/// Null when Bangumi would keep [text] as typed.
 String? collectionTextIssue(String text) {
   final garbled = text.characters
       .where((character) => character.runes.any(_beyondThreeBytes))
@@ -40,10 +39,8 @@ String? collectionTextIssue(String text) {
   return '含有 Bangumi 不接受的${unprintable.join('、')}';
 }
 
-/// Tags typed into one field, separated by half- or full-width commas.
 List<String> splitCollectionTags(String text) => text.split(_tagSeparator);
 
-/// Typing a comma adds the tags typed so far.
 bool endsWithTagSeparator(String text) =>
     text.endsWith(',') || text.endsWith('，');
 
@@ -70,7 +67,6 @@ List<String> normalizeCollectionTags(Iterable<String> values) {
   return tags;
 }
 
-/// The Bangumi fields a queued subject edit changes.
 Json collectionMutationFields(Json mutation) => object(mutation['fields']);
 
 const collectionFieldNames = {

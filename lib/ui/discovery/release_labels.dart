@@ -2,9 +2,7 @@ import '../../domain/episode_release.dart';
 
 const weekdayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
-/// When [release] comes: minutes within the last hour, then 今天 / 明天 /
-/// 周X with the hour within a week, else the date. A time ends in a space,
-/// ready for 更新 to follow.
+/// A time ends in a space, ready for 更新 to follow.
 String releaseWhen(Release release) {
   final (:at, :timed) = release;
   final now = DateTime.now();

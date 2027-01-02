@@ -7,9 +7,7 @@ import 'package:path/path.dart' as p;
 import 'cancellation.dart';
 import 'error_message.dart';
 
-/// How much a log entry matters; [label] is its name in the file.
 enum LogLevel {
-  /// Something the app did, such as starting.
   info('信息'),
 
   /// A failure the app went on from without telling the user.
@@ -22,8 +20,8 @@ enum LogLevel {
   final String label;
 }
 
-/// What happened at [time] in one line, and in [detail] what the interface
-/// leaves out: the raw error and where in the code it came from.
+/// [detail] holds what the interface leaves out: the raw error and where in
+/// the code it came from.
 class LogEntry {
   const LogEntry(this.time, this.level, this.text, [this.detail = '']);
   final DateTime time;
@@ -37,7 +35,6 @@ class LogEntry {
     '(${LogLevel.values.map((level) => level.label).join('|')}) (.*)\$',
   );
 
-  /// The entry as the file holds it, each line of [detail] indented.
   @override
   String toString() => [
     '${'$time'.substring(0, 23)} ${level.label} $text',
@@ -45,7 +42,6 @@ class LogEntry {
       for (final line in const LineSplitter().convert(detail)) '$_indent$line',
   ].join('\n');
 
-  /// The entries [text] holds, as [toString] wrote them.
   static List<LogEntry> parse(String text) {
     final entries = <LogEntry>[];
     RegExpMatch? header;
@@ -79,15 +75,12 @@ class LogEntry {
   }
 }
 
-/// The app's log. Code all over the app writes to it, some of it before any
-/// service exists, so it is one object for the process.
+/// One for the process, since some code writes before any service exists.
 final appLog = AppLog();
 
-/// Keeps what went wrong in two text files, the newer one [_fileLimit] long
-/// at most, without anything that signs in to an account.
-///
-/// What a failure means goes to the user as [errorMessage] says it; what it
-/// was in technical terms goes here only.
+/// Two text files, the newer one [_fileLimit] long at most, without anything
+/// that signs in to an account. What an error was in technical terms goes
+/// here only; the user is told the [errorMessage].
 class AppLog {
   static const int _fileLimit = 512 * 1024;
   static const _name = 'melonbang.log';
@@ -97,52 +90,47 @@ class AppLog {
   /// or every retry would push out all others.
   static const _quiet = Duration(minutes: 1);
 
-  /// How many entries are remembered for that: a count is told when its
-  /// entry comes again, which it may never do.
+  /// How many entries are remembered for that, as one may never come again.
   static const _recentLimit = 1000;
   static const _stackLines = 24;
   static const _unsavedLimit = 200;
 
-  /// Where the files are, null until [open].
   String? get folder => _folder;
   String? _folder;
 
-  /// Why entries do not reach the file; null while they do. They are kept in
-  /// memory then, with what the system said among them.
+  /// Why entries do not reach the file and are kept in memory; null while
+  /// they do.
   String? get issue => _folder == null ? '还没有找到数据文件夹' : _issue;
   String? _issue;
 
   final _unsaved = <LogEntry>[];
   final Map<String, ({DateTime at, int skipped})> _recent = {};
 
-  /// Saves entries in [folder] from now on, first those made before.
+  /// Also saves the entries made before.
   void open(String folder) {
     _folder = folder;
     _save();
   }
 
-  /// Records what the app did.
   void note(String text, [String detail = '']) =>
       _add(LogLevel.info, text, detail);
 
-  /// Records a failure known only by the words a library gave it, such as a
-  /// line of mpv's.
+  /// A failure known only by the words a library gave it, such as a line of
+  /// mpv's.
   void warn(String text, [String detail = '']) =>
       _add(LogLevel.warning, text, detail);
 
-  /// Records that [doing], such as 读取弹幕, failed with [error] and the user
-  /// is told; returns what to tell them.
+  /// Records that [doing], such as 读取弹幕, failed; returns what to tell the
+  /// user.
   String failed(String doing, Object error, [StackTrace? stack]) =>
       record(LogLevel.error, doing, error, stack: stack);
 
-  /// Records that [doing] failed with [error], which the user is not told of
-  /// because the app does without it.
+  /// Records a failure the user is not told of, as the app does without it.
   void ignored(String doing, Object error, [StackTrace? stack]) =>
       record(LogLevel.warning, doing, error, stack: stack);
 
-  /// Records at [level] that [doing] failed with [error], with [more] about
-  /// it in the detail; returns what to tell the user. A request given up on
-  /// purpose is no failure.
+  /// [more] goes into the detail. Returns what to tell the user. A request
+  /// given up on purpose is not recorded.
   String record(
     LogLevel level,
     String doing,
@@ -185,8 +173,7 @@ class AppLog {
     _save();
   }
 
-  /// Written at once and in place, so that the entry is there even when the
-  /// app goes down right after.
+  /// Written at once, so the entry is there even when the app goes down after.
   void _save() {
     final folder = _folder;
     if (_unsaved.isEmpty) return;
@@ -222,7 +209,7 @@ class AppLog {
     if (_unsaved.length > _unsavedLimit) _unsaved.removeAt(0);
   }
 
-  /// Every entry there is, the latest first.
+  /// The latest first.
   List<LogEntry> read() {
     final text = StringBuffer();
     for (final file in _files) {
@@ -232,7 +219,6 @@ class AppLog {
     return [...LogEntry.parse('$text'), ..._unsaved].reversed.toList();
   }
 
-  /// What the entries take, or those before [before].
   int usage({DateTime? before}) {
     var bytes = 0;
     for (final entry in read()) {
@@ -243,7 +229,6 @@ class AppLog {
     return bytes;
   }
 
-  /// Removes what [usage] counts.
   void clear({DateTime? before}) {
     final kept = [
       if (before != null)
@@ -303,8 +288,8 @@ class AppLog {
     caseSensitive: false,
   );
 
-  /// [text] without what signs in to an account, what a web address asks
-  /// for, and the user's name in a path: a log gets sent to others.
+  /// Removes what signs in to an account, what a web address asks for and the
+  /// user's name in a path: a log gets sent to others.
   static String redact(String text) {
     var safe = text
         .replaceAllMapped(_magnet, (match) => 'magnet:${match[1]}')

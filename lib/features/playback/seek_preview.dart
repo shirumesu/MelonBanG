@@ -8,18 +8,16 @@ import '../../core/app_log.dart';
 import '../../domain/playback_session.dart';
 import 'playback.dart';
 
-/// What the seek bar's preview shows: nothing until the first frame is
-/// drawn, then that picture, or why there is none.
+/// Empty until the first frame is drawn, then that picture, or why there is
+/// none.
 typedef SeekPreviewState = ({VideoController? picture, String? failure});
 
-/// Frames for the seek bar from a second, silent player on the same file.
-/// It only reads a complete local file, which answers a seek at once, and
-/// lands on keyframes, which is quick enough to follow the pointer. The
-/// player opens on the first [show].
+/// Frames from a second, silent player, which opens on the first [show]. Only
+/// for a complete local file, which answers a seek at once, and only keyframes,
+/// quick enough to follow the pointer.
 class SeekPreview {
   SeekPreview(this.url, {required this.hwdec});
 
-  /// A preview of [session], when it is a complete local file.
   static SeekPreview? of(PlaybackSession? session, {required String hwdec}) =>
       session != null && !session.remote
       ? SeekPreview(session.url, hwdec: hwdec)
@@ -33,7 +31,7 @@ class SeekPreview {
     failure: null,
   ));
 
-  /// The output's size: a little over what the bubble shows.
+  /// A little over what the bubble shows.
   static const width = 384;
   static const height = 216;
 
@@ -46,9 +44,8 @@ class SeekPreview {
   final _disposedSignal = Completer<void>();
   bool _disposed = false;
 
-  /// Moves the picture to the keyframe at or before [seconds]; requests made
-  /// while one is on its way only keep the latest. Small pointer jitters
-  /// under 0.5 s are ignored to avoid spamming seeks.
+  /// Shows the keyframe at or before [seconds]; requests made while one is on
+  /// its way only keep the latest.
   void show(double seconds) {
     if (_disposed || state.value.failure != null) return;
     final quantized = (seconds * 2).round() / 2;
@@ -69,9 +66,8 @@ class SeekPreview {
         _wanted = null;
         await _player!.seek(Duration(milliseconds: (target * 1000).round()));
       }
-      // The bubble shows the time alone until the first seek has a picture.
-      // Race with disposal so closing the player never deadlocks waiting for
-      // a frame on a broken or slow file.
+      // The bubble shows the time alone until the first picture. Racing with
+      // disposal keeps a broken or slow file from blocking the close.
       if (!_disposed && state.value.picture == null) {
         await Future.any([
           _video!.waitUntilFirstFrameRendered,

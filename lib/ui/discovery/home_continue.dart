@@ -22,11 +22,10 @@ import '../core/theme.dart';
 import '../core/tone.dart';
 import 'release_labels.dart';
 
-/// A subscribed show on the home page: the episode it waited too long
-/// for, and how long, as 等字幕组 26 小时.
+/// The episode a subscription has waited too long for, and how long, as
+/// 等字幕组 26 小时.
 typedef SubscriptionMark = ({int? lateEpisode, String? late});
 
-/// A watched subject and what it offers next.
 class _Watch {
   _Watch({
     required this.item,
@@ -41,8 +40,8 @@ class _Watch {
     watched = [for (final e in episodes) ids.contains(e.id)];
     aired = [for (final e in episodes) episodeAired(e, airings)];
     offered = offeredNext(episodes);
-    // As the subject's play button chooses; once that is a watched one,
-    // nothing is left.
+    // As the subject's play button chooses; a watched one means nothing is
+    // left.
     final next = nextEpisode(episodes, watched: ids, resume: resume);
     nextIndex = next == null || ids.contains(next.id)
         ? -1
@@ -52,17 +51,16 @@ class _Watch {
         : episodeRelease(episodes[nextIndex], airings);
   }
 
-  /// The collection row, which carries the score and watched count.
+  /// Carries the score and watched count.
   final Subject item;
 
-  /// The detail with its episodes; null until it loads.
+  /// Carries the episodes; null until it loads.
   final Subject? detail;
 
   /// Whether loading [detail] failed.
   final bool unread;
   final PlaybackResume? resume;
 
-  /// When an episode of it last played.
   final DateTime? seen;
   final List<DateTime> airings;
 
@@ -77,17 +75,15 @@ class _Watch {
   late final List<bool> offered;
   late final int nextIndex;
 
-  /// When the next episode airs, while it has not.
+  /// Null once the next episode has aired.
   late final Release? release;
 
   Episode? get next => nextIndex < 0 ? null : episodes[nextIndex];
 
-  /// Whether the next episode can be watched now; assumed until the
-  /// episodes load.
+  /// Assumed until the episodes load.
   bool get ready => detail == null || (nextIndex >= 0 && aired[nextIndex]);
 
-  /// Aired episodes not yet watched: the main ones, or once those are
-  /// all watched, the specials after the run.
+  /// The main episodes, or once those are all watched, the specials after them.
   int get unwatched {
     final left = [
       for (final (i, e) in episodes.indexed)
@@ -123,8 +119,6 @@ class _Progress extends StatelessWidget {
   }
 }
 
-/// How long ago [at] was: minutes and hours today, then 昨天, days within a
-/// week, else the date.
 String _ago(DateTime at) {
   final now = DateTime.now();
   final passed = now.difference(at);
@@ -142,8 +136,7 @@ String _ago(DateTime at) {
   };
 }
 
-/// The latest first; subjects never played follow, most recently collected
-/// first.
+/// The latest first, then those never played, most recently collected first.
 int _bySeen(_Watch a, _Watch b) => switch ((a.seen, b.seen)) {
   (final x?, final y?) => y.compareTo(x),
   (_?, null) => -1,
@@ -182,8 +175,8 @@ class ContinueSection extends StatefulWidget {
     required this.range,
   });
 
-  /// Whether the saved collection has been read; until then the panel
-  /// stays empty rather than say nothing is being watched.
+  /// Until the saved collection has been read the panel stays empty, rather
+  /// than say nothing is being watched.
   final bool loaded;
   final List<Subject> watching;
 
@@ -193,7 +186,6 @@ class ContinueSection extends StatefulWidget {
   final Map<int, SubscriptionMark> subscriptions;
   final Map<int, Subject> details;
 
-  /// Shows whose details failed to load, which [onReload] tries again.
   final Set<int> unread;
   final VoidCallback onReload;
   final Map<int, Set<int>> playable;
@@ -287,9 +279,8 @@ class _ContinueSectionState extends State<ContinueSection> {
   }
 }
 
-/// The hero and the rest in queue order: watchable ones by when they last
-/// played; the rest below by when their next episode airs, rejoining the
-/// order once it does.
+/// Watchable shows by when they last played, the rest by when their next
+/// episode airs.
 ({_Watch? hero, List<_Watch> readyRest, List<_Watch> waitingRest}) _queue(
   List<_Watch> all,
 ) {
@@ -332,8 +323,8 @@ class _NothingWatched extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Shows left out by the range are still being watched;
-          // saying there are none would read as a lost collection.
+          // Shows left out by the range are still being watched: saying
+          // there are none would read as a lost collection.
           Text(
             outOfRange > 0 ? '${range.label}没有在追的番剧' : '还没有在追的番剧',
             style: Theme.of(context).textTheme.bodySmall,
@@ -401,8 +392,6 @@ class _HeroAndQueue extends StatelessWidget {
             ),
           ),
         ),
-        // A hairline keeps the hero part of the panel rather than
-        // a block set into it.
         Padding(
           padding: const EdgeInsets.symmetric(vertical: Gap.lg),
           child: VerticalDivider(
@@ -457,7 +446,6 @@ class _WaitingHeader extends StatelessWidget {
   );
 }
 
-/// The subject to watch next.
 class _Hero extends StatelessWidget {
   const _Hero({
     required this.watch,
@@ -468,7 +456,6 @@ class _Hero extends StatelessWidget {
   });
   final _Watch watch;
 
-  /// Episodes that play from local files.
   final Set<int> playable;
   final VoidCallback onReload;
   final ValueChanged<Subject> onOpen;
@@ -532,7 +519,6 @@ class _Hero extends StatelessWidget {
   }
 }
 
-/// The hero's cover, title and progress; a click opens the subject.
 class _HeroHeader extends StatefulWidget {
   const _HeroHeader({required this.watch, required this.onOpen});
   final _Watch watch;
@@ -660,8 +646,6 @@ class _HeroHeaderText extends StatelessWidget {
   }
 }
 
-/// Every episode in [_Hero], filling the room above its buttons: opened at
-/// the next one with the one before above it, and scrolled for any other.
 class _HeroEpisodes extends StatefulWidget {
   const _HeroEpisodes({
     super.key,
@@ -692,8 +676,8 @@ class _HeroEpisodesState extends State<_HeroEpisodes> {
     final count = watch.episodes.length;
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Once all are watched, the last ones show. The one before shows
-        // when three rows fit.
+        // Once all are watched, the last ones show. The one before the next
+        // shows when three rows fit.
         final anchor = watch.nextIndex < 0 ? count : watch.nextIndex;
         final before = constraints.maxHeight >= 3 * _HeroEpisode.height ? 1 : 0;
         final room = count * _HeroEpisode.height - constraints.maxHeight;
@@ -871,7 +855,6 @@ class _HeroEpisodeLine extends StatelessWidget {
   );
 }
 
-/// The bell saying a subject is subscribed, shown once beside it.
 class _SubscribedMark extends StatelessWidget {
   const _SubscribedMark();
 
@@ -886,8 +869,6 @@ class _SubscribedMark extends StatelessWidget {
   );
 }
 
-/// A subject in the queue beside [_Hero]; a play button shows under the
-/// pointer, and while the keyboard is on the row or the button.
 class _QueueRow extends StatefulWidget {
   const _QueueRow({
     required this.watch,
@@ -897,7 +878,6 @@ class _QueueRow extends StatefulWidget {
   });
   final _Watch watch;
 
-  /// Whether the schedule airs it today.
   final bool today;
   final ValueChanged<Subject> onOpen;
   final void Function(Subject subject, Episode episode) onPlay;
@@ -930,7 +910,6 @@ class _QueueRowState extends State<_QueueRow> {
     final next = watch.next;
     final detail = watch.detail;
     final surface = Theme.of(context).colorScheme.surface;
-    // Focus anywhere in the row, the row's own or its button's, counts.
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -1076,8 +1055,8 @@ class _QueueRowText extends StatelessWidget {
         .copyWith(fontFeatures: tabularFigures),
   );
 
-  /// The status, which leaves the title the first line, and the progress
-  /// where it fits beside: what does not wraps out of sight.
+  /// The progress shows where it fits beside the status: what does not wraps
+  /// out of sight.
   Widget _narrowDetails(BuildContext context) => SizedBox(
     height: _narrowLine,
     child: Wrap(
@@ -1096,8 +1075,7 @@ class _QueueRowText extends StatelessWidget {
         child: Row(
           children: [
             if (watch.detail != null)
-              // Gives way to the texts in a narrow window, and goes before it
-              // is too short to read.
+              // Gone before it is too short to read.
               Flexible(
                 child: LayoutBuilder(
                   builder: (context, space) => space.maxWidth < 40
@@ -1123,8 +1101,6 @@ class _QueueRowText extends StatelessWidget {
   );
 }
 
-/// A continuous bar over the main episodes: watched ones filled, aired ones
-/// tinted, the rest grey.
 class _EpisodeStrip extends StatelessWidget {
   const _EpisodeStrip(this.watch, {this.height = 4});
   final _Watch watch;
@@ -1137,8 +1113,8 @@ class _EpisodeStrip extends StatelessWidget {
       for (final (i, e) in watch.episodes.indexed)
         if (e.main) i,
     ];
-    // Watched episodes only: a part played of one further on would stand
-    // alone as a stray mark; the episode list shows it.
+    // Watched episodes only: a part played of one further on would stand alone
+    // as a stray mark.
     final fills = _Fills([
       for (final i in main)
         if (watch.watched[i]) 1 else 0,
@@ -1161,7 +1137,6 @@ class _EpisodeStrip extends StatelessWidget {
   }
 }
 
-/// How much of each episode is watched, from 0 to 1.
 @immutable
 class _Fills {
   const _Fills(this.values);
@@ -1217,8 +1192,7 @@ class _StripPainter extends CustomPainter {
     );
     final paint = Paint()..color = pendingColor;
     canvas.drawRect(Offset.zero & size, paint);
-    // Neighbouring episodes of a colour join into one run, so the bar shows
-    // no seams between them.
+    // Neighbours of one colour join into a run, so no seams show between them.
     void runs(double Function(int i) extent) {
       double? start;
       var end = 0.0;

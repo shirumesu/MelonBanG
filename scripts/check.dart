@@ -8,7 +8,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// What a check found: whether it passed, and what to show either way.
 typedef _Outcome = ({bool passed, List<String> lines});
 
 typedef _Check = ({String name, Future<_Outcome> Function() run});
@@ -167,8 +166,6 @@ class _Package {
   );
 }
 
-/// The outcome of a command that tells by its exit code; its output matters
-/// only when it failed.
 _Outcome _exit(ProcessResult result) => result.exitCode == 0
     ? (passed: true, lines: const <String>[])
     : (passed: false, lines: _plain(result));

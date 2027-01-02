@@ -6,7 +6,6 @@ import '../core/scroll_edge_fade.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
-/// Asks which side each conflicting setting keeps, then syncs those.
 /// Closing it with 稍后 leaves the choice waiting in Settings › 账户与同步;
 /// everything else syncs meanwhile.
 Future<void> showSyncConflicts(BuildContext context, SettingsSync sync) async {
@@ -23,7 +22,7 @@ class _ConflictDialog extends StatefulWidget {
   const _ConflictDialog({required this.sync, required this.conflicts});
   final SettingsSync sync;
 
-  /// The conflicts as the dialog opened; sync carries on meanwhile.
+  /// As the dialog opened; sync carries on meanwhile.
   final List<SettingConflict> conflicts;
 
   @override
@@ -97,7 +96,6 @@ class _ConflictDialogState extends State<_ConflictDialog> {
   }
 }
 
-/// One setting with what each side holds, in full, and which one to keep.
 class _ConflictRow extends StatelessWidget {
   const _ConflictRow({
     required this.name,

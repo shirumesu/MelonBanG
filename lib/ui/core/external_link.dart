@@ -6,8 +6,8 @@ import '../../core/notices.dart';
 import '../../core/web_address.dart';
 import 'notice_cards.dart';
 
-/// Opens [url] in the system browser; a failure shows as a notice. Only
-/// web addresses open (see [WebAddress.isWebAddress]).
+/// Opens [url] in the system browser; a failure, or an address that is not a
+/// web one, shows as a notice.
 Future<void> openExternal(BuildContext context, String url) async {
   final notices = NoticesScope.of(context);
   try {

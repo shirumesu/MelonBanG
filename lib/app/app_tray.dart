@@ -2,8 +2,6 @@ import 'dart:io';
 
 import 'package:tray_manager/tray_manager.dart' as tray;
 
-/// The tray icon (menu bar on macOS) shown while there are subscriptions,
-/// with a way back to the window, to check them now, and to quit.
 class AppTray {
   AppTray({required this.onOpen, required this.onCheck, required this.onQuit});
   final void Function() onOpen;
@@ -12,20 +10,16 @@ class AppTray {
   tray.TrayIcon? _icon;
   String? _signature;
 
-  /// The shown menu and its items, kept along with their click listeners
-  /// until a new menu replaces them.
+  /// Kept for their click listeners until a new menu replaces them.
   tray.Menu? _menu;
   List<tray.MenuItem> _items = const [];
 
-  /// Shows the icon, or updates its menu: how many shows are [subscribed],
-  /// how many cache tasks are [caching], and whether a check of them all
-  /// the user asked for runs.
   void show({
     required int subscribed,
     required int caching,
     bool checking = false,
   }) {
-    // A desktop without a tray keeps the window's own way back.
+    // A Linux desktop may have no tray.
     final icon = _icon ??= _create();
     if (icon == null) return;
     final signature = '$subscribed:$caching:$checking';
@@ -92,8 +86,7 @@ class AppTray {
     final icon = tray.TrayIcon.create();
     if (icon == null) return null;
     icon
-      // The menu bar tints a template image for its appearance and for the
-      // highlight while the menu is open.
+      // The menu bar tints a template image to suit its appearance.
       ..isIconTemplate = Platform.isMacOS
       ..icon = tray.ImageAsset.fromAsset(switch (Platform.operatingSystem) {
         'windows' => 'assets/images/tray.ico',
@@ -101,9 +94,8 @@ class AppTray {
         _ => 'assets/images/mark.png',
       })
       ..setTooltip('MelonBanG\n正在后台检查订阅')
-      // Windows opens the window on a click and the menu on a right click;
-      // the menu bar opens the menu either way. Linux panels open the menu
-      // themselves and report no clicks.
+      // The Windows convention. The menu bar opens the menu either way, and
+      // Linux panels open it themselves and report no clicks.
       ..setContextMenuTrigger(
         Platform.isWindows
             ? tray.ContextMenuTrigger.rightClicked

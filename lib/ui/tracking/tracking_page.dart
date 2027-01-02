@@ -57,7 +57,7 @@ enum _Order { collected, score, personal, played, popularity }
 
 final _yearMonth = RegExp(r'^(\d{4})-(\d{2})');
 
-/// The airing quarter of [item], `2024-10`, or empty when unknown.
+/// Such as `2024-10`, or empty when unknown.
 String _season(Subject item) {
   final match = _yearMonth.firstMatch(item.airDate ?? '');
   if (match == null) return '';
@@ -120,13 +120,11 @@ class _TrackingPageState extends State<TrackingPage> {
   Widget build(BuildContext context) =>
       ShownListenableBuilder(listenable: listenable, builder: (_) => _page());
 
-  /// Signs in, or takes back a sign-in left open in the browser.
   NoticeAction _signIn(TrackingController personal, String label) =>
       personal.signingIn
       ? NoticeAction('取消登录', () => unawaited(personal.cancelSignIn()))
       : NoticeAction(label, widget.onAccountAction);
 
-  /// Why the collection may be behind Bangumi, with the step that fixes it.
   Widget _accountIssue(TrackingController personal) {
     if (!personal.signedIn) return const IssueBanner(issue: null);
     if (personal.sessionExpired) {
@@ -171,7 +169,6 @@ class _TrackingPageState extends State<TrackingPage> {
     return seasonCounts;
   }
 
-  /// Sorts [items] in place by [order].
   void _sort(List<Subject> items) {
     // Ties fall back to the newest collected, then the stored order.
     final position = {for (final (i, item) in items.indexed) item.id: i};
@@ -308,7 +305,6 @@ class _TrackingPageState extends State<TrackingPage> {
             }),
           ),
         ),
-        // A filter of its own, beside the menus of the others.
         TextButton(
           style: filterButtonStyle(
             Theme.of(context).colorScheme,
@@ -432,7 +428,6 @@ class _TrackingPageState extends State<TrackingPage> {
   }
 }
 
-/// Seasons grouped by year, newest first, leaving out the unknown one.
 Map<String, List<String>> _yearsOf(Map<String, int> seasonCounts) {
   final years = <String, List<String>>{};
   for (final season
@@ -451,7 +446,6 @@ typedef _ShelfCacheKey = ({
   Map<int, Object>? played,
 });
 
-/// The collection as filtered and ordered for the grid.
 class _Shelf {
   const _Shelf({
     required this.collection,
@@ -469,9 +463,8 @@ class _Shelf {
   final bool filtered;
 }
 
-// The pull from Bangumi, quietly at the end of the filters: a turning
-/// sync mark once it has run [busyDelay], then for a few seconds what it
-/// changed. A quick pull that changed nothing says nothing.
+/// The mark turns once a pull has run [busyDelay], then for a few seconds says
+/// what it changed. A quick pull that changed nothing says nothing.
 class _SyncStatus extends StatefulWidget {
   const _SyncStatus({
     required this.syncing,
@@ -521,8 +514,7 @@ class _SyncStatusState extends State<_SyncStatus>
     super.dispose();
   }
 
-  /// Turns while [spinning], then ends its turn so the mark comes to rest
-  /// upright.
+  /// Ends its turn when no longer [spinning], so the mark rests upright.
   void _spin(bool spinning) {
     if (MediaQuery.disableAnimationsOf(context)) return;
     if (spinning) {

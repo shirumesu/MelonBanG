@@ -16,9 +16,9 @@ import 'theme.dart';
 
 export 'panel.dart';
 
-/// A [ListenableBuilder] for a page kept while another is shown: hidden,
-/// its tickers muted, it skips [listenable]'s changes and builds once on
-/// showing again, so a hidden page never asks for frames.
+/// A [ListenableBuilder] for a page kept while another is shown: hidden, it
+/// skips [listenable]'s changes and builds once on showing again, so a hidden
+/// page never asks for frames.
 class ShownListenableBuilder extends StatefulWidget {
   const ShownListenableBuilder({
     super.key,
@@ -69,7 +69,6 @@ class _ShownListenableBuilderState extends State<ShownListenableBuilder> {
   void _changed() {
     if (_shown!.value.enabled) {
       setState(() {
-        // Rebuild because the listenable changed while visible.
         return;
       });
     } else {
@@ -88,9 +87,8 @@ class _ShownListenableBuilderState extends State<ShownListenableBuilder> {
   Widget build(BuildContext context) => widget.builder(context);
 }
 
-/// Builds again every [period], for text that follows the time; on a page
-/// kept while another is shown, the ticks wait and it builds once on
-/// showing again.
+/// Builds again every [period], for text that follows the time; while the page
+/// is hidden it waits, as [ShownListenableBuilder] does.
 class ShownClock extends StatefulWidget {
   const ShownClock({super.key, required this.period, required this.builder});
   final Duration period;
@@ -123,13 +121,11 @@ class _ShownClockState extends State<ShownClock> {
   void _tick() {
     if (!mounted) return;
     setState(() {
-      // Periodic clock refresh while visible.
       return;
     });
   }
 
-  /// Starts or stops the timer to match visibility; returns true when it just
-  /// resumed.
+  /// Returns true when the timer just resumed.
   bool _configureTimer() {
     final enabled = _shown!.value.enabled;
     if (!enabled) {
@@ -234,7 +230,6 @@ class SectionTitle extends StatelessWidget {
     this.top = Gap.xl,
   }) : _page = false;
 
-  /// The title of a whole page, over its sections.
   const SectionTitle.page({
     super.key,
     required this.title,
@@ -247,15 +242,13 @@ class SectionTitle extends StatelessWidget {
        _page = true;
   final bool _page;
   final String title;
-
-  /// How many the section holds, after the title.
   final int? count;
   final double top;
   final String? subtitle;
   final Widget? trailing;
   final IconData? icon;
 
-  /// The secondary text colour by default; section icons stay neutral.
+  /// The secondary text colour by default.
   final Color? color;
   @override
   Widget build(BuildContext context) {
@@ -294,8 +287,6 @@ class SectionTitle extends StatelessWidget {
   }
 }
 
-/// The heading of a folding group: a turning chevron, [title], the member
-/// [count], then [trailing] at the end.
 class FoldHeader extends StatelessWidget {
   const FoldHeader({
     super.key,
@@ -359,11 +350,7 @@ class MelonBadge extends StatelessWidget {
     this.tooltip,
   });
   final String text;
-
-  /// The theme's accent by default.
   final Color? color;
-
-  /// Makes the badge a link, such as a tag that searches the catalogue.
   final VoidCallback? onTap;
   final String? tooltip;
   @override
@@ -372,7 +359,6 @@ class MelonBadge extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final theme = BadgeTheme.of(context);
     final duration = motionDuration(context, 200);
-    // A status that changes, such as a finished download, shifts colour.
     final badge = AnimatedContainer(
       duration: duration,
       constraints: BoxConstraints(minHeight: theme.largeSize!),
@@ -412,9 +398,8 @@ class MelonBadge extends StatelessWidget {
   }
 }
 
-/// Why a page or part of one is empty, failed or found nothing, with one
-/// [action] where something can be done: a panel under the hopping melon
-/// mark, or with [EmptyState.compact] a quiet line or two inside a panel.
+/// Why a page or part of one is empty, failed or found nothing: a panel with
+/// the melon mark, or [EmptyState.compact] inside a panel.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
@@ -426,8 +411,7 @@ class EmptyState extends StatelessWidget {
   }) : compact = false,
        center = true;
 
-  /// No panel and no mark; [center] false starts it at the left, as a line
-  /// in a list.
+  /// No panel and no mark; [center] false starts it at the left, as in a list.
   const EmptyState.compact({
     super.key,
     required this.text,
@@ -517,7 +501,6 @@ class EmptyState extends StatelessWidget {
   );
 }
 
-/// The melon mark of an empty state, hopping once as it appears.
 class _MarkHop extends StatelessWidget {
   const _MarkHop();
 
@@ -543,9 +526,7 @@ class _MarkHop extends StatelessWidget {
   );
 }
 
-/// The page's one leading action, such as playing the next episode: solid
-/// primary with light along its top edge, giving a little under a press.
-/// Disabled, it looks like any disabled [FilledButton].
+/// The page's one leading action, such as playing the next episode.
 class ProminentButton extends StatefulWidget {
   const ProminentButton({
     super.key,
@@ -591,7 +572,6 @@ class _ProminentButtonState extends State<ProminentButton> {
                   ? 2
                   : 1,
             ),
-            // The whole button gives instead of its label.
             backgroundBuilder: (context, states, child) => SkinSurface(
               role: SkinRole.button,
               radius: controlBorderRadius,
@@ -605,8 +585,8 @@ class _ProminentButtonState extends State<ProminentButton> {
       states: _states,
       scale: PressDepth.prominent,
       enabled: widget.onPressed != null,
-      // Along the button's own edge: a foregroundBuilder only wraps the
-      // label, and would draw a second outline inside.
+      // Around the button: a foregroundBuilder only wraps the label, and would
+      // draw a second outline inside.
       child: CustomPaint(
         foregroundPainter: EdgeLight(
           color: Colors.white.withValues(
@@ -621,10 +601,9 @@ class _ProminentButtonState extends State<ProminentButton> {
   }
 }
 
-/// [SkeletonBlock]s and [SkeletonLine]s standing in for loading content:
-/// read out as [label], a faint light sweeping across them all together,
-/// fading in over 200 ms once [shown] and only taking the space until then.
-/// [DelayedBusy] decides [shown].
+/// [SkeletonBlock]s and [SkeletonLine]s standing in for loading content, read
+/// out as [label], under one sweep of light. They only take their space until
+/// [shown], which [DelayedBusy] decides.
 class SkeletonGroup extends StatelessWidget {
   const SkeletonGroup({
     super.key,
@@ -651,8 +630,6 @@ class SkeletonGroup extends StatelessWidget {
   );
 }
 
-/// Runs the light across a [SkeletonGroup]'s blocks: one sweep every
-/// 1.6 s, then a pause; none under reduced motion.
 class _Shimmer extends StatefulWidget {
   const _Shimmer({required this.child});
   final Widget child;
@@ -700,8 +677,7 @@ class _ShimmerScope extends InheritedWidget {
   });
   final Animation<double>? sweep;
 
-  /// The group the light crosses, so every block takes its share of one
-  /// band rather than a band of its own.
+  /// The group the light crosses, so all blocks share one band.
   final BuildContext group;
 
   static _ShimmerScope? maybeOf(BuildContext context) =>
@@ -712,8 +688,8 @@ class _ShimmerScope extends InheritedWidget {
       old.sweep != sweep || old.group != group;
 }
 
-/// A grey block standing in for content that is loading, in its layout;
-/// put a group of them in one [SkeletonGroup].
+/// Stands in for loading content, in its layout; put a group of them in one
+/// [SkeletonGroup].
 class SkeletonBlock extends StatelessWidget {
   const SkeletonBlock({
     super.key,
@@ -725,8 +701,6 @@ class SkeletonBlock extends StatelessWidget {
   final double? width;
   final double? height;
   final BorderRadius radius;
-
-  /// [ColorScheme.surfaceContainerHigh] by default.
   final Color? color;
 
   @override
@@ -812,10 +786,8 @@ class _SkeletonPainter extends CustomPainter {
       old.group != group;
 }
 
-/// A line of text in [style] still loading: as tall as that line, so the
-/// text takes its place without a jump, with a grey bar three quarters of
-/// the font size high across [width], or [widthFactor] of the line. Until
-/// [shown], only the space.
+/// A line of text in [style] still loading: as tall as that line, so the text
+/// takes its place without a jump. Until [shown], only the space.
 class SkeletonLine extends StatelessWidget {
   const SkeletonLine({
     super.key,

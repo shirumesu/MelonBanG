@@ -11,7 +11,6 @@ import '../core/motion.dart';
 import '../core/selection_controls.dart';
 import '../core/theme.dart';
 
-/// Ten stars scoring 1–10, previewed under the pointer or with ← and →.
 /// [onTap] fires even when [enabled] is false, so callers can explain why
 /// scoring is unavailable.
 class StarRating extends StatefulWidget {
@@ -38,12 +37,10 @@ class StarRating extends StatefulWidget {
 class _StarRatingState extends State<StarRating> {
   int hover = 0;
 
-  /// The star last tapped and how many taps there were, so each tap gives
-  /// that star a small bounce.
+  /// The star last tapped and the count of taps, each of which bounces it.
   int popped = 0;
   int pops = 0;
 
-  /// Whether the stars have keyboard focus and show its ring.
   bool highlighted = false;
 
   void _pick(int n) {
@@ -56,7 +53,6 @@ class _StarRatingState extends State<StarRating> {
     widget.onTap(n);
   }
 
-  /// Moves the keyboard preview by [step] stars.
   void _step(int step) {
     if (!widget.enabled) return;
     final from = hover > 0 ? hover : widget.value;
@@ -165,7 +161,6 @@ class _StepIntent extends Intent {
   final int step;
 }
 
-/// One star; [pop] bounces it once, just after a tap.
 class _Star extends StatelessWidget {
   const _Star({
     super.key,
@@ -232,7 +227,6 @@ class _ScoreText extends StatelessWidget {
         );
 }
 
-/// Popular tags as on/off chips.
 class TagToggles extends StatelessWidget {
   const TagToggles({
     super.key,
@@ -260,7 +254,6 @@ class TagToggles extends StatelessWidget {
   );
 }
 
-/// "+ 添加" chip opening a small tag menu: free input plus popular tags.
 class TagAdder extends StatefulWidget {
   const TagAdder({
     super.key,
@@ -292,15 +285,14 @@ class _TagAdderState extends State<TagAdder> {
     super.dispose();
   }
 
-  /// Saves [tags]; false when they were not saved.
   Future<bool> _save(List<String> tags) async {
     final message = await widget.onSave(tags);
     if (mounted) setState(() => error = message);
     return message == null;
   }
 
-  /// Adds the tags typed. The field empties at once, ready for the next; tags
-  /// not saved come back before what was typed since.
+  /// The field empties at once, ready for the next; tags not saved come back
+  /// before what was typed since.
   Future<void> _add() async {
     final typed = input.value;
     input.clear();

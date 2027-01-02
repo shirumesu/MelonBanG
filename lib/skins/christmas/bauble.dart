@@ -6,8 +6,7 @@ import '../../ui/core/motion.dart';
 import 'colors.dart';
 import 'snow/sprites.dart';
 
-/// A round [child] as a glass bauble on a thread, which takes no room of its
-/// own. It swings as it comes and whenever the pointer reaches it.
+/// [child] on a thread, which takes no room of its own.
 class Bauble extends StatefulWidget {
   const Bauble({super.key, required this.child, required this.onPress});
   final Widget child;
@@ -73,9 +72,6 @@ class _BaubleState extends State<Bauble> with SingleTickerProviderStateMixin {
   );
 }
 
-/// The thread, the cap, and what makes the button under it glass: a green
-/// rim, frost along its foot and a light on its shoulder. The middle is left
-/// to the arrow.
 class _BaublePainter extends CustomPainter {
   const _BaublePainter(this.colors);
   final ChristmasColors colors;
@@ -140,8 +136,6 @@ class _BaublePainter extends CustomPainter {
       );
   }
 
-  /// The thread, which comes out of nothing, the ring and the cap, at
-  /// [middle].
   void _paintHanger(Canvas canvas, double middle) {
     final cap = RRect.fromLTRBR(
       middle - 6,

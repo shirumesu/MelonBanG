@@ -108,21 +108,20 @@ class PlaybackPreferences extends ChangeNotifier {
     label: '资源选择 › 只显示偏好字幕组',
   );
 
-  /// Counts of groups searches found: statistics of this device.
   static const seenGroupsSetting = JsonSetting(
     'resource-seen-groups',
     fallback: <String, dynamic>{},
     sync: SettingSync.local,
   );
 
-  /// Decoding depends on this device's graphics card and driver.
+  /// Depends on this device's graphics card and driver.
   static const hardwareDecodingSetting = StringSetting(
     'player-hwdec',
     'auto',
     sync: SettingSync.local,
   );
 
-  /// Shaders a weaker graphics card cannot keep up with.
+  /// A weaker graphics card cannot keep up with the shaders.
   static const superResolutionSetting = StringSetting(
     'player-super-resolution',
     'off',
@@ -191,14 +190,12 @@ class PlaybackPreferences extends ChangeNotifier {
   String get airingPriority => settings.get(airingPrioritySetting);
   String get completedPriority => settings.get(completedPrioritySetting);
 
-  /// Whether [subject] plays online before BT, by whether every episode
-  /// has aired.
   bool onlineFirst(Subject subject) =>
       (subject.finished() ? completedPriority : airingPriority) == 'online';
 
-  /// Release groups whose releases rank first, most preferred first. Stored
-  /// as typed text, split at commas, semicolons and 、 of either width; names
-  /// themselves may hold spaces (`Nekomoe kissaten`).
+  /// Most preferred first. Stored as typed text, split at commas, semicolons
+  /// and 、 of either width; names themselves may hold spaces (`Nekomoe
+  /// kissaten`).
   List<String> get preferredGroups => [
     for (final name
         in settings.get(preferredGroupsSetting).split(_groupSeparators))
@@ -208,8 +205,8 @@ class PlaybackPreferences extends ChangeNotifier {
   /// A resource search starts with the preferred groups selected.
   bool get onlyPreferredGroups => settings.get(onlyPreferredGroupsSetting);
 
-  /// Release groups resource searches have found, with how many releases,
-  /// suggested when adding a preferred group.
+  /// Release groups searches have found, with how many releases; suggested when
+  /// adding a preferred group.
   Map<String, int> get seenGroups => {
     for (final MapEntry(:key, :value) in object(
       settings.get(seenGroupsSetting),
@@ -217,8 +214,7 @@ class PlaybackPreferences extends ChangeNotifier {
       if (value is num) key: value.toInt(),
   };
 
-  /// Counts the groups credited on a search's releases, keeping the 300 seen
-  /// most.
+  /// Keeps the 300 seen most.
   Future<void> recordGroups(Iterable<String> groups) async {
     final counts = seenGroups;
     for (final group in groups) {
@@ -233,7 +229,7 @@ class PlaybackPreferences extends ChangeNotifier {
   /// for drivers whose direct output misbehaves) or `no`.
   String get hardwareDecoding => _hardwareDecoding;
 
-  /// Anime4K shaders: `off`, `fast` or `quality`.
+  /// `off`, `fast` or `quality`.
   String get superResolution => _superResolution;
 
   /// The chain super-resolution turns back on with.
@@ -241,8 +237,7 @@ class PlaybackPreferences extends ChangeNotifier {
   bool get skipOpening => _skipOpening;
   bool get skipEnding => _skipEnding;
 
-  /// Each subject keeps the source last played, ahead of the global
-  /// priority, until another one is played.
+  /// Each subject keeps the source last played, ahead of the global priority.
   bool get rememberSource => _rememberSource;
 
   /// Playing an episode starts caching the next aired one from the same
@@ -308,8 +303,8 @@ final _traditional = RegExp(
 final _japanese = RegExp(r'日|japanese|jpn|\bja\b');
 final _chinese = RegExp('中|国|國|chinese|(?<![a-z])(?:chi|zho)(?![a-z])');
 
-/// The tag [script] of a Chinese script, alone or joined to another
-/// language's (`CHSJPN`), but not within a word, as in the German `nicht`.
+/// [script] alone or joined to another language's tag (`CHSJPN`), but not
+/// within a word, as in the German `nicht`.
 String _scriptTag(String script) =>
     '(?<![a-z])(?:jpn?|eng?)?$script(?:jpn?|eng?)?(?![a-z])';
 
@@ -328,8 +323,7 @@ int languageScore(String preference, String? language, String? title) {
       };
 }
 
-/// How well a track's [code] and title [text] fit the Chinese script
-/// [preference], `chs` or `cht`.
+/// [preference] is `chs` or `cht`.
 int _scriptScore(String preference, String code, String text) {
   final simplified = _simplified.hasMatch(text);
   final traditional = _traditional.hasMatch(text);

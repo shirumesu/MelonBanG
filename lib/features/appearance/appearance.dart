@@ -16,8 +16,6 @@ enum ThemeChoice implements Labeled {
   final String label;
 }
 
-/// How sizes and speeds are counted: KiB and MiB step by 1024, KB and MB
-/// by 1000.
 enum ByteUnits implements Labeled {
   binary('KiB、MiB', 1024, ['KiB', 'MiB', 'GiB', 'TiB']),
   decimal('KB、MB', 1000, ['KB', 'MB', 'GB', 'TB']);
@@ -28,7 +26,6 @@ enum ByteUnits implements Labeled {
   final int base;
   final List<String> names;
 
-  /// [bytes] in the largest unit that keeps the number at least 1.
   String format(int bytes) {
     if (bytes < base) return '$bytes B';
     var value = bytes / base;
@@ -40,11 +37,9 @@ enum ByteUnits implements Labeled {
     return '${value.toStringAsFixed(1)} ${names[unit]}';
   }
 
-  /// A speed of [bytes] per second.
   String rate(int bytes) => '${format(bytes)}/s';
 }
 
-/// A theme colour offered in settings.
 typedef AccentPreset = ({String id, String name, Color color});
 
 /// The default first; mint is the brand colour.
@@ -57,9 +52,8 @@ const accentPresets = <AccentPreset>[
   (id: 'ink', name: '墨灰', color: Color(0xff6b7a8f)),
 ];
 
-/// Theme mode, theme colour, cover-coloured subject pages, byte units and
-/// reduced motion. The system accent and reduced motion are reread when the
-/// window regains focus, since they can change while the app runs.
+/// The system accent and reduced motion are reread when the window regains
+/// focus, since they can change while the app runs.
 class Appearance extends ChangeNotifier {
   Appearance(this.settings) {
     settings.watch([for (final setting in all) setting.key], notifyListeners);
@@ -111,29 +105,25 @@ class Appearance extends ChangeNotifier {
   /// The id of a preset or a skin, or `system` for the system accent colour.
   String get accent => settings.get(accentSetting);
 
-  /// Subject details and the player take their cover's colour.
   bool get coverColor => settings.get(coverColorSetting);
 
   ByteUnits get byteUnits => settings.get(byteUnitsSetting);
 
-  /// Set in the app, whatever the system says.
   bool get reduceMotion => settings.get(reduceMotionSetting);
 
-  /// The system accent colour, once read; null where there is none.
+  /// Null until read, or where there is none.
   Color? systemAccent;
 
-  /// The system's reduced motion as read here on Windows and macOS, where
-  /// Flutter does not pass it on.
+  /// Read here on Windows and macOS, where Flutter does not pass it on.
   bool _systemReducedMotion = false;
 
-  /// Whether the system asks for less motion; [platform] is what Flutter
-  /// reports, which only Linux sets.
+  /// [platform] is what Flutter reports, which only Linux sets.
   bool systemReducesMotion(bool platform) => _systemReducedMotion || platform;
 
   bool reducesMotion(bool platform) =>
       reduceMotion || systemReducesMotion(platform);
 
-  /// The colour the theme is seeded with outside cover-coloured pages.
+  /// The theme's seed outside cover-coloured pages.
   Color get seed {
     if (accent == 'system') return systemAccent ?? accentPresets.first.color;
     return accentPresets
@@ -155,7 +145,7 @@ class Appearance extends ChangeNotifier {
     try {
       value = await SystemSettings.accentColor();
     } on Exception catch (error) {
-      // Read on every focus; a failed read keeps the colour last read.
+      // The colour last read stays.
       appLog.ignored('读取系统强调色', error);
       return;
     }
@@ -164,14 +154,11 @@ class Appearance extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Read on every focus as well, since the setting can change while the
-  /// app runs.
   Future<void> refreshSystemMotion() async {
     final bool value;
     try {
       value = await SystemSettings.reduceMotion() ?? false;
     } on Exception catch (error) {
-      // A failed read keeps the value last read, as the accent does.
       appLog.ignored('读取系统的动画设置', error);
       return;
     }

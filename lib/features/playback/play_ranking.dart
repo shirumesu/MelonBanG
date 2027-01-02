@@ -6,8 +6,6 @@ import '../../domain/release_traits.dart';
 import '../../domain/resource_title.dart';
 import '../../domain/sources.dart';
 
-/// The source a subject was last played from: its site and line online,
-/// its release group for BT and PikPak.
 class RememberedSource {
   const RememberedSource({
     required this.family,
@@ -27,8 +25,8 @@ class RememberedSource {
     );
   }
 
-  // Sources saved by older builds join lines such as B 站's 投稿  作者 with
-  // ' · '; they are read with two spaces so they still match.
+  // Older builds joined lines such as B 站's 投稿  作者 with ' · '; they are read
+  // with two spaces so they still match.
   factory RememberedSource.fromJson(Json json) => RememberedSource(
     family: '${json['family'] ?? ''}',
     provider: '${json['provider'] ?? ''}',
@@ -44,8 +42,8 @@ class RememberedSource {
   final String key;
   final String label;
 
-  /// 2 for the same site and line or group and quality, 1 for the same site
-  /// or the same release group, otherwise 0.
+  /// 2 for the same site and line or group and quality, 1 for the same site or
+  /// release group, otherwise 0.
   int affinity(PlayCandidate candidate) {
     if (candidate.continuityKey == key) return 2;
     if (candidate.kind == PlayKind.online) {
@@ -65,8 +63,7 @@ class RememberedSource {
   };
 }
 
-/// The releases the user would pick for a subject: release [groups] in
-/// order, and the qualities, subtitle languages and forms a subscription
+/// The releases the user would pick: [groups] in order, and what a subscription
 /// filter selects.
 class ReleaseTaste {
   const ReleaseTaste({
@@ -93,19 +90,16 @@ class ReleaseTaste {
   };
 }
 
-/// Which family of sources playback tries first, and the player's subtitle
-/// language releases are scored by.
 class PlayOrder {
   const PlayOrder({this.onlineFirst = false, this.language = 'auto'});
   final bool onlineFirst;
   final String language;
 }
 
-/// Ranks candidates for playback and recommendation: cached files first, then
-/// online or torrent by the [order], PikPak last unless it was [remembered].
-/// Within a tier: confident matches, fewer failures, the [remembered] source,
-/// this run's [continuity], single episodes before batches when
-/// [singleEpisode], the [taste]'s groups in order, releases meeting its
+/// Cached files first, then online or torrent by [order], PikPak last unless it
+/// was [remembered]. Within a tier: confident matches, fewer failures, the
+/// [remembered] source, this run's [continuity], single episodes before batches
+/// when [singleEpisode], the [taste]'s groups in order, releases meeting its
 /// selections; [resourceScores] orders the rest.
 List<PlayCandidate> rankPlayCandidates(
   Iterable<PlayCandidate> candidates, {
@@ -137,8 +131,8 @@ List<PlayCandidate> rankPlayCandidates(
     singleEpisode: singleEpisode,
     described: described,
   );
-  // Each candidate's keys are worked out once, smaller first; sorting
-  // compares hundreds of results many times over.
+  // Worked out once per candidate, smaller first: sorting compares hundreds of
+  // results many times over.
   final keys = <PlayCandidate, List<num>>{
     for (final c in result)
       c: [
@@ -173,8 +167,6 @@ List<PlayCandidate> rankPlayCandidates(
   return result;
 }
 
-/// Title annotations of a candidate: the original release or task title with
-/// its site release groups.
 ResourceTitleInfo describeCandidate(PlayCandidate candidate) =>
     switch (candidate.target) {
       ReleaseTarget(candidate: ReleaseCandidate(:final release)) =>
@@ -186,18 +178,16 @@ ResourceTitleInfo describeCandidate(PlayCandidate candidate) =>
       OnlineTarget() => describeResource(candidate.title),
     };
 
-/// Quality-first value of each candidate, by id. Output quality dominates;
-/// subtitle language and form, source format, codec and size relative to
-/// releases of the same quality balance the rest, so a reasonably sized
-/// release with preferred subtitles beats a bloated or starved one. Episode
-/// conflicts, and batches when [singleEpisode], score far lower.
+/// By candidate id. Output quality dominates; subtitles, source, codec and size
+/// relative to releases of the same quality balance the rest, so a reasonably
+/// sized release with preferred subtitles beats a bloated or starved one.
 Map<String, double> resourceScores(
   List<PlayCandidate> candidates, {
   String language = 'auto',
   bool singleEpisode = true,
   Map<PlayCandidate, ResourceTitleInfo>? described,
 }) {
-  // The player's subtitle language; 自动 prefers no script.
+  // 自动 prefers no script.
   final preferred = switch (language) {
     'chs' => '简体',
     'cht' => '繁体',
@@ -298,7 +288,6 @@ final _sizeLabel = RegExp(
   caseSensitive: false,
 );
 
-/// Release size in bytes from the site's byte count or its size label.
 int? releaseBytes(TorrentRelease release) {
   if ((release.sizeBytes ?? 0) > 1) return release.sizeBytes;
   final match = _sizeLabel.firstMatch(release.sizeLabel ?? '');

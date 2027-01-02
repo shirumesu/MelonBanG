@@ -8,9 +8,6 @@ import '../../features/subscriptions/subscription_preferences.dart';
 import '../core/selection_controls.dart';
 import 'setting_rows.dart';
 
-/// 通用: what happens at sign-in, how the window opens and what closing it
-/// does, first on the page so starting with the system is found without
-/// searching.
 SettingsSection generalSection({
   required LaunchAtLogin launchAtLogin,
   required Future<void> Function(bool value) onLaunchAtLogin,
